@@ -11,6 +11,7 @@ from alembic import command
 from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.types import (
     ConversationCommand,
+    ConversationGraphWriteReceipt,
     HistoricalReference,
     SubmittedGraphRequestIntentV1,
     SubmittedPrimaryWorkIntentV1,
@@ -94,6 +95,38 @@ def _submission(
             graph_selection=None,
         ),
     )
+
+
+def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
+    from application_state.agent_conversation.library import read_active_messages
+
+    service = AgentConversationService()
+    world_id = "world-chat-graph-recovery"
+    conversation = _new_conversation(service, world_id)
+    provenance = _provenance(world_id).model_copy(update={"direct_graph_write": True})
+    accepted = service.accept_turn(_submission(
+        world_id, conversation.conversation_id, uuid4(), provenance=provenance,
+    ))
+    assert accepted.provenance.graph_write_root_turn_id == accepted.turn_id
+    running = service.begin_turn(
+        world_id, conversation.conversation_id, accepted.turn_id, expected_revision=accepted.revision,
+    )
+    receipt = ConversationGraphWriteReceipt(node_id="entity:g6-node", assertion_id="assertion:g6-edge")
+    service.complete_turn(TurnResult(
+        world_id=world_id, conversation_id=conversation.conversation_id, turn_id=accepted.turn_id,
+        expected_revision=running.revision, assistant_text="The Graph change was saved.",
+        graph_write_receipt=receipt,
+    ))
+    saved = AgentConversationService().inspect_turn(world_id=world_id, turn_id=accepted.turn_id)
+    assert saved.provenance.graph_write_root_turn_id == accepted.turn_id
+    assert saved.provenance.direct_graph_write is True
+    assert saved.graph_write_receipt == receipt
+    page = read_active_messages(world_id)
+    projected = page["messages"][0]["provenance"]
+    assert projected["direct_graph_write"] is True
+    assert projected["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert page["messages"][0]["graph_write_receipt"] == receipt.model_dump(mode="json")
+    assert page["messages"][0]["assistant_text"] == "The Graph change was saved."
 
 
 def test_completed_turn_retry_after_world_switch_returns_original_receipt(

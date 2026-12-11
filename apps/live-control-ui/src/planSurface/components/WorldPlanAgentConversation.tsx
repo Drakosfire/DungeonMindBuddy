@@ -14,7 +14,7 @@ import { SavedStatblockPdfEvidence } from './SavedStatblockPdfEvidence';
 import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
-import { readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
+import { isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
@@ -1822,6 +1822,11 @@ function isHistoryTurn(
   worldId: string,
 ): boolean {
   if (!isRecord(value)) return false;
+  if (Object.hasOwn(value, 'graph_write_receipt')) {
+    const {graph_write_receipt: receipt, ...envelope} = value;
+    return value.lifecycle_status === 'completed' && isConversationGraphWriteReceipt(receipt)
+      && isHistoryTurn(envelope, schema, worldId);
+  }
   if (Object.hasOwn(value, 'lore_save_review')) {
     const {lore_save_review: reference, ...envelope} = value;
     return isLoreSaveReviewReference(reference) && reference.turn_id !== value.turn_id
@@ -1937,8 +1942,10 @@ function isHistoryTurn(
       && (typeof value.idempotency_key !== "string"
         || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.idempotency_key)))) return false;
   const provenance = value.provenance;
-  if (!hasExactKeys(provenance, [
+  if (!isRecord(provenance) || !hasExactKeys(provenance, [
     "world_id", "surface_resolution", "surface_id", "surface_instance_id", "primary_work", "supporting_work", "selected_object",
+    ...(provenance.direct_graph_write === true ? ["direct_graph_write"] : []),
+    ...(typeof provenance.graph_write_root_turn_id === "string" ? ["graph_write_root_turn_id"] : []),
   ])
     || provenance.world_id !== worldId
     || !["resolved", "absent", "unresolved", "unavailable"].includes(String(provenance.surface_resolution))
@@ -7949,6 +7956,7 @@ export function WorldPlanAgentConversation({
               &&savedMessage.reply_object.source.document_id===activeReviewDocumentId)}</div>
       </article></BuddyTurnInspection>;
     const replyText = turn.assistant_text ?? '';
+    const graphWrite = turn.graph_write_receipt;
     const completed=graphContextForTurn(turn)?.completion;
     const sourcedCompletion = completed?.schema === 'dmb_build_graph_reference_completion_v1'
       || completed?.schema === 'dmb_build_image_move_completion_v1'
@@ -8029,7 +8037,15 @@ export function WorldPlanAgentConversation({
               </header>}
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
-            {choiceWorkbook && contextualChoiceRequests ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
+            {graphWrite ? <>
+              <p>{replyText}</p>
+              <p>
+                <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})}>Open saved node</a>
+                {" · "}
+                <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge: graphWrite.assertion_id})}>Open saved relationship</a>
+              </p>
+            </> :
+            choiceWorkbook && contextualChoiceRequests ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()
               : citedAnswer ?? <WorldPlanAgentAnswer

@@ -6051,6 +6051,7 @@ class AgentConversationService:
                         )
                     if (
                         turn.assistant_text == result.assistant_text
+                        and turn.graph_write_receipt == result.graph_write_receipt
                         and turn.completion == result.completion
                         and [item for event in (turn.graph_context_execution.events if turn.graph_context_execution else [])
                             if isinstance(event, BuildSectionAnswerBindingV1) for item in event.bindings] == result.build_section_bindings
@@ -6132,6 +6133,11 @@ class AgentConversationService:
                 if recovered_rules_state != 'failed':
                     close_unused_locked(conn, turn)
             completion_update = repo.complete_prepared_build_turn if prepared_recovery else repo.complete_claimed_turn
+            if result.graph_write_receipt is not None and (
+                prepared_recovery or turn.provenance.graph_write_root_turn_id is None
+                or result.completion is not None or execution is not None
+            ):
+                raise ApplicationStateValidationError("A Graph write receipt requires the original local operation")
             updated = completion_update(
                 conn,
                 world_id=world_id,
@@ -6141,6 +6147,7 @@ class AgentConversationService:
                 assistant_text=result.assistant_text,
                 completion=result.completion,
                 graph_context_execution=execution,
+                **({"graph_write_receipt": result.graph_write_receipt} if result.graph_write_receipt else {}),
             )
             if updated is None:
                 raise ApplicationStateConflictError(

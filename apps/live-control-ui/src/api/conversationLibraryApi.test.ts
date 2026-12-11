@@ -99,6 +99,31 @@ it('admits only scoped active-message metadata without execution or action grant
  response({...v,conversation_state:'absent',conversation_id:null,active_conversation_id:null,messages:[],next_before_sequence:null});expect((await readActiveConversationMessages('world')).conversation_state).toBe('absent');
 });
 
+it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
+  const receipt = { node_id: 'entity:saved', assertion_id: 'assertion:saved' };
+  const message = {
+    turn_id: tid, idempotency_key: tid, revision: 2, sequence: 3, status: 'completed',
+    user_text: 'Create and connect', assistant_text: 'Saved both records.',
+    citation_preview: null, reply_object: null, authored_references: null,
+    provenance: { world_id: 'world', surface_id: 'build' }, graph_write_receipt: receipt,
+  };
+  const page = {
+    schema: 'dmb_active_conversation_messages_v4', world_id: 'world', conversation_state: 'active',
+    conversation_id: cid, active_conversation_id: cid, pointer_revision: 4,
+    messages: [message], next_before_sequence: null,
+  };
+  response(page);
+  expect((await readActiveConversationMessages('world')).messages[0]?.graph_write_receipt).toEqual(receipt);
+  for (const change of [
+    { status: 'running' },
+    { graph_write_receipt: { ...receipt, assertion_id: '' } },
+    { graph_write_receipt: { ...receipt, href: '/graph?world=foreign' } },
+  ]) {
+    response({ ...page, messages: [{ ...message, ...change }] });
+    await expect(readActiveConversationMessages('world')).rejects.toThrow('Graph write receipt');
+  }
+});
+
 it('validates saved statblock links as scoped display metadata',async()=>{
  const reference={name:'Meat Mind',world_id:'world',draft_id:'33333333-3333-4333-8333-333333333333',revision_id:'rev_dda9582a88ad4724997306791736975b'};
  const v={schema:'dmb_active_conversation_messages_v4',world_id:'world',conversation_state:'active',conversation_id:cid,active_conversation_id:cid,pointer_revision:4,

@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 from uuid import NAMESPACE_URL, uuid5
 
+from application_state.agent_conversation.types import ConversationGraphWriteReceipt
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerCreateAndConnectRequest,
     NativeGraphExplorerGraphRequest,
@@ -61,16 +62,22 @@ class GraphWriteUnverified(RuntimeError):
     """The durable outcome must be checked with the same turn identity."""
 
 
-def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str:
+@dataclass(frozen=True)
+class CommittedGraphWrite:
+    text: str
+    receipt: ConversationGraphWriteReceipt
+
+
+def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
     try:
         return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
     except explorer.NativeGraphExplorerError as exc:
-        if exc.status_code < 500:
+        if exc.status < 500:
             return f"The Graph change was rejected. {exc}"
         raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.") from exc
 
 
-def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str:
+def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
     """Resolve against the authorized World and reconcile an exact operation ID."""
     operation_id = str(uuid5(NAMESPACE_URL, f"buddy:conversation-graph:{world_id}:{turn_id}"))
     identity = NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
@@ -107,7 +114,14 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
     if result["status"] == "unknown":
         result = explorer.operation(identity, principal)
     if result["status"] == "committed":
-        return f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+        reply = f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+        node_id = result.get("created_node_id")
+        edge_id = result.get("assertion_id")
+        if not node_id or not edge_id:
+            return f"{reply} The saved records are unavailable in the current Graph view."
+        return CommittedGraphWrite(reply, ConversationGraphWriteReceipt(
+            node_id=node_id, assertion_id=edge_id,
+        ))
     if result["status"] == "rejected":
         return f"The Graph change was rejected. {result.get('error', '')}".strip()
     raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.")

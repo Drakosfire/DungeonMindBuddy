@@ -33,6 +33,7 @@ from application_state.agent_conversation.types import (
     PlanEvidenceHistoryAttributionV5, SurfaceEvidenceCompletionV5, PlanEvidenceHistoryAttributionV6, SurfaceEvidenceCompletionV6, PlanEvidenceHistoryAttributionV7, SurfaceEvidenceCompletionV7,
     SurfaceEvidenceCompletionV1,
     CompletionBindingEventV1,
+    ConversationGraphWriteReceipt,
     GraphTurnCompletion,
     GraphTurnExecution,
     PlanWorldGraphExecution,
@@ -63,7 +64,7 @@ _TURN_BASE_COLS = """
     status, user_text, assistant_text, failure_code, surface_resolution,
     surface_id, surface_instance_id, submitted_intent_fingerprint_v1, attempt,
     submitted_intent_fingerprint_v2, graph_context_receipt, completion,
-    graph_context_execution, play_context_receipt,
+    graph_context_execution, play_context_receipt, graph_write_root_turn_id, graph_write_receipt,
     claim_expires_at, accepted_at, completed_at, updated_at
 """
 def _rules_summary_select(owner: str) -> str:
@@ -178,7 +179,7 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
     source/Rules owners before IO. SQL NULL and JSON null remain distinct.
     """
     json_columns = frozenset({"graph_context_receipt", "graph_context_execution",
-                              "completion", "play_context_receipt"})
+                              "completion", "play_context_receipt", "graph_write_receipt"})
     columns = tuple(name.strip() for name in _TURN_BASE_COLS.split(","))
     selected = ", ".join(
         "pg_catalog.sha256(pg_catalog.jsonb_send(graph_context_execution)) AS graph_context_execution"
@@ -705,7 +706,10 @@ def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
 
 def turn_provenance(row, references):
     primary, supporting, selected = references
+    graph_write_root = row.get("graph_write_root_turn_id")
     return TurnProvenance(
+        direct_graph_write=True if graph_write_root is not None else None,
+        graph_write_root_turn_id=graph_write_root,
         world_id=row["world_id"],
         surface_resolution=row["surface_resolution"],
         surface_id=row["surface_id"],
@@ -737,6 +741,7 @@ def _turn_from_row(
             "surface_resolution",
             "surface_id",
             "surface_instance_id",
+            "graph_write_root_turn_id",
             "answer_composition_kind",
             "rules_summary",
         }
@@ -1883,13 +1888,13 @@ def insert_turn(
                 failure_code, surface_resolution, surface_id, surface_instance_id,
                 submitted_intent_fingerprint_v1, submitted_intent_fingerprint_v2, submitted_intent_schema,
                 graph_context_receipt, completion, graph_context_execution,
-                play_context_receipt,
+                play_context_receipt, graph_write_root_turn_id,
                 attempt, claim_expires_at,
                 accepted_at, completed_at, updated_at
             ) VALUES (
                 %s, %s, %s, %s, %s, %s,
                 1, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, NULL, %s, %s, %s
             )
             RETURNING {_TURN_COLS}
@@ -1916,6 +1921,7 @@ def insert_turn(
                 None,
                 Jsonb(payloads["graph_context_execution"]) if graph_context_execution is not None else None,
                 Jsonb(payloads["play_context_receipt"]) if play_context_receipt is not None else None,
+                (provenance.graph_write_root_turn_id or turn_id) if provenance.direct_graph_write else None,
                 attempt,
                 now,
                 now if status in {"completed", "failed", "interrupted"} else None,
@@ -1953,7 +1959,8 @@ def insert_turn(
                 submitted_intent_fingerprint_v1=submitted_intent_fingerprint_v1,
                 submitted_intent_fingerprint_v2=submitted_intent_fingerprint_v2,
                 completion=None, claim_expires_at=None, accepted_at=now, completed_at=None, updated_at=now,
-                answer_composition_kind='base', rules_summary=None, **payloads,
+                answer_composition_kind='base', rules_summary=None, graph_write_root_turn_id=None,
+                graph_write_receipt=None, **payloads,
             )
             if row != expected:
                 raise ApplicationStateIntegrityError("Fresh native Turn differs from its admitted submission")
@@ -2142,6 +2149,7 @@ def complete_claimed_turn(
     assistant_text: str,
     completion: GraphTurnCompletion | None,
     graph_context_execution: GraphTurnExecution | None = None,
+    graph_write_receipt: ConversationGraphWriteReceipt | None = None,
 ) -> Turn | None:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -2149,7 +2157,7 @@ def complete_claimed_turn(
             UPDATE agent.turn
             SET status = 'completed', revision = revision + 1,
                 assistant_text = %s, failure_code = NULL,
-                completion = %s,
+                completion = %s, graph_write_receipt = %s,
                 graph_context_execution = %s,
                 claim_expires_at = NULL,
                 completed_at = clock_timestamp(), updated_at = clock_timestamp()
@@ -2165,6 +2173,7 @@ def complete_claimed_turn(
                 None
                 if completion is None
                 else Jsonb(completion.model_dump(mode="json", by_alias=True)),
+                Jsonb(graph_write_receipt.model_dump(mode="json")) if graph_write_receipt else None,
                 (
                     None
                     if graph_context_execution is None

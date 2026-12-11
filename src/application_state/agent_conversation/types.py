@@ -640,6 +640,7 @@ class PlanAskContextBasis(StrictModel):
 
 
 class TurnProvenance(StrictModel):
+    direct_graph_write: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str
     surface_resolution: Resolution
@@ -7206,6 +7207,11 @@ def validate_turn_graph_fields(
             )
 
 
+class ConversationGraphWriteReceipt(StrictModel):
+    node_id: str = Field(min_length=1)
+    assertion_id: str = Field(min_length=1)
+
+
 class Turn(StrictModel):
     turn_id: UUID
     conversation_id: UUID
@@ -7216,6 +7222,7 @@ class Turn(StrictModel):
     status: TurnStatus
     user_text: str
     assistant_text: str | None
+    graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     failure_code: str | None
     provenance: TurnProvenance
     submitted_intent_fingerprint_v1: str | None = Field(
@@ -7390,6 +7397,7 @@ class TurnResult(StrictModel):
     turn_id: UUID
     expected_revision: int = Field(ge=1)
     assistant_text: str
+    graph_write_receipt: ConversationGraphWriteReceipt | None = None
     completion: GraphTurnCompletion | None = None
     producing_provider_attempt_id: UUID | None = None
     claim_graph_event_ids: dict[str, list[UUID]] | None = None

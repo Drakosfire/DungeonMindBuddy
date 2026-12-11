@@ -324,7 +324,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .authored_reference_preview import SELECT as reference_select
     from .conversation_drafts import CANONICAL_REVIEWED_DRAFT
 
-    presentation = (""",failure_code,completion,
+    presentation = (""",failure_code,completion,graph_write_receipt,
         CASE WHEN jsonb_typeof(completion->'saved_source_citations')='array'
             AND completion->'saved_source_citations'<>'[]'::jsonb
             THEN graph_context_receipt->'work_context'->'source_basis'
@@ -340,7 +340,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
             f"""SELECT turn_id,sequence,status,user_text,assistant_text,idempotency_key,
-                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt{presentation}
+                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt,graph_write_root_turn_id{presentation}
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
             ORDER BY sequence DESC LIMIT %s""",
@@ -397,6 +397,10 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 message["variant_approval_requested"] = True
             if row["saved_statblocks"]:
                 message["saved_statblocks"] = row["saved_statblocks"]
+            if row["graph_write_receipt"] is not None:
+                from .types import ConversationGraphWriteReceipt
+                receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])
+                message["graph_write_receipt"] = receipt.model_dump(mode="json")
             message.update(
                 reply_object=_message_reply_object(row,provenance,conversation),
                 citation_preview=project(row),

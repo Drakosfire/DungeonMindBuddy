@@ -7744,10 +7744,9 @@ def execute_agent_turn(
                             or original_graph_turn.user_text != request.message
                             or original_graph_turn.revision != request.retry_of.revision):
                         raise ApplicationStateConflictError("The retry does not match the original Graph command")
-                    graph_write_root_turn_id = (
-                        original_graph_turn.provenance.graph_write_root_turn_id
-                        or original_graph_turn.turn_id
-                    )
+                    graph_write_root_turn_id = original_graph_turn.provenance.graph_write_root_turn_id
+                    if graph_write_root_turn_id is None:
+                        raise ApplicationStateConflictError("The original Graph operation identity is unavailable")
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         str(exc), code="conversation_graph_write_retry_invalid",
@@ -7832,7 +7831,10 @@ def execute_agent_turn(
                 conversation_service, request, world_id=canonical_world_id,
                 provenance=_conversation_provenance(
                     request, world_id=canonical_world_id, work=graph_command_work,
-                ).model_copy(update={"graph_write_root_turn_id": graph_write_root_turn_id}),
+                ).model_copy(update={
+                    "direct_graph_write": True,
+                    "graph_write_root_turn_id": graph_write_root_turn_id,
+                }),
                 submitted_intent=submitted_intent,
                 expected_conversation_id=(
                     original_graph_turn.conversation_id if original_graph_turn is not None else None
@@ -7841,7 +7843,6 @@ def execute_agent_turn(
             if (original_graph_turn is not None
                     and original_graph_turn.conversation_id != local_turn.conversation_id):
                 raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
-            graph_action_turn_id = graph_write_root_turn_id or local_turn.turn_id
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
                 expected_revision=local_turn.revision, lease_seconds=120,
@@ -7851,6 +7852,10 @@ def execute_agent_turn(
             if claim.disposition == "pending":
                 raise ApplicationStateConflictError("This Graph save is already running")
             current = claim.turn
+            graph_action_turn_id = (
+                current.provenance.graph_write_root_turn_id
+                if isinstance(current, Turn) else None
+            ) or graph_write_root_turn_id or local_turn.turn_id
             try:
                 reply = graph_command if isinstance(graph_command, str) else conversation_graph_write.execute(
                     graph_command, principal=native_principal, world_id=canonical_world_id,
@@ -7868,7 +7873,9 @@ def execute_agent_turn(
                 ) from exc
             completed = conversation_service.complete_turn(TurnResult(
                 world_id=current.world_id, conversation_id=current.conversation_id,
-                turn_id=current.turn_id, expected_revision=current.revision, assistant_text=reply,
+                turn_id=current.turn_id, expected_revision=current.revision,
+                assistant_text=reply.text if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else reply,
+                graph_write_receipt=reply.receipt if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else None,
             ))
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(

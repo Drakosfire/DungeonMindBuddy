@@ -1715,6 +1715,7 @@ export interface AgentConversationHistoryReferenceV1 {
 }
 
 export interface AgentConversationTurnProvenanceV1 {
+  direct_graph_write?: true;
   world_id: string;
   surface_resolution: "resolved" | "absent" | "unresolved" | "unavailable";
   surface_id: string | null;
@@ -1731,7 +1732,13 @@ export type AgentConversationTurnLifecycleV1 =
   | "failed"
   | "interrupted";
 
+export interface ConversationGraphWriteReceipt {
+  node_id: string;
+  assertion_id: string;
+}
+
 export interface WorldAgentConversationHistoryTurnV1 {
+  graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
   conversation_draft_available?: true;
   variant_draft_reviewed?: true;

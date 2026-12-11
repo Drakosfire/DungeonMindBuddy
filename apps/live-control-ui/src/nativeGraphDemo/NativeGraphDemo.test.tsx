@@ -491,6 +491,18 @@ describe("NativeGraphDemo", () => {
     expect(screen.queryByRole("heading", { name: "Connections in this loaded snapshot" })).not.toBeInTheDocument();
   });
 
+  it("opens the exact saved node from a Graph record link", async () => {
+    renderEmbeddedDemo({ api: makeApi(), mode: "managed", stateScopeId: "world-17", linkedNodeId: "entity:inn" });
+    expect(await screen.findByRole("heading", { name: "Lantern Inn" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Saved relationship" })).not.toBeInTheDocument();
+  });
+
+  it("opens the directed relationship identified by a Graph record link", async () => {
+    renderEmbeddedDemo({ api: makeApi(), mode: "managed", stateScopeId: "world-17", linkedEdgeId: "assertion:stays" });
+    expect(await screen.findByRole("region", { name: "Saved relationship" }))
+      .toHaveTextContent("Mara → stays at → Lantern Inn");
+  });
+
   it("shows managed inspection from the exact loaded snapshot through the shared details view", async () => {
     const user = userEvent.setup();
     const api = makeApi({ inspectNode: vi.fn().mockResolvedValue(entityDetail(graph.revision_id, false)) });

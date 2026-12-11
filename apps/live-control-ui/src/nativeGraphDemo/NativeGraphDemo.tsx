@@ -479,6 +479,8 @@ export interface NativeGraphDemoProps {
   /** Stable managed-world identity used only to isolate browser draft and layout storage. */
   readonly stateScopeId?: string;
   readonly openBuildHref?: string;
+  readonly linkedNodeId?: string | null;
+  readonly linkedEdgeId?: string | null;
   /** Presentation limit only; does not authorize entity or source access. */
   readonly entityOnlyDetails?: boolean;
   readonly readOnly?: boolean;
@@ -487,7 +489,7 @@ export interface NativeGraphDemoProps {
   readonly renderGuestNodeDetails?: (nodeId: string, onExplore: (nodeId: string) => void) => ReactNode;
 }
 
-export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "playground", worldTitle, stateScopeId, openBuildHref, entityOnlyDetails = false, readOnly: requestedReadOnly = false, renderGuestNodeDetails, renderGuestStart }: NativeGraphDemoProps) {
+export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "playground", worldTitle, stateScopeId, openBuildHref, linkedNodeId, linkedEdgeId, entityOnlyDetails = false, readOnly: requestedReadOnly = false, renderGuestNodeDetails, renderGuestStart }: NativeGraphDemoProps) {
   const readOnly = requestedReadOnly || mode === "guest";
   const api = useMemo(() => providedApi ?? (mode !== "playground" ? MISSING_MANAGED_API : createNativeGraphDemoApi()), [mode, providedApi]);
   const [graph, setGraph] = useState<NativeGraph | null>(null);
@@ -694,6 +696,18 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     cameraFocusRequestIdRef.current += 1;
     setCameraFocusRequest({ nodeId: nodeId as LocalObjectId | null, requestId: cameraFocusRequestIdRef.current, worldId: graph.world_id, selectNode });
   }, [graph]);
+
+  const openedRecordLink = useRef<string | null>(null);
+  const linkedEdge = linkedEdgeId ? graph?.edges.find((edge) => edge.id === linkedEdgeId) : undefined;
+  useEffect(() => {
+    const link = JSON.stringify([stateScopeId, linkedNodeId, linkedEdgeId]);
+    if (!graph || pendingOperation || openedRecordLink.current === link) return;
+    const nodeId = linkedEdgeId ? linkedEdge?.source_id : linkedNodeId;
+    if (!nodeId || !graph.nodes.some((node) => node.id === nodeId)) return;
+    openedRecordLink.current = link;
+    handleCanvasSelectionChange(nodeId as LocalObjectId);
+    requestCameraFocus(nodeId);
+  }, [graph, handleCanvasSelectionChange, linkedEdge, linkedEdgeId, linkedNodeId, pendingOperation, requestCameraFocus, stateScopeId]);
 
   const closeSelectedDetails = useCallback(() => {
     if (focusedNodeId || cameraFocusRequest?.nodeId) requestCameraFocus(null);
@@ -1982,6 +1996,10 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   ) : null;
 
   const detailsPanel = selectedNode ? <>
+    {linkedEdge?.source_id === selectedNode.id ? <section aria-label="Saved relationship">
+      <h3>Saved relationship</h3>
+      <p>{selectedLabels.get(linkedEdge.source_id)} → {linkedEdge.predicate.replaceAll("_", " ")} → {selectedLabels.get(linkedEdge.target_id)}</p>
+    </section> : null}
     <NativeGraphNodeExplorer
     key={`${graph.world_id}:${graph.revision_id}:${selectedNode.id}`}
     node={selectedNode} revision={graph.revision_id} detail={selectedNodeDetail} labels={selectedLabels}
