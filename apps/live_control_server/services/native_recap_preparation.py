@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import re
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from dataclasses import dataclass
 from uuid import uuid4
@@ -31,6 +32,7 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
 from apps.live_control_server.services.extract_promote import project_candidate_record_evidence
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
+from apps.live_control_server.services.graph_writer import commit_prepared_graph_write
 from graph_memory.anchor_quotes import find_anchor_quote_matches
 from graph_memory.candidate_document_integrity import classify_candidate_document_integrity
 from graph_memory.candidate_graph_preview import NODE_TYPES
@@ -872,16 +874,17 @@ def confirm(request, principal):
         _require(repo.open_native_source_view(space).epoch == context["source_epoch"],
                  "candidate_source_authority_changed")
     _require(native.binding(envelope.review.managed_world_id) == bound, "candidate_binding_changed")
-    domain, profile = native.descriptors(repo, space, prepared.expected_parent_revision_id)
-    runtime = transport.runtime(
-        repo, domain, profile, now=prepared.prepared_at,
-        operation_id=prepared.prepared_change_id,
-    )
     from apps.live_control_server.services.hosted_native_graph_access import require_explorer_access
 
-    _require(native.binding(envelope.review.managed_world_id) == bound, "candidate_binding_changed")
-    require_explorer_access(principal, envelope.review.managed_world_id)
-    result = runtime.commit_prepared_change(prepared, confirmed_by=principal.subject)
+    @contextmanager
+    def authorize_commit():
+        _require(native.binding(envelope.review.managed_world_id) == bound, "candidate_binding_changed")
+        require_explorer_access(principal, envelope.review.managed_world_id)
+        yield
+
+    result = commit_prepared_graph_write(
+        repo, prepared, confirmed_by=principal.subject, commit_fence=authorize_commit,
+    )
     return {"status": "committed", "recovered": recovering, "result": jsonable_encoder(result)}
 
 
