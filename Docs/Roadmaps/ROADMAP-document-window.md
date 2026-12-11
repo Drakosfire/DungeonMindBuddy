@@ -49,8 +49,26 @@ Before implementing a shared control, settle placement and focus behavior with t
   one second. Prior browser HTTP cache was not cleared or measured. Search
   took 1,073.7, 1,280.8 and 1,171.7 ms on the first query, and 361.8, 410.0
   and 366.2 ms on immediate repeat.
-- Isolating the first-open outlier, guest or local surface rehearsal, and
-  the remaining interrupted-write and media edge cases are still open.
+- On preload revision `974a92f886ad884e4b19e8fa3e1edf016cd7a3ea`,
+  the same three paired desktop samples isolated the delay to the authorized
+  read. First opens took 1,120.2, 970.2 and 1,344.1 ms, of which 1,115.0,
+  964.9 and 1,338.9 ms elapsed before read completion.
+- On revision `4d3bba22052d85d4225a14df3bee5747f884ddf8` after the
+  snapshot read stopped opening a second database connection, the same
+  517-character illustrated page took 188.1, 214.3 and 178.4 ms in fresh
+  signed-in tabs (median 188.1), and 141.6, 163.0 and 164.4 ms on immediate
+  reopen (median 163.0). Search ranged from 388.6 to 426.6 ms initially and
+  339.3 to 387.8 ms on repeat. The desktop viewport was 1,265 px wide.
+  Network conditions were unthrottled, and the browser HTTP cache was not
+  cleared or measured. These are app-cache first opens and warm reopens.
+- At 390 px, an anonymous Build guest saved a page in its disposable World,
+  found it by title, read it with the guest's existing read-only document
+  access, and restored focus to Open document with Escape.
+- A focused browser test rejected saved-page readback after a confirmed
+  write and exposed recovery in the same window. It also retired the
+  inspected image when World access changed. Independent live GM rehearsal,
+  browser-cache-controlled timing, and delayed or missing media evidence
+  are still open.
 
 ## Delivery order and acceptance
 
