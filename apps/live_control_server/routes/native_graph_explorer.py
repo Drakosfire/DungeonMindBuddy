@@ -87,10 +87,14 @@ def graph(
         body, principal, service_guards_read=True,
     )
     mark("response_guard")
+    projection_response = _conditional_projection(result, validator, response)
+    if validator is not None:
+        mark("conditional_encoding")
     metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
     metrics.extend(f"{stage};dur={seconds * 1000:.2f}" for stage, seconds in core_metrics.items())
-    response.headers.append("Server-Timing", ", ".join(metrics))
-    return _conditional_projection(result, validator, response)
+    timing_response = projection_response if isinstance(projection_response, Response) else response
+    timing_response.headers.append("Server-Timing", ", ".join(metrics))
+    return projection_response
 
 
 def _conditional_projection(result, validator: str | None, response: Response):
