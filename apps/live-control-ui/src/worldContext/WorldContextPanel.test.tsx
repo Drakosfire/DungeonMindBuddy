@@ -7,6 +7,7 @@ import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCE
 import { WorldContextPanel } from "./WorldContextPanel";
 
 let documentEditor: Editor | null = null;
+let mapUrl: string | null = null;
 vi.mock("../tiptap/MarkdownEditorCore", async original => {
   const { MarkdownEditorCore } = await original<typeof import("../tiptap/MarkdownEditorCore")>();
   return { MarkdownEditorCore: (props: Parameters<typeof MarkdownEditorCore>[0]) =>
@@ -25,7 +26,7 @@ vi.mock("../api/liveApi", async original => ({
   commitWorldOwnedPlanMarkdownWrite: vi.fn(),
 }));
 vi.mock("../media/useSavedMediaImage", () => ({
-  useSavedMediaImage: () => ({ url: "https://example.test/warehouse-map.png" }),
+  useSavedMediaImage: () => ({ url: mapUrl, status: "Loading image…" }),
 }));
 
 it.each([false, true])("reads only an unambiguous committed page without fetching inventory again (duplicate: %s)", async duplicate => {
@@ -55,6 +56,7 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
       next_before_document_id: null,
     } satisfies Awaited<ReturnType<typeof listWorkspacePageInventory>>;
     vi.clearAllMocks();
+    mapUrl = null;
     vi.mocked(listWorkspacePageInventory).mockResolvedValue(inventory);
     const markdown = "## Entrance\n\n## Inventory\n\nSaved prism.\n\n![Warehouse map](dmb-media:11111111-1111-4111-8111-111111111111)\n\n## Warehouse";
     vi.mocked(getCommittedPageSnapshot).mockResolvedValue({
@@ -86,8 +88,12 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
     expect(listWorkspacePageInventory).toHaveBeenCalledTimes(1);
     {
       expect(await within(dialog).findByText("Saved prism.")).toBeVisible();
-      expect(within(dialog).getByRole("img", { name: "Warehouse map" })).toBeVisible();
       const inspect = within(dialog).getByRole("button", { name: "Inspect image: Warehouse map" });
+      expect(inspect).toBeDisabled();
+      mapUrl = "https://example.test/warehouse-map.png";
+      rerender(sceneView("exchange-scene"));
+      expect(within(dialog).getByRole("img", { name: "Warehouse map" })).toBeVisible();
+      expect(inspect).toBeEnabled();
       const pane = within(dialog).getByRole("region", { name: "Document reference" });
       pane.scrollTop = 94;
       fireEvent.click(inspect);
