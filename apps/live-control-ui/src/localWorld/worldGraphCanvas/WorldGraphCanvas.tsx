@@ -1515,7 +1515,8 @@ export function WorldGraphCanvas({
               return next;
             });
           }} />
-          {kind}
+          <i className="world-graph-surface-controls__type-swatch" aria-hidden="true"
+            style={{ backgroundColor: graphTypeColor(kind, typeStyles) }} />{kind}
         </label>)}
       </div>
     </SurfaceContextPopover>

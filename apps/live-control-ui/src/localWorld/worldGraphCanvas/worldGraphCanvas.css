@@ -211,6 +211,14 @@
 .world-graph-surface-controls button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .world-graph-surface-controls button[aria-pressed="true"] { background: #9a742f33; }
 .world-graph-surface-controls__counts { font-size: 11px; white-space: nowrap; }
+.world-graph-surface-controls__type-swatch {
+  display: inline-block;
+  width: .7em;
+  height: .7em;
+  margin-inline: .35em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
 .world-graph-surface-controls .world-graph-canvas__toolbar { margin: 8px 0; }
 .world-graph-surface-controls .world-graph-canvas__visibility { display: flex; align-items: flex-start; gap: 6px; margin: 8px 0; }
 .world-graph-surface-controls .world-graph-canvas__legend { gap: 8px; margin-block: 12px; }

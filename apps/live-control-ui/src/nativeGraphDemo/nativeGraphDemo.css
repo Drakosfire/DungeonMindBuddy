@@ -307,11 +307,17 @@
   .app-chrome-header .surface-context-host .native-demo-context__identity { flex-basis: 100%; max-width: none; }
   .app-chrome-header .surface-context-host .native-demo-context__actions { flex-basis: 100%; }
   .app-chrome-header .surface-context-host .native-demo-context__action { flex: 1 1 auto; }
-  .native-demo-workspace--embedded.has-panel { grid-template-rows: minmax(220px, 1fr) minmax(0, min(42vh, 300px)); }
-  .native-demo-side-panel--embedded { max-height: min(42vh, 300px); }
+  .native-demo-shell.native-demo-shell--embedded { overflow: auto; }
+  .native-demo-workspace--embedded.has-panel { grid-template-rows: auto auto; }
+  .native-demo-side-panel--embedded { max-height: none; overflow: visible; }
   .native-demo-graph-card--embedded { padding: 7px; }
   .native-demo-graph-card--embedded .world-graph-canvas { padding: 6px; }
-  .native-demo-graph-card--embedded .world-graph-canvas__viewport { min-height: 180px; }
+  .native-demo-graph-card--embedded .world-graph-canvas__viewport {
+    flex: 0 0 auto;
+    height: clamp(260px, 45svh, 430px);
+  }
+  .native-demo-graph-card--embedded .world-graph-canvas__legend--overlay { display: none; }
+  .native-demo-context__canvas-controls .world-graph-surface-controls__counts { display: none; }
 }
 
 /* Graph surface: the rail owns persistent controls; the canvas owns geometry. */
