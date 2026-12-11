@@ -96,12 +96,20 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     original, = pending_document_work()
     assert original.markdown_import
     assert original.revision_id == saved.committed_revision.work_revision_id
+    assert pending_document_work(markdown_import_only=True) == [original]
+    with document_work.claim_markdown_import_work(original) as claimed:
+        assert claimed
+        with document_work.claim_markdown_import_work(original) as duplicate:
+            assert not duplicate
+    with document_work.claim_markdown_import_work(original) as recovered:
+        assert recovered
     assert writer.commit_tiptap_markdown_write(root=tmp_path, request=request) == receipt
     assert pending_document_work() == [original]
     _, edited = _save(world, saved, "Corrected lore.\n")
     replacement, = pending_document_work()
     assert replacement.revision_id == edited.work_revision_id
     assert not replacement.markdown_import
+    assert pending_document_work(markdown_import_only=True) == []
     assert not complete_document_work(original, lambda *_: pytest.fail("stale import applied"))
 
     competing = pages.create_page(world_id=world, title="Competing authorship")

@@ -7,6 +7,7 @@ saved revision by ID rather than using the current editor buffer.
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from psycopg.rows import dict_row
 
 from application_state.cli import assert_connection_at_head
 from application_state.config import load_runtime_dsn
+from application_state.engine import connect
 from application_state.unit_of_work import unit_of_work
 
 
@@ -69,21 +71,43 @@ async def reconcile_document_work_on_startup(stop: asyncio.Event, *, retry_secon
             continue
 
 
-def pending_document_work(*, limit: int = 100) -> list[DocumentRevisionWork]:
+def pending_document_work(
+    *, limit: int = 100, markdown_import_only: bool = False,
+    after_work_id: int = 0, through_work_id: int | None = None, newest_first: bool = False,
+) -> list[DocumentRevisionWork]:
     """Read eligible pending work without assigning process-local ownership."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
-    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
+    dsn = make_conninfo(load_runtime_dsn(), connect_timeout=5)
+    with unit_of_work(dsn) as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET LOCAL statement_timeout = '15s'")
         assert_connection_at_head(conn)
+        order = "DESC" if newest_first else "ASC"
         cur.execute(
             f"""SELECT {_WORK_FIELDS}
                 FROM ingest.document_revision_work work
                 JOIN ingest.current_document_ingest_input input ON {_CURRENT_INPUT}
-                WHERE work.completed_at IS NULL
-                ORDER BY work.work_id LIMIT %s""",
-            (limit,),
+                WHERE work.completed_at IS NULL AND work.work_id > %s
+                AND (%s::bigint IS NULL OR work.work_id <= %s)
+                AND (NOT %s OR work.markdown_import)
+                ORDER BY work.work_id {order} LIMIT %s""",
+            (after_work_id, through_work_id, through_work_id, markdown_import_only, limit),
         )
         return [DocumentRevisionWork(**row) for row in cur.fetchall()]
+
+
+@contextmanager
+def claim_markdown_import_work(work: DocumentRevisionWork):
+    """Serialize reader dispatch across replicas without an open transaction."""
+    dsn = make_conninfo(load_runtime_dsn(), connect_timeout=5)
+    with connect(dsn) as conn:
+        conn.autocommit = True
+        conn.execute("SET statement_timeout = '15s'")
+        claimed, = conn.execute(
+            "SELECT pg_try_advisory_lock(hashtextextended('buddy-markdown-reader:' || %s::text, 0))",
+            (work.work_id,),
+        ).fetchone()
+        yield claimed
 
 
 def complete_document_work(

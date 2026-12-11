@@ -97,3 +97,53 @@ def test_reserved_run_enters_real_controller_without_leaking_binding_to_model(tm
         assert all(forbidden not in prompt for prompt in prompts)
     assert first.lineage['build_launch']['request']==body.model_dump(mode='json')
     assert service.launch_build_worldbuilding(tmp_path,body).run_id==first.run_id
+
+
+def test_automatic_reader_recovers_interrupted_attempt_without_duplicate_allocation(tmp_path, source, monkeypatch):
+    from application_state.ingest.document_work import pending_document_work
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import automatic_markdown_reader as reader
+    from graph_memory.ingestion.extraction_run import ExtractionRunStatus as Status
+
+    record, _, _, _ = source
+    with unit_of_work() as conn:
+        conn.execute(
+            "UPDATE ingest.document_revision_work SET markdown_import = true WHERE source_id = %s",
+            (record.document_id,),
+        )
+    work, = pending_document_work(markdown_import_only=True)
+    dispatched = []
+
+    def interrupted(root, body, reserved):
+        dispatched.append(reserved.run_id)
+        reader.update_extraction_run_status(
+            root, reserved.run_id, status=Status.PREPARED, expected_revision=reserved.revision,
+        )
+        raise RuntimeError("simulated stopped reader")
+
+    monkeypatch.setattr(reader, "execute_reserved_build_worldbuilding", interrupted)
+    with pytest.raises(RuntimeError, match="stopped reader"):
+        reader.read_markdown_import(tmp_path, work)
+    assert pending_document_work(markdown_import_only=True) == [work]
+    assert not reader.read_markdown_import(tmp_path, work)
+    original = service.recover_build_worldbuilding_launch(
+        request_id=reader.markdown_reader_request_id(work, 1), document_id=work.source_id,
+        managed_world_id=work.world_id,
+    )
+    assert original.run_id == dispatched[0] and original.status == Status.FAILED
+    assert original.lineage["failure_kind"] == "interrupted_reader"
+
+    def failed_provider(root, body, reserved):
+        dispatched.append(reserved.run_id)
+        return reader.update_extraction_run_status(
+            root, reserved.run_id, status=Status.FAILED, expected_revision=reserved.revision,
+            lineage={**reserved.lineage, "failure_kind": "model"},
+        )
+
+    monkeypatch.setattr(reader, "execute_reserved_build_worldbuilding", failed_provider)
+    assert not reader.read_markdown_import(tmp_path, work)
+    assert not reader.read_markdown_import(tmp_path, work)
+    assert reader.read_markdown_import(tmp_path, work)
+    assert not reader.read_markdown_import(tmp_path, work)
+    assert len(set(dispatched)) == len(dispatched) == reader.MAX_READER_ATTEMPTS
+    assert pending_document_work(markdown_import_only=True) == []
