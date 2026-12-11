@@ -142,6 +142,47 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     assert pending_document_support_work() == []
 
 
+def test_support_worker_retries_after_remote_commit_without_reapplying(application_state_dsn, monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services import document_support_reconciliation as service
+
+    world, page = _page()
+    saved, _ = _save(world, page, "First revision.\n")
+    older, = pending_document_support_work()
+    _save(world, saved, "Current revision.\n")
+    current, = pending_document_support_work()
+    retired = set()
+    admission = SimpleNamespace(source_artifact_id="artifact:retired", source_revision_id="revision:retired")
+    binding = SimpleNamespace(native_world_id="native", binding_version=1)
+
+    def withdraw(**identity):
+        assert identity == dict(
+            space_id="native", source_artifact_id="artifact:retired", source_revision_id="revision:retired",
+        )
+        assert not retired
+        retired.add(identity["source_revision_id"])
+        raise RuntimeError("reply lost after withdrawal")
+
+    def plan(repository, *, native_world_id, work, saved_content_sha256):
+        assert native_world_id == "native"
+        assert work == current
+        if not retired:
+            yield service.DocumentSupportChange(admission, "edited")
+
+    monkeypatch.setattr(service, "_source_world_binding", lambda *_: binding)
+    monkeypatch.setattr(service, "_repository", lambda: SimpleNamespace(withdraw_native_source=withdraw))
+    monkeypatch.setattr(service, "plan_document_support_changes", plan)
+    assert not service.reconcile_retired_document_support(older)
+    with pytest.raises(RuntimeError, match="reply lost"):
+        service.reconcile_retired_document_support(current)
+    assert pending_document_support_work() == [current]
+    assert service.reconcile_retired_document_support(current)
+    assert not service.reconcile_retired_document_support(current)
+    assert retired == {"revision:retired"}
+    assert pending_document_support_work() == []
+
+
 def test_support_work_insert_and_update_under_runtime_role(application_state_dsn, application_state_database):
     with psycopg.connect(application_state_dsn) as conn:
         if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime'").fetchone():

@@ -63,3 +63,59 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
              through_epoch=4, after_epoch=after)
         for after in (0, 2, 4)
     ]
+
+
+@pytest.mark.parametrize("scenario", ["stale", "edited", "visibility", "rebound"])
+def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, scenario):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from uuid import UUID
+
+    from application_state.ingest.document_support_work import DocumentSupportWork
+    from apps.live_control_server.services import document_support_reconciliation as service
+
+    work = DocumentSupportWork(
+        world_id="world", source_id=UUID(int=1), generation=2,
+        status="active", revision_id=UUID(int=2), visibility="internal",
+    )
+    repository = Mock()
+    conn = Mock()
+    conn.execute.return_value.fetchone.return_value = ("saved",)
+    native = SimpleNamespace(native_world_id="native", binding_version=1)
+    binding = Mock(side_effect=[native, SimpleNamespace(native_world_id="other") if scenario == "rebound" else native])
+    monkeypatch.setattr(service, "_source_world_binding", binding)
+    monkeypatch.setattr(service, "_repository", lambda: repository)
+
+    def complete(observed, apply):
+        assert observed == work
+        if scenario == "stale":
+            return False
+        apply(conn, work)
+        return True
+
+    monkeypatch.setattr(service, "complete_document_support_work", complete)
+    admission = SimpleNamespace(source_artifact_id="artifact:old", source_revision_id="revision:old")
+    plan = Mock(return_value=[
+        service.DocumentSupportChange(admission, "visibility" if scenario == "visibility" else "edited"),
+    ])
+    monkeypatch.setattr(service, "plan_document_support_changes", plan)
+
+    if scenario == "visibility":
+        with pytest.raises(service.ReversibleSupportChangePending):
+            service.reconcile_retired_document_support(work)
+    elif scenario == "rebound":
+        with pytest.raises(ValueError, match="World binding changed"):
+            service.reconcile_retired_document_support(work)
+    else:
+        assert service.reconcile_retired_document_support(work) is (scenario == "edited")
+
+    if scenario == "edited":
+        plan.assert_called_once_with(repository, native_world_id="native", work=work, saved_content_sha256="saved")
+        repository.withdraw_native_source.assert_called_once_with(
+            space_id="native", source_artifact_id="artifact:old", source_revision_id="revision:old",
+        )
+    else:
+        repository.withdraw_native_source.assert_not_called()
+    if scenario == "stale":
+        binding.assert_not_called()
+        plan.assert_not_called()

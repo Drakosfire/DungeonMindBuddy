@@ -46,6 +46,12 @@ def complete_document_support_work(
     """Commit an App State result only while the observed support input owns the row."""
     with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
         assert_connection_at_head(conn)
+        # World binding writers lock this row before replacing the binding.
+        # Keep the binding stable through the exact source withdrawal.
+        conn.execute(
+            "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
+            (work.world_id,),
+        )
         # Match the save owner's lock order. A deleted document has no owner
         # row, but its support tombstone keeps the generation check durable.
         conn.execute(
@@ -62,7 +68,8 @@ def complete_document_support_work(
         row = cur.fetchone()
         if row is None:
             return False
-        # The callback may update App State in this transaction. Remote
-        # publication needs its own revision fence and idempotency key.
+        # A callback may apply idempotent withdrawal of an exact retired
+        # source while this transaction holds the document and work locks.
+        # It must not publish claims or address a mutable source alias.
         apply(conn, DocumentSupportWork(**row))
         return True

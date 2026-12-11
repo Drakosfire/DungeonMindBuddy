@@ -7,8 +7,15 @@ from typing import Literal
 from dungeonmind.application.vnext.native_source_access import _contract_visibility_visible
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1
 
-from application_state.ingest.document_support_work import DocumentSupportWork
-from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import ORIGIN_NAMESPACE
+from application_state.ingest.document_support_work import (
+    DocumentSupportWork,
+    complete_document_support_work,
+)
+from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+    ORIGIN_NAMESPACE,
+    _repository,
+    _source_world_binding,
+)
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
 
@@ -61,3 +68,49 @@ def plan_document_support_changes(
             ):
                 yield DocumentSupportChange(admission, "visibility")
         cursor = admissions[-1].source_authority_epoch
+
+
+class ReversibleSupportChangePending(RuntimeError):
+    """A reversible access change cannot be applied as permanent withdrawal."""
+
+
+def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
+    """Apply exact, irreversible withdrawals under the current App generation."""
+    def apply(conn, current):
+        binding = _source_world_binding(None, current.world_id)
+        repository = _repository()
+        saved_digest = None
+        if current.status == "active":
+            row = conn.execute(
+                """SELECT revision.content_sha256
+                   FROM content.work_object AS page
+                   JOIN content.work_revision AS revision
+                     ON revision.work_revision_id = page.current_revision_id
+                     AND revision.work_object_id = page.work_object_id
+                     AND revision.world_id = page.world_id
+                   WHERE page.world_id = %s AND page.work_object_id = %s
+                     AND page.status = 'active' AND revision.work_revision_id = %s""",
+                (current.world_id, current.source_id, current.revision_id),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Current document support input does not match the saved revision")
+            saved_digest = row[0]
+        changes = tuple(plan_document_support_changes(
+            repository,
+            native_world_id=binding.native_world_id,
+            work=current,
+            saved_content_sha256=saved_digest,
+        ))
+        if any(item.reason in {"discarded", "visibility"} for item in changes):
+            raise ReversibleSupportChangePending("Document support requires reversible access reconciliation")
+        for item in changes:
+            if _source_world_binding(None, current.world_id) != binding:
+                raise ValueError("Document support World binding changed")
+            admission = item.admission
+            repository.withdraw_native_source(
+                space_id=binding.native_world_id,
+                source_artifact_id=admission.source_artifact_id,
+                source_revision_id=admission.source_revision_id,
+            )
+
+    return complete_document_support_work(work, apply)
