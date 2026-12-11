@@ -705,3 +705,15 @@ On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/
 The same card heading remained observable through readiness. The loading layout also showed Checking save status, Loading World Plan, and a campaign heading that disappeared at readiness. These samples verify readable content before the picker is usable. The saved status signals the settled reader, so the first appearance alone does not establish that the displayed content was the verified saved snapshot. No sampled layout overflowed horizontally.
 
 On both warm entries, the Plan inventory transferred 4,243 B and the Plan view transferred 561 B. They dispatched together. The 24,115 B document response began as the Plan view finished and completed before saved readiness. The narrow snapshot also recorded a background 300 B Graph confirmation. The remaining visible issue is a roughly 195 px vertical movement on the phone as the workspace settles. Prioritize keeping the card's placement steady across admission while preserving the independent picker and exact snapshot checks.
+
+[The admitted reader change](https://github.com/Drakosfire/DungeonMindBuddy/pull/6543) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48853451667). The outgoing editor stays mounted and hidden while admission is pending or fails. The loading status and retry remain visible outside it. Focused checks cover draft retention, a rejected exact snapshot, retry, and the new editor becoming visible after admission.
+
+| Signed-in sample | First saved card and usable picker | First observed card position |
+| --- | ---: | ---: |
+| First desktop Home → Prep in the document | 2,250 ms | y=310 px |
+| Warm desktop Home → Prep | 801 ms | y=310 px |
+| Warm narrow Home → Prep at 390 px | 655 ms | y=503 px |
+| Fresh exact narrow Prep at 390 px | 1,597 ms | y=464 px |
+| Back from Sizzek at 390 px | 928 ms | y=464 px |
+
+The saved card appeared only in its settled layout in every sampled entry. The earlier raw editor's roughly 195 px movement was absent from the narrow samples. No sampled layout overflowed. Switching to Sizzek withheld the Elderwyld card, and Back restored it. Both warm samples retained the 4,243 B inventory, 561 B Plan view, and 24,115 B exact document response. The picker request remains independent. Browser timings are individual observations and the change deliberately removes the earlier provisional view, so compare saved readiness rather than time to the previous unverified heading.
