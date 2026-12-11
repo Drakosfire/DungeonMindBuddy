@@ -20,7 +20,7 @@ import * as conversationLibraryApi from "../api/conversationLibraryApi";
 import * as markdownImporter from "../tiptap/markdown/markdownToTiptap";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
 import { SelectedWorldProvider, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
-import { getAppLocationSnapshot, subscribeAppLocation } from "../chrome/appNavigation";
+import { getAppLocationSnapshot, navigatePrimaryAppHref, subscribeAppLocation } from "../chrome/appNavigation";
 import type { AgentInteractionTrace, WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldAgentConversationHistoryResponse, WorldAgentConversationHistoryTurnV3 } from "../api/types";
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { LegacyProjectionHostAdapter } from "./projection/LegacyProjectionHostAdapter";
@@ -268,6 +268,10 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
 
   await screen.findByText("The keeper waits beneath the black arch.");
   await screen.findByRole("option", { name: second.title });
+  if (explicitWorld) {
+    act(() => navigatePrimaryAppHref(`/adventure?world=${world.world_id}&documentId=${first.document_id}`));
+    expect(read).toHaveBeenCalledExactlyOnceWith(first.document_id);
+  }
   fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
     target: { value: second.document_id },
   });
@@ -283,17 +287,17 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     fireEvent.click(insertRow);
     const surface = screen.getByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
-    act(() => window.history.go(-2));
+    act(() => window.history.go(-3));
     await screen.findByText("Save or resolve this Plan’s layout draft before opening another Plan.");
     await waitFor(() => expect(new URLSearchParams(window.location.search).get("documentId")).toBe(third.document_id));
     expect(surface.querySelectorAll("[data-page-row]")).toHaveLength(1);
     expect(read).toHaveBeenCalledTimes(3);
     act(() => { editor.commands.undo(); });
   }
-  act(() => window.history.go(explicitWorld ? -2 : -1));
+  act(() => window.history.go(explicitWorld ? -3 : -1));
   await screen.findByText("The keeper waits beneath the black arch.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
-  act(() => window.history.forward());
+  act(() => window.history.go(explicitWorld ? 2 : 1));
   await screen.findByText("The watch arrives.");
   expect(screen.queryByText("The keeper waits beneath the black arch.")).not.toBeInTheDocument();
   expect(read.mock.calls.map(([id]) => id)).toEqual([

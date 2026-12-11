@@ -1,5 +1,5 @@
 import { latestAdventureRun } from "../playSurface/adventureRun";
-import { adventureHref, appRouteFromLocationSnapshot, navigatePrimaryAppHref } from "../chrome/appNavigation";
+import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
@@ -454,16 +454,18 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const historyPosition = useRef(0);
   const historyRollback = useRef<number | null>(null);
   useLayoutEffect(() => {
-    window.history.replaceState({
-      ...window.history.state, prepHistoryOwner: historyOwner, prepHistoryPosition: 0,
+    const markPosition = () => window.history.replaceState({
+      ...window.history.state, prepHistoryOwner: historyOwner, prepHistoryPosition: historyPosition.current,
     }, "");
+    const markPush = () => {
+      if (appRouteFromLocationSnapshot(getAppLocationSnapshot()) !== "plan") return;
+      historyPosition.current++;
+      markPosition();
+    };
+    markPosition();
+    window.addEventListener(APP_HISTORY_ENTRY_PUSHED, markPush);
+    return () => window.removeEventListener(APP_HISTORY_ENTRY_PUSHED, markPush);
   }, [historyOwner]);
-  const pushPlanHistory = (url: URL) => {
-    const position = ++historyPosition.current;
-    window.history.pushState({
-      prepHistoryOwner: historyOwner, prepHistoryPosition: position,
-    }, "", `${url.pathname}${url.search}`);
-  };
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -1231,7 +1233,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       url.searchParams.delete("card");
       url.searchParams.delete("fromRun");
       url.searchParams.delete("keepFork");
-      if (!restoreHistory) pushPlanHistory(url);
+      if (!restoreHistory) pushAppHistoryEntry(`${url.pathname}${url.search}`);
       documentIdRef.current = nextDocumentId;
       revisionRef.current = snapshot.loaded_revision;
       titleRef.current = snapshot.record.title;
@@ -1369,7 +1371,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     url.searchParams.delete("documentId");
     url.searchParams.delete("view");
     url.searchParams.delete("card");
-    pushPlanHistory(url);
+    pushAppHistoryEntry(`${url.pathname}${url.search}`);
     setDocumentId(null);
     setTitle("Plan");
     setMarkdown("");

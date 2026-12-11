@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getRecapArtifacts } from "../../api/liveApi";
+import { pushAppHistoryEntry } from "../../chrome/appNavigation";
 import { useAgentInteraction } from "../../agentInteraction/AgentInteractionProvider";
 import {
   sameProjectionSurfaceIdentity,
@@ -196,11 +197,7 @@ export function LegacyProjectionHostAdapter() {
         if (inferredSessionId) {
           params.set("session", inferredSessionId);
         }
-        window.history.pushState(
-          {},
-          "",
-          `${window.location.pathname}?${params.toString()}`,
-        );
+        pushAppHistoryEntry(`${window.location.pathname}?${params.toString()}`);
       }
       return true;
     },
