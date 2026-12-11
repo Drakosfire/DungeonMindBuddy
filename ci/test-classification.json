@@ -5,6 +5,7 @@
     "fast": [
       "tests/test_right_action_smoke.py",
       "tests/test_build_page_edit_assessment.py",
+      "tests/test_document_support_reconciliation.py",
       "apps/live-control-ui/src/worldContext/PartyLocations.test.tsx",
       "apps/live-control-ui/src/worldContext/WorldContextPanel.test.tsx",
       "apps/live-control-ui/src/worldContext/worldContextMedia.test.ts",
