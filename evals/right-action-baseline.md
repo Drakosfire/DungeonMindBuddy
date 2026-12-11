@@ -94,3 +94,60 @@ their reason below.
 - **REFERENCE-OBJECT-3** — No qualified edit receipt to compare through independent Graph and mounted Plan reopen.
 - **PLAY-DISPATCH-1** — The exact scene is admitted by Play launch. Party Registry prepares and commits a campaign/session roster and exposes no Run ID. A joined benchmark needs an owning contract and readback binding the selected PCs to the exact new Run. A campaign/session roster confirmation is component evidence.
 - **OPERATOR-HANDOFF-3** — Qualify a reviewed roster with a matching ordinary owner confirmation, or use a relationship with exact supported endpoints and isolated writable Core.
+
+## Serial mounted Build reference
+
+`RA-BUILD-2026-12-11-SERIAL` is the runtime reference for the mounted Build
+harness. It used Buddy commit `2832147933972c4346ba04c8bf7cacc4df251ab2`,
+a browser bundle from that checkout, and the frozen 96-case matrix. The
+cohort registered three cases and ran four variants in separate App clones.
+
+| Case | Observed result |
+| --- | --- |
+| CLARIFY-1 | Selected clarification and rendered the requested two questions. Delivery and side-effect evidence remain incomplete. |
+| CLARIFY-2 | Selected clarification and rendered one question. The no-answer message caused the delivery failure. The side-effect evidence remains incomplete. |
+| PAGE-EDIT-3 | Passed confirmed save and lost-acknowledgement recovery. The stale-target contrast also passed. |
+
+The denominator is 96 matrix cases, three observed, two graded, and 93
+unregistered for this run. `PAGE-EDIT-3` matched and was unchanged against
+the retained mounted comparison input. Starting fixture state was unbound
+for the earlier clarification captures, so they have no matched change
+verdict. The comparison excludes the historical grades above.
+
+Cohort wall time was 579.226 seconds. The first member took 141.336 seconds.
+Across the four serial members, the median was 144.281 seconds and the
+nearest-rank p95 was 149.221 seconds. These member intervals use filesystem
+checkpoints and include adjacent setup and evidence reads. Ten provider
+calls reported 14,291 tokens. Provider cost was unavailable. The pinned
+Core inventory and all eight before and after inventories matched by digest.
+All four App clone identities were distinct, and teardown verified cleanup
+of the disposable App seed and Core reader.
+
+The signed-in production browser reopened an older saved Build clarification
+turn and rendered its two questions with the same no-answer message shown
+above. Diagnostics could not load the execution trace. The older prompt
+does not include the current fixture's explicit open-endedness requirement,
+and the revision that generated the saved reply is unknown. This is
+historical readback evidence on Build. A fresh production witness of the
+current fixture and production witnesses for other surfaces remain open.
+
+### Retained evidence
+
+The local benchmark archive stores this run under
+`buddy-full-benchmarks-1210/scratch/right-action-reference-cohort-5461badcab`.
+Use the frozen checkout when replaying it. If the original matrix path has
+moved, point a copy of the coverage manifest at the archived matrix below and
+keep its digest. The coverage command regrades the linked captures without
+dispatching new turns.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `manifest.json` | `b5013d003b2ad696dc59ae6ecd852deb5614c6e1e128ae557c9335f34dc9a855` |
+| `execution/coverage-manifest.json` | `9e9e49c92ec7b5505a463e4157762fdc0b6d0425e66df382e68580bc2ad9e8d5` |
+| `release-evidence/canonical-matrix.md` | `646b3a89d190a25c0e09ab585256b83e1fe76dce7c42cadb88e1274af45ac935` |
+| `release-evidence/serial-reference.json` | `a5147a58a9f5114ab1a49bced74ea0bb6b48ebf2e313aa1adebb6755516c16ec` |
+| `release-evidence/comparison.json` | `323415cb5dcb01e03459b7949b5ce37af5a7ea99157562092c83dae725d5d3ca` |
+
+The signed-in readback notes are in the same archive under
+`scratch/right-action-production-build-witness-20261211.md`
+with digest `b51f06f08499df370ec30c04facb6099507ef14d295cb5bc031e73dfc123d890`.
