@@ -3,20 +3,26 @@ import {useLayoutEffect,useState} from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {DocumentReferenceProvider} from './DocumentReferenceProvider';
 import {PeekRegionProvider,PeekRegionSlot} from '../surfaceInteraction/peekHost';
-const state=vi.hoisted(()=>({gate:null as Promise<void>|null,resolve:()=>{},reject:(_:Error)=>{},attempts:0}));
+const state=vi.hoisted(()=>({gate:null as Promise<void>|null,epoch:0,resolve:()=>{},reject:(_:Error)=>{},attempts:0}));
 vi.mock('../ui/deferredComponent',async original=>{
  const actual=await original<typeof import('../ui/deferredComponent')>();
  return {...actual,deferredComponent:(load:()=>Promise<any>,label:string)=>{
-  let loading:Promise<any>|undefined;
-  const loadWithGate=()=>{
-   state.attempts++;
-   const pending=loading??=(async()=>{await state.gate;return load()})();
-   const clear=()=>{if(loading===pending)loading=undefined};void pending.then(clear,clear);return pending;
-  };
-  return function GatedDocumentBody(props: object) {
-   const [DeferredBody]=useState(()=>actual.deferredComponent(loadWithGate,label));
+  let shared: ReturnType<typeof actual.deferredComponent>;
+  let currentGate: Promise<void> | null;
+  let currentEpoch: number;
+  function select() {
+   if (!shared || currentGate !== state.gate || currentEpoch !== state.epoch) {
+    currentGate = state.gate;
+    currentEpoch = state.epoch;
+    shared = actual.deferredComponent(async () => { state.attempts++; await state.gate; return load(); }, label);
+   }
+   return shared;
+  }
+  function GatedDocumentBody(props: object) {
+   const [DeferredBody] = useState(select);
    return <DeferredBody {...props}/>;
-  };
+  }
+  return Object.assign(GatedDocumentBody, { preload: () => select().preload() });
  }};
 });
 vi.mock('./DocumentReferenceBody',()=>({default:({markdown,onReady}:{markdown:string;onReady:()=>void})=>{
@@ -33,14 +39,27 @@ function Fixture({world='elderwyld',source='plan'}:{world?:string;source?:string
   <input aria-label="Source draft" defaultValue="unsaved"/>
  </DocumentReferenceProvider><PeekRegionSlot/></PeekRegionProvider>;
 }
-beforeEach(()=>{state.gate=null;state.attempts=0;load.mockReset().mockImplementation(target=>Promise.resolve(target.documentId===A?saved:{...saved,title:'Saved B',markdown:'Body B'}))});
+beforeEach(()=>{state.epoch++;state.gate=null;state.attempts=0;load.mockReset().mockImplementation(target=>Promise.resolve(target.documentId===A?saved:{...saved,title:'Saved B',markdown:'Body B'}))});
 afterEach(cleanup);
-it('requests no body code for closed, loading or failed references',async()=>{
+it('preloads after activation but renders no body before authorization',async()=>{
  let reject!:(error:Error)=>void;load.mockImplementation(()=>new Promise((_,fail)=>{reject=fail}));
  render(<Fixture/>);expect(state.attempts).toBe(0);
- fireEvent.click(screen.getByRole('link',{name:'Inspect A'}));await screen.findByText('Opening saved document…');expect(state.attempts).toBe(0);
+ fireEvent.click(screen.getByRole('link',{name:'Inspect A'}));await screen.findByText('Opening saved document…');expect(state.attempts).toBe(1);expect(screen.queryByTestId('body')).not.toBeInTheDocument();
  await act(async()=>reject(new Error('Saved revision unavailable')));
- expect(screen.getByRole('alert')).toHaveTextContent('Saved revision unavailable');expect(state.attempts).toBe(0);
+ expect(screen.getByRole('alert')).toHaveTextContent('Saved revision unavailable');expect(state.attempts).toBe(1);expect(screen.queryByTestId('body')).not.toBeInTheDocument();
+});
+it('renders an already preloaded body when the authorized read completes',async()=>{
+ let admit!:(value:typeof saved)=>void;
+ load.mockImplementation(()=>new Promise(resolve=>{admit=resolve}));
+ render(<Fixture/>);
+ fireEvent.click(screen.getByRole('link',{name:'Inspect A'}));
+ await screen.findByText('Opening saved document…');
+ await act(async()=>{ await import('./DocumentReferenceBody'); });
+ expect(state.attempts).toBe(1);
+ expect(screen.queryByTestId('body')).not.toBeInTheDocument();
+ await act(async()=>admit(saved));
+ expect(screen.getByTestId('body')).toHaveTextContent('Body A');
+ expect(screen.queryByText('Loading saved document content…')).not.toBeInTheDocument();
 });
 it('uses latest reference after suspension while preserving source draft DOM',async()=>{
  suspend();render(<Fixture/>);const draft=screen.getByRole('textbox',{name:'Source draft'});
