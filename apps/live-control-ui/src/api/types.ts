@@ -2706,6 +2706,8 @@ export type WorldbuildingAuthorityState = "draft" | "reviewed" | "canonical";
 export type WorldbuildingVisibilityState = "internal" | "player_safe";
 
 interface WorkspaceDocumentRecordFields {
+  recap_campaign_id?: string | null;
+  recap_session?: number | null;
   schema_version: "dmb_workspace_document_record_v1";
   document_id: string;
   title: string;
@@ -2808,6 +2810,8 @@ export interface CreateWorkspaceDocumentRequest {
 }
 
 export interface UpdateWorkspaceDocumentMetadataRequest {
+  recap_campaign_id?: string;
+  recap_session?: number;
   title?: string | null;
   target_session?: number | null;
   target_relpath?: string | null;

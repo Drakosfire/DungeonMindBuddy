@@ -70,7 +70,7 @@ def current_markdown_reader_status(world_id: str, document_id: UUID):
     revision = saved.revision
     if revision is None or revision.work_revision_id != work.revision_id:
         return {"state": "none"}
-    if not _eligible(work, revision.markdown):
+    if saved.metadata.recap_session is not None or not _eligible(work, revision.markdown):
         return {"state": "none"}
     state = "failed"
     run_id = None
@@ -111,7 +111,7 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
                 or revision.work_revision_id != work.revision_id
                 or revision.content_sha256 != work.content_sha256):
             return False
-        if not _eligible(work, revision.markdown):
+        if saved.metadata.recap_session is not None or not _eligible(work, revision.markdown):
             return complete_document_work(work, lambda *_: None)
 
         for attempt in range(1, MAX_READER_ATTEMPTS + 1):

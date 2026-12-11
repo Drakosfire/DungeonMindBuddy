@@ -332,6 +332,12 @@ def create_recap_source_artifact_from_workspace_document(
         raise SourceArtifactRegistryError(
             "Build document belongs to another managed World", status_code=409
         )
+    if record.recap_session is not None and (
+        record.recap_campaign_id != campaign_id or session_id != f"session-{record.recap_session}"
+    ):
+        raise SourceArtifactRegistryError(
+            "Recap source does not match the saved campaign and session", status_code=409
+        )
     if record.revision != expected_revision:
         raise SourceArtifactRegistryError(
             "Build document revision changed", status_code=409

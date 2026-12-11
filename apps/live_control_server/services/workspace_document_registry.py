@@ -105,6 +105,8 @@ class WorkspaceDocumentRecord(BaseModel):
     status: Literal["active", "discarded"] = "active"
     content_status: Literal["draft", "committed"] = "draft"
     connected_page_operation_id: str | None = None
+    recap_campaign_id: str | None = None
+    recap_session: int | None = None
     revision: int = 1
     created_at: str
     updated_at: str
@@ -236,6 +238,8 @@ class CreateWorldOwnedRunbookRequestV2(BaseModel):
 
 
 class UpdateWorkspaceDocumentMetadataRequest(BaseModel):
+    recap_campaign_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    recap_session: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
     title: str | None = None
     target_session: int | None = None
     target_relpath: str | None = None
@@ -1094,6 +1098,9 @@ def update_workspace_document_metadata(
     authority_state: Literal["draft", "reviewed", "canonical"] | None | object = _UNSET,
     visibility_state: Literal["internal", "player_safe"] | None | object = _UNSET,
     expected_revision: int | None = None,
+    recap_session: int | None = None,
+    recap_campaign_id: str | None = None,
+    authorize_world=None,
 ) -> WorkspaceDocumentRecordAny:
     from application_state.content import pages
     from application_state.errors import ApplicationStateError
@@ -1131,11 +1138,16 @@ def update_workspace_document_metadata(
                 expected_revision=expected_revision
                 if expected_revision is not None
                 else state.page.object_revision,
+                recap_session=recap_session,
+                recap_campaign_id=recap_campaign_id,
+                authorize_world=authorize_world,
                 **kwargs,
             )
         except ApplicationStateError as exc:
             raise _map_application_state_error(exc) from exc
         return _record_from_page(updated)
+    if recap_session is not None or recap_campaign_id is not None:
+        raise WorkspaceDocumentRegistryError("Recap requires a Build page", status_code=422)
     from application_state.content.service import get_content_optional
     from application_state.errors import ApplicationStateError
 

@@ -562,7 +562,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/extract-promote/runs/{run_id}/evidence-corrections"): access.resolve_hosted_worldbuilding_evidence_correction,
             ("POST", "/api/live/workspace-documents"): access.resolve_hosted_build_page_create,
             ("GET", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page,
-            ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_rename,
+            ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_metadata,
             ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): access.resolve_hosted_build_page,
             ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
@@ -2743,6 +2743,22 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
     reopened = hosted.client.request("GET", f"{document}/snapshot")
     assert reopened.status_code == 200, reopened.text
     assert reopened.json()["record"]["title"] == rename["title"]
+    assert reopened.json()["markdown"] == previous["markdown"]
+
+    recap = {
+        "expected_revision": reopened.json()["record"]["revision"],
+        "recap_campaign_id": "winter-campaign",
+        "recap_session": 8,
+    }
+    assert hosted.client.request("PATCH", document, json=recap, session="other-session").status_code == 403
+    assert hosted.client.request("PATCH", document, json={**recap, "recap_session": True}).status_code == 403
+    saved_recap = hosted.client.request("PATCH", document, json=recap)
+    assert saved_recap.status_code == 200, saved_recap.text
+    assert hosted.client.request("PATCH", document, json=recap).status_code == 409
+    reopened = hosted.client.request("GET", f"{document}/snapshot")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["record"]["recap_campaign_id"] == "winter-campaign"
+    assert reopened.json()["record"]["recap_session"] == 8
     assert reopened.json()["markdown"] == previous["markdown"]
 
     from apps.live_control_server.services import graph_preview_runner, graph_run_registry

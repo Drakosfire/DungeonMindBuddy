@@ -117,6 +117,29 @@ Trace explicit proposed edges through resolution, publication and display.
 Participant hints alone cannot justify edges. Verify cross-session reuse,
 cross-campaign separation and no unnamed creation. Preserve old receipt recovery.
 
+Deliver C6 in two serial PRs from main. Merge the source-binding PR before
+branching for the publisher PR.
+
+1. Save the recap's verified campaign and session alongside the document so
+   users set them once. Keep a saved recap out of the generic lore reader.
+   Reuse the verified campaign route and keep supplemental session evidence
+   separate from recap text. Verify signed-in save and reload, historical
+   document handling, and denial of a mismatched World or campaign.
+2. Schedule the existing recap reader using the saved binding. Publish eligible
+   groups through the shared writer with separate chronology and semantic
+   links. Prove exact citations and distinct treatment of observed events,
+   plans, and speculation. Preserve recovery for already committed review
+   receipts, and leave pending historical reviews untouched. Verify a new
+   recap in signed-in Buddy without a separate Extract or review action.
+
+The existing Build recap launch freezes campaign and session in its extraction
+request. The document itself does not currently retain that binding. The
+generic Markdown publisher validates a managed-World document artifact, while
+the recap artifact names a native World and carries its own campaign and session
+binding. Adapt that boundary explicitly before reusing publication. Keep
+assertion admission tied to the saved document revision so later edits use the
+same support withdrawal path as Markdown.
+
 ## Images and maps
 
 ### C7 — Admit visual assets and explicit depictions

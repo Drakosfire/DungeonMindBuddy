@@ -645,8 +645,10 @@ def patch_workspace_document_metadata(
     record = _require_campaign_workspace_document(document_id)
     fields_set = body.model_fields_set
     if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
-        if record.kind != "worldbuilding_source" or fields_set != {"title", "expected_revision"}:
-            raise HTTPException(status_code=403, detail="Hosted Build metadata changes are limited to renaming a page")
+        if record.kind != "worldbuilding_source" or fields_set not in (
+            {"title", "expected_revision"}, {"recap_campaign_id", "recap_session", "expected_revision"},
+        ):
+            raise HTTPException(status_code=403, detail="Hosted Build allows a title or recap session update")
         require_hosted_build_page_world(request, record.world_id)
     try:
         record = update_workspace_document_metadata(
@@ -669,6 +671,11 @@ def patch_workspace_document_metadata(
             if "visibility_state" in fields_set
             else _UNSET,
             expected_revision=body.expected_revision,
+            recap_session=body.recap_session,
+            recap_campaign_id=body.recap_campaign_id,
+            authorize_world=(
+                lambda world: require_hosted_build_page_world(request, world)
+            ) if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT else None,
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
