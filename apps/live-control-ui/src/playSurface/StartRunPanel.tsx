@@ -78,6 +78,7 @@ type StartRunPanelScope = {
 
 export function StartRunPanel({
   onStarted,
+  onPlanTitle,
   direct = false,
   reuseExistingRun = false,
   onPrepareScene,
@@ -89,6 +90,7 @@ export function StartRunPanel({
   initialSceneId = null,
 }: {
   onStarted: (runId: string) => void;
+  onPlanTitle?: (title: string | null) => void;
   direct?: boolean;
   reuseExistingRun?: boolean;
   onPrepareScene?: (sceneId: string) => void;
@@ -335,6 +337,7 @@ export function StartRunPanel({
       if (record.status !== "active") {
         throw new TypeError("Selected World Plan is discarded.");
       }
+      onPlanTitle?.(record.title.trim() ? record.title : null);
       setSelectedPlan(record);
       setPlanStatus("ready");
       setSelectedDocumentId(record.document_id);
@@ -350,7 +353,7 @@ export function StartRunPanel({
     return () => {
       if (planListRequestRef.current === request) planListRequestRef.current += 1;
     };
-  }, [initialPlanId, isCurrentScope, renderedScope]);
+  }, [initialPlanId, isCurrentScope, onPlanTitle, renderedScope]);
 
   useEffect(() => {
     mountedRef.current = true;

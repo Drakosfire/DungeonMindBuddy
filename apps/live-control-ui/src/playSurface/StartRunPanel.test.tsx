@@ -808,7 +808,6 @@ describe("StartRunPanel", () => {
       work_revision_id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
       content_sha256: "b".repeat(64),
     });
-    const user = userEvent.setup();
     render(
       <StartRunPanel
         onStarted={onStarted}
@@ -823,8 +822,9 @@ describe("StartRunPanel", () => {
     );
 
     await screen.findByTestId("play-start-selected-plan");
-    await user.click(screen.getByTestId("play-start-run-submit"));
-    expect(await screen.findByTestId("play-start-run-blocked")).toHaveTextContent("opened Plan changed");
+    expect(await screen.findByRole("alert")).toHaveTextContent("saved Plan changed during review");
+    expect(screen.getByTestId("play-start-run-submit")).toBeDisabled();
+    expect(sessions.preview).not.toHaveBeenCalled();
     expect(liveApi.putWorldPlayRun).not.toHaveBeenCalled();
     expect(onStarted).not.toHaveBeenCalled();
   });
@@ -1305,7 +1305,7 @@ describe("StartRunPanel", () => {
 
     expect(await screen.findByTestId("play-edit-runbook")).toHaveAttribute(
       "href",
-      `/plan?documentId=${DOC_A}`,
+      `/adventure?documentId=${DOC_A}`,
     );
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
     expect(liveApi.putPlayRunReferenceManifest).not.toHaveBeenCalled();
