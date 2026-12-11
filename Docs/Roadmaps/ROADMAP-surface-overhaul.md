@@ -35,3 +35,19 @@ Record click to readable content, click to first usable action, blocking request
 ### Production Run admission evidence
 
 [Concurrent World Run reads](https://github.com/Drakosfire/DungeonMindBuddy/pull/6390) passed focused tests for overlap, manifest error precedence, and stale World admission. Signed-in reloads of the same Elderwyld Run before and after [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48679264550) reached the current card in 2.80–3.52 s before and 2.22–2.98 s after. Median time was 3.04 s before and 2.46 s after, about 19% lower. The median visible exact-admission interval fell from 2.39 s to 1.60 s. Each sample had four reloads and used roughly 100 ms DOM sampling. The same current card was visible at 390 px. Browser resource timings were unavailable, so these measurements do not attribute the full difference to the overlapped reads. Request-level timing and a paired first-paint trace remain open.
+
+### Production Graph startup evidence
+
+[Timing and comparison modes](https://github.com/Drakosfire/DungeonMindBuddy/pull/6393) ran on the [same deployed release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48680770531) for all arms. Each pair below used two fresh signed-in tabs or document loads per mode against the same Elderwyld World. Build used Tower Salvage Exchange and Run used the saved opening card. Graph readiness means the Compact overview control was visible. The console independently recorded the overview paint opportunity.
+
+| Path | Warm, seconds | Deferred, seconds |
+| --- | --- | --- |
+| Build content ready | 0.94, 3.82 | 2.78, 4.68 |
+| Build → Graph ready | 2.78, 5.28 | 5.98, 5.99 |
+| Run current card ready | 5.19, 4.37 | 5.03, 3.65 |
+| Run → Graph ready | 2.48, 2.04 | 4.29, 4.88 |
+| Direct Graph ready | 3.20, 7.68 | 5.62, 9.46 |
+
+Across the twelve traces, authenticated projection request start to response headers took 2.10–7.83 s, receiving and decoding the body after headers took 0.27–0.29 s, snapshot validation took 4–5 ms, and validation to the overview paint opportunity took 0.35–0.45 s. These are browser boundaries and include transport overhead. Server work and network waiting within the first interval remain undivided. The comparison varies only the managed native projection warm-up. Other graph reads can still run on Build or Run.
+
+Keep current same-World projection warming. Every measured Build → Graph and Run → Graph transition was quicker in the warm arm, and deferring gave no consistent source-surface advantage across this small sample. Prioritize attribution inside the authenticated projection request before changing its response shape or renderer. Keep the phone canvas layout change independent of that request investigation.
