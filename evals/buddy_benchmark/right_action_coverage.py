@@ -42,12 +42,14 @@ def mounted_case_contracts():
     }
 
 
-def coverage_report(path, *, case_id=None, tier=None, surface=None):
+def coverage_report(path, *, case_id=None, tier=None, surface=None, expected_sha256=None):
     """Regrade pinned evidence and retain missing cases in the denominator."""
     from .workflow import action_report, read_pin
 
     path = Path(path).resolve()
-    cohort = json.loads(path.read_bytes())
+    contents = path.read_bytes() if expected_sha256 is None else read_pin(
+        {"path": path.name, "sha256": expected_sha256}, path.parent)
+    cohort = json.loads(contents)
     if cohort.get("schema") != "dmb_right_action_coverage_v1":
         raise ValueError("Unknown Right Action coverage manifest")
     matrix = cohort["matrix"]
