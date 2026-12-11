@@ -717,3 +717,14 @@ On both warm entries, the Plan inventory transferred 4,243 B and the Plan view t
 | Back from Sizzek at 390 px | 928 ms | y=464 px |
 
 The saved card appeared only in its settled layout in every sampled entry. The earlier raw editor's roughly 195 px movement was absent from the narrow samples. No sampled layout overflowed. Switching to Sizzek withheld the Elderwyld card, and Back restored it. Both warm samples retained the 4,243 B inventory, 561 B Plan view, and 24,115 B exact document response. The picker request remains independent. Browser timings are individual observations and the change deliberately removes the earlier provisional view, so compare saved readiness rather than time to the previous unverified heading.
+
+### Production Prep context and snapshot overlap
+
+[Parallel initial Prep reads](https://github.com/Drakosfire/DungeonMindBuddy/pull/6546) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48855057206). On the prior serving image, both warm returns to the remembered Elderwyld Plan started the exact document read 1 ms after Plan view completed. On the deployed image, inventory, context, and one exact snapshot dispatched within 1 ms of each other after entering Prep. The card appeared only after exact admission, in the settled layout, with the picker enabled. No sampled layout overflowed horizontally.
+
+| Remembered Plan return | Plan view → snapshot dispatch before → after | Saved card and picker before → after | Combined inventory, context, and snapshot transfer |
+| --- | ---: | ---: | ---: |
+| Desktop at 1280 CSS px | 1,103 → 0 ms | 1,968 → 704 ms | 28,919 B |
+| Narrow at 390 CSS px | 1,229 → 0 ms | 1,816 → 700 ms | 28,919 B |
+
+The dispatch gap is measured from the start of Plan view. The two pairs show that the serial wait was removed. Server conditions varied, so the samples do not establish a stable improvement to whole navigation. A fresh 390 px exact link still completed one 24,115 B snapshot during World selection and reached the settled card and picker in 1,123 ms. Focused tests exercised concurrent dispatch, held World verification, context-error precedence, and the existing exact-link history path.
