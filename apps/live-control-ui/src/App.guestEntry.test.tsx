@@ -719,17 +719,29 @@ describe("canonical local guest entry", () => {
     async (authStatus) => {
       vi.stubEnv("PROD", true);
       window.history.replaceState({}, "", "/graph?world=world-a");
-      const fetchMock = managedServerFetch({ authStatus });
+      const fetchMock = managedServerFetch({
+        authStatus,
+        graphRead: (worldId) => {
+          const envelope = managedGraphEnvelope(worldId, "Aster");
+          return Response.json({
+            ...envelope,
+            schema: "dmb_native_graph_explorer_compact_v1",
+            graph: {
+              ...envelope.graph,
+              nodes: envelope.graph.nodes.map(({ id, name, kind }) => [id, name, kind, null, ["dnd5e:person"]]),
+            },
+          });
+        },
+      });
       vi.stubGlobal("fetch", fetchMock);
-      const user = userEvent.setup();
 
       render(<App />, { reactStrictMode: true });
 
-      expect(await revealIsolatedObject(user, "Aster")).toBeInTheDocument();
+      expect((await screen.findAllByText("Aster")).length).toBeGreaterThan(0);
       expect(screen.getByText("World · World A")).toBeInTheDocument();
       expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/native-graph-explorer/graph")).toBe(true);
       const graphCall = fetchMock.mock.calls.find(([path]) => String(path) === "/api/live/native-graph-explorer/graph");
-      expect(JSON.parse(String(graphCall?.[1]?.body))).toEqual({ managed_world_id: "world-a" });
+      expect(JSON.parse(String(graphCall?.[1]?.body))).toEqual({ managed_world_id: "world-a", compact: true });
       expect(new Headers(graphCall?.[1]?.headers).get("X-DMB-Graph-CSRF")).toBe("managed-local-csrf");
       expect(fetchMock.mock.calls.some(([path]) => String(path).startsWith("/api/live/index-graph/"))).toBe(false);
     },
