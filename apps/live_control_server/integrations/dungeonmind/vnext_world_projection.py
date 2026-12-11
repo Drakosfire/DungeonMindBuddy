@@ -103,7 +103,7 @@ def project_source_views(
     return evidence, list(artifacts.values())
 
 
-def project_assertion_views(context, support, artifacts, evidence):
+def project_assertion_views(support, artifacts, evidence):
     """Map the admitted assertions into overview attributes and directed edges."""
     evidence_by_id = {item.evidence_ref_id: item for item in support.evidence}
     source_by_id = {item.source_artifact_id: item for item in artifacts}
@@ -111,10 +111,7 @@ def project_assertion_views(context, support, artifacts, evidence):
     attributes = []
     assertions_by_entity = defaultdict(list)
     relationships = []
-    for assertion_id in support.listing.admitted_assertion_ids:
-        assertion = context.parsed.get_assertion(assertion_id)
-        if assertion is None:
-            raise VNextCompleteObjectProjectionError("admitted assertion disappeared")
+    for assertion in support.assertions:
         if assertion.value.kind == "entity_ref":
             edge = _map_relationship(
                 assertion,
@@ -247,7 +244,7 @@ def project_native_world(
         context, support, access=access, managed_world_id=managed_world_id
     )
     attributes, relationships, assertions_by_entity = project_assertion_views(
-        context, support, artifacts, evidence
+        support, artifacts, evidence
     )
     nodes = project_node_views(support, assertions_by_entity, artifacts, evidence)
     attach_adjacency(nodes, relationships)

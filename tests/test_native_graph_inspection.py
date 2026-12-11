@@ -169,6 +169,7 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
         return service.inspect(request, principal)
 
     graph = inspect()
+    assert all("evidence_groups" not in assertion["metadata"] for assertion in graph["entity"]["assertions"])
     calls = []
     entries = [{"document_id": "00000000-0000-4000-8000-000000000001", "title": "GM notes"}]
 

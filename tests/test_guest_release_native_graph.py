@@ -92,7 +92,7 @@ def test_real_player_projection_rejects_entity_with_gm_only_name():
                  for x in {item.source_artifact_id for item in support.evidence}]
     evidence = [WorldGraphProjectionEvidenceView(evidence_ref_id=e.evidence_ref_id,
         source_artifact_id=e.source_artifact_id, source_domain="recap") for e in support.evidence]
-    _, relationships, by_entity = project_assertion_views(context, support, artifacts, evidence)
+    _, relationships, by_entity = project_assertion_views(support, artifacts, evidence)
     nodes = project_node_views(support, by_entity, artifacts, evidence)
     target = next(node for node in nodes if node.node_id == "entity:npc:brennan-tallow")
     assert target.label == target.node_id
@@ -101,6 +101,84 @@ def test_real_player_projection_rejects_entity_with_gm_only_name():
     with pytest.raises(GuestReleaseProjectionError):
         project_selected_graph(projection, expected_world_id="private-world", expected_revision="private-revision",
                                selected_node_ids={target.node_id}, selected_edge_ids=set())
+
+
+def test_graph_overview_keeps_a_relationship_with_only_its_surviving_support():
+    import json
+    from pathlib import Path
+
+    from dungeonmind.application.vnext import EntityReadService
+    from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
+    from dungeonmind.application.vnext.read_context import KnowledgeReadContext
+    from dungeonmind.contracts.vnext.domain import INDEPENDENT_EVIDENCE_GROUPS
+    from dungeonmind.domain.canonical import canonical_sha256
+    from graph_memory.projection.world_projection import (
+        WorldGraphProjectionEvidenceView,
+        WorldGraphProjectionSourceArtifactView,
+    )
+    from graph_memory.vnext.domain_runtime import (
+        DungeonBuddyVNextProjectionInput,
+        build_dungeonbuddy_read_context,
+        dungeonbuddy_world_domain_contract,
+    )
+    from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
+    from apps.live_control_server.integrations.dungeonmind.vnext_world_projection import project_assertion_views
+    from tests.test_v6_2_vnext_complete_object_adapter import _runtime
+
+    fixture = json.loads((Path(__file__).parent /
+                          "fixtures/vnext/dungeonbuddy_domain_runtime_preservation_v2.json").read_text())
+    old, reader = _runtime(fixture)
+    ordinary = build_dungeonbuddy_read_context(
+        parsed_revision=old, source_reader=reader,
+        projection_input=DungeonBuddyVNextProjectionInput(
+            world_id=old.space_id, revision_id=old.revision_id, scope_mode="world", role="gm",
+        ),
+    )
+    domain = dungeonbuddy_world_domain_contract()
+    domain = domain.model_copy(update={
+        "domain_metadata_schemas": [*domain.domain_metadata_schemas, INDEPENDENT_EVIDENCE_GROUPS],
+    })
+    fixture["domain_contract_ref"]["descriptor_sha256"] = canonical_sha256(domain.model_dump(mode="json"))
+    withdrawn, = fixture["sources"]
+    archived_revision, = fixture["source_revisions"]
+    old_ref, = fixture["evidence"]
+    survivor_id, surviving_revision, live_ref_id = "src:corroboration", "rev:corroboration", "ev:corroboration"
+    fixture["sources"].append({
+        **withdrawn, "source_artifact_id": survivor_id, "current_revision_id": surviving_revision,
+    })
+    fixture["source_revisions"].append({
+        **archived_revision, "source_artifact_id": survivor_id, "source_revision_id": surviving_revision,
+    })
+    fixture["evidence"].append({
+        **old_ref, "evidence_ref_id": live_ref_id,
+        "source_artifact_id": survivor_id, "source_revision_id": surviving_revision,
+    })
+    relationship = next(item for item in fixture["assertions"] if item["value"]["kind"] == "entity_ref")
+    ref_ids = relationship["metadata"]["evidence_ref_ids"]
+    ref_ids.append(live_ref_id)
+    relationship["metadata"].setdefault("domain_metadata", []).append({
+        "schema": INDEPENDENT_EVIDENCE_GROUPS, "payload": [[ref] for ref in ref_ids],
+    })
+    withdrawn["status"] = "retracted"
+    parsed, reader = _runtime(fixture)
+    read = KnowledgeReadContext(
+        parsed=parsed, request=ordinary.request, domain_contract=domain,
+        semantic_profile=ordinary.semantic_profile,
+        domain_policy=AlwaysAdmitPolicy(policy_id=domain.admission_policy_id), source_reader=reader,
+    )
+    support = EntityReadService().list_entities_with_support(read)
+    artifacts = [WorldGraphProjectionSourceArtifactView(
+        source_artifact_id=survivor_id, source_domain="recap", uri="", campaign_id="",
+    )]
+    evidence = [WorldGraphProjectionEvidenceView(
+        evidence_ref_id=live_ref_id, source_artifact_id=survivor_id, source_domain="recap",
+    )]
+    _, edges, _ = project_assertion_views(support, artifacts, evidence)
+    assert len(edges) == 1
+    assert edges[0].edge_id == relationship["assertion_id"]
+    assert edges[0].evidence_ref_ids == [live_ref_id]
+    claim = next(item for item in support.assertions if item.assertion_id == relationship["assertion_id"])
+    assert assertion_contract(claim).metadata.evidence_ref_ids == [live_ref_id]
 
 
 def test_player_projection_excludes_assertions_backed_only_by_gm_source(monkeypatch):

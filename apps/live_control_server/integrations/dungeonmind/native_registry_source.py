@@ -214,6 +214,7 @@ def assertion_contract(parsed):
     # Parsed literal records cache their canonical text; it is not a wire field.
     payload["value"].pop("canonical_json_text", None)
     metadata = payload["metadata"]
+    metadata.pop("evidence_groups", None)
     if metadata.get("lifecycle") is not None:
         from dungeonmind.contracts.vnext import AssertionV2
 
