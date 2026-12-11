@@ -308,7 +308,10 @@
   .app-chrome-header .surface-context-host .native-demo-context__actions { flex-basis: 100%; }
   .app-chrome-header .surface-context-host .native-demo-context__action { flex: 1 1 auto; }
   .native-demo-shell.native-demo-shell--embedded { overflow: auto; }
-  .native-demo-workspace--embedded.has-panel { grid-template-rows: auto auto; }
+  .native-demo-workspace--embedded.has-panel {
+    flex: 0 0 auto;
+    grid-template-rows: max-content max-content;
+  }
   .native-demo-side-panel--embedded { max-height: none; overflow: visible; }
   .native-demo-graph-card--embedded { padding: 7px; }
   .native-demo-graph-card--embedded .world-graph-canvas { padding: 6px; }
