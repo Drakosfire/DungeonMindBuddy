@@ -8,7 +8,6 @@ import type {
   PlayRunRecord,
   PlayRunReferenceManifest,
   WorldOwnedCommittedRevisionV2,
-  WorldOwnedPlanRecordV2,
   WorldOwnedRunbookCommittedRevisionV2,
   WorldOwnedRunbookRecordV2,
   WorldPlayRunRecordV2,
@@ -161,37 +160,6 @@ function worldRunbook(documentId: string = DOC_A, worldId: string = WORLD_ID): W
   };
 }
 
-function planSnapshot(record: ReturnType<typeof worldPlanRecord>): Awaited<ReturnType<typeof liveApi.getWorldOwnedPlanSnapshot>> {
-  return {
-    schema_version: "dmb_workspace_document_snapshot_v2",
-    record,
-    markdown: "",
-    content_sha256: SHA_A,
-    file_fingerprint: "postgres",
-    file_exists: true,
-    loaded_revision: 7,
-  };
-}
-
-function worldPlanRecord(documentId: string = DOC_A, worldId: string = WORLD_ID): WorldOwnedPlanRecordV2 {
-  return {
-    schema_version: "dmb_world_owned_plan_record_v2",
-    scope_mode: "world",
-    document_id: documentId,
-    title: "World Plan",
-    campaign_id: null,
-    world_id: worldId,
-    target_session: null,
-    kind: "plan",
-    target_relpath: null,
-    status: "active",
-    content_status: "committed",
-    revision: 7,
-    created_at: "2026-10-06T00:00:00Z",
-    updated_at: "2026-10-06T00:00:00Z",
-  };
-}
-
 function worldPlanCommittedFor(documentId: string = DOC_A, worldId: string = WORLD_ID): WorldOwnedCommittedRevisionV2 {
   return {
     schema_version: "dmb_workspace_committed_revision_v2",
@@ -296,7 +264,6 @@ describe("StartRunPanel", () => {
       world_id: WORLD_ID,
       records: [],
     });
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockRejectedValue(new Error("Plan unavailable"));
     vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockImplementation(
       async (documentId) => worldPlanCommittedFor(documentId),
     );
@@ -659,7 +626,6 @@ describe("StartRunPanel", () => {
   it("starts only from the exact saved World Plan selected on the Plan surface", async () => {
     const onStarted = vi.fn();
     vi.mocked(liveApi.listWorldPlayRuns).mockResolvedValue({schema_version: "dmb_world_play_runs_list_v2", records: []});
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.putWorldPlayRun).mockResolvedValue(createdSession());
     render(
       <StartRunPanel
@@ -682,7 +648,7 @@ describe("StartRunPanel", () => {
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(RUN_ID));
     expect(tour.recordRunCreation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({step:"play",target:expect.objectContaining({objectId:RUN_ID}),parent:expect.objectContaining({kind:"plan",objectId:DOC_A,revision:7,revisionId:WORLD_WORK_REVISION_ID,digest:SHA_A}),proof:expect.objectContaining({kind:"run-creation"})}),null);
     expect(tour.recordRunCreation.mock.invocationCallOrder[0]).toBeLessThan(onStarted.mock.invocationCallOrder[0]);
-    expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_A);
+    expect(liveApi.getWorldOwnedPlanSnapshot).not.toHaveBeenCalled();
     expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(DOC_A);
     expect(liveApi.getWorldOwnedRunbookCommittedRevision).not.toHaveBeenCalled();
     expect(liveApi.listWorldOwnedRunbooks).not.toHaveBeenCalled();
@@ -692,7 +658,6 @@ describe("StartRunPanel", () => {
   it("reuses the run created while this Adventure was still preparing", async () => {
     const onStarted = vi.fn();
     const existing = { ...createdSession().run, run_id: "77777777-7777-4777-8777-777777777777" };
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.listWorldPlayRuns).mockResolvedValue({
       schema_version: "dmb_world_play_runs_list_v2", records: [existing],
     });
@@ -708,7 +673,6 @@ describe("StartRunPanel", () => {
   });
 
   it("rejects Scene-first v1 for new World sessions", async () => {
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     const sceneFirstRun = worldPlayRun();
     vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({
       ...worldPlanCommittedFor(),
@@ -742,7 +706,6 @@ describe("StartRunPanel", () => {
   });
 
   it("blocks a saved World Plan without an authored Beat before calling the Run API", async () => {
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({
       ...worldPlanCommittedFor(),
       markdown: [
@@ -774,7 +737,6 @@ describe("StartRunPanel", () => {
   });
 
   it("retains an unresolved World session when the returned receipt has different choices", async () => {
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.putWorldPlayRun).mockResolvedValue({...createdSession(),receipt:{...createdSession().receipt,request:{...sessionBody(),entry_scene_id:"scene:foreign"}}});
     const onStarted = vi.fn();
     const user = userEvent.setup();
@@ -799,9 +761,31 @@ describe("StartRunPanel", () => {
     expect(screen.getByTestId("play-start-run-submit")).toBeDisabled();
   });
 
+  it("rechecks the verified Prep revision after preview before creating a session", async () => {
+    const verifiedPlan = worldPlanCommittedFor();
+    vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({...verifiedPlan, revision_n: 8});
+    render(<StartRunPanel direct onStarted={vi.fn()} verifiedWorldId={WORLD_ID}
+      initialPlanId={DOC_A} verifiedPlan={verifiedPlan} />);
+    expect(await screen.findByTestId("play-start-run-blocked")).toHaveTextContent("opened Plan changed");
+    expect(sessions.preview).toHaveBeenCalledOnce();
+    expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(DOC_A);
+    expect(liveApi.putWorldPlayRun).not.toHaveBeenCalled();
+  });
+
+  it.each([{world_id: "foreign"}, {status: "discarded" as const}])(
+    "rejects an unavailable Plan before publishing its title or previewing it (%o)", async override => {
+      const onPlanTitle = vi.fn();
+      vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({...worldPlanCommittedFor(), ...override});
+      render(<StartRunPanel onStarted={vi.fn()} verifiedWorldId={WORLD_ID}
+        initialPlanId={DOC_A} onPlanTitle={onPlanTitle} />);
+      await screen.findByTestId("play-start-plan-unavailable");
+      expect(onPlanTitle).not.toHaveBeenCalled();
+      expect(sessions.preview).not.toHaveBeenCalled();
+    },
+  );
+
   it("blocks Plan start when its exact WorkRevision pin changed after Plan reopen", async () => {
     const onStarted = vi.fn();
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({
       ...worldPlanCommittedFor(),
       revision_n: 8,
@@ -832,9 +816,6 @@ describe("StartRunPanel", () => {
   it("does not navigate after a Plan-start response arrives for an unmounted source selection", async () => {
     const onStarted = vi.fn();
     const pendingRun = deferred<ReturnType<typeof createdSession>>();
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockImplementation(
-      async (documentId) => planSnapshot(worldPlanRecord(documentId)),
-    );
     vi.mocked(liveApi.putWorldPlayRun).mockReturnValue(pendingRun.promise);
     function Source({ documentId }: { documentId: string }) {
       return (
@@ -1370,7 +1351,6 @@ describe("StartRunPanel", () => {
 
   it("does not start a fresh Plan session after canceling a retained attempt", async () => {
     const pending = deferred<ReturnType<typeof createdSession>>();
-    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.putWorldPlayRun).mockReturnValueOnce(pending.promise);
     const onStarted = vi.fn();
     const panel = <StartRunPanel direct onStarted={onStarted} verifiedWorldId={WORLD_ID}

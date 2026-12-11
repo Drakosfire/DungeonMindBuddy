@@ -68,7 +68,7 @@ import {
   listWorldPlayRuns,
   prepareTiptapMarkdownWrite,
 } from "../api/liveApi";
-import type { WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
+import type { WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
 import { DurableSaveStatus, type DurableSaveState } from "../components/DurableSaveStatus";
 import { DocumentImageStudio } from "../media/DocumentImageStudio";
 import { createDocumentMediaBridge, type DocumentMediaState } from "../media/documentMediaBridge";
@@ -694,7 +694,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const tourPlanVerificationAttemptRef = useRef<string | null>(null);
   const [tourVerifiedPlan,setTourVerifiedPlan]=useState<{documentId:string;worldId:string;objectRevision:number;pin:{revisionN:number;workRevisionId:string;contentSha256:string};assetIds:string[]}|null>(null);
   const toolboxLauncherRef = useRef<HTMLButtonElement>(null);
-  const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};direct:boolean}|null>(null);
+  const [sessionStart, setSessionStart] = useState<{plan: WorldOwnedCommittedRevisionV2; direct: boolean} | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(false);
@@ -2354,7 +2354,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     }
     const verified = {documentId:selectedDocumentId,worldId,objectRevision:committed.object_revision,pin:{revisionN:committed.revision_n,workRevisionId:committed.work_revision_id,contentSha256:committed.content_sha256},assetIds:collectTourMediaAssets(cardProjectionDocument)};
     setTourVerifiedPlan(verified);
-    return verified;
+    return committed;
   };
   const preparePlanForPlay = () => {
     const active = editorRef.current;
@@ -2402,8 +2402,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         }
       }
       const verified = await verifySelectedSavedPlan(isCurrent);
-      if (verified && isCurrent()) setSessionStart({documentId:verified.documentId,worldId:verified.worldId,
-        pin:verified.pin,direct});
+      if (verified && isCurrent()) setSessionStart({plan: verified, direct});
     } catch (reason) {
       if (isCurrent()) {
         setTourVerifiedPlan(null);
@@ -2940,7 +2939,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                   adventureNavigation?.requestTransportFocus("play");
                   navigatePrimaryAppHref(resumeRunHref);
                 }} />
-            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" showLabel={offerPlayPreparation}
+            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.plan.document_id===documentId&&sessionStart?.plan.world_id===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" showLabel={offerPlayPreparation}
             label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
@@ -2953,9 +2952,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             disabled={offerPlayPreparation ? !editor || playPreparationNeedsEditor || structureProtectionRef.current
               : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
-            {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} reuseExistingRun={!guidance?.tracking} onStarted={runId=>{
+            {sessionStart?.plan.document_id === documentId && sessionStart.plan.world_id === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.plan.world_id} initialPlanId={sessionStart.plan.document_id} verifiedPlan={sessionStart.plan} direct={sessionStart.direct} reuseExistingRun={!guidance?.tracking} onStarted={runId=>{
               adventureNavigation?.requestTransportFocus("play");
-              const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
+              const params=new URLSearchParams({world:sessionStart.plan.world_id,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
           </SurfaceContextPopover>}
           <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!navigationScenes.length}

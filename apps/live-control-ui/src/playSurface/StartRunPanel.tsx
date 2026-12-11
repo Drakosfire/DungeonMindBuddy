@@ -5,7 +5,7 @@ import {WorldSessionPreparation, type PlanHandoffReview} from '../combat/WorldSe
 import {inspectSession,cancelSession,type WorldSessionRequest,type SessionSource} from '../combat/runEncountersApi';
 import { latestAdventureRun } from "./adventureRun";
 import {exactIntent,withIntentLock} from '../combat/exactIntent';
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   getWorldOwnedPlanCommittedRevision,
@@ -13,7 +13,6 @@ import {
   getPlayRun,
   getPlayRunReferenceManifest,
   getCommittedWorkspaceRevision,
-  getWorldOwnedPlanSnapshot,
   listWorldOwnedRunbooks,
   listWorldPlayRuns,
   listWorkspaceDocuments,
@@ -22,7 +21,7 @@ import {
   putPlayRunReferenceManifest,
 } from "../api/liveApi";
 import type {
-  WorldOwnedPlanRecordV2,
+  WorldOwnedCommittedRevisionV2,
   WorldOwnedRunbookRecordV2,
   WorkspaceDocumentRecord,
 } from "../api/types";
@@ -86,7 +85,8 @@ export function StartRunPanel({
   productCampaignId = null,
   verifiedWorldId = null,
   initialPlanId = null,
-  initialPlanRevisionPin = null,
+  initialPlanRevisionPin: linkedPin = null,
+  verifiedPlan,
   initialSceneId = null,
 }: {
   onStarted: (runId: string) => void;
@@ -99,6 +99,7 @@ export function StartRunPanel({
   verifiedWorldId?: string | null;
   initialPlanId?: string | null;
   initialPlanRevisionPin?: WorldStartRunExpectedSourcePin | null;
+  verifiedPlan?: WorldOwnedCommittedRevisionV2;
   initialSceneId?:string|null;
 }) {
   const tour=useGuidedTour();
@@ -106,7 +107,7 @@ export function StartRunPanel({
   const [listStatus, setListStatus] = useState<ListStatus>("loading");
   const [listDetail, setListDetail] = useState<string | null>(null);
   const [runbooks, setRunbooks] = useState<StartRunbookRecord[]>([]);
-  const [selectedPlan, setSelectedPlan] = useState<WorldOwnedPlanRecordV2 | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<WorldOwnedCommittedRevisionV2 | null>(null);
   const [planStatus, setPlanStatus] = useState<ListStatus>(initialPlanId ? "loading" : "empty");
   const [planDetail, setPlanDetail] = useState<string | null>(null);
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null);
@@ -127,6 +128,11 @@ export function StartRunPanel({
       setRetainedWorldAttempt(saved);}}
     catch(error){setStorageError(String(error));}
   },[sessionKey,verifiedWorldId]);
+  const initialPlanRevisionPin = useMemo(() => linkedPin ?? (verifiedPlan ? {
+    revisionN: verifiedPlan.revision_n,
+    workRevisionId: verifiedPlan.work_revision_id,
+    contentSha256: verifiedPlan.content_sha256,
+  } : null), [linkedPin, verifiedPlan]);
   const pinnedRevision = initialPlanRevisionPin?.revisionN;
   const pinnedWorkId = initialPlanRevisionPin?.workRevisionId;
   const pinnedDigest = initialPlanRevisionPin?.contentSha256;
@@ -137,7 +143,8 @@ export function StartRunPanel({
     setPreparationSourceError(null);
     if (!verifiedWorldId || !selectedDocumentId || retainedWorldAttempt) return;
     const isPlan = initialPlanId === selectedDocumentId;
-    const request = isPlan ? getWorldOwnedPlanCommittedRevision(selectedDocumentId)
+    if (initialPlanId && (!isPlan || !selectedPlan)) return;
+    const request = selectedPlan ? Promise.resolve(selectedPlan)
       : getWorldOwnedRunbookCommittedRevision(selectedDocumentId, verifiedWorldId);
     request.then(source => {
       if (!current) return;
@@ -152,7 +159,7 @@ export function StartRunPanel({
         expected_playable_work_revision_id:source.work_revision_id,expected_playable_content_sha256:source.content_sha256});
     }).catch(error => { if (current) setPreparationSourceError(String(error instanceof Error ? error.message : error)); });
     return () => { current = false; };
-  }, [verifiedWorldId, selectedDocumentId, initialPlanId, retainedWorldAttempt, pinnedRevision, pinnedWorkId, pinnedDigest]);
+  }, [verifiedWorldId, selectedDocumentId, selectedPlan, initialPlanId, retainedWorldAttempt, pinnedRevision, pinnedWorkId, pinnedDigest]);
   async function retainSession(binding: WorldStartRunBinding, selectionGeneration: number, resolveExisting: (runId: string) => void) {
     if(!sessionKey||binding.worldId!==verifiedWorldId)throw new Error('Session World changed before retention');
     await withIntentLock(sessionKey, async () => {
@@ -321,13 +328,15 @@ export function StartRunPanel({
     planListRequestRef.current = request;
     setPlanStatus("loading");
     setPlanDetail(null);
-    void getWorldOwnedPlanSnapshot(initialPlanId).then((snapshot) => {
+    // Prep has just checked the editor against this revision. A linked Run
+    // resolves it here. Session creation still rechecks the pin after preview.
+    const source = verifiedPlan ? Promise.resolve(verifiedPlan) : getWorldOwnedPlanCommittedRevision(initialPlanId);
+    void source.then(record => {
       if (!isCurrentScope(scope) || planListRequestRef.current !== request) return;
-      const record = snapshot.record;
       if (
-        snapshot.schema_version !== "dmb_workspace_document_snapshot_v2"
+        record.schema_version !== "dmb_workspace_committed_revision_v2"
         || record.document_id !== initialPlanId
-        || record.schema_version !== "dmb_world_owned_plan_record_v2"
+        || record.scope_mode !== "world"
         || record.world_id !== scope.worldId
         || record.campaign_id !== null
         || record.kind !== "plan"
@@ -353,7 +362,7 @@ export function StartRunPanel({
     return () => {
       if (planListRequestRef.current === request) planListRequestRef.current += 1;
     };
-  }, [initialPlanId, isCurrentScope, onPlanTitle, renderedScope]);
+  }, [initialPlanId, isCurrentScope, onPlanTitle, renderedScope, verifiedPlan]);
 
   useEffect(() => {
     mountedRef.current = true;
