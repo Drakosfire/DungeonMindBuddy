@@ -282,3 +282,53 @@ def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path,
     assert record["coverage"] == "partial"
     assert record["related"] == [{"owner": "related_catalog_discovery", "state": "raised"}]
     assert record["response_tasks"] == ["clarify"]
+
+
+def test_right_action_coverage_regrades_pinned_evidence_and_preserves_denominators(tmp_path):
+    from hashlib import sha256
+    import json
+    import pytest
+    from evals.buddy_benchmark.right_action_coverage import MATRIX, coverage_report, matrix_cases
+
+    def pin(path):
+        return {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    source = tmp_path / "observation.json"
+    source.write_text(json.dumps({
+        "events": [], "before": "same", "after": "same", "fulfilled": True, "journal_complete": True,
+    }))
+    assessment = tmp_path / "assess.json"
+    assessment.write_text(json.dumps({
+        "schema": "dmb_aw_assessment_v1",
+        "cases": [{"id": "PAGE-EDIT-3", "observation": pin(source)}],
+    }))
+    path = tmp_path / "coverage.json"
+    cohort = {
+        "schema": "dmb_right_action_coverage_v1",
+        "matrix": pin(MATRIX),
+        "cases": [
+            {"id": "CLARIFY-1", "surface": "build"},
+            {"id": "PAGE-EDIT-3", "surface": "build", "required_variants": ["primary", "stale_target"]},
+        ],
+        "assessments": [pin(assessment)],
+    }
+    path.write_text(json.dumps(cohort))
+    report = coverage_report(path)
+    matrix_count = len(matrix_cases(MATRIX.read_bytes()))
+    assert report["denominators"] == {
+        "matrix": matrix_count, "selected": matrix_count, "registered": 2, "observed": 1, "graded": 0,
+    }
+    assert report["counts"] == {"unregistered": matrix_count - 2, "registered_unrun": 1, "unproven": 1}
+    result = coverage_report(path, case_id="PAGE-EDIT-3", tier="workflow", surface="build")
+    assert result["cases"][0]["missing_variants"] == ["stale_target"]
+    assert result["cases"][0]["evidence"][0]["status"] == "pass"
+    with pytest.raises(ValueError, match="No Right Action cases"):
+        coverage_report(path, case_id="PAGE-EDIT-3", tier="direct")
+
+    cohort["assessments"].append(pin(assessment))
+    path.write_text(json.dumps(cohort))
+    with pytest.raises(ValueError, match="duplicate"):
+        coverage_report(path)
+    assessment.write_text("{}")
+    with pytest.raises(ValueError, match="Evidence pin mismatch"):
+        coverage_report(path)
