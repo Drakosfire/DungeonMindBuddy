@@ -31,7 +31,7 @@ dependencies = [
     # Core #332 admits passage transfers under the ordinary attempt budget.
     # The postgres extra carries the in-process PostgreSQL adapter
     # dependencies used by the DungeonMind-backed World Graph authority.
-    "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@1854809e404083f3b3bbae7e9e6d626c9ef58eab",
+    "dungeonmind[postgres] @ git+https://github.com/Drakosfire/DungeonMind.git@f434aa421aa4ee712a9daa8f92b721d6b7d5b1b4",
     # Accepted WK17 native import isolation; retains exact-intent commit/source composition.
     "worldkeeper @ git+https://github.com/Drakosfire/WorldKeeper.git@1eeb28342f4bc81ced92bc108bcf3f5b4aadeb2a",
     # Exact source pin: GenerationEngine #38 adds safe HTTP status/request-ID logs
@@ -94,7 +94,7 @@ hermes-agent = { path = "out/hermes-agent", editable = false }
 # WorldKeeper's pinned metadata names an older DungeonMind Git commit. Normalize
 # only that dependency name so this repository's exact direct source below is
 # selected consistently at the Buddy-owned DungeonMind pin above.
-dungeonmind = { git = "https://github.com/Drakosfire/DungeonMind.git", rev = "1854809e404083f3b3bbae7e9e6d626c9ef58eab" }
+dungeonmind = { git = "https://github.com/Drakosfire/DungeonMind.git", rev = "f434aa421aa4ee712a9daa8f92b721d6b7d5b1b4" }
 
 # The pinned WorldKeeper release has one dependency, DungeonMind. Its package
 # metadata override drops the conflicting URL; tool.uv.sources above retains

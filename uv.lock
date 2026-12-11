@@ -418,7 +418,7 @@ wheels = [
 [[package]]
 name = "dungeonmind"
 version = "0.1.0"
-source = { git = "https://github.com/Drakosfire/DungeonMind.git?rev=1854809e404083f3b3bbae7e9e6d626c9ef58eab#1854809e404083f3b3bbae7e9e6d626c9ef58eab" }
+source = { git = "https://github.com/Drakosfire/DungeonMind.git?rev=f434aa421aa4ee712a9daa8f92b721d6b7d5b1b4#f434aa421aa4ee712a9daa8f92b721d6b7d5b1b4" }
 dependencies = [
     { name = "cryptography" },
     { name = "pydantic" },
@@ -477,7 +477,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.16" },
     { name = "blake3", specifier = ">=0.3.3" },
-    { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=1854809e404083f3b3bbae7e9e6d626c9ef58eab" },
+    { name = "dungeonmind", extras = ["postgres"], git = "https://github.com/Drakosfire/DungeonMind.git?rev=f434aa421aa4ee712a9daa8f92b721d6b7d5b1b4" },
     { name = "fastapi", specifier = ">=0.115.0" },
     { name = "generationengine", extras = ["openai", "openrouter", "typesafe", "fal", "vercel"], git = "https://github.com/Drakosfire/GenerationEngine.git?rev=bd4abcdcb0271d2932ddcd9f6faec2e7533f468e" },
     { name = "hermes-agent", directory = "out/hermes-agent" },

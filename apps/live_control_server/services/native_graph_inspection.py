@@ -7,6 +7,7 @@ from threading import Lock
 
 from dungeonmind.application.vnext import (
     EntityReadService,
+    NativeGraphOverviewCache,
     EvidenceReadService,
     list_admitted_native_text_sources,
     open_admitted_native_text,
@@ -76,6 +77,7 @@ def _pinned(
         scope_mode=scope.scope_mode,
         parsed_cache=parsed_cache,
         prefer_verified_source_rows=verification_cache is not None,
+        **({"overview_facts": True} if reuse_graph_proof else {}),
         **({"measure": measure} if measure is not None else {}),
     )
     if mark:
@@ -117,7 +119,8 @@ def presentation_records(
     measure: Callable[[str, float], None] | None = None,
 ):
     bound, read, access, pin, profile = _pinned(
-        scope, principal, parsed_cache=_shared_parsed_cache,
+        scope, principal,
+        parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
     listing = EntityReadService().list_entities(read)
@@ -593,7 +596,8 @@ class _SourceVerificationProofPool:
 class _ParsedRevisionPool(NativeParsedRevisionCache):
     """Keep two parsed revisions, with Core's full-content check per slot."""
 
-    def __init__(self) -> None:
+    def __init__(self, cache_factory=NativeParsedRevisionCache) -> None:
+        self._cache_factory = cache_factory
         self._lock = Lock()
         self._entries = OrderedDict()
 
@@ -603,7 +607,7 @@ class _ParsedRevisionPool(NativeParsedRevisionCache):
         with self._lock:
             cache = self._entries.get(key)
             if cache is None:
-                cache = NativeParsedRevisionCache()
+                cache = self._cache_factory()
                 self._entries[key] = cache
                 if len(self._entries) > 2:
                     self._entries.popitem(last=False)
@@ -612,6 +616,7 @@ class _ParsedRevisionPool(NativeParsedRevisionCache):
 
 
 _shared_parsed_cache = _ParsedRevisionPool()
+_shared_overview_cache = _ParsedRevisionPool(NativeGraphOverviewCache)
 _shared_verification_caches = _SourceVerificationProofPool()
 
 
