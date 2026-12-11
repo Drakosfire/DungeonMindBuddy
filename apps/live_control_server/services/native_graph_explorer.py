@@ -494,7 +494,7 @@ def _graph_envelope(
     revision_id: str | None = None,
     reuse_graph_proof: bool = False,
     compact: bool = False,
-    authorize_after_binding: bool = False,
+    authorize_after_binding: bool = False, conditional=None,
     mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
@@ -511,14 +511,16 @@ def _graph_envelope(
         )
         admitted_bound, pin, listing, assertions, profile = native_graph_inspection.presentation_records(
             scope, principal, reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
+            **({"conditional": conditional} if conditional is not None else {}),
         )
         if native.binding(pin.managed_world_id) != admitted_bound:
             raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
         if mark:
             mark("projection_binding")
-        graph = _project_graph(bound, pin, listing, assertions, profile)
-        if mark:
-            mark("projection")
+        if conditional is None or not conditional.matched:
+            graph = _project_graph(bound, pin, listing, assertions, profile)
+            if mark:
+                mark("projection")
     except NativeGraphExplorerError:
         raise
     except Exception:
@@ -527,6 +529,9 @@ def _graph_envelope(
             "The selected native World graph is unavailable or its readback could not be verified.",
             503,
         ) from None
+    if conditional is not None and conditional.matched:
+        _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
+        return None
     envelope = {
         "schema": "dmb_native_graph_explorer_v1",
         "managed_world_id": bound["managed_world_id"],
@@ -542,7 +547,7 @@ def _graph_envelope(
 
 def graph(
     request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal,
-    *, mark: Callable[[str], None] | None = None,
+    *, conditional=None, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
@@ -552,7 +557,7 @@ def graph(
         mark("route_admission")
     return _graph_envelope(
         bound, principal, reuse_graph_proof=True, compact=request.compact,
-        authorize_after_binding=True, mark=mark, measure=measure,
+        authorize_after_binding=True, conditional=conditional, mark=mark, measure=measure,
     )
 
 

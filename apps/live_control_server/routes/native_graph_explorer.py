@@ -1,5 +1,7 @@
 """Authenticated selected-managed-World native graph explorer routes."""
 
+from collections import OrderedDict
+from threading import Lock
 from hashlib import sha256
 from time import perf_counter
 from typing import Annotated
@@ -55,6 +57,37 @@ def _call(operation, body, principal, *, service_guards_read=False):
         ) from None
 
 
+class _ConditionalGraph:
+    _proofs = OrderedDict()
+    _lock = Lock()
+
+    def __init__(self, principal, world, validator):
+        self.scope = (principal.subject, principal.auth_method, principal.role, world)
+        self.validator = validator
+        self.proof = None
+        self.matched = False
+
+    def matches(self, basis, reader):
+        with self._lock:
+            previous = self._proofs.get((self.scope, self.validator))
+        self.matched = bool(previous and previous[0] == basis and previous[1].matches(reader))
+        return self.matched
+
+    def capture(self, basis, provenance):
+        if provenance is not None:
+            self.proof = (basis, provenance)
+
+    def remember(self, digest):
+        if self.proof is None:
+            return
+        with self._lock:
+            key = (self.scope, digest)
+            self._proofs[key] = self.proof
+            self._proofs.move_to_end(key)
+            if len(self._proofs) > 16:
+                self._proofs.popitem(last=False)
+
+
 @router.post("/graph")
 def graph(
     body: NativeGraphExplorerGraphRequest,
@@ -65,9 +98,11 @@ def graph(
     response: Response,
 ):
     validator = request.headers.get("x-buddy-graph-projection") if body.compact else None
+    conditional = _ConditionalGraph(principal, body.managed_world_id, validator) if validator else None
+    options = {"conditional": conditional} if conditional else {}
     if request.headers.get("x-buddy-graph-timing") != "1":
-        result = _call(service.graph, body, principal, service_guards_read=True)
-        return _conditional_projection(result, validator, response)
+        result = _call(lambda payload, owner: service.graph(payload, owner, **options), body, principal, service_guards_read=True)
+        return _conditional_projection(result, validator, response, conditional)
 
     start = previous = perf_counter()
     metrics: list[str] = []
@@ -83,11 +118,11 @@ def graph(
         core_metrics[stage] = core_metrics.get(stage, 0) + seconds
 
     result = _call(
-        lambda payload, owner: service.graph(payload, owner, mark=mark, measure=measure),
+        lambda payload, owner: service.graph(payload, owner, mark=mark, measure=measure, **options),
         body, principal, service_guards_read=True,
     )
     mark("response_guard")
-    projection_response = _conditional_projection(result, validator, response)
+    projection_response = _conditional_projection(result, validator, response, conditional)
     if validator is not None:
         mark("conditional_encoding")
     metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
@@ -97,11 +132,17 @@ def graph(
     return projection_response
 
 
-def _conditional_projection(result, validator: str | None, response: Response):
+def _conditional_projection(result, validator: str | None, response: Response, conditional=None):
+    if conditional is not None and conditional.matched:
+        return Response(status_code=204, headers={
+            "x-buddy-graph-projection": validator, "cache-control": "private, no-store",
+        })
     if validator is None:
         return result
     representation = JSONResponse(result)
     digest = sha256(representation.body).hexdigest()
+    if conditional is not None:
+        conditional.remember(digest)
     for key, value in response.headers.items():
         representation.headers[key] = value
     representation.headers["x-buddy-graph-projection"] = digest

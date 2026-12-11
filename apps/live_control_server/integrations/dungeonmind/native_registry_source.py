@@ -4,7 +4,7 @@ This module performs no directory discovery or source admission.
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from functools import wraps
 from time import perf_counter
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -140,6 +140,49 @@ class _TimedParseCache:
         )
 
 
+@dataclass(frozen=True)
+class GraphProvenanceProof:
+    artifact_ids: tuple[str, ...]
+    revision_ids: tuple[str, ...]
+    fingerprint: str
+
+    def matches(self, reader):
+        snapshot = reader.get_provenance_snapshot(
+            artifact_ids=self.artifact_ids, revision_ids=self.revision_ids,
+        )
+        return snapshot.fingerprint == self.fingerprint
+
+
+class _GraphSourceView:
+    """Retain only the identities and fingerprint from Core's actual listing read."""
+
+    def __init__(self, view):
+        self._view = view
+        self.proof = None
+        self._reads = 0
+
+    def __getattr__(self, name):
+        return getattr(self._view, name)
+
+    def get_provenance_snapshot(self, *, artifact_ids, revision_ids):
+        snapshot = self._view.get_provenance_snapshot(
+            artifact_ids=artifact_ids, revision_ids=revision_ids,
+        )
+        self._reads += 1
+        self.proof = GraphProvenanceProof(
+            snapshot.requested_artifact_ids, snapshot.requested_revision_ids, snapshot.fingerprint,
+        ) if self._reads == 1 else None
+        return snapshot
+
+
+class _GraphSourceReader:
+    def __init__(self, reader):
+        self._reader = reader
+
+    def open_coherent_view(self):
+        return _GraphSourceView(self._reader.open_coherent_view())
+
+
 class _TimedSourceReader:
     def __init__(self, reader, measure):
         self._reader = reader
@@ -193,6 +236,8 @@ def read_context(
     source_reader = access.source_view
     if measure is not None:
         source_reader = _TimedSourceReader(source_reader, measure)
+    if overview_facts:
+        source_reader = _GraphSourceReader(source_reader)
     read = build_dungeonbuddy_read_context(
         parsed_revision=access.parsed,
         projection_input=DungeonBuddyVNextProjectionInput(
