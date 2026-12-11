@@ -71,6 +71,9 @@ describe("managed-World Ingest boundary", () => {
     expect(getPlanView).not.toHaveBeenCalled();
     expect(getExtractionRun).not.toHaveBeenCalled();
     expect(screen.queryByTestId("exact-graph-review")).not.toBeInTheDocument();
+    expect(usePublishAgentSurfaceContext).toHaveBeenLastCalledWith(
+      expect.objectContaining({ campaignId: null, sessionNumber: null }),
+    );
   });
 
   it("waits for World verification without reading legacy context", () => {
@@ -91,7 +94,7 @@ describe("managed-World Ingest boundary", () => {
     render(<MemoryIngestPage />);
     expect(await screen.findByRole("heading", { name: "Bring a source into the story." })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open build/i })).toHaveAttribute("href", "/build?world=world-b");
-    expect(getPlanView).toHaveBeenCalledWith("world-b", expect.any(AbortSignal));
+    expect(getPlanView).not.toHaveBeenCalled();
     expect(getExtractionRun).not.toHaveBeenCalled();
     expect(screen.queryByTestId("exact-graph-review")).not.toBeInTheDocument();
   });
@@ -103,7 +106,11 @@ describe("managed-World Ingest boundary", () => {
     render(<MemoryIngestPage />);
     expect(await screen.findByTestId("recap-workbench")).toHaveTextContent("longmont-c2 · 29");
     expect(screen.getByTestId("recap-workbench")).toHaveAttribute("data-managed-world-id", "elderwyld");
+    expect(getPlanView).not.toHaveBeenCalled();
     expect(screen.queryByTestId("exact-graph-review")).not.toBeInTheDocument();
+    expect(usePublishAgentSurfaceContext).toHaveBeenLastCalledWith(
+      expect.objectContaining({ campaignId: "longmont-c2", sessionNumber: 29 }),
+    );
   });
 
   it("blocks a foreign exact run before mounting the review controller", async () => {
@@ -120,6 +127,8 @@ describe("managed-World Ingest boundary", () => {
   });
 
   it("rejects a plan-view basis resolved for a different managed World", async () => {
+    window.history.replaceState({}, "", "/ingest?world=world-b&extractionRunId=run-b");
+    vi.mocked(getExtractionRun).mockResolvedValue({run_id: "run-b", campaign_id: "world-b"} as never);
     vi.mocked(getPlanView).mockResolvedValue({
       ...planView,
       world_id: "world-a",
@@ -131,6 +140,8 @@ describe("managed-World Ingest boundary", () => {
   });
 
   it("rejects a plan view without a resolved World even when its campaign matches", async () => {
+    window.history.replaceState({}, "", "/ingest?world=world-b&extractionRunId=run-b");
+    vi.mocked(getExtractionRun).mockResolvedValue({run_id: "run-b", campaign_id: "world-b"} as never);
     vi.mocked(getPlanView).mockResolvedValue({
       ...planView,
       world_id: undefined as unknown as string,
