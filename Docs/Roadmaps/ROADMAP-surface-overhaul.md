@@ -486,7 +486,9 @@ On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/
 
 In the same World and browser, Graph → Home → Graph reached Compact overview in 1,851 ms at 390 px and 1,846 ms at 1280 px. Each observation had two completed resource entries, and each Graph return started and transferred one new 728,285 B projection. Both samples used already-loaded browser modules and measured one return per width. Source inspection shows why the projection is requested again: Home renders outside LocalWorkspace, which owns the account- and World-keyed WarmWorldGraphProvider. Leaving that workspace drops the in-memory projection client.
 
-Prioritize this repeated transfer over shrinking the overview renderer. Before retaining a snapshot across Home, verify that an account change, a World switch, or a changed or withdrawn source still forces fresh admission. Keep the initial Home bundle independent of Graph.
+Keep the fresh admission across Home. The compact explorer endpoint regression shows why a revision-keyed cache would be incorrect. Two identical authorized reads returned identical bytes. After source withdrawal, the next authorized read withheld the seeded name while keeping the same graph revision and graph digest. The compact payload changed even though both potential cache keys stayed fixed.
+
+The next transport comparison should use a validator over the freshly admitted compact response, after the existing World access and binding checks. A matching response can omit the projection body while retaining the fresh source read. That approach still pays for server projection construction. Measure validation overhead and actual transferred bytes before considering an earlier proof, which would also have to bind current source admission, World, account access, and representation. Keep any retained response in memory under the verified account and World, and keep Graph code out of Home's initial bundle.
 
 ### Production ordinary Ingest startup
 
