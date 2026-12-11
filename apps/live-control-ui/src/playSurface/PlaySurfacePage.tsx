@@ -515,9 +515,16 @@ function PlayChooser({
     };
   }, [selectedWorldId, trashInventoryVersion]);
 
+  const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const recommended = recoveryRunId
+    ? records.find(record => record.run_id === recoveryRunId && record.playable_artifact_id === initialPlanId)
+    : initialPlanId ? latestAdventureRun(records, initialPlanId)
+    : selectedWorldId ? undefined : ordered.find(record => record.run_id === activeId) ?? ordered[0];
+  const showStartPanel = Boolean(selectedWorldId && initialPlanId && status === "ready" && !recommended && !recoveryRunId);
+
   useEffect(() => {
     setLinkedPlanTitle(null);
-    if (example || status !== "ready" || !selectedWorldId || !initialPlanId || titles[initialPlanId]) return;
+    if (showStartPanel || example || status !== "ready" || !selectedWorldId || !initialPlanId || titles[initialPlanId]) return;
     let cancelled = false;
     void getWorldOwnedPlanSnapshot(initialPlanId).then(({ record }) => {
       if (!cancelled && record.document_id === initialPlanId && record.world_id === selectedWorldId
@@ -526,13 +533,8 @@ function PlayChooser({
       }
     }).catch(() => { /* The heading retains its fallback title. */ });
     return () => { cancelled = true; };
-  }, [example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
+  }, [showStartPanel, example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
-  const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const recommended = recoveryRunId
-    ? records.find(record => record.run_id === recoveryRunId && record.playable_artifact_id === initialPlanId)
-    : initialPlanId ? latestAdventureRun(records, initialPlanId)
-    : selectedWorldId ? undefined : ordered.find(record => record.run_id === activeId) ?? ordered[0];
   const recommendedId = recommended?.run_id;
   const [endedRunId, setEndedRunId] = useState<string | null>(null);
   useEffect(() => {
@@ -589,10 +591,11 @@ function PlayChooser({
         </p> : null}
         {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
       </section>
-      {selectedWorldId && initialPlanId && status === "ready" && !recommended && !recoveryRunId ? <details className="play-session-group" open>
+      {showStartPanel ? <details className="play-session-group" open>
         <summary>Start this Adventure</summary>
         <StartRunPanel
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "runbook-chooser"}`}
+          onPlanTitle={setLinkedPlanTitle}
           reuseExistingRun onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
           initialPlanId={selectedWorldId ? initialPlanId : null}
           initialPlanRevisionPin={selectedWorldId ? initialPlanRevisionPin ?? example?.pin ?? null : null}

@@ -96,7 +96,14 @@ vi.mock("../graphLens", () => ({ useOptionalWorldGraphLens: () => null }));
 vi.mock("./review/SessionReviewPanel",()=>({SessionReviewPanel:()=>null}));
 vi.mock("./review/sessionReviewApi",()=>({readSessionReview:vi.fn().mockResolvedValue({review:null})}));
 vi.mock("../shared/SurfaceWorldPicker", () => ({SurfaceWorldPicker: () => <div>Choose your World</div>}));
-vi.mock("./StartRunPanel", () => ({ StartRunPanel: () => <div>Start Run</div> }));
+vi.mock("../combat/runEncountersApi", async original => ({
+  ...await original<typeof import("../combat/runEncountersApi")>(),
+  previewSession: async (_world: string, source: object) => ({
+    request: { ...source, schema_version: "dmb_world_session_create_v1", entry_scene_id: null, encounters: [] },
+    scenes: [], excluded_orphan_count: 0,
+  }),
+}));
+
 
 const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const secondRunId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -377,7 +384,7 @@ describe("Play selected-World admission", () => {
     expect(screen.getByRole("heading",{name:"Bring your next session to life"})).toBeInTheDocument();
     expect(screen.getByText("Choose your World")).toBeInTheDocument();
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
-    expect(screen.queryByText("Start Run")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("play-start-run-submit")).not.toBeInTheDocument();
     expect(screen.queryByText(/No saved sessions yet/)).not.toBeInTheDocument();
   });
   it("offers the selected World's Plan workflow and omits Load while already choosing", async () => {
@@ -450,8 +457,30 @@ describe("Play selected-World admission", () => {
     render(<PlaySurfacePage />);
     const resume = await screen.findByRole("link", { name: /Resume session · Saved session/ });
     expect(resume).toHaveAttribute("href", expect.stringContaining(secondRunId));
+    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(artifactId);
     expect(resume).not.toHaveTextContent(secondRunId);
     expect(screen.queryByText("Choose a Run")).not.toBeInTheDocument();
+  });
+
+  it("uses one snapshot for the Adventure heading and enabled session start", async () => {
+    vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValue({ ...worldCommitted({ revision_n: 7, work_revision_id: newerWorkRevisionId }), kind: "plan" });
+    window.history.replaceState({}, "", `/adventure?mode=run&world=world-b&choose=1&plan=${artifactId}&plan_revision=7&plan_work_revision_id=${newerWorkRevisionId}&plan_sha256=${shaA}`);
+    vi.mocked(listWorldPlayRuns).mockResolvedValue({ schema_version: "dmb_world_play_runs_list_v2", records: [] });
+    vi.mocked(getWorldOwnedPlanSnapshot).mockResolvedValue({
+      schema_version: "dmb_workspace_document_snapshot_v2",
+      record: {
+        schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world",
+        document_id: artifactId, title: "North Gate", campaign_id: null, world_id: "world-b",
+        target_session: null, kind: "plan", target_relpath: null, status: "active",
+        content_status: "committed", revision: 7,
+        created_at: "2026-10-06T00:00:00Z", updated_at: "2026-10-06T00:00:00Z",
+      },
+      markdown: "", content_sha256: shaA, file_fingerprint: "postgres", file_exists: true, loaded_revision: 7,
+    });
+    render(<PlaySurfacePage />);
+    expect(await screen.findByRole("heading", { name: "North Gate" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("play-start-run-submit")).toBeEnabled());
+    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(artifactId);
   });
 
   it("does not recommend an unrelated session when the selected Plan has never been played", async () => {
@@ -462,6 +491,9 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByText("You haven’t played this Plan yet. Start a session below.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Resume session/ })).not.toBeInTheDocument();
     expect(screen.getByText("Start this Adventure").parentElement).toHaveAttribute("open");
+    expect(await screen.findByTestId("play-start-plan-unavailable")).toHaveTextContent("Plan unavailable");
+    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(newerWorkRevisionId);
+    expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
   });
 
   it("rejects a foreign World V2 Run without using campaign V1", async () => {

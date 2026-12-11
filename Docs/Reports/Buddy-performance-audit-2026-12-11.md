@@ -30,3 +30,9 @@ Signed-in production Home, no selected World, Open document initially showed Loa
 Measure each change against the same World, revision, device width and worker state. Record samples, median and p95 for cold, warm and switched-World paths through usable content. Pair timing with request counts and failure behavior. Include saved-document picker and deep link, first edit and save, Graph Find, source review, Send to first output, session resume and turn advance. Separate local rendering, Buddy storage, Core and inference time. Do not pool retries or cold workers with warm samples.
 
 Unreviewed areas include editor keystroke rendering, media delivery, guest entry cost, ingestion workers, retrieval and model execution, database plans, deployment caching and offline tools. No runtime improvement has been measured in this audit.
+
+### Adventure session start
+
+Prep and Run share AdventureWorkspace and load separate editors. The redundant work occurred inside Run. For a linked Plan without a previous session, StartRunPanel now supplies the heading after checking the snapshot's identity, World and active status. Resume and recovery retain their title lookup when the list lacks a title. The committed revision and encounter preview still determine whether starting is safe.
+
+The PlaySurfacePage test with a pinned Adventure and an enabled Start button counted two snapshot client calls on the baseline and one with the change. The unavailable Plan case stops before committed revision lookup. This measures request initiation, not elapsed time.
