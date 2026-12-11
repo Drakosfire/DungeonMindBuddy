@@ -26,8 +26,10 @@ router = APIRouter(
 )
 
 
-def _call(operation, body, principal):
+def _call(operation, body, principal, *, service_guards_read=False):
     try:
+        if service_guards_read:
+            return operation(body, principal)
         require_explorer_access(principal, body.managed_world_id)
         with service.hosted_response_binding(principal, body.managed_world_id):
             result = operation(body, principal)
@@ -61,7 +63,7 @@ def graph(
     response: Response,
 ):
     if request.headers.get("x-buddy-graph-timing") != "1":
-        return _call(service.graph, body, principal)
+        return _call(service.graph, body, principal, service_guards_read=True)
 
     start = previous = perf_counter()
     metrics: list[str] = []
@@ -72,7 +74,10 @@ def graph(
         metrics.append(f"{stage};dur={(now - previous) * 1000:.2f}")
         previous = now
 
-    result = _call(lambda payload, owner: service.graph(payload, owner, mark=mark), body, principal)
+    result = _call(
+        lambda payload, owner: service.graph(payload, owner, mark=mark),
+        body, principal, service_guards_read=True,
+    )
     mark("response_guard")
     metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
     response.headers.append("Server-Timing", ", ".join(metrics))

@@ -1532,6 +1532,65 @@ def test_collection_revalidates_ownership_after_middleware_admission(
     assert len(calls) >= 2
 
 
+def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch):
+    x = hosted
+    checks = []
+    require_access = access.require_explorer_access
+
+    def record_service_check(principal, world_id):
+        checks.append(world_id)
+        return require_access(principal, world_id)
+
+    monkeypatch.setattr(access, "require_explorer_access", record_service_check)
+    body = {**_payload(x, "graph"), "compact": True}
+    response = x.client.post("graph", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["schema"] == "dmb_native_graph_explorer_compact_v1"
+    assert checks == ["managed", "managed", "managed"]
+    assert len(x.catalog_reads) == 9  # Middleware, dependency, service checks, and four binding reads.
+
+
+@pytest.mark.parametrize("change, expected_status", [("owner", 403), ("binding", 409)])
+def test_compact_graph_checks_authority_after_packing(hosted, monkeypatch, change, expected_status):
+    x = hosted
+    pack = explorer_service._compact_graph_envelope
+
+    def change_authority(envelope):
+        result = pack(envelope)
+        record = x.records["managed"]
+        update = {"owner_subject": OTHER_OWNER} if change == "owner" else {
+            "native_graph_binding": record.native_graph_binding.model_copy(update={"binding_version": 4}),
+        }
+        x.records["managed"] = record.model_copy(update=update)
+        return result
+
+    monkeypatch.setattr(explorer_service, "_compact_graph_envelope", change_authority)
+    response = x.client.post("graph", json={**_payload(x, "graph"), "compact": True})
+    assert response.status_code == expected_status, response.text
+    assert "graph" not in response.json()
+
+
+def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(hosted, monkeypatch):
+    x = hosted
+    binding = explorer_service.native.binding
+    pack = explorer_service._compact_graph_envelope
+
+    def revoke_during_binding(world_id):
+        result = binding(world_id)
+        record = x.records["managed"]
+        x.records["managed"] = record.model_copy(update={"owner_subject": OTHER_OWNER})
+        return result
+
+    def pack_and_schedule_revocation(envelope):
+        monkeypatch.setattr(explorer_service.native, "binding", revoke_during_binding)
+        return pack(envelope)
+
+    monkeypatch.setattr(explorer_service, "_compact_graph_envelope", pack_and_schedule_revocation)
+    response = x.client.post("graph", json={**_payload(x, "graph"), "compact": True})
+    assert response.status_code == 403, response.text
+    assert "graph" not in response.json()
+
+
 def test_graph_result_is_withheld_when_owner_changes_during_native_read(
     hosted, monkeypatch
 ):

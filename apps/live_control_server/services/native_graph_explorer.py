@@ -480,6 +480,7 @@ def _graph_envelope(
     *,
     revision_id: str | None = None,
     reuse_graph_proof: bool = False,
+    compact: bool = False,
     mark: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     try:
@@ -512,14 +513,17 @@ def _graph_envelope(
             "The selected native World graph is unavailable or its readback could not be verified.",
             503,
         ) from None
-    _assert_binding(bound, principal)
-    return {
+    envelope = {
         "schema": "dmb_native_graph_explorer_v1",
         "managed_world_id": bound["managed_world_id"],
         "native_world_id": bound["native_world_id"],
         "binding_version": bound["binding_version"],
         "graph": graph,
     }
+    if compact:
+        envelope = _compact_graph_envelope(envelope)
+    _assert_binding(bound, principal)
+    return envelope
 
 
 def graph(
@@ -531,9 +535,15 @@ def graph(
     bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
-    envelope = _graph_envelope(bound, principal, reuse_graph_proof=True, mark=mark)
-    if not request.compact:
-        return envelope
+    envelope = _graph_envelope(
+        bound, principal, reuse_graph_proof=True, compact=request.compact, mark=mark,
+    )
+    # Close the gap where permission can change during the final binding read.
+    _require_access(principal, request.managed_world_id)
+    return envelope
+
+
+def _compact_graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
     snapshot = envelope["graph"]
     indexes = {node["id"]: index for index, node in enumerate(snapshot["nodes"])}
     nodes = []
