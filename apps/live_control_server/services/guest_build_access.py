@@ -93,12 +93,18 @@ async def admit_guest_conversation_request(request: Request) -> str:
         raise HTTPException(400, detail={"code": "invalid_guest_request"})
     if request.method == "GET":
         proposal = _BUILD_PROPOSAL.fullmatch(request.url.path)
-        allowed_query = ({"conversation_id"} if proposal and proposal.group(2) is None
+        allowed_query = ({"conversation_id", "document_id"} if proposal and proposal.group(2) is None
                          else set() if proposal or _CONVERSATION_CITATION.fullmatch(request.url.path)
                          else {"limit", "before_sequence"} if _CONVERSATION_MESSAGES.fullmatch(request.url.path)
                          else {"limit", "before_sequence", "include_turn_correlation"})
         if set(key for key, _ in query) - allowed_query or await request.body():
             raise HTTPException(400, detail={"code": "invalid_guest_request"})
+        if proposal and (document_id := request.query_params.get("document_id")) is not None:
+            try:
+                if len(query) != 1 or str(UUID(document_id)) != document_id:
+                    raise ValueError("Expected one canonical page identity")
+            except ValueError:
+                raise HTTPException(400, detail={"code": "invalid_guest_request"}) from None
     elif query:
         raise HTTPException(400, detail={"code": "invalid_guest_request"})
     if request.url.path.startswith(('/api/live/native-graph-inspection/', '/api/live/native-source-inspection/')):

@@ -14,7 +14,7 @@ from apps.live_control_server.models.statblock_mechanics_acceptance import (
 )
 from apps.live_control_server.models.statblock_saved_revision import AppendPdfStatblockReviewRequest
 from apps.live_control_server.services.conversation_variant_save import CorrectConversationVariant
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from application_state.agent_conversation.lore_page_confirmation import LorePageConfirmation
@@ -3531,18 +3531,33 @@ def post_build_document_proposal(world_id: str, body: BuildDocumentProposalReque
 
 
 @router.get("/worlds/{world_id}/build-proposals")
-def list_build_document_proposals(world_id: str, conversation_id: UUID, request: Request):
+def list_build_document_proposals(
+    world_id: str, request: Request, response: Response,
+    conversation_id: UUID | None = Query(None),
+    document_id: str | None = Query(None, min_length=1, max_length=128),
+):
     from application_state.build_proposal.service import BuildProposalService
     from apps.live_control_server.services.build_document_proposal import _public
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
     require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
     verified = _verified_world_id(world_id)
-    if set(request.query_params) != {"conversation_id"} or len(request.query_params.getlist("conversation_id")) != 1:
-        raise HTTPException(status_code=422, detail="one exact conversation selector is required")
+    selector = "document_id" if document_id is not None else "conversation_id"
+    if set(request.query_params) != {selector} or len(request.query_params.getlist(selector)) != 1:
+        raise HTTPException(status_code=422, detail="one exact Build proposal selector is required")
+    service = BuildProposalService(**_guest_proposal_options(request))
     try:
-        result = {"schema": "dmb_build_proposal_list_v1", "world_id": verified, "conversation_id": str(conversation_id),
-            "records": [_public(record) for record in BuildProposalService(**_guest_proposal_options(request)).list(verified, conversation_id)]}
+        if document_id is not None:
+            response.headers["Cache-Control"] = "no-store"
+            result = {
+                "schema": "dmb_build_page_proposal_availability_v1",
+                "world_id": verified,
+                "document_id": document_id,
+                "available": service.has_active_page_proposal(verified, document_id),
+            }
+        else:
+            result = {"schema": "dmb_build_proposal_list_v1", "world_id": verified, "conversation_id": str(conversation_id),
+                "records": [_public(record) for record in service.list(verified, conversation_id)]}
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": "build_proposal_unavailable"}) from exc
     if getattr(request.state, "guest_conversation_world", None) is not None:

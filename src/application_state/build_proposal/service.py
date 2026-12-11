@@ -152,6 +152,33 @@ class BuildProposalService:
                 (world_id, conversation_id)).fetchall()
         return [_load(row) for row in rows if row[0].get("schema_version") in BUILD_MARKDOWN_PROPOSAL_CODECS]
 
+    def has_active_page_proposal(self, world_id: str, document_id: str) -> bool:
+        # Select the latest page proposal before considering its insertion or
+        # pointer status. Those statuses must not uncover an older suggestion.
+        with _proposal_transaction(self.authorize_transaction, self.validate_transaction, read_only=True) as conn:
+            row = conn.execute(
+                """
+                SELECT p.payload, w.pointer_revision
+                FROM agent.world_state AS w
+                JOIN agent.conversation AS c ON c.world_id = w.world_id
+                    AND c.conversation_id = w.active_conversation_id AND c.status = 'active'
+                JOIN agent.build_proposal AS p ON p.world_id = c.world_id
+                    AND p.conversation_id = c.conversation_id
+                WHERE w.world_id = %s
+                    AND p.payload->>'schema_version' = ANY(%s)
+                    AND p.payload#>>'{reservation,basis,document_id}' = %s
+                    AND NULLIF(p.payload#>>'{reservation,basis,editor_sha256}', '') IS NOT NULL
+                    AND jsonb_typeof(p.payload->'proposal') = 'object'
+                ORDER BY p.payload->>'created_at' DESC, p.action_id DESC
+                LIMIT 1
+                """,
+                (world_id, list(BUILD_MARKDOWN_PROPOSAL_CODECS), document_id),
+            ).fetchone()
+        if row is None:
+            return False
+        record = _load(row)
+        return not record.inserted_in_draft and record.reservation.expected_pointer_revision == row[1]
+
     def advance(self, world_id: str, action_id: UUID, *, expected_revision: int, state: str, **fields) -> BuildProposalRecord:
         allowed = {"reserved": {"authorized", "failed"}, "authorized": {"sdk_entered", "failed"},
             "sdk_entered": {"response_received", "unknown"}, "response_received": {"response_received", "proposed", "failed", "unknown"}}

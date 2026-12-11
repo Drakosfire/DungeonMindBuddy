@@ -1874,9 +1874,10 @@ def test_guest_proposal_storage_counts_toward_quota_and_is_cleaned(guests, monke
         guest_build_access._lock_guest_session(request, conn, world)
         before = guest_build_access.guest_conversation_bytes(request, conn, world)
         conn.rollback()
+    page_id = str(uuid4())
     reservation = BuildProposalReservation(idempotency_key=uuid4(), conversation_id=conversation_id,
         expected_pointer_revision=created.json()['pointer_revision'], instruction='Propose a clue',
-        basis={'world_id': world, 'document_id': 'guest-page', 'registry_revision': 1,
+        basis={'world_id': world, 'document_id': page_id, 'registry_revision': 1,
             'content_sha256': 'a' * 64, 'draft_sha256': 'b' * 64, 'editor_sha256': 'e' * 64, 'visibility': 'internal',
             'caret': 1, 'draft_generation': 0, 'selection_generation': 0})
     store = BuildProposalService()
@@ -1908,6 +1909,10 @@ def test_guest_proposal_storage_counts_toward_quota_and_is_cleaned(guests, monke
     BuildProposalReviewService().execute(world, record.action_id, BuildReviewCommand(operation='open', expected_revision=0))
     base = f'/api/live/agent/worlds/{world}/build-proposals'
     assert client.get(base, params={'conversation_id': str(conversation_id)}).status_code == 200
+    availability = client.get(base, params={'document_id': page_id})
+    assert availability.status_code == 200 and availability.json()['available'] is True
+    assert other.get(base, params={'document_id': page_id}).status_code == 403
+    assert client.get(base, params={'document_id': 'guest-page'}).status_code == 400
     assert client.get(f'{base}/{record.action_id}').status_code == 200
     assert client.get(f'{base}/{record.action_id}/review').status_code == 200
     assert client.post(f'{base}/{record.action_id}/review', json={'operation': 'open', 'expected_revision': 0}).status_code == 403
