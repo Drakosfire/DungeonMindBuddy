@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Literal, cast
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -1208,6 +1209,16 @@ def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypat
 
 def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer, monkeypatch):
     _seed_objects(explorer)
+    measures = []
+
+    def repository(*, verification_cache=None, measure=None):
+        measures.append(measure is not None)
+        if measure is not None:
+            measure("core_db_connect", 0.001)
+            measure("core_db_connect", 0.002)
+        return explorer.lane.repo
+
+    monkeypatch.setattr(service.native, "read_repository", repository)
     monkeypatch.setattr(
         service.native_graph_inspection, "_shared_overview_cache",
         service.native_graph_inspection.NativeGraphOverviewCache(),
@@ -1230,10 +1241,24 @@ def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer,
     assert list(cold_metrics) == [
         "route_admission", "graph_binding", "core_context", "entity_listing",
         "projection_binding", "projection", "response_guard", "route_total",
-        "core_revision", "core_materialize", "core_source_epoch", "core_provenance",
+        "core_db_connect", "core_revision", "core_materialize", "core_source_epoch", "core_provenance",
     ]
     assert warm_metrics.keys() == cold_metrics.keys() - {"core_materialize"}
+    assert cold_metrics["core_db_connect"] == warm_metrics["core_db_connect"] == "3.00"
+    assert measures == [True, True, False]
     assert all(float(duration) >= 0 for duration in cold_metrics.values())
+
+
+def test_graph_connection_timer_preserves_the_connection(monkeypatch):
+    measure = Mock()
+    database = service.native._TimedReadDatabase("postgresql://unused/test", measure)
+    connection = object()
+    monkeypatch.setattr(service.native.PostgresDatabase, "connect", lambda _database: connection)
+
+    assert database.connect() is connection
+    phase, seconds = measure.call_args.args
+    assert phase == "core_db_connect"
+    assert seconds >= 0
 
 
 def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
