@@ -1,5 +1,6 @@
 """Actual native history wire retains frozen recovery proof without inventing an answer."""
 import asyncio
+from contextlib import nullcontext
 import json
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -8,6 +9,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
 
+from application_state.agent_conversation import service as storage
 from apps.live_control_server.routes import agent
 from apps.live_control_server.services.agent_turn_service import project_play_turn_context, AgentTurnServiceError
 from tests.test_play_graph_records import retained, NOW
@@ -27,9 +29,14 @@ def test_native_history_projects_exact_noncompleted_receipt(status, correlation,
     monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", token)
     monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
     pointer = SimpleNamespace(revision=1, active_conversation_id=turn.conversation_id)
-    service = SimpleNamespace(get_world_pointer=Mock(return_value=pointer),
-        get_active_conversation=Mock(return_value=SimpleNamespace(conversation_id=turn.conversation_id)),
-        list_turns=Mock(return_value=[turn]))
+    service = storage.AgentConversationService()
+    conn = object()
+    monkeypatch.setattr(service, "_transaction", lambda: nullcontext(conn))
+    monkeypatch.setattr(storage, "assert_connection_at_head", Mock())
+    active = SimpleNamespace(conversation_id=turn.conversation_id)
+    monkeypatch.setattr(storage.repo, "get_active_conversation_snapshot", Mock(return_value=(pointer, active)))
+    monkeypatch.setattr(storage.repo, "get_world_state", Mock(return_value=pointer))
+    monkeypatch.setattr(storage.repo, "list_turn_page", Mock(return_value=([turn], False)))
     app = FastAPI()
     app.state.agent_conversation_service = service
     app.include_router(agent.router, prefix="/api/live")
@@ -54,18 +61,19 @@ def test_native_history_projects_exact_noncompleted_receipt(status, correlation,
     assert context["execution"]["automatic_redispatch"] is False
     assert context["receipt"]["play_basis"]["edition_revision"] == 0
     assert context["receipt"]["play_basis"]["scene_id"] == "scene:boardwalk"
-    service.list_turns.assert_called_once_with(
-        turn.world_id, turn.conversation_id, limit=1, before_sequence=turn.sequence + 1,
+    storage.assert_connection_at_head.assert_called_once_with(conn)
+    storage.repo.list_turn_page.assert_called_once_with(
+        conn, turn.world_id, turn.conversation_id, limit=1, before_sequence=turn.sequence + 1, lookahead=False,
     )
-    service.get_active_conversation.assert_called_once_with(turn.world_id)
-    assert service.get_world_pointer.call_count == 2
+    storage.repo.get_active_conversation_snapshot.assert_called_once_with(conn, turn.world_id)
+    storage.repo.get_world_state.assert_called_once_with(conn, turn.world_id)
     [line] = [r.getMessage() for r in caplog.records if "history_timing=" in r.getMessage()]
     timing = json.loads(line.split("history_timing=", 1)[1])
     assert response.headers["x-buddy-history-request"] == timing["trace_id"]
     assert timing["rows"] == 1 and timing["body_bytes"] == len(response.content)
     assert str(turn.turn_id) not in line and str(turn.conversation_id) not in line
     snapshot = timing["app_storage"]["history_snapshot_read"]
-    assert [snapshot[key]["count"] for key in ("history_pointer", "history_active_conversation", "history_full_turns")] == [2, 1, 1]
+    assert [snapshot[key]["count"] for key in ("history_pointer", "history_active_conversation", "history_full_turns")] == [1, 1, 1]
     offsets = timing["offsets_ms"]
     assert offsets["route_scope_end"] <= offsets["history_snapshot_read_start"]
     assert offsets["history_snapshot_read_end"] <= offsets["history_projection_start"]
@@ -74,22 +82,14 @@ def test_native_history_projects_exact_noncompleted_receipt(status, correlation,
 
 def test_native_history_stops_after_three_changed_pointer_reads():
     turn = retained(status="accepted")
-    service = SimpleNamespace(
-        get_world_pointer=Mock(side_effect=[
-            SimpleNamespace(revision=revision, active_conversation_id=turn.conversation_id)
-            for revision in range(6)
-        ]),
-        get_active_conversation=Mock(return_value=SimpleNamespace(conversation_id=turn.conversation_id)),
-        list_turns=Mock(return_value=[turn]),
-    )
+    service = SimpleNamespace(read_active_turn_page=Mock(return_value=None))
 
     with pytest.raises(HTTPException) as rejected:
         agent._read_conversation_history_snapshot(service, turn.world_id, 1, turn.sequence + 1)
 
     assert rejected.value.status_code == 409
     assert rejected.value.detail["code"] == "conversation_changed"
-    assert service.get_world_pointer.call_count == 6
-    assert service.get_active_conversation.call_count == service.list_turns.call_count == 3
+    assert service.read_active_turn_page.call_count == 3
 
 
 @pytest.mark.parametrize("field", ["world_id", "provenance", "play_context_receipt"])

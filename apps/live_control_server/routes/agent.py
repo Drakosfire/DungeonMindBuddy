@@ -1483,27 +1483,12 @@ def get_world_conversation_history(
 
 
 def _read_conversation_history_snapshot(service, verified_world_id, limit, before_sequence):
-    # The pointer and active record are separate APP-STATE reads. Verify they
-    # agree across the history read for a subsequent New Conversation CAS.
     for _attempt in range(3):
-        with storage_phase("history_pointer"):
-            before = service.get_world_pointer(verified_world_id)
-        with storage_phase("history_active_conversation"):
-            conversation = service.get_active_conversation(verified_world_id)
-        turns = []
-        if conversation is not None:
-            with storage_phase("history_full_turns"):
-                turns = service.list_turns(
-                    verified_world_id, conversation.conversation_id, limit=limit,
-                    before_sequence=before_sequence,
-                )
-        with storage_phase("history_pointer"):
-            after = service.get_world_pointer(verified_world_id)
-        active_id = None if conversation is None else conversation.conversation_id
-        if (before.revision == after.revision
-                and before.active_conversation_id == after.active_conversation_id
-                and before.active_conversation_id == active_id):
-            return after, conversation, turns
+        snapshot = service.read_active_turn_page(
+            verified_world_id, limit=limit, before_sequence=before_sequence,
+        )
+        if snapshot is not None:
+            return snapshot
     raise HTTPException(
         status_code=409,
         detail={

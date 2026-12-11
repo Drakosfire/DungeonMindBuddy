@@ -108,3 +108,9 @@ Repeating the saved Adventure fixture above on the same local database, median c
 ### Session history validation
 
 A read of a Plan session with 12 small saved edits constructed 26 Markdown structure signatures. Sealing the origin once per locked transaction reduces this to 13. All 12 edits still undergo independent parsing, structure comparison, content hashing and command verification even on historical reads. The signature digest format stays unchanged. On local PostgreSQL 19 the median of 15 warm content reads fell from 11.81 to 9.25 ms. Validation still scales with total history size.
+
+### Saved conversation history
+
+The exact reply receipt requests one turn with a sequence cursor. Previously the history route opened separate transactions for two World pointers, active conversation and the page. Each had its own schema connection. Use the existing joined pointer and active owner as the first observation, read the World-scoped page, then compare the full pointer again under PostgreSQL READ COMMITTED. Keep the three-attempt conflict response and transaction authorization. A concurrent rotation test commits a new conversation between page read and pointer recheck and verifies that the caller sees only the new conversation.
+
+Local PostgreSQL 19, 15 warm reads per fixture. A World without a conversation went from six connections to one and median 18.48 to 3.47 ms. One saved Plan question went from eight connections to one and median 25.36 to 4.73 ms. These measurements cover the history snapshot only. They exclude HTTP, answer projection, additional Build metadata and model execution.
