@@ -41,8 +41,9 @@ export function worldPlanEditorTransport(worldId: string, documentId: string) {
     },
     async prepare(request: TiptapMarkdownWritePrepareRequest) {
       assertAccess();
+      const { page_presentation, ...body } = request;
       const prepared = await prepareTiptapMarkdownWrite({
-        ...request, scope_mode: 'world', world_id: worldId, schema_version: 'dmb_tiptap_markdown_write_prepare_v2',
+        ...body, ...(page_presentation ? { page_presentation } : {}), scope_mode: 'world', world_id: worldId, schema_version: 'dmb_tiptap_markdown_write_prepare_v2',
         read_only_prepare: true,
       });
       assertAccess();
@@ -56,8 +57,9 @@ export function worldPlanEditorTransport(worldId: string, documentId: string) {
     },
     async commit(request: TiptapMarkdownWriteCommitRequest): Promise<TiptapMarkdownWriteCommitResponse> {
       assertAccess();
+      const { page_presentation, ...body } = request;
       const committed = await commitWorldOwnedPlanMarkdownWrite({
-        ...request, scope_mode: 'world', world_id: worldId, schema_version: 'dmb_tiptap_markdown_write_commit_v2',
+        ...body, ...(page_presentation ? { page_presentation } : {}), scope_mode: 'world', world_id: worldId, schema_version: 'dmb_tiptap_markdown_write_commit_v2',
       });
       assertAccess();
       assertRecord(committed.committed_record);

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { DocumentReferenceProvider } from "../documentReference/DocumentReferenceProvider";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, prepareTiptapMarkdownWrite, commitTiptapMarkdownWrite } from "../api/liveApi";
+import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, prepareTiptapMarkdownWrite, commitTiptapMarkdownWrite, getWorldOwnedPlanSnapshot, commitWorldOwnedPlanMarkdownWrite } from "../api/liveApi";
 import { WorldContextPanel } from "./WorldContextPanel";
 
 let documentEditor: Editor | null = null;
@@ -21,6 +21,8 @@ vi.mock("../api/liveApi", async original => ({
   getCommittedPageSnapshot: vi.fn(),
   prepareTiptapMarkdownWrite: vi.fn(),
   commitTiptapMarkdownWrite: vi.fn(),
+  getWorldOwnedPlanSnapshot: vi.fn(),
+  commitWorldOwnedPlanMarkdownWrite: vi.fn(),
 }));
 vi.mock("../media/useSavedMediaImage", () => ({
   useSavedMediaImage: () => ({ url: "https://example.test/warehouse-map.png" }),
@@ -168,4 +170,63 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
       else Reflect.deleteProperty(dialogPrototype, name);
     }
   }
+});
+
+it("saves ordinary Plan typing through the document window without submitting a Build layout", async () => {
+  const id = "11111111-1111-4111-8111-111111111114";
+  const markdown = "Safe directions.";
+  const digest = createHash("sha256").update(markdown).digest("hex");
+  const worldId = "edge";
+  const record = {
+    schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world", document_id: id,
+    title: "Warehouse Plan", world_id: worldId, campaign_id: null, target_session: null,
+    kind: "plan", target_relpath: null, status: "active", content_status: "committed",
+    revision: 1, created_at: "", updated_at: "",
+  } as const;
+  const snapshot = {
+    schema_version: "dmb_workspace_document_snapshot_v2", record, markdown,
+    content_sha256: digest, file_fingerprint: "postgres", file_exists: false, loaded_revision: 1,
+  } as const;
+  vi.mocked(getWorldOwnedPlanSnapshot).mockResolvedValue(snapshot);
+  vi.mocked(prepareTiptapMarkdownWrite).mockResolvedValue({
+    schema_version: "dmb_tiptap_markdown_write_prepare_v2", scope_mode: "world", world_id: worldId,
+    document_id: id, title: record.title, target_relpath: "", target_display_path: "", registry_revision: 1,
+    file_exists: false, writer_ok: true, writer_confirm_token: "plan-token", diagnostics: [], warnings: [],
+  });
+  vi.mocked(commitWorldOwnedPlanMarkdownWrite).mockImplementation(async request => {
+    const nextDigest = createHash("sha256").update(request.markdown).digest("hex");
+    const savedRecord = { ...record, revision: 2 };
+    vi.mocked(getWorldOwnedPlanSnapshot).mockResolvedValue({
+      ...snapshot, record: savedRecord, markdown: request.markdown, content_sha256: nextDigest, loaded_revision: 2,
+    });
+    return {
+      schema_version: "dmb_tiptap_markdown_write_commit_v2", scope_mode: "world", world_id: worldId,
+      document_id: id, title: record.title, target_relpath: "", target_display_path: "", registry_revision: 2,
+      committed_revision: 2, committed_record: savedRecord, normalized_content_sha256: nextDigest,
+      writer_ok: true, file_fingerprint: "postgres", diagnostics: [],
+    };
+  });
+  render(<DocumentReferenceProvider worldId={worldId} sourceIdentity="play" editorAccount="plan-test-owner"
+    load={async () => ({ title: record.title, markdown, digest, revisionLabel: "Saved Plan" })}>
+    <a data-document-reference href={`/adventure?world=${worldId}&documentId=${id}`}>Read Plan</a>
+  </DocumentReferenceProvider>);
+  fireEvent.click(screen.getByRole("link", { name: "Read Plan" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Plan" }));
+  await screen.findByLabelText("Saved Plan body");
+  const mounted = await waitFor(() => {
+    if (!documentEditor) throw new Error("Plan editor is loading");
+    return documentEditor;
+  });
+  mounted.setOptions({ editorProps: { ...mounted.options.editorProps, handleScrollToSelection: () => true } });
+  act(() => { mounted.chain().insertContent("Updated ").setTextSelection(mounted.state.doc.content.size - 1).splitBlock().run(); });
+  const save = screen.getByRole("button", { name: "Save Plan" });
+  await waitFor(() => expect(save).toBeEnabled());
+  fireEvent.click(save);
+  await waitFor(() => expect(commitWorldOwnedPlanMarkdownWrite).toHaveBeenCalledTimes(1));
+  const [prepared] = vi.mocked(prepareTiptapMarkdownWrite).mock.lastCall!;
+  const [committed] = vi.mocked(commitWorldOwnedPlanMarkdownWrite).mock.lastCall!;
+  expect(prepared).toMatchObject({ expected_revision: 1, world_id: worldId, read_only_prepare: true });
+  expect(committed.markdown).toContain("Updated ");
+  expect(committed).not.toHaveProperty("page_presentation");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Return to document" })).toBeEnabled());
 });
