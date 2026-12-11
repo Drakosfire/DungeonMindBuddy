@@ -67,6 +67,7 @@ def graph(
 
     start = previous = perf_counter()
     metrics: list[str] = []
+    core_metrics: dict[str, float] = {}
 
     def mark(stage: str) -> None:
         nonlocal previous
@@ -74,12 +75,16 @@ def graph(
         metrics.append(f"{stage};dur={(now - previous) * 1000:.2f}")
         previous = now
 
+    def measure(stage: str, seconds: float) -> None:
+        core_metrics[stage] = core_metrics.get(stage, 0) + seconds
+
     result = _call(
-        lambda payload, owner: service.graph(payload, owner, mark=mark),
+        lambda payload, owner: service.graph(payload, owner, mark=mark, measure=measure),
         body, principal, service_guards_read=True,
     )
     mark("response_guard")
     metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
+    metrics.extend(f"{stage};dur={seconds * 1000:.2f}" for stage, seconds in core_metrics.items())
     response.headers.append("Server-Timing", ", ".join(metrics))
     return result
 

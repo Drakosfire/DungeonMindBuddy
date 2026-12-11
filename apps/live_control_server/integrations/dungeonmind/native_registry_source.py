@@ -5,6 +5,8 @@ This module performs no directory discovery or source admission.
 from __future__ import annotations
 
 from dataclasses import asdict
+from functools import wraps
+from time import perf_counter
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.encoders import jsonable_encoder
 from pydantic_core import to_jsonable_python
@@ -86,9 +88,58 @@ def read_repository(*, verification_cache=None):
     ), verification_cache=verification_cache)
 
 
+def _timed(method, name, measure):
+    @wraps(method)
+    def call(*args, **kwargs):
+        start = perf_counter()
+        try:
+            return method(*args, **kwargs)
+        finally:
+            measure(name, perf_counter() - start)
+    return call
+
+
+class _TimedRead:
+    """Time selected calls while preserving the repository's optional capabilities."""
+
+    def __init__(self, target, phases, measure):
+        self._target = target
+        self._phases = phases
+        self._measure = measure
+
+    def __getattr__(self, name):
+        method = getattr(self._target, name)
+        phase = self._phases.get(name)
+        return method if phase is None else _timed(method, phase, self._measure)
+
+
+class _TimedParseCache:
+    def __init__(self, cache, measure):
+        self._cache = cache
+        self._measure = measure
+
+    def _parse_using(self, stored, load):
+        return self._cache._parse_using(
+            stored, _timed(load, "core_materialize", self._measure),
+        )
+
+
+class _TimedSourceReader:
+    def __init__(self, reader, measure):
+        self._reader = reader
+        self._measure = measure
+
+    def open_coherent_view(self):
+        return _TimedRead(
+            self._reader.open_coherent_view(),
+            {"get_provenance_snapshot": "core_provenance"},
+            self._measure,
+        )
+
+
 def read_context(
     repo, space, revision, campaign, role="gm", *, scope_mode="campaign",
-    parsed_cache=None, prefer_verified_source_rows=False,
+    parsed_cache=None, prefer_verified_source_rows=False, measure=None,
 ):
     from graph_memory.vnext.domain_runtime import (
         DungeonBuddyVNextProjectionInput, build_dungeonbuddy_read_context,
@@ -99,6 +150,14 @@ def read_context(
         )
         return domain
 
+    if measure is not None:
+        repo = _TimedRead(repo, {
+            "get_revision": "core_revision",
+            "get_revision_for_native_read": "core_revision",
+            "open_native_source_view": "core_source_epoch",
+        }, measure)
+        if parsed_cache is not None:
+            parsed_cache = _TimedParseCache(parsed_cache, measure)
     access = open_native_text_source_access_context(
         repository=repo, space_id=space, revision_id=revision, domain_contract=resolve_domain,
         parsed_cache=parsed_cache,
@@ -109,13 +168,16 @@ def read_context(
         domain_ref=access.parsed.domain_contract_ref,
         profile_ref=access.parsed.semantic_profile_ref,
     )
+    source_reader = access.source_view
+    if measure is not None:
+        source_reader = _TimedSourceReader(source_reader, measure)
     read = build_dungeonbuddy_read_context(
         parsed_revision=access.parsed,
         projection_input=DungeonBuddyVNextProjectionInput(
             world_id=space, revision_id=revision, scope_mode=scope_mode,
             campaign_id=campaign, role=role,
         ),
-        source_reader=access.source_view,
+        source_reader=source_reader,
     )
     return read, access, domain, profile
 
