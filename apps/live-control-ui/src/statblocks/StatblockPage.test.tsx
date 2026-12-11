@@ -5,6 +5,7 @@ import * as variantApi from '../api/conversationDraftApi';
 import fixture from '../../../../tests/fixtures/statblocks/v1/exact-revision-response.json';
 import type {OpenSavedMechanicsVersion} from './revision/savedMechanicsRevisionTypes';
 import {SavedStatblockFullView,StatblockPage} from './StatblockPage';
+import {useSelectedWorld} from '../selectedWorld/SelectedWorldContext';
 vi.mock('../api/liveApi',()=>({getThreatDraft:vi.fn(),openSavedMechanicsVersion:vi.fn(),listSavedMechanicsVersions:vi.fn(),saveMechanicsRevision:vi.fn()}));
 vi.mock('../api/conversationDraftApi',()=>({openSavedConversationVariant:vi.fn(),saveConversationVariantPortrait:vi.fn()}));
 vi.mock('../media/DeferredMediaImageWizard',()=>({DeferredMediaImageWizard:({onChoose}:{
@@ -14,10 +15,11 @@ vi.mock('../media/DeferredMediaImageWizard',()=>({DeferredMediaImageWizard:({onC
 )}>Choose saved test portrait</button>}));
 vi.mock('../media/SavedMediaImage',()=>({SavedMediaImage:()=>null}));
 vi.mock('../chrome/AppChrome',()=>({AppChrome:({children}:{children:React.ReactNode})=><>{children}</>}));
-vi.mock('../selectedWorld/SelectedWorldContext',()=>({useSelectedWorld:()=>({kind:'managed',worldId:'test-world'})}));
+vi.mock('../selectedWorld/SelectedWorldContext',()=>({useSelectedWorld:vi.fn()}));
 const target={worldId:'test-world',draftId:'draft-a',revisionId:fixture.revision_id};
 const packet=():OpenSavedMechanicsVersion=>({world_id:target.worldId,draft_id:target.draftId,locator:{provider:'dungeonmind',statblock_id:fixture.statblock_id,revision_id:fixture.revision_id,definition_digest:fixture.definition_digest,contract:fixture.contract,contract_version:fixture.contract_version},resource:structuredClone(fixture) as OpenSavedMechanicsVersion['resource']});
-beforeEach(()=>{vi.resetAllMocks();localStorage.clear();vi.mocked(api.openSavedMechanicsVersion).mockResolvedValue(packet());});
+const selectedWorld = {kind:'managed',worldId:'test-world'} as ReturnType<typeof useSelectedWorld>;
+beforeEach(()=>{vi.resetAllMocks();vi.mocked(useSelectedWorld).mockReturnValue(selectedWorld);localStorage.clear();vi.mocked(api.openSavedMechanicsVersion).mockResolvedValue(packet());});
 afterEach(cleanup);
 it('reads only the explicit revision despite a different local selected-version hint',async()=>{
  localStorage.setItem('dmb-manual-mechanics:hint:selected','some-other-revision');render(<SavedStatblockFullView target={target}/>);
@@ -72,6 +74,20 @@ it('places the retained PDF portrait inside the left column of the saved statblo
  const portrait = await screen.findByRole('img', {name: `Source artwork for ${fixture.definition.identity.name}`});
  expect(portrait).toHaveAttribute('src', 'data:image/jpeg;base64,retained-jpeg');
  expect(container.querySelector('.statblock-campaign-grid > .statblock-campaign-col')).toContainElement(portrait);
+});
+
+it('waits for World verification before showing recovery or reading an exact link',async()=>{
+ window.history.replaceState({},'',`/statblock?world=test-world&draft=draft-a&revision=${fixture.revision_id}`);
+ vi.mocked(useSelectedWorld).mockReturnValue({kind:'loading',requestedWorldId:'test-world'});
+ const view=render(<StatblockPage/>);
+ expect(screen.getByRole('status')).toHaveTextContent('Opening saved statblock');
+ expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+ expect(screen.queryByRole('link',{name:'Return to Home'})).not.toBeInTheDocument();
+ expect(api.openSavedMechanicsVersion).not.toHaveBeenCalled();
+ vi.mocked(useSelectedWorld).mockReturnValue(selectedWorld);
+ view.rerender(<StatblockPage/>);
+ await screen.findByRole('heading',{name:fixture.definition.identity.name});
+ expect(api.openSavedMechanicsVersion).toHaveBeenCalledExactlyOnceWith(target.draftId,target.worldId,target.revisionId);
 });
 
 it('retries only the exact saved conversation variant',async()=>{

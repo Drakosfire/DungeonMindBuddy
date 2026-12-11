@@ -192,7 +192,9 @@ export function StatblockPage() {
  const target=readSavedStatblockTarget(snapshot),world=useSelectedWorld();
  const variant = readSavedConversationVariantTarget(snapshot);
  return <AppChrome activeRoute="statblock">
-  {variant && world.kind === 'managed' && world.worldId === variant.worldId
+  {world.kind === 'loading'
+   ? <main className="saved-statblock-page"><p role="status">Opening saved statblock…</p></main>
+   : variant && world.kind === 'managed' && world.worldId === variant.worldId
    ? <SavedConversationVariantView key={snapshot} target={variant}/>
    : target&&world.kind==='managed' &&world.worldId===target.worldId?<SavedStatblockFullView target={target}/>
    :<main className="saved-statblock-page">
