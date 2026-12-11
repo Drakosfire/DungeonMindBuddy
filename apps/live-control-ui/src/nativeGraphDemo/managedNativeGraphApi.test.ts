@@ -113,8 +113,29 @@ describe("managed native graph API", () => {
     });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0]?.[0]).toBe("/api/live/native-graph-explorer/graph");
-    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({ managed_world_id: "managed-a" });
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toEqual({ managed_world_id: "managed-a", compact: true });
     expect(fetcher.mock.calls[0]?.[1]?.method).toBe("POST");
+  });
+
+  it("expands indexed Graph edges without losing recorded classifications", async () => {
+    const packed = (target: number) => envelope({
+      schema: "dmb_native_graph_explorer_compact_v1",
+      graph: { ...nativeGraph, nodes: [
+        ["entity:lina", "Lina", "person", null, ["dnd5e:person"]],
+        ["entity:place", "Place", "location", [], ["dnd5e:location"]],
+      ], edges: [["assertion:one", 0, target, "visits"]] },
+    });
+    const fetcher = vi.fn().mockResolvedValueOnce(response(packed(1)))
+      .mockResolvedValueOnce(response(packed(2)));
+    const client = createManagedNativeGraphApi("managed-a", { fetcher });
+    await expect(client.api.readGraph()).resolves.toMatchObject({
+      nodes: [
+        { id: "entity:lina", presentation: { recorded_names: ["Lina"], classification_terms: ["dnd5e:person"] } },
+        { id: "entity:place", presentation: { recorded_names: [], classification_terms: ["dnd5e:location"] } },
+      ],
+      edges: [{ id: "assertion:one", source_id: "entity:lina", target_id: "entity:place", predicate: "visits" }],
+    });
+    await expect(client.api.readGraph()).rejects.toMatchObject({ code: "invalid_managed_world_response" });
   });
 
   it("inspects the pinned displayed revision even after the current native head advances", async () => {

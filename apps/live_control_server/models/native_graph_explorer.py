@@ -27,6 +27,7 @@ class Closed(BaseModel):
 
 class NativeGraphExplorerGraphRequest(Closed):
     managed_world_id: ManagedWorldId
+    compact: bool = False
 
 
 class NativeGraphExplorerObjectDraft(Closed):

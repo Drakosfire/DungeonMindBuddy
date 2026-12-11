@@ -152,6 +152,30 @@ function graphEnvelope(value: unknown, managedWorldId: string): GraphEnvelope | 
   return value as unknown as GraphEnvelope;
 }
 
+function expandGraphRead(value: unknown): unknown {
+  if (!isRecord(value) || value.schema !== "dmb_native_graph_explorer_compact_v1") return value;
+  const snapshot = value.graph;
+  if (!isRecord(snapshot) || !Array.isArray(snapshot.nodes) || !Array.isArray(snapshot.edges)) return null;
+  const nodes = [];
+  for (const row of snapshot.nodes) {
+    if (!Array.isArray(row) || row.length !== 5) return null;
+    const [id, name, kind, names, terms] = row;
+    if (typeof id !== "string" || typeof name !== "string" || typeof kind !== "string"
+      || (names !== null && !Array.isArray(names)) || !Array.isArray(terms)) return null;
+    nodes.push({ id, name, kind, presentation: {
+      recorded_names: names === null ? [name] : names, classification_terms: terms,
+    } });
+  }
+  const edges = [];
+  for (const row of snapshot.edges) {
+    if (!Array.isArray(row) || row.length !== 4) return null;
+    const [id, source, target, predicate] = row;
+    if (!Number.isSafeInteger(source) || !Number.isSafeInteger(target) || !nodes[source] || !nodes[target]) return null;
+    edges.push({ id, source_id: nodes[source].id, target_id: nodes[target].id, predicate });
+  }
+  return { ...value, schema: "dmb_native_graph_explorer_v1", graph: { ...snapshot, nodes, edges } };
+}
+
 function bindingFromEnvelope(envelope: GraphEnvelope): ManagedBinding {
   return {
     managedWorldId: envelope.managed_world_id,
@@ -355,11 +379,11 @@ export function createManagedNativeGraphApi(
           "Content-Type": "application/json",
           ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
         },
-        body: JSON.stringify({ managed_world_id: managedWorldId }),
+        body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
         signal: init.signal,
       }, startedGeneration);
       if (!response.ok) return errorFromResponse(response, body);
-      const envelope = graphEnvelope(body, managedWorldId);
+      const envelope = graphEnvelope(expandGraphRead(body), managedWorldId);
       if (!envelope) return invalidResponse();
       const receivedBinding = bindingFromEnvelope(envelope);
       if (binding && !sameBinding(binding, receivedBinding)) {
