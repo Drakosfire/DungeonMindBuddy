@@ -1,4 +1,5 @@
 import { authenticatedApiFetch } from "../api/liveApi";
+import { markGraphStartup } from "./graphStartupTiming";
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";
 import {
   createNativeGraphDemoApi,
@@ -315,13 +316,16 @@ export function createManagedNativeGraphApi(
     else externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
     activeControllers.add(controller);
     try {
+      if (path === GRAPH_PATH) markGraphStartup("projection dispatched");
       const response = await fetcher(path, {
         ...init,
         signal: controller.signal,
         cache: "no-store",
         redirect: "error",
       });
+      if (path === GRAPH_PATH) markGraphStartup("projection headers received");
       const body = await responseBody(response);
+      if (path === GRAPH_PATH) markGraphStartup("projection body decoded");
       if (invalidated || startedGeneration !== generation) {
         const stale = invalidResponse("The selected World changed before this managed graph response was applied.");
         return { response: stale, body: stale.body };
@@ -449,7 +453,9 @@ export function createManagedNativeGraphApi(
   const api: NativeGraphDemoApi = {
     async readGraph(signal) {
       const startedGeneration = generation;
-      return registerSnapshot(await baseApi.readGraph(signal), startedGeneration, true);
+      const snapshot = registerSnapshot(await baseApi.readGraph(signal), startedGeneration, true);
+      markGraphStartup("snapshot validated");
+      return snapshot;
     },
     async prepare(input) {
       const startedGeneration = generation;
