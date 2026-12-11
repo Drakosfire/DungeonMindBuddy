@@ -112,6 +112,43 @@ witnesses cover the familiar loosening Ephanna’s bonds, the warehouse scouting
 and the Sprite’s death. The Session 6 recap was cited, but no reopened range
 covered the heading establishing the secret summon and Torbin’s knowledge.
 
+### Current-stack Mirathorn worldbuilding baseline
+
+Nine GM prompts ran through ordinary Build at `ee3497922f6`. The primary work
+was a disposable saved copy of the exact City of Mirathorn source pinned in the
+rubric. Its body digest matched the publication in the same Elderwyld Graph
+revision and source epoch as the Campaign 1 run. The player-audience prompt
+requires a separate capture.
+
+All 9 packets verified, and all 648 offered citations reopened exactly. Median
+writer-ready was 4.055 s, with a slowest case of 4.648 s. Exact citations from
+the authored source contained at least one authored quote for 11 of 21
+case/fact pairs. Eight missing pairs were in the council-interests question,
+and two were in the Float Goat transport question. This count covers offered
+citations, so it excludes uncited primary-page context. The three abstention
+controls reached writer-ready. No final answers were generated or graded.
+The App clone and Core container were removed, with identical Core inventories
+before and after. Private transport and citation-witness receipts have SHA-256
+digests `d47aea635c339dfd2cd9790f348870b511768e40e01612c15bd29535ae0dd846`
+and `a918a4481d9f90e3af537e1825626722b10b91f47bb6acbfef9a76ae9c461d8e`.
+
+### Source fixtures still needed
+
+- **Mirathorn council:** Bind or publish the exact council documents in a
+  disposable World. Four local council-room files had no exact matching body
+  digest in the snapshot inventory.
+- **C1S4 Prep:** Build a fixture restricted to Sessions 1–3 and bind each
+  permitted support mode. The full World includes Session 4, which is held out.
+- **C2 Session 20:** Resolve the rubric's normalized recap to current exact
+  evidence. Only the raw recap matched by body digest.
+- **C2S23 Prep and Hub World:** Reconstruct the approved source window and
+  resource roles. Only two of the 47 admissible planning-manifest entries matched
+  published body digests in the snapshot. Live state and hub routes also need
+  their owning bindings. Keep write and ingest controls in disposable workflows.
+- **C2S24 projection:** Rebind legacy projection evidence IDs to current source
+  or Graph proofs. Exercise the interactive and proposed-write cases through
+  their owning controls.
+
 ## Registered experiments
 
 | ID | Status | Protocol |
