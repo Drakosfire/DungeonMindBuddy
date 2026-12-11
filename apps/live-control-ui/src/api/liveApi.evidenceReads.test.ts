@@ -81,6 +81,7 @@ const buildPaths = [
   '/api/live/agent/worlds/world%2Fa/build-pdf-sources/ocr',
   '/api/live/agent/worlds/world%2Fa/build-proposals',
   '/api/live/agent/worlds/world%2Fa/build-proposals?conversation_id=conversation',
+  '/api/live/agent/worlds/world%2Fa/build-proposals?document_id=12345678-1234-1234-1234-123456789012',
   '/api/live/agent/worlds/world%2Fa/build-proposals/action',
   '/api/live/agent/worlds/world%2Fa/build-proposals/action/prompt',
   '/api/live/agent/worlds/world%2Fa/build-proposals/action/inserted?expected_revision=5',

@@ -1730,6 +1730,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(sessionStorage.getItem(composerReferenceKey(WORLD,'plan-one','plan'))).toBe(newer.serialized);
   });
 
+  it("checks a saved Build page once without reading its conversation when no proposal is available", async () => {
+    render(<Harness initial="build" buildBridge={retryBridge()} />);
+    await waitFor(() => expect(hasActiveBuildPageProposal)
+      .toHaveBeenCalledExactlyOnceWith(WORLD, "source-one", expect.any(AbortSignal)));
+    expect(listBuildProposals).not.toHaveBeenCalled();
+    expect(readActiveConversationMessages).not.toHaveBeenCalled();
+    expect(screen.getByRole('button',{name:'Open',exact:true})).toHaveAttribute('aria-expanded','false');
+  });
+
   it('loads an ordinary native Build proposal on the page with the dock closed without generating again',async()=>{
     const raw=nativeBuildWire.proposal_wire;
     const wire=JSON.parse(JSON.stringify(raw).replaceAll(raw.history.world_id,WORLD));

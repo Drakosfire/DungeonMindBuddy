@@ -1,5 +1,6 @@
 """Genuine source owner + guarded SDK + durable APP result; synthetic HTTP only."""
 from generationengine import GenerationEngineError
+from application_state.agent_conversation import AgentConversationService
 from application_state.build_proposal.types import (
     normalize_boundary_proposal_output,
     normalize_proposal_output,
@@ -15,7 +16,6 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from application_state.agent_conversation import AgentConversationService
 from application_state.build_proposal.service import BuildProposalService
 from apps.live_control_server.models.build_document_proposal import BuildDocumentProposalRequest
 from apps.live_control_server.services import build_document_proposal as owner
