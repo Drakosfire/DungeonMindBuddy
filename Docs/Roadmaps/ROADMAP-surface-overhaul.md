@@ -649,3 +649,16 @@ The served conditional route builds the full projection and checks its byte size
 | Narrow return at 390 px | 47 | 4,335 | 1,053 | 1,638 | 916 | 6,151 |
 
 The final wire encoding and hash accounted for roughly 1% of the measured return route. The final guard interval groups compact conversion, binding revalidation, and fresh access checks. The projection's existing size check is in the earlier projection interval. Prioritize verified revision, entity listing, and separation of guard costs before reducing encoding work. Preserve the fresh authority checks and keep the 300 B response on matched returns. The new metric is diagnostic and the earlier route totals excluded this final interval.
+
+### Production final Graph access check
+
+[One redundant hosted access read](https://github.com/Drakosfire/DungeonMindBuddy/pull/6535) was removed from the Graph read route. It still checks the current binding and then rechecks authorization before releasing the response. The focused hosted owner fixture went from nine catalog reads to eight and denied results when ownership changed during the final lookup, including a failed binding lookup. Write routes retain their existing checks.
+
+The [App cutover](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48849111445) was verified first. The Graph candidate was rebuilt with that serving parent and [deployed](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48850665250). The signed-in browser sampled one same-World return per width on the App cutover image and then on the Graph image.
+
+| Elderwyld return | Final response guard before → after | Find enabled before → after | Deployed transfer |
+| --- | ---: | ---: | ---: |
+| Desktop at 1280 CSS px | 556 → 381 ms | 5,013 → 3,282 ms | 300 B |
+| Narrow at 390 CSS px | 537 → 208 ms | 4,936 → 4,423 ms | 300 B |
+
+Both deployed returns rendered without horizontal overflow. The phone World switch showed Sizzek's 16 objects and Back restored Elderwyld's 3,012. The guard interval includes conversion and surviving checks. Server and network conditions varied, so the single before-and-after samples do not isolate a stable latency improvement. The deterministic result is one fewer catalog read in the focused hosted fixture. Focused account-isolation tests also passed for validator retirement, same-World response isolation, and late old-owner World lists. Those tests used simulated account changes.
