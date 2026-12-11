@@ -10,6 +10,7 @@ type AdventureSelection = { worldId: string; planId: string | null; runId?: stri
 type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: string; runId?: string; sceneId: string | null };
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
+  loadingStatusHost: HTMLDivElement | null;
   toolbarHost: HTMLDivElement | null;
   transportHost: HTMLDivElement | null;
   setTransportHost: (element: HTMLDivElement | null) => void;
@@ -97,6 +98,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
 }) {
   const header = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
+  const [loadingStatusHost, setLoadingStatusHost] = useState<HTMLDivElement | null>(null);
   const contentId = useId();
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : null;
@@ -150,7 +152,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
       stopPlay: () => {
         if (!stoppedRunKey || !selectedAdventure?.runId) return;
@@ -164,6 +166,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
+          <div ref={setLoadingStatusHost} className="workspace-loading-status" />
           <div ref={setToolbarHost} style={{ display: "contents" }} />
         </header>
         <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>

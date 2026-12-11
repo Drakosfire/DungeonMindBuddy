@@ -1023,11 +1023,14 @@ describe("canonical local guest entry", () => {
       expect(within(header).getByRole("link", { name: "Home", exact: true })).toBe(homeLink);
     };
     navigate(`/build?world=world-a&documentId=${documentId}`);
-    expect(await screen.findByText("Opening page…")).toBeInTheDocument();
+    const opening = await within(header).findByText("Opening page…");
+    expect(opening).toHaveAttribute("role", "status");
+    expect(screen.getAllByText("Opening page…")).toHaveLength(1);
     assertStable();
     expect(screen.queryByTestId("build-starter-editor")).not.toBeInTheDocument();
     await act(async () => finishPage(Response.json({}, { status: 404 })));
     expect(await screen.findByRole("heading", { name: "World selection unavailable" })).toBeInTheDocument();
+    expect(within(header).queryByText("Opening page…")).not.toBeInTheDocument();
     assertStable();
 
     navigate("/graph?world=world-b");
