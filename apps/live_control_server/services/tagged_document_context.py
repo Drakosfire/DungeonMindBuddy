@@ -1,5 +1,7 @@
 """Project authored Graph references from current saved Buddy pages."""
 
+import re
+
 from markdown_it import MarkdownIt
 
 from application_state.unit_of_work import unit_of_work
@@ -31,6 +33,28 @@ def graph_references(markdown: str):
 def graph_reference_hrefs(markdown: str):
     """Yield just the destinations of the saved page's typed Graph links."""
     return (href for href, _ in graph_references(markdown))
+
+
+def has_authored_prose(markdown: str) -> bool:
+    """Recognize body prose while leaving typed references to their deterministic path."""
+    cues = {"related", "context", "tag", "tags", "reference", "references", "see", "also"}
+    blocks = _MARKDOWN.parse(_strip_frontmatter(markdown))
+    for before, inline in zip(blocks, blocks[1:]):
+        if before.type != "paragraph_open" or inline.type != "inline":
+            continue
+        text = []
+        graph_link = False
+        for token in inline.children or ():
+            if token.type == "link_open":
+                graph_link = (token.attrGet("href") or "").startswith(("#dmb-ref:graph-node:", "dmb-node:"))
+            elif token.type == "link_close":
+                graph_link = False
+            elif token.type == "text" and not graph_link:
+                text.append(token.content)
+        words = re.findall(r"[^\W_]+", " ".join(text).casefold())
+        if len([word for word in words if word not in cues]) >= 2:
+            return True
+    return False
 
 
 def has_graph_reference(markdown: str, hrefs: tuple[str, str]) -> bool:

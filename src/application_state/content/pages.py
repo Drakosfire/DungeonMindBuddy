@@ -389,6 +389,12 @@ def commit_page(
             current_revision is None
             or current_revision.work_revision_id != revision.work_revision_id
         ):
+            if not markdown_import and state.metadata.connected_page_operation_id is None and layout_writer_profile is None:
+                conn.execute(
+                    """UPDATE ingest.document_revision_work SET authored_markdown = true
+                       WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
+                    (world_id, state.page.work_object_id, revision.work_revision_id),
+                )
             presentation.insert(conn, revision, proposed)
         copy = repo.get_working_copy(conn, state.page.work_object_id)
         if copy is not None and copy.content_sha256 != revision.content_sha256:

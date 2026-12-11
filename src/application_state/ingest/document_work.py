@@ -32,12 +32,13 @@ class DocumentRevisionWork:
     context_sha256: str
     reader_version: str
     markdown_import: bool = False
+    authored_markdown: bool = False
 
 
 _WORK_FIELDS = """
     work.work_id, work.world_id, work.source_id, work.revision_id,
     work.campaign_id, work.content_sha256, work.context_sha256, work.reader_version,
-    work.markdown_import
+    work.markdown_import, work.authored_markdown
 """
 _CURRENT_INPUT = """
     input.world_id = work.world_id
@@ -73,6 +74,7 @@ async def reconcile_document_work_on_startup(stop: asyncio.Event, *, retry_secon
 
 def pending_document_work(
     *, limit: int = 100, markdown_import_only: bool = False,
+    automatic_reader_only: bool = False,
     after_work_id: int = 0, through_work_id: int | None = None, newest_first: bool = False,
 ) -> list[DocumentRevisionWork]:
     """Read eligible pending work without assigning process-local ownership."""
@@ -90,21 +92,23 @@ def pending_document_work(
                 WHERE work.completed_at IS NULL AND work.work_id > %s
                 AND (%s::bigint IS NULL OR work.work_id <= %s)
                 AND (NOT %s OR work.markdown_import)
+                AND (NOT %s OR work.markdown_import OR work.authored_markdown)
                 ORDER BY work.work_id {order} LIMIT %s""",
-            (after_work_id, through_work_id, through_work_id, markdown_import_only, limit),
+            (after_work_id, through_work_id, through_work_id, markdown_import_only, automatic_reader_only, limit),
         )
         return [DocumentRevisionWork(**row) for row in cur.fetchall()]
 
 
-def current_markdown_import_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
-    """Find the import job for the current committed source, including finished work."""
+def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
+    """Find the automatic reader job for the current committed source, including finished work."""
     with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
         assert_connection_at_head(conn)
         cur.execute(
             f"""SELECT {_WORK_FIELDS}
                 FROM ingest.document_revision_work work
                 JOIN ingest.current_document_ingest_input input ON {_CURRENT_INPUT}
-                WHERE work.world_id = %s AND work.source_id = %s AND work.markdown_import""",
+                WHERE work.world_id = %s AND work.source_id = %s
+                  AND (work.markdown_import OR work.authored_markdown)""",
             (world_id, source_id),
         )
         row = cur.fetchone()

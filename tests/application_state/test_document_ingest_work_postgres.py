@@ -91,6 +91,7 @@ def test_unresolved_mentions_search_reads_only_current_authorized_world_sources(
 def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(application_state_dsn):
     world, page = _page()
     assert pending_document_work() == []
+
     text = "Lantern notes.\n"
     saved, first = _save(world, page, text)
     old, = pending_document_work()
@@ -117,6 +118,35 @@ def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(appli
     assert applied == [second.work_revision_id]
     assert pending_document_work() == []
 
+
+
+def test_authored_saves_use_reader_queue_and_leave_tag_only_pages_deterministic(application_state_dsn, monkeypatch, tmp_path):
+    from apps.live_control_server.services import automatic_markdown_reader as reader
+    from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
+
+    world, page = _page()
+    saved, _ = _save(world, page, "Related context: [Tideglass](#dmb-ref:graph-node:tower)\n")
+    tags_only, = pending_document_work(automatic_reader_only=True)
+    assert tags_only.authored_markdown and not tags_only.markdown_import
+    monkeypatch.setattr(reader, "_recover", lambda *_: pytest.fail("Tag-only page dispatched extraction"))
+    assert reader.read_markdown_import(tmp_path, tags_only)
+    assert read_tagged_document_context(world, "tower") == [{"document_id": str(tags_only.source_id), "title": "Corpus notes"}]
+
+    saved, revision = _save(world, saved, "[Tideglass](#dmb-ref:graph-node:tower) is a lighthouse.\n")
+    prose, = pending_document_work(automatic_reader_only=True)
+    assert prose.revision_id == revision.work_revision_id
+    assert prose.authored_markdown and not prose.markdown_import
+    marker = object()
+    def reserve(_root, body, *, automatic):
+        assert automatic and body.document_id == prose.source_id and body.expected_content_sha256 == prose.content_sha256
+        raise RuntimeError(marker)
+    monkeypatch.setattr(reader, "_recover", lambda *_: None)
+    monkeypatch.setattr(reader, "reserve_build_worldbuilding", reserve)
+    with pytest.raises(RuntimeError) as caught:
+        reader.read_markdown_import(tmp_path, prose)
+    assert caught.value.args == (marker,)
+    _, replay = _save(world, saved, "[Tideglass](#dmb-ref:graph-node:tower) is a lighthouse.\n")
+    assert replay == revision and pending_document_work(automatic_reader_only=True) == [prose]
 
 def test_markdown_import_is_marked_on_exact_revision_and_replay(application_state_dsn, tmp_path):
     from apps.live_control_server.services import tiptap_markdown_write as writer
@@ -146,8 +176,8 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     saved = pages.snapshot_page(document, world_id=world)
     original, = pending_document_work()
     assert original.markdown_import
-    assert document_work.current_markdown_import_work(world, original.source_id) == original
-    assert document_work.current_markdown_import_work("world:other", original.source_id) is None
+    assert document_work.current_markdown_reader_work(world, original.source_id) == original
+    assert document_work.current_markdown_reader_work("world:other", original.source_id) is None
     assert original.revision_id == saved.committed_revision.work_revision_id
     assert pending_document_work(markdown_import_only=True) == [original]
     with document_work.claim_markdown_import_work(original) as claimed:
@@ -162,7 +192,8 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     replacement, = pending_document_work()
     assert replacement.revision_id == edited.work_revision_id
     assert not replacement.markdown_import
-    assert document_work.current_markdown_import_work(world, original.source_id) is None
+    edited_work = document_work.current_markdown_reader_work(world, original.source_id)
+    assert edited_work.authored_markdown and not edited_work.markdown_import
     assert pending_document_work(markdown_import_only=True) == []
     assert not complete_document_work(original, lambda *_: pytest.fail("stale import applied"))
 

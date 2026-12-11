@@ -47,6 +47,20 @@ def test_unrecognized_source_handles_fail_closed(handle):
         aliases.resolve_output({"evidence_refs": [{"source_span_ref_id": handle}]})
 
 
+def test_cross_link_model_quotes_are_restored_without_disclosing_the_destination():
+    original = "The [keeper](#dmb-ref:graph-node:secret-entity) opens the gate."
+    aliases = WorldbuildingPromptAliases([{**rows()[0], "text": original}], nonce="fixture")
+    visible = aliases.source_rows()[0]
+    assert visible["text"] == "The [keeper] opens the gate."
+    output = aliases.resolve_output({"evidence_refs": [{
+        "source_span_ref_id": visible["source_span_ref_id"], "anchor_quotes": ["[keeper] opens the gate"],
+    }]})
+    reference = output["evidence_refs"][0]
+    assert reference["anchor_quotes"] == ["[keeper](#dmb-ref:graph-node:secret-entity) opens the gate"]
+    projected = aliases.nodes([{"node_id": "keeper", "evidence_refs": [reference]}])
+    assert projected[0]["evidence_refs"][0]["anchor_quotes"] == ["[keeper] opens the gate"]
+
+
 def test_review_handles_are_request_local_and_duplicates_fail_closed():
     one = WorldbuildingPromptAliases(rows(), nonce="first")
     two = WorldbuildingPromptAliases(rows(), nonce="second")
