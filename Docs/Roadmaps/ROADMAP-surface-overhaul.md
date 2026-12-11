@@ -156,3 +156,25 @@ All samples used the same current card, including 390 × 844 with no horizontal 
 Browser response body receipt and decoding took 259–261 ms, snapshot validation took 4–7 ms, and validation to the first overview frame opportunity took 341–388 ms. The handler total begins after middleware and dependency authentication and ends before framework serialization. The gap to browser headers includes those boundaries and transport, so it does not isolate network time.
 
 Keep current warming and prioritize the Core context and entity listing path. The final projection is a smaller part of the observed server cost. Test any reuse of Core verification evidence against changed and corrupt data before relaxing repeated work or replacing this request with a snapshot cache.
+
+### Production shared startup resource snapshot
+
+[Shared startup diagnostics](https://github.com/Drakosfire/DungeonMindBuddy/pull/6450) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48699081675). Start a fresh document with `surfaceTiming=1` and press Alt+Shift+Y when the intended control is usable or content is readable. The snapshot is elapsed time to the shortcut and counts completed same-origin Resource Timing entries in the current navigation window. The observation follows a browser visibility check. An entry can be background work, cached with zero transfer bytes, or started before the window. The table does not classify every entry as blocking or count visible replacements.
+
+Signed-in Elderwyld observations at 1280 and 390 px used fresh documents with a shared browser cache unless otherwise indicated. Transfer excludes the 1,413 B HTML document on fresh starts.
+
+| Surface and observed readiness | Desktop milliseconds / entries / bytes | Phone milliseconds / entries / bytes |
+| --- | ---: | ---: |
+| Home, Welcome back and navigation | 696 / 12 / 936 | 702 / 12 / 936 |
+| Build, exact saved editor and document selector | 866 / 94 / 692,417 | 898 / 106 / 5,476 |
+| Prep, saved card and Plan selector | 1,487 / 101 / 127,758 | 4,403 / 101 / 53,970 |
+| Run, current card and playback control | 3,466 / 99 / 86,901 | 1,539 / 99 / 21,839 |
+| Graph, Compact overview | 3,643 / 41 / 1,721,514 | 3,462 / 41 / 1,669,186 |
+| Ingest, Paste recap | 1,121 / 72 / 94,337 | 1,935 / 72 / 1,480 |
+| Combat, saved encounter available in picker | 2,685 / 45 / 46,891 | 2,455 / 45 / 1,496 |
+| Statblock, exact saved heading and creature review action | 4,040 / 34 / 8,877 | 3,440 / 38 / 8,877 |
+| Hosted Live Control, recovery link | 879 / 15 / 936 | 988 / 14 / 388 |
+
+Desktop Build was the first in-app Build transition in the session. Its workspace and route assets started within 2 ms of one another. The 195 KB conversation controller and several companion modules also transferred before the editor was ready. At 390 px, returning Home → Build in the same World reached the editor and selector in 333 ms, with three resource entries, zero module transfers, and 3,678 bytes for the saved page. Separately, a phone World switch in Prep reached the other World's picker in 1,960 ms. The earlier World's card was absent. The cross-window snapshot included one earlier-started workspace read that completed after the switch.
+
+The two exact Prep observations each registered two 24,115 B snapshot transfers and an additional 4,243 B inventory transfer. The authorized Plan snapshot is read during shared World admission and read again by Prep after the World context is checked. Eliminate the second initial read before tuning the editor. Stage the closed conversation controller separately so the first-open delay and retained draft and recovery behavior can be checked. Graph's native explorer response was 1,668,250 B on both widths. The current proxy deliberately enables compression for static scripts and styles. Keep Graph response-shape or transport changes independent of the verified Core proof reuse.
