@@ -56,36 +56,48 @@ def selected_members(path, *, case_id=None, tier=None, surface=None):
 
 
 def capture_right_action(path, output, *, case_id=None, tier=None, surface=None):
+    from apps.live_control_server.services.plan_jev_dispatch import request_budget
+
     from .browser_capture import browser_inputs
     from .build_page_edit import FIXTURE
     from .cohort_capture import APP_DSN, CORE_DSN, _capture_member, _endpoint, require_read_only_core
-    from .workflow import load_manifest, read_pin, verify_runtime
+    from .workflow import load_manifest, read_pin, validate_template, verify_runtime
 
     matrix, jobs, registrations = selected_members(path, case_id=case_id, tier=tier, surface=surface)
     for name in (APP_DSN, CORE_DSN, "TYPESAFE_JEV_API_KEY", "OPENAI_API_KEY"):
         if not os.environ.get(name, "").strip():
             raise ValueError(f"Missing configured input {name}")
+    policy = request_budget()
     fixtures = json.loads(FIXTURE.with_name("clarification.json").read_bytes())["cases"]
     fixtures.append(json.loads(FIXTURE.read_bytes()))
     fixtures_by_id = {fixture["id"]: fixture for fixture in fixtures}
     require_read_only_core(os.environ[CORE_DSN])
     for case, variant, kind, manifest, digest in jobs:
         member, base = load_manifest(manifest, expected_sha256=digest)
+        if not member.get("pins"):
+            raise ValueError("Capture requires pinned runtime/source evidence")
+        if member["provider_policy"] != policy:
+            raise ValueError("Mounted capture provider policy differs from the configured routes")
         spec = member["browser_capture"]
+        template = member["request_template"]
+        validate_template(template, member["world"], build_sequence=True)
+        if ("build_history" in member or "build_editor_snapshot" in member
+                or any("lore_confirmation" in row for row in member["cases"])):
+            raise ValueError("Right Action members require a fresh standalone Build capture")
         fixture = fixtures_by_id[case]
         if ([(row["id"], row["question"]) for row in member["cases"]] != [(case, fixture["question"])]
                 or member.get("conversation_mode") != "build_sequence"
-                or member["request_template"]["surface"]["surface_id"] != "build"):
+                or template["surface"]["surface_id"] != "build"):
             raise ValueError(f"Mounted capture member differs from {case}/{variant}")
         if kind == "clarification":
-            if spec.get("clarification") is not True or "build_history" in member:
+            if spec.get("clarification") is not True:
                 raise ValueError(f"Expected the mounted clarification driver for {case}")
         else:
             key = "stale_page_edit" if variant == "stale_target" else "lose_confirm_ack"
             if (spec.get("confirm_save") is not True or spec.get(key) is not True
                     or set(spec) != {"bundle", "bundle_inventory", "selection_text", "confirm_save", key}
                     or spec["selection_text"] != fixture["selection"]
-                    or member["request_template"]["primary_work"]["expected_content_sha256"]
+                    or template["primary_work"]["expected_content_sha256"]
                         != sha256(fixture["starting_markdown"].encode()).hexdigest()):
                 raise ValueError(f"Expected the mounted {variant} Build page edit driver")
         app, core = (member["isolation"][owner] for owner in ("app", "native"))
