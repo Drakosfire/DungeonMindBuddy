@@ -19,11 +19,17 @@ class AutomaticPublicationPinChanged(ValueError):
     """A first commit must be replanned at a fresh authority pin."""
 
 
-def prepare_automatic_candidate(repository, context, candidate, operations, support_refs, *, entity_id=None):
+class AutomaticPublicationBindingChanged(AutomaticPublicationPinChanged):
+    """Retain the old packet without touching a Graph outside the authorized binding."""
+
+
+def prepare_automatic_candidate(repository, context, candidate, operations, support_refs, *, binding, entity_id=None):
     """Save the complete packet before allowing any Graph mutation."""
     if candidate.state != "deferred":
         raise ValueError("Only an unpublished candidate can be prepared")
     space = context["space_id"]
+    if binding["native_world_id"] != space:
+        raise AutomaticPublicationBindingChanged("Current World binding differs from the preparation pin")
     intent = compile_evidence_backed_group(space, tuple(operations), support_refs, producer=PRODUCER)
     domain, profile = native.descriptors(repository, space, context["revision_id"])
     operation_keys = [space, candidate.work_id, candidate.kind, candidate.candidate_id, candidate.generation]
@@ -35,15 +41,17 @@ def prepare_automatic_candidate(repository, context, candidate, operations, supp
     if prepared.prepared_operations != intent.operations:
         raise ValueError("Automatic Graph preparation changed candidate operations")
     return save_publication_candidate(replace(candidate, state="prepared", payload={
-        "parent": context, "prepared": transport.encode_prepared(prepared), "entity_id": entity_id,
+        "parent": context, "binding": binding, "prepared": transport.encode_prepared(prepared), "entity_id": entity_id,
     }))
 
 
-def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, source_fence):
+def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, binding, source_fence):
     """Recover committed packets directly. Hold the saved revision on first commit."""
     if candidate.state != "prepared":
         raise ValueError("Automatic publication requires a durable prepared packet")
     parent = candidate.payload["parent"]
+    if candidate.payload["binding"] != binding or parent["space_id"] != binding["native_world_id"]:
+        raise AutomaticPublicationBindingChanged("Prepared publication belongs to a previous World binding")
     prepared = transport.decode_prepared(candidate.payload["prepared"])
     transport.verify_prepared_parent(prepared, parent)
     if prepared.producer != PRODUCER:
@@ -64,5 +72,6 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, s
         repository, prepared, confirmed_by=PRODUCER, commit_fence=fence_first_commit,
     )
     return save_publication_candidate(replace(candidate, state="published", payload={
-        "parent": parent, "result": jsonable_encoder(result), "entity_id": candidate.payload.get("entity_id"),
+        "parent": parent, "binding": binding, "result": jsonable_encoder(result),
+        "entity_id": candidate.payload.get("entity_id"),
     }))

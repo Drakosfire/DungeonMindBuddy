@@ -14,7 +14,7 @@ from apps.live_control_server.integrations.dungeonmind import native_registry_so
 from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 from apps.live_control_server.integrations.dungeonmind.assertion_qualification import CURRENT_WORLD_BUILDING_V6_TARGET
 from apps.live_control_server.services.automatic_markdown_commit import (
-    AutomaticPublicationPinChanged, commit_automatic_candidate, prepare_automatic_candidate,
+    AutomaticPublicationBindingChanged, AutomaticPublicationPinChanged, commit_automatic_candidate, prepare_automatic_candidate,
 )
 from apps.live_control_server.services.automatic_markdown_evidence import (
     project_automatic_candidate_support, register_candidate_support,
@@ -195,11 +195,15 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             raise ValueError("Publication journal belongs to another retained run")
         if candidate.state == "prepared":
             try:
-                candidate = commit_automatic_candidate(repository, candidate, source_fence=source_fence)
+                candidate = commit_automatic_candidate(repository, candidate, binding=binding, source_fence=source_fence)
+            except AutomaticPublicationBindingChanged:
+                return False
             except AutomaticPublicationPinChanged:
                 authorize_native(work.world_id, space)
                 candidate = _mark(candidate, "deferred", "native_pin_changed")
         if candidate.state == "published":
+            if candidate.payload.get("binding") != binding:
+                return False
             if kind == "node" and (endpoint := _committed_endpoint(candidate, record)):
                 endpoints[identifier] = endpoint
             continue
@@ -244,7 +248,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
                 rejected_nodes.add(identifier)
                 continue
             if object_id is not None and not (record.description or "").strip():
-                candidate = _mark(candidate, "published", "existing_identity", entity_id=object_id)
+                candidate = _mark(candidate, "published", "existing_identity", entity_id=object_id, binding=binding)
                 endpoints[identifier] = _committed_endpoint(candidate, record)
                 continue
         elif kind == "edge":
@@ -302,8 +306,10 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             operations = (wk.UseExisting(object_id, (wk.CreateFact(
                 identifier, "dnd5e:summary", wk.LiteralFactValue.from_json(record.description), metadata,
             ),)),)
-        candidate = prepare_automatic_candidate(repository, current, candidate, operations, evidence, entity_id=object_id)
-        candidate = commit_automatic_candidate(repository, candidate, source_fence=source_fence)
+        candidate = prepare_automatic_candidate(
+            repository, current, candidate, operations, evidence, binding=binding, entity_id=object_id,
+        )
+        candidate = commit_automatic_candidate(repository, candidate, binding=binding, source_fence=source_fence)
         if kind == "node":
             endpoints[identifier] = (object_id, record.node_type) if object_id else _committed_endpoint(candidate, record)
     return not deferred

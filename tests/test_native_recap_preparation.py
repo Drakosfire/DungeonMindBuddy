@@ -973,14 +973,14 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
 
         native_commit = publisher.commit_automatic_candidate
 
-        def edit_then_commit(repository, candidate, *, source_fence):
+        def edit_then_commit(repository, candidate, *, binding, source_fence):
             document = lane.record.document_id
             snapshot = pages.snapshot_page(document, world_id=work.world_id)
             pages.commit_page(
                 document, "This new revision replaces the lighthouse.\n", world_id=work.world_id,
                 expected_revision=lane.record.revision, expected_working_copy_revision=snapshot.working_copy_revision,
             )
-            return native_commit(repository, candidate, source_fence=source_fence)
+            return native_commit(repository, candidate, binding=binding, source_fence=source_fence)
 
         monkeypatch.setattr(publisher, "commit_automatic_candidate", edit_then_commit)
         with pytest.raises(publisher.sources.NativeWorldSourceAdmissionError, match="saved source changed"):

@@ -25,6 +25,7 @@ from graph_memory.source_span import build_source_span_index_for_text
 
 
 _DRAFT = SemanticState("worldbuilding_draft", "candidate", "source_evidence", "system_derived", "gm_private")
+_BINDING = {"native_world_id": "world", "binding_version": 3}
 
 
 def _assertion(quote, *, first=2, last=2):
@@ -148,7 +149,7 @@ def test_retry_recovers_a_committed_packet_without_requiring_current_source(monk
     prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
     parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
     candidate = PublicationCandidate(1, "node", "keeper", "run", "Keeper", "prepared", 1, {
-        "parent": parent, "prepared": {"packet": "original"},
+        "parent": parent, "binding": _BINDING, "prepared": {"packet": "original"},
     })
     receipt = None
     commits = []
@@ -177,8 +178,8 @@ def test_retry_recovers_a_committed_packet_without_requiring_current_source(monk
 
     monkeypatch.setattr(publication, "commit_prepared_graph_write", commit)
     with pytest.raises(TimeoutError, match="reply was lost"):
-        publication.commit_automatic_candidate(repository, candidate, source_fence=current_source)
-    result = publication.commit_automatic_candidate(repository, candidate, source_fence=current_source)
+        publication.commit_automatic_candidate(repository, candidate, binding=_BINDING, source_fence=current_source)
+    result = publication.commit_automatic_candidate(repository, candidate, binding=_BINDING, source_fence=current_source)
 
     assert result.state == "published"
     assert result.payload["result"] == {"child_revision_id": "child"}
@@ -190,7 +191,7 @@ def test_first_publication_cannot_commit_after_native_source_or_graph_pin_change
     prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
     parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
     candidate = PublicationCandidate(1, "edge", "edge", "run", "near", "prepared", 1, {
-        "parent": parent, "prepared": {"packet": "original"},
+        "parent": parent, "binding": _BINDING, "prepared": {"packet": "original"},
     })
     repository = SimpleNamespace(get_publication_receipt=lambda *_: None)
     monkeypatch.setattr(publication.transport, "decode_prepared", lambda _: prepared)
@@ -207,7 +208,17 @@ def test_first_publication_cannot_commit_after_native_source_or_graph_pin_change
 
     monkeypatch.setattr(publication, "commit_prepared_graph_write", commit)
     with pytest.raises(publication.AutomaticPublicationPinChanged, match="changed before publication"):
-        publication.commit_automatic_candidate(repository, candidate, source_fence=source_fence)
+        publication.commit_automatic_candidate(repository, candidate, binding=_BINDING, source_fence=source_fence)
+
+
+@pytest.mark.parametrize("world", ["world", "other-space"])
+def test_rebinding_cannot_commit_a_prepared_packet_in_its_previous_space(world):
+    candidate = PublicationCandidate(1, "node", "keeper", "run", "Keeper", "prepared", 1, {
+        "parent": {"space_id": "world"}, "binding": _BINDING, "prepared": {"packet": "not-opened"},
+    })
+    changed = {"native_world_id": world, "binding_version": 4}
+    with pytest.raises(publication.AutomaticPublicationBindingChanged, match="previous World binding"):
+        publication.commit_automatic_candidate(None, candidate, binding=changed, source_fence=None)
 
 
 def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(monkeypatch, tmp_path):
