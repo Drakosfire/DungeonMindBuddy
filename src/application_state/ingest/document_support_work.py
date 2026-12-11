@@ -46,7 +46,7 @@ def current_document_support_visibility(
                   ON revision.work_revision_id = page.current_revision_id
                   AND revision.work_object_id = page.work_object_id
                   AND revision.world_id = page.world_id
-                WHERE binding.native_world_id = %s AND binding.status = 'active'
+                WHERE binding.native_world_id = %s AND binding.status IN ('active', 'provisioning')
                   AND page.work_object_id = ANY(%s) AND page.status = 'active'
                   AND page.kind = 'worldbuilding_source'""",
             (native_world_id, list(document_ids)),

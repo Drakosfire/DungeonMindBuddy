@@ -71,10 +71,7 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     document_id = str(page.page.work_object_id)
     with psycopg.connect(application_state_dsn) as conn:
         native_world, = conn.execute(
-            """UPDATE workspace.world_native_binding
-               SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
-                   initialization_revision_id = 'rev:test'
-               WHERE world_id = %s RETURNING native_world_id""",
+            "SELECT native_world_id FROM workspace.world_native_binding WHERE world_id = %s",
             (world,),
         ).fetchone()
 
@@ -95,6 +92,15 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     initial_support = (page.page.work_object_id, revision.content_sha256)
     assert current_visibility() == {initial_support: "internal"}
     assert current_document_support_visibility("world:other", [page.page.work_object_id]) == {}
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                   initialization_revision_id = 'rev:test'
+               WHERE world_id = %s""",
+            (world,),
+        )
+    assert current_visibility() == {initial_support: "internal"}
 
     def update(state, **patch):
         return pages.update_page(
