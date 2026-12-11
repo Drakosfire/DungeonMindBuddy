@@ -454,15 +454,26 @@ def test_active_run_latency_samples(tmp_path: Path, application_state_dsn: str, 
 
 
 def test_active_run_migration_preserves_existing_world_selection(application_state_dsn):
-    from alembic import command
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import create_engine
 
     from application_state.cli import alembic_config
+    from application_state.engine import sqlalchemy_url
 
     world_id = f"world-migration-{uuid4()}"
     _create_world_run(world_id=world_id, run_id=RUN_ID_A)
     before = set_world_play_active_run(world_id, RUN_ID_A)
-    command.downgrade(alembic_config(), "20261117_0160")
-    assert fetch_play_active_run_row(application_state_dsn)["scope_key"] == "local"
-    command.upgrade(alembic_config(), "head")
+    # Round-trip the scope change without crossing unrelated forward-only revisions.
+    migration = ScriptDirectory.from_config(alembic_config()).get_revision("20261117_0161").module
+    engine = create_engine(sqlalchemy_url(application_state_dsn))
+    try:
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            migration.downgrade()
+            assert conn.exec_driver_sql("SELECT scope_key FROM play.active_run").scalar_one() == "local"
+            migration.upgrade()
+    finally:
+        engine.dispose()
     assert get_world_play_active_run(world_id=world_id) == before
     assert get_play_active_run().run_id is None
