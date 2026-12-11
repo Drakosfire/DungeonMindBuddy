@@ -21,6 +21,19 @@ Keep one lightweight navigation shell and load each surface with the verified da
 
 The Build change and roadmap are independently reviewable. Run and Graph investigation can proceed independently of shared loading. Land shared navigation before surface-specific responsive follow-ups.
 
+## Goal acceptance audit
+
+The delivery status above tracks shipped roadmap slices. The checks below track the stricter goal acceptance for those slices and subsequent recovery fixes. Browser snapshots capture the first observable useful state and completed resources. A response counted in a snapshot can be background work. A settled screenshot alone cannot count intervening visible replacements.
+
+| Goal requirement | Evidence on main | Remaining evidence |
+| --- | --- | --- |
+| Build resume and shared startup | [Build entry and history](#current-build-entry-and-history-verification) records exact and same-World opens at both widths, one page transfer, draft recovery, and World switch/Back. [Startup evidence](#production-startup-evidence) records removal of both module-loading messages. [Build and Prep conversation](#production-closed-build-and-prep-conversation-startup) records demand loading. | Current Build refresh and return samples do not count editor mounts. The original five resume checks observed one appearance each. Closed Build proposal discovery lacks a production pending-proposal fixture. |
+| Run admission and Prep continuity | [Run request counts](#current-run-resume-request-counts) records direct and pointer entry, parallel reads and World switch/Back. [Active-pointer Resume](#production-active-pointer-resume) records Prep-to-Run continuity. [Prep history](#production-unsaved-prep-browser-history) covers saved and local-draft navigation. | Exact Run retry passed focused and rendered local checks. Production acceptance depends on the App cutover. |
+| Graph delivery and warming | [Graph startup](#production-graph-startup-evidence) splits transfer, validation and draw. [Prep warming](#production-prep-to-graph-warming) records the navigation benefit and idle cost. Combat and Statblock defer their projection. [Connection reuse](#production-graph-head-and-revision-connection-reuse) records why the verified revision read remains intact. | Physical touch and a matched narrow Home → Graph return trace remain open. |
+| Narrow task layouts | [Phone navigation](#production-phone-navigation-default), [Build toolbar](#production-build-toolbar-density), [Prep toolbar](#production-prep-toolbar-density), [Graph canvas](#production-phone-graph-and-saved-statblock-evidence), and [Home and Ingest](#production-prep-home-and-ingest-evidence) document the changes and their actual controls. [Combat](#production-combat-picker) verifies the populated phone card. | Tests cover keyboard and desktop/narrow viewport behavior. Physical touch is a separate observation gap. |
+| Surface-specific readiness | [Prep snapshot](#production-exact-prep-snapshot-reuse) verifies one saved snapshot and [Prep navigation](#current-prep-return-and-world-switch) covers its warm costs. [Combat](#production-combat-picker) measures picker scaling through 100 populated encounters. [Statblock](#production-saved-statblock-request-attribution) traces the exact read and explains retaining the renderer. [Live Control](#current-home-ingest-and-live-control-returns) verifies recovery and World navigation. | Ingest's exact review path has focused tests and lacks a suitable signed-in saved-run fixture. The signed-in Statblock narrow same-World return is still missing. |
+| Cross-cutting isolation and visual transitions | [Build draft and account evidence](#current-build-entry-and-history-verification) verifies live draft recovery and local account boundaries. Surface sections record World and Back checks and the initial Build transition evidence. | A live switch between two signed-in accounts remains unverified. Most startup traces sample a visible milestone and do not quantify content replacements across the whole transition. |
+
 ## Evidence
 
 For Graph startup, open the initial Buddy URL with `graphTiming=warm` or
@@ -283,6 +296,12 @@ Both repeat Core spans were below the previous 905–1,113 ms range. The first C
 | Phone, after (reload) | 3,536 ms | 99 | 25,612 B |
 
 The direct read count and bytes identify the removed operation. These are individual observations across release and cache states. After a phone World switch, the other World’s picker was ready in 533 ms and the old card was absent. A same-World picker change opened the second Plan, but Back restored the first Plan URL while keeping the second Plan visible. Forward reopened the second Plan and reissued its snapshot. Correct Prep history before closing the navigation acceptance criterion.
+
+### Current Prep return and World switch
+
+A signed-in check on the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275) used the same saved Approach to Edge Plan. Readiness required the authored heading and keyboard-accessible Plan picker. Home → Adventure restored that card in 698 ms on desktop and 1,580 ms at 390 px, with 28,919 transferred resource bytes in each snapshot. Both traces included one 24,115 B exact snapshot and one 4,243 B picker response. Neither had transferred the Graph projection by that observation.
+
+On desktop, switching to Buddy Cloud Pilot showed its own picker with no Elderwyld card in 634 ms and 9,467 B. Back restored the exact Elderwyld card and picker in 827 ms with 25,224 B, including one exact snapshot. The previously recorded narrow World switch and history check used the same normal picker flow. These are individual observations.
 
 ### Production saved Prep browser history
 
