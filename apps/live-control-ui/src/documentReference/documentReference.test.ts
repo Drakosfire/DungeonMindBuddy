@@ -120,3 +120,46 @@ describe('scoped document reuse', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 });
+
+it('prepares and commits a Plan through the same exact World and revision', async () => {
+  const api = await import('../api/liveApi');
+  const { worldPlanEditorTransport } = await import('./worldPlanEditorTransport');
+  const record = {
+    schema_version: 'dmb_world_owned_plan_record_v2', scope_mode: 'world', document_id: ID,
+    title: 'Saved Plan', world_id: target.worldId, campaign_id: null, target_session: null,
+    kind: 'plan', target_relpath: null, status: 'active', content_status: 'committed',
+    revision: 9, created_at: '', updated_at: '',
+  } as const;
+  const read = vi.spyOn(api, 'getWorldOwnedPlanSnapshot').mockResolvedValue({
+    schema_version: 'dmb_workspace_document_snapshot_v2', record, markdown: text,
+    content_sha256: digest, file_fingerprint: 'postgres', file_exists: false, loaded_revision: 9,
+  });
+  const prepare = vi.spyOn(api, 'prepareTiptapMarkdownWrite').mockResolvedValue({
+    schema_version: 'dmb_tiptap_markdown_write_prepare_v2', scope_mode: 'world', world_id: target.worldId,
+    document_id: ID, title: record.title, target_relpath: '', target_display_path: '', registry_revision: 9,
+    file_exists: false, writer_ok: true, writer_confirm_token: 'token', diagnostics: [], warnings: [],
+  });
+  const commit = vi.spyOn(api, 'commitWorldOwnedPlanMarkdownWrite').mockResolvedValue({
+    schema_version: 'dmb_tiptap_markdown_write_commit_v2', scope_mode: 'world', world_id: target.worldId,
+    document_id: ID, title: record.title, target_relpath: '', target_display_path: '', registry_revision: 10,
+    committed_revision: 10, committed_record: { ...record, revision: 10 }, normalized_content_sha256: digest,
+    writer_ok: true, file_fingerprint: 'postgres', diagnostics: [],
+  });
+  try {
+    const transport = worldPlanEditorTransport(target.worldId, ID);
+    expect((await transport.read()).record.campaign_id).toBeNull();
+    const request = { document_id: ID, expected_revision: 9, markdown: text };
+    await transport.prepare(request);
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ ...request, read_only_prepare: true,
+      schema_version: 'dmb_tiptap_markdown_write_prepare_v2', scope_mode: 'world', world_id: target.worldId }));
+    await transport.commit({ ...request, writer_confirm_token: 'token' });
+    expect(commit).toHaveBeenCalledWith(expect.objectContaining({ ...request,
+      schema_version: 'dmb_tiptap_markdown_write_commit_v2', scope_mode: 'world', world_id: target.worldId }));
+    prepare.mockResolvedValueOnce({ ...await prepare.mock.results[0].value, registry_revision: 10 });
+    await expect(transport.prepare(request)).rejects.toThrow('expected saved Plan revision');
+    read.mockResolvedValueOnce({ ...await read.mock.results[0].value, record: { ...record, world_id: 'foreign' } });
+    await expect(transport.read()).rejects.toThrow('no longer available in this World');
+  } finally {
+    read.mockRestore(); prepare.mockRestore(); commit.mockRestore();
+  }
+});

@@ -308,13 +308,13 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         {active.kind === 'search' ? effectiveWorldId ? null
           : <SurfaceWorldPicker onSelect={world => setSearchWorld({ id: world.world_id, name: world.name })} /> : error ? <p role="alert">{error}</p> : data ? <>
           <h2>{data.title}</h2><p>{data.revisionLabel}</p>
-          {editorAccount && active.kind === 'document' && active.target.surface === 'build' && (() => {
+          {editorAccount && active.kind === 'document' && (() => {
             const { digest, registryRevision, revisionN, ...latest } = active.target;
             const pinned = Boolean(digest || registryRevision || revisionN);
             return <button type="button" data-edit-saved-document onClick={() => {
               closeButton.current?.focus({ preventScroll: true });
               setEditing({ entry: active, target: latest, title: data.title, digest: pinned ? undefined : data.digest, scroll: pane.current?.scrollTop ?? 0 });
-            }}>{pinned ? 'Edit current version' : 'Edit page'}</button>;
+            }}>{pinned ? 'Edit current version' : active.target.surface === 'plan' ? 'Edit Plan' : 'Edit page'}</button>;
           })()}
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
           <DocumentImageContext.Provider value={openMedia}>

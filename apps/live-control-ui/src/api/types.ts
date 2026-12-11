@@ -2719,6 +2719,7 @@ interface WorkspaceDocumentRecordFields {
 
 export type WorkspaceDocumentRecord = WorkspaceDocumentRecordFields & (
   | { kind: "plan" | "runbook"; campaign_id: string }
+  | { kind: "plan"; world_id: string; campaign_id: null }
   | { kind: "worldbuilding_source"; world_id: string; campaign_id: string | null }
 );
 
@@ -3102,6 +3103,7 @@ export interface TiptapMarkdownWritePrepareRequest {
   document_id: string;
   markdown: string;
   expected_revision?: number | null;
+  read_only_prepare?: boolean;
   write_mode?: "authoring" | "source_import" | null;
   schema_version?: "dmb_tiptap_markdown_write_prepare_v2";
   scope_mode?: "world";

@@ -293,8 +293,9 @@ def test_plan_session_prep_commit_diagnostics_do_not_claim_corpus_untouched(
     assert "corpus was not mutated" not in response.diagnostics
 
 
+@pytest.mark.parametrize("read_only_prepare", [False, True])
 def test_world_plan_write_is_bound_to_exact_world_before_prepare_and_commit(
-    tmp_path: Path,
+    tmp_path: Path, read_only_prepare: bool,
 ):
     from apps.live_control_server.services.world_container_registry import (
         create_world_container,
@@ -325,7 +326,7 @@ def test_world_plan_write_is_bound_to_exact_world_before_prepare_and_commit(
         }
         if token is None:
             return TiptapMarkdownWritePrepareRequest(
-                **common, expected_revision=before.loaded_revision
+                **common, expected_revision=before.loaded_revision, read_only_prepare=read_only_prepare
             )
         return TiptapMarkdownWriteCommitRequest(
             **common,
@@ -354,7 +355,10 @@ def test_world_plan_write_is_bound_to_exact_world_before_prepare_and_commit(
             request=request(world_b.world_id, token=prepared.writer_confirm_token),
         )
     after_rejected_commit = get_workspace_document_snapshot(tmp_path, plan.document_id)
-    assert after_rejected_commit.markdown == "# World scoped plan\n"
+    assert after_rejected_commit.markdown == (before.markdown if read_only_prepare else "# World scoped plan\n")
+    if read_only_prepare:
+        assert prepared.registry_revision == before.loaded_revision
+        assert after_rejected_commit.loaded_revision == before.loaded_revision
     assert after_rejected_commit.record.world_id == world_a.world_id
 
     committed = commit_tiptap_markdown_write(

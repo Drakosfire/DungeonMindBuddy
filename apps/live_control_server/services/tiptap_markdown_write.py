@@ -328,6 +328,7 @@ class TiptapMarkdownWritePrepareRequest(BaseModel):
     document_id: str = Field(min_length=1)
     markdown: str = Field(min_length=1)
     expected_revision: int | None = None
+    read_only_prepare: bool = False
     write_mode: WriteMode | None = None
     schema_version: Literal["dmb_tiptap_markdown_write_prepare_v2"] | None = None
     scope_mode: Literal["world"] | None = None
@@ -351,6 +352,8 @@ class TiptapMarkdownWritePrepareRequest(BaseModel):
             self.scope_mode != "world" or not self.world_id or not self.world_id.strip()
         ):
             raise ValueError("V2 World writes require scope_mode=world and world_id")
+        if self.read_only_prepare and (self.schema_version is None or self.expected_revision is None):
+            raise ValueError("Read-only prepare requires a World scope and expected revision")
         return self
 
 
@@ -648,7 +651,9 @@ def _prepare_plan_postgres(
     lossy = markdown_lossy_diagnostics(request.markdown)
     layout = _plan_write_presentation(request, obj, content)
     layout_fingerprint = layout.fingerprint() if layout is not None else None
-    if layout is None:
+    if request.read_only_prepare and (obj.kind != "plan" or obj.world_id is None or obj.campaign_id is not None):
+        raise TiptapMarkdownWriteError("Read-only prepare requires a World-owned Plan")
+    if layout is None and not request.read_only_prepare:
         autosave = autosave_plan if obj.kind == "plan" else autosave_runbook
         try:
             autosave_kwargs = {"expected_revision": request.expected_revision}
@@ -685,7 +690,7 @@ def _prepare_plan_postgres(
             write_mode=write_mode,
         ),
         diagnostics=[
-            ("Plan presentation prepare is read-only" if layout is not None
+            ("Plan prepare is read-only" if layout is not None or request.read_only_prepare
              else "working copy persisted; Markdown file is not authority"),
             "review before commit",
             *lossy,
