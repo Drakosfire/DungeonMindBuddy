@@ -30,7 +30,7 @@ def immutable_save(directory: Path, name: str, value) -> None:
         os.fsync(output.fileno())
 
 
-def row_inventory(dsn, *, readonly, keys=ROW_KEYS):
+def row_inventory(dsn, *, readonly, keys=ROW_KEYS, project_in_database=False):
     """One exact repeatable-read inventory through the caller's read-only owner.
 
     Explicit routing keys preserve historical evidence formats. The database
@@ -63,6 +63,23 @@ def row_inventory(dsn, *, readonly, keys=ROW_KEYS):
                     })
             result[name] = sorted(inventory, key=lambda row: row["sha256"])
     return result
+
+
+def _projected_inventory_query(conn, table, keys):
+    from psycopg import sql
+
+    schema, name = table["table_schema"], table["table_name"]
+    columns = {row["column_name"] for row in conn.execute(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = %s AND table_name = %s",
+        (schema, name),
+    )}
+    arguments = [part for key in keys if key in columns
+                 for part in (sql.Literal(key), sql.Identifier("t", key))]
+    return sql.SQL("""
+        SELECT encode(sha256(convert_to(row_to_json(t)::text, 'UTF8')), 'hex') AS sha256,
+               json_build_object({})::text AS keys
+          FROM {} t
+    """).format(sql.SQL(", ").join(arguments), sql.Identifier(schema, name))
 
 
 def _checkpoint_digest(value) -> str:

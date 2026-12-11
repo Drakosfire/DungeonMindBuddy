@@ -92,7 +92,7 @@ _RESPONSE_DRIVERS = {
 
 def _capture_member(manifest, output, app_dsn, manifest_sha256, *,
                     browser_case=None, detailed_trace=False, shared_app=None, context_only=True,
-                    driver="request", dedicated_app=False):
+                    driver="request", dedicated_app=False, project_core_inventory=False):
     from .workflow import capture, load_manifest
 
     scratch = output.parent / "scratch" / output.name
@@ -112,6 +112,7 @@ def _capture_member(manifest, output, app_dsn, manifest_sha256, *,
     capture(manifest, output, context_only=context_only and not ingest_review,
             cohort_manifest_sha256=None if dedicated_app else manifest_sha256,
             expected_manifest_sha256=manifest_sha256 if dedicated_app else None, clone_app=dedicated_app,
+            project_core_inventory=project_core_inventory,
             browser_case=browser_case, writer_transport=context_only and browser_case is not None and not ingest_review,
             detailed_trace=detailed_trace, cohort_app=shared_app, **_RESPONSE_DRIVERS[driver])
 

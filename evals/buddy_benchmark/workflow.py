@@ -870,7 +870,8 @@ class BuildSequenceStopped(ValueError):
 
 def capture(manifest_path, output, *, context_only=False, writer_transport=False, detailed_trace=False,
             browser_case=None, cohort_manifest_sha256=None, clone_app=False, cohort_app=None,
-            build_fixture=False, live_build=False, live_plan=False, expected_manifest_sha256=None):
+            build_fixture=False, live_build=False, live_plan=False, expected_manifest_sha256=None,
+            project_core_inventory=False):
     """Explicit live entry point; never invoked by offline reporting."""
     if live_plan and ((not clone_app and cohort_app is None) or browser_case is None or build_fixture or live_build
                       or context_only or writer_transport or detailed_trace):
@@ -914,7 +915,8 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
         raise ValueError("Ingest name review requires a provider-free browser case on an owned App clone")
     options = dict(context_only=context_only, writer_transport=writer_transport,
                    detailed_trace=detailed_trace, browser_case=browser_case,
-                   cohort_member=cohort_manifest_sha256 is not None, build_fixture=build_fixture, live_build=live_build, live_plan=live_plan)
+                   cohort_member=cohort_manifest_sha256 is not None, build_fixture=build_fixture, live_build=live_build,
+                   live_plan=live_plan, project_core_inventory=project_core_inventory)
     if cohort_app is not None:
         if cohort_manifest_sha256 is None or clone_app:
             raise ValueError("Shared App override requires a pinned cohort member")
@@ -944,7 +946,7 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
 
 
 def _capture(manifest, base, output, *, context_only, writer_transport, detailed_trace,
-             browser_case, cohort_member, build_fixture, live_build, live_plan=False):
+             browser_case, cohort_member, build_fixture, live_build, live_plan=False, project_core_inventory=False):
     if os.environ.get("DMB_AGENT_GRAPH_LOCAL_PROFILE"):
         raise ValueError("Capture cannot use a hidden local profile")
     if not manifest.get("pins"):
@@ -1038,7 +1040,7 @@ def _capture(manifest, base, output, *, context_only, writer_transport, detailed
     from .cohort_capture import require_read_only_core
     require_read_only_core(native_dsn)
     if not cohort_member:
-        native_before = row_inventory(native_dsn, readonly=readonly)
+        native_before = row_inventory(native_dsn, readonly=readonly, project_in_database=project_core_inventory)
         expected_native = json.loads(read_pin(manifest["isolation"]["native"]["inventory"], base))
         if native_before != expected_native:
             raise ValueError("Native corpus differs from pinned inventory")
@@ -1122,7 +1124,7 @@ def _capture(manifest, base, output, *, context_only, writer_transport, detailed
                     conversation_id = _wrapped(directory / "history-after.json")["body"]["active_conversation_id"]
     finally:
         if not cohort_member:
-            native_after = row_inventory(native_dsn, readonly=readonly)
+            native_after = row_inventory(native_dsn, readonly=readonly, project_in_database=project_core_inventory)
             immutable_save(output, "native-after", native_after)
         if cohort_member or not build_fixture or live_build:
             immutable_save(output, "report", report(output / "capture-manifest.json"))
@@ -1981,9 +1983,13 @@ def main(argv=None):
     parser.add_argument("--tier", choices=("direct", "contrast", "workflow"), help="Right Action case tier")
     parser.add_argument("--surface", help="Right Action case surface")
     parser.add_argument("--against", help="Reference coverage manifest for right-action-compare")
+    parser.add_argument("--core-inventory", choices=("client", "postgres"),
+                        help="Core inventory implementation for right-action-capture (default: postgres)")
     parser.add_argument("--clone-app", action="store_true",
                         help="Own and drop a temporary clone of the pinned local App fixture")
     args = parser.parse_args(argv)
+    if args.core_inventory is not None and args.mode != "right-action-capture":
+        parser.error("--core-inventory requires right-action-capture")
     browser_cohort = args.mode == "capture-context-cohort" and args.browser_cohort
     if args.browser_cohort and not browser_cohort:
         parser.error("--browser-cohort requires capture-context-cohort")
@@ -2035,7 +2041,8 @@ def main(argv=None):
     elif args.mode == "right-action-capture":
         from .right_action_capture import capture_right_action
 
-        capture_right_action(args.manifest, args.output, case_id=args.case, tier=args.tier, surface=args.surface)
+        capture_right_action(args.manifest, args.output, case_id=args.case, tier=args.tier, surface=args.surface,
+                             project_core_inventory=args.core_inventory != "client")
     elif args.mode == "capture":
         options = {"browser_case": args.case, "build_fixture": True, "live_build": args.live_build} if args.build_fixture else {}
         if args.live_plan:

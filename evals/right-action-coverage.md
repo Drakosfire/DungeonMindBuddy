@@ -137,3 +137,9 @@ equivalent fixture is seeded in a new disposable App database. Clarification cap
 bind the prompt but do not bind the full starting state for comparison.
 Historical grades in the closed 90-case baseline remain contextual evidence
 until their fixtures and checks can be matched to the new run.
+
+The mounted runner uses PostgreSQL to produce Core inventory digests and
+routing keys. It compares the same before and after inventories against
+the pinned fixture. For a timing control, use `--core-inventory client` to
+read the full rows and hash them on the client. The selected implementation
+is recorded in `members.json`.
