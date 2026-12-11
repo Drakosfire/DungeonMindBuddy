@@ -602,6 +602,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/rules-passages/{support_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/native-body-excerpts/{citation_index}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/source-passages/{citation_index}"): access.resolve_hosted_conversation_world,
+            ("GET", "/api/live/combat/encounters/picker"): access.resolve_hosted_combat_encounter,
             ("GET", "/api/live/combat/encounters"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters"): access.resolve_hosted_combat_encounter,
             ("POST", "/api/live/combat/encounters/saved-mechanics/preview"): access.resolve_hosted_combat_encounter,
@@ -3691,12 +3692,22 @@ def test_hosted_combat_lists_and_reopens_only_owned_encounters(hosted, applicati
     base = "/api/live/combat/encounters"
     catalog = f"{base}?world_id=managed"
     detail = f"{base}/{owned.encounter_id}?world_id=managed"
-    for path in (catalog, detail):
+    picker = f"{base}/picker?world_id=managed"
+    for path in (catalog, detail, picker):
         assert hosted.client.request("GET", path, session="other-session").status_code == 403
         assert hosted.client.request("GET", path + "&world_id=foreign").status_code == 403
     result = hosted.client.request("GET", catalog)
     assert result.status_code == 200, result.text
     assert result.json() == [owned.model_dump(mode="json", by_alias=True)]
+    result = hosted.client.request("GET", picker)
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    assert result.json() == [{
+        "encounter_id": str(owned.encounter_id),
+        "world_id": "managed",
+        "revision": owned.revision,
+        "draft": {"title": "Owned encounter"},
+    }]
     result = hosted.client.request("GET", detail)
     assert result.status_code == 200, result.text
     assert result.headers["cache-control"] == "no-store"
