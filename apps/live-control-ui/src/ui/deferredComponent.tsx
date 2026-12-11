@@ -27,7 +27,7 @@ export class ComponentLoadBoundary extends Component<{
 
 /** Declare at module scope. Only an explicit failed-load retry replaces the child type. */
 export function deferredComponent<T extends ComponentType<any>>(
-  load: () => Promise<{ default: T }>, label: string, options?: { reloadAfterLoadFailure: boolean },
+  load: () => Promise<{ default: T }>, label: string, options?: { reloadAfterLoadFailure: boolean; loadingFallback?: (props: ComponentProps<T>) => ReactNode },
 ): ComponentType<ComponentProps<T>> & { preload: () => void } {
   function createAttempt() {
     let pending: Promise<{ default: T }> | undefined;
@@ -60,7 +60,7 @@ export function deferredComponent<T extends ComponentType<any>>(
       if (current === active) current = createAttempt();
       setChild(selectChild(key + 1));
     }}>
-      <Suspense fallback={<p role="status">Loading {label}…</p>}>
+      <Suspense fallback={options?.loadingFallback?.(props) ?? <p role="status">Loading {label}…</p>}>
         {createElement(Child as ComponentType<ComponentProps<T>>, props)}
       </Suspense>
     </ComponentLoadBoundary>;

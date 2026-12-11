@@ -1023,7 +1023,7 @@ describe("canonical local guest entry", () => {
       expect(within(header).getByRole("link", { name: "Home", exact: true })).toBe(homeLink);
     };
     navigate(`/build?world=world-a&documentId=${documentId}`);
-    expect(await screen.findByText("Verifying page selection…")).toBeInTheDocument();
+    expect(await screen.findByText("Opening page…")).toBeInTheDocument();
     assertStable();
     expect(screen.queryByTestId("build-starter-editor")).not.toBeInTheDocument();
     await act(async () => finishPage(Response.json({}, { status: 404 })));
@@ -1109,7 +1109,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
     await waitFor(() => expect(reads()).toHaveLength(1));
     navigate(`/build?world=world-a&documentId=${documentId}`);
-    expect(await screen.findByText("Verifying page selection…")).toBeInTheDocument();
+    expect(await screen.findByText("Opening page…")).toBeInTheDocument();
     navigate("/graph?world=world-a");
     await act(async () => finishDocumentRead(Response.json({}, { status: 404 })));
     expect((await screen.findAllByText("Aster")).length).toBeGreaterThan(0);

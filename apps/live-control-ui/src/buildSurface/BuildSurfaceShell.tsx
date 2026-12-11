@@ -1,3 +1,4 @@
+import { BuildOpening } from "./BuildOpening";
 import {BuildTourObservations} from '../guidedTour/OwnerObservations';
 import {BuildWorkPlanHost} from "./BuildWorkPlanHost";
 import {BuildEditorToolsPanel} from './BuildEditorToolsPanel';
@@ -234,29 +235,28 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
     setResetGeneration(previous => previous + 1);
   }
 
-  const reader = (
+  const reader = isLoading ? <BuildOpening testId="build-surface-empty" /> : (
     <div className="build-surface-with-graph-context document-projection" data-document-surface="build">
       <main className="build-surface-shell build-empty-landing" data-testid="build-surface-empty"
-        aria-label={isLoading ? "Opening Build page" : "New Build page"} aria-busy={isLoading || saving}>
+        aria-label="New Build page" aria-busy={saving}>
         {loadStatus === "error" && <p role="alert">The requested page couldn’t open. You can write a new page or open a saved one.</p>}
-        {isLoading && <p role="status">Opening page…</p>}
-        {!isLoading && <form id={formId} className="build-starter-form" onSubmit={event => {
+        <form id={formId} className="build-starter-form" onSubmit={event => {
           event.preventDefault();
-          if (canSave && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
+          if (canSave && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
         }}>
           <input type="text" aria-label="Page title" className="build-starter-title"
-            placeholder="Give this page a title" value={draft.title} disabled={isLoading || saving} autoFocus={focusTitle}
+            placeholder="Give this page a title" value={draft.title} disabled={saving} autoFocus={focusTitle}
             onChange={event => updateDraft({ title: event.target.value })} />
           <div className="build-starter-body" data-empty={!hasBody}>
             {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
-            <MarkdownEditorCore content={draft.content} documentKey={resetGeneration} editable={!isLoading && !saving}
+            <MarkdownEditorCore content={draft.content} documentKey={resetGeneration} editable={!saving}
               className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
               ariaLabel="Page text"
               onUpdate={(content: JSONContent, _editor, meta) => {
                 if (!meta.programmatic) updateDraft({ content });
               }} />
           </div>
-        </form>}
+        </form>
       </main>
     </div>
   );

@@ -13,6 +13,7 @@ import {
   appRouteFromLocationSnapshot,
   interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
+import { BuildOpening } from "./buildSurface/BuildOpening";
 import { deferredComponent } from "./ui/deferredComponent";
 import { isWorkspaceStartRoute, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "./auth/HostedAuthGate";
@@ -34,7 +35,7 @@ import { initializeWorldGraph } from "./api/liveApi";
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
   "World workspace",
-  { reloadAfterLoadFailure: true },
+  { reloadAfterLoadFailure: true, loadingFallback: ({ route }) => route === "build" ? <BuildOpening /> : undefined },
 );
 const LiveControlApp = deferredComponent(
   () => import("./LiveControlApp").then(module => ({ default: module.LiveControlApp })),
@@ -47,7 +48,7 @@ const LocalWorldSurface = deferredComponent(
   { reloadAfterLoadFailure: true },
 );
 const AdventureWorkspace = deferredComponent(() => import("./adventure/AdventureWorkspace").then(module => ({ default: module.AdventureWorkspace })), "Adventure", { reloadAfterLoadFailure: true });
-const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build", { reloadAfterLoadFailure: true });
+const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build", { reloadAfterLoadFailure: true, loadingFallback: () => <BuildOpening /> });
 const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock", { reloadAfterLoadFailure: true });
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat", { reloadAfterLoadFailure: true });
 const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest", { reloadAfterLoadFailure: true });
@@ -268,8 +269,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
     </AppChrome>
   </IsolatedEntry>;
   if (selectedWorld.kind === "loading") {
-    const loading = <main className="app-status" role="status">Verifying World selection…</main>;
-    return loading;
+    return route === "build" ? <BuildOpening /> : <main className="app-status" role="status">Verifying World selection…</main>;
   }
   if (selectedWorld.kind === "error") {
     if (guestBuild && (route === "build" || route === "plan" || route === "play")) {
@@ -311,7 +311,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   if (route === "plan" || route === "play") {
     content = <AdventureWorkspace route={route} admitted={pageAdmitted} />;
   } else if (!pageAdmitted) {
-    content = <main className="app-status" role="status">Verifying page selection…</main>;
+    content = route === "build" ? <BuildOpening /> : <main className="app-status" role="status">Verifying page selection…</main>;
   } else if (route === "graph") {
     content = <BuddyGraphPage />;
   } else if (route === "ingest") {
