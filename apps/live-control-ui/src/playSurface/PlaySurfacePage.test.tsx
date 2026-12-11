@@ -1112,6 +1112,15 @@ describe("World session-copy projection", () => {
       expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
     },
   );
+  it("retries the exact Run when the effective-content fetch fails", async () => {
+    vi.mocked(getWorldPlayRunContent).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    render(<PlaySurfacePage />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry exact Run" }));
+
+    expect(await screen.findByText("Session prose.")).toBeInTheDocument();
+    expect(getWorldPlayRunContent).toHaveBeenCalledTimes(2);
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
+  });
   it("reports the manifest failure when all overlapping reads fail", async () => {
     vi.mocked(getWorldPlayRunReferenceManifest).mockRejectedValueOnce(new LiveApiError("Missing manifest", 404));
     vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Revision conflict", 409));

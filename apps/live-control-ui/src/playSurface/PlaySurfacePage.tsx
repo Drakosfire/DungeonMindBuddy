@@ -837,13 +837,19 @@ function PlayRuntimePage() {
       let nextAdmission = admitNativeRunbook({ run: loaded, manifest, committed });
       trace?.mark("pinned deck checked");
       if (effectiveContent && isNativeRunbookReadyV2(nextAdmission)) {
+        const result = await effectiveContent;
+        if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
+        contentRequest = undefined;
+        if (loadSerialRef.current !== serial) return;
+        if(canceledGuidance())return;
+        if (!result.ok) {
+          const error = result.error;
+          setLoadStatus(error instanceof LiveApiError && [0, 404, 409, 422].includes(error.status)
+            ? "integrity_failure" : classifyLoadError(error));
+          setDetail(error instanceof Error ? error.message : "Effective session content could not be loaded.");
+          return;
+        }
         try {
-          const result = await effectiveContent;
-          if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
-          contentRequest = undefined;
-          if (!result.ok) throw result.error;
-          if (loadSerialRef.current !== serial) return;
-          if(canceledGuidance())return;
           nextAdmission = await admitEffectivePlayRunContent(nextAdmission, result.content);
           trace?.mark("effective deck checked");
           if (loadSerialRef.current !== serial) return;
