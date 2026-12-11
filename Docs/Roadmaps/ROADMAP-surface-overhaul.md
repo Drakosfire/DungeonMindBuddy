@@ -65,21 +65,27 @@ Keep current same-World projection warming. Every measured Build → Graph and R
 
 ### Production hosted Live Control recovery
 
-[Hosted Live Control recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/6413) reached production in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48688878788/attempts/2). Three signed-in Elderwyld reloads reached the previous raw route-policy error in 0.59, 1.25 and 1.20 s. Three reloads after deployment reached the visible Return to Home link in 0.49, 0.59 and 0.48 s. These are browser-observed reload-to-visible times with different end states. The browser asset list no longer showed either the operator app or the local workspace script. Request bytes and same-World return timing were not measured.
+[Hosted Live Control recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/6413) reached production in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48688878788/attempts/2). Three signed-in Elderwyld reloads reached the previous raw route-policy error in 0.59, 1.25 and 1.20 s. Three reloads after deployment reached the visible Return to Home link in 0.49, 0.59 and 0.48 s. These are browser-observed reload-to-visible times with different end states. The browser asset list no longer showed either the operator app or the local workspace script.
 
-At 390 × 620 the Home link ended at y=397 with no horizontal overflow. Enter opened Buddy Home and rendered its Welcome back heading. A desktop reload displayed the signed-in navigation and recovery explanation.
+At 390 × 620 the Home link ended at y=397 with no horizontal overflow. Enter opened Buddy Home and rendered its Welcome back heading. A desktop reload displayed the signed-in navigation and recovery explanation. Later cached, signed-in reload snapshots at measured CSS widths of 1200, 488, and 320 px took 488, 498, and 492 ms respectively. Each recorded 11 completed resources and 936 transferred resource bytes, with two API reads for authentication and the selected World. Return to Home worked with Enter and browser Back restored recovery. The World selector landed on the selected World's Home. Same-World return time is still open.
 
 ### Production Combat picker
 
-The [picker summary](https://github.com/Drakosfire/DungeonMindBuddy/pull/6417) shipped in [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48689881940). The signed-in Combat entry requested the scoped picker once in the inspected browser asset inventory. For two saved Elderwyld encounters, the full list contained 67,134 bytes of compact UTF-8 JSON and the deployed summary contained 260 bytes, a 99.6% reduction before compression. Repeating those actual record shapes gives the following sizes. These are payload estimates at scale rather than measured request times or compressed transfer bytes.
+The [picker summary](https://github.com/Drakosfire/DungeonMindBuddy/pull/6417) shipped in [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48689881940). The signed-in Combat entry requested the scoped picker once in the inspected browser asset inventory. For two saved Elderwyld encounters, the full list contained 67,134 bytes of compact UTF-8 JSON and the deployed summary contained 260 bytes, a 99.6% reduction before compression.
 
-| Encounters | Full list | Picker |
-| --- | ---: | ---: |
-| 24 | 805,597 B | 3,109 B |
-| 50 | 1,678,326 B | 6,476 B |
-| 100 | 3,356,651 B | 12,951 B |
+The endpoints were also measured on migrated disposable PostgreSQL 16. Each synthetic encounter held 42 populated actors. The picker preserved ID, title, revision and sort order and excluded a record from a second World. Each time is the median of nine interleaved local HTTP test-client calls after the first sample. Sizes are uncompressed response bytes. The measurements include persistence, service processing and response serialization. Hosted transport remains a separate cost.
+
+| Encounters | Full list bytes | Full list median | Picker bytes | Picker median |
+| --- | ---: | ---: | ---: | ---: |
+| 24 | 439,417 B | 29.5 ms | 3,481 B | 8.6 ms |
+| 50 | 915,451 B | 51.6 ms | 7,251 B | 9.1 ms |
+| 100 | 1,830,901 B | 103.6 ms | 14,501 B | 10.8 ms |
 
 Three post-deploy reloads showed the saved option after 0.90, 1.70 and 5.15 s. The earlier reload sample overlapped the deployment window, so it cannot establish a latency delta. The existing Open action loaded Old Bath House at 390 × 844, with populated participant cards including Edge Meat Mind at 207/207 HP and no horizontal overflow. Switching to Buddy Cloud Pilot cleared the Elderwyld options immediately and after the load settled. Switching back restored both options. A desktop Combat → Home → Combat round trip in that World took 1.68 s to the saved option.
+
+[Combat Graph deferral](https://github.com/Drakosfire/DungeonMindBuddy/pull/6489) shipped in [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48721402752). Before the change, Combat fetched a 728,285-byte Graph projection in the background. After deployment, cached signed-in picker snapshots recorded 47 resources and 1,496 transferred resource bytes at both measured widths, with one 560-byte picker response and no projection. The desktop snapshot was taken at 775 ms at 1280 CSS px and the narrower one at 794 ms at 506 CSS px. Prior snapshots were taken at 800 ms at 1200 CSS px and 1,401 ms at 488 CSS px. These are single observations at different widths. The measured saving is the background projection transfer.
+
+Opening Graph from Combat started one projection request. Its body decoded 2.97 s after dispatch. Returning to Combat in the same World exposed the saved picker option in an 848 ms snapshot without another projection request. Build and Run retain Graph warming. At 297 CSS px the populated encounter showed Edge Meat Mind at 207/207 HP with no horizontal overflow. Switching to Sizzek World excluded Old Bath House after the picker settled, and browser Back restored it.
 
 ### Production saved Statblock recovery
 
