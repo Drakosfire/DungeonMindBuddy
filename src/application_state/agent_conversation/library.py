@@ -256,15 +256,22 @@ def _reply_object_projection(completion, provenance, world, conversation, turn_i
 
 def _message_reply_object(row, provenance, conversation):
     """Parse stored completion only; opening the review still reads its exact Turn."""
-    if row['status']!='completed':return None
+    if row['status'] != 'completed' or provenance.surface_id not in {'build', 'plan'}:
+        return None
+    raw = row['completion']
+    if not isinstance(raw, dict):
+        return None
+    # Plain answers have an explicit null collaboration. Build placement
+    # receipts omit that field and still need full validation below.
+    if 'collaboration' in raw and raw['collaboration'] is None:
+        return None
     from .types import BuildCollaborationCompletionV1, BuildGraphReferenceCompletionV1, BuildImageMoveCompletionV1, BuildIntentionalResponseCompletionV1
     from .native_completion import SurfaceNativeCompletionV1
     from pydantic import ValidationError
-    raw=row['completion']
     codecs={cls.model_fields['schema_'].default:cls for cls in (
         BuildCollaborationCompletionV1,BuildIntentionalResponseCompletionV1,SurfaceNativeCompletionV1,
         BuildGraphReferenceCompletionV1, BuildImageMoveCompletionV1)}
-    codec=codecs.get(raw.get('schema')) if isinstance(raw,dict) else None
+    codec=codecs.get(raw.get('schema'))
     if codec is None:return None
     try:completion=codec.model_validate(raw)
     except (ValidationError,ValueError,TypeError):return None

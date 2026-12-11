@@ -249,11 +249,18 @@ def test_active_snapshot_projects_stored_native_metadata_without_full_turn_reads
     def forbidden(*args, **kwargs):
         raise AssertionError("Full receipt/execution loaded for citation presentation")
 
+    from unittest.mock import patch as spy
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
+
     with monkeypatch.context() as patch:
         patch.setattr(repository, "_turn_from_row", forbidden)
-        page = library.read_active_messages(case.world)
+        with spy.object(SurfaceNativeCompletionV1, "model_validate",
+                        wraps=SurfaceNativeCompletionV1.model_validate) as decode:
+            page = library.read_active_messages(case.world)
+        decode.assert_called_once()
     assert page["schema"] == "dmb_active_conversation_messages_v4"
     message = page["messages"][0]
+    assert message["reply_object"] is None
     assert message["authored_references"] == case.selected.model_dump(mode="json", by_alias=True)
     import psycopg
 
