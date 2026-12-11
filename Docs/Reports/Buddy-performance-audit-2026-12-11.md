@@ -104,3 +104,7 @@ Both paths also avoid separate document and committed-revision lookups. Counts c
 All 35 Play service entry points that opened a connection solely to check the schema now perform that check at the start of their own transaction. Each still reads the live migration version before accessing session data. Stale schema must block the Run lock. No schema result or connection is cached across requests.
 
 Repeating the saved Adventure fixture above on the same local database, median current resolution moved from 8.71 to 6.05 ms and replay from 8.81 to 6.00 ms. Each path still read the schema once and opened one connection instead of two. These timings cover the resolver only.
+
+### Session history validation
+
+A read of a Plan session with 12 small saved edits constructed 26 Markdown structure signatures. Sealing the origin once per locked transaction reduces this to 13. All 12 edits still undergo independent parsing, structure comparison, content hashing and command verification even on historical reads. The signature digest format stays unchanged. On local PostgreSQL 19 the median of 15 warm content reads fell from 11.81 to 9.25 ms. Validation still scales with total history size.

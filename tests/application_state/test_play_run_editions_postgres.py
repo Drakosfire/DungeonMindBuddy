@@ -740,3 +740,25 @@ def test_session_read_checks_schema_once_on_its_own_connection(application_state
     with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
         read(run_id)
     assert len(connections) == 2 and len(locks) == 1
+
+
+def test_each_stored_edition_and_origin_parsed_once_per_read(application_state_dsn, monkeypatch):
+    from apps.live_control_server.services import play_run_edition_structure as proof
+
+    _, _, aggregate = create_source_run()
+    run_id = aggregate.run.run_id
+    origin = read(run_id)
+    save(run_id, request_for(origin, "First"))
+    first = read(run_id)
+    request = request_for(first, "Second")
+    save(run_id, request)
+    parsed = []
+    signature = proof.structure_signature
+
+    def observe(markdown):
+        parsed.append(markdown)
+        return signature(markdown)
+
+    monkeypatch.setattr(proof, "structure_signature", observe)
+    assert read(run_id, revision_n=1) == first
+    assert parsed == [origin.markdown, first.markdown, request.markdown]

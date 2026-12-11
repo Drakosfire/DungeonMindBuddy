@@ -56,14 +56,11 @@ def _origin(run) -> EditionOrigin:
     )
 
 
-def _structure(origin, candidate, manifest, *, persisted=False):
-    from apps.live_control_server.services.play_run_edition_structure import (
-        EditionStructureError,
-        validate_edition_structure,
-    )
+def _validate_structure(structure, candidate, *, persisted=False):
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
 
     try:
-        return validate_edition_structure(origin, candidate, manifest)
+        structure.validate(candidate)
     except EditionStructureError as exc:
         error = (
             ApplicationStateIntegrityError
@@ -86,9 +83,15 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         raise ApplicationStateValidationError(
             "Run content editions support World grammar v2 only"
         )
-    structure = _structure(
-        pinned.markdown, pinned.markdown, manifest.manifest, persisted=True
+    from apps.live_control_server.services.play_run_edition_structure import (
+        EditionStructureError,
+        seal_edition_structure,
     )
+
+    try:
+        structure = seal_edition_structure(pinned.markdown, manifest.manifest)
+    except EditionStructureError as exc:
+        raise ApplicationStateIntegrityError(str(exc)) from exc
     edition = editions.get_edition(conn, run_id, lock=True)
     history = editions.revisions(conn, run_id)
     if edition is None:
@@ -102,7 +105,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         or edition["origin_work_revision_id"] != run.playable_work_revision_id
         or edition["origin_content_sha256"] != run.playable_content_sha256
         or edition["grammar_version"] != 2
-        or edition["structure_sha256"] != structure
+        or edition["structure_sha256"] != structure.digest
         or edition["head_revision"] != len(history)
         or not history
     ):
@@ -136,7 +139,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
             raise ApplicationStateIntegrityError(
                 "Run edition command digest is corrupt"
             )
-        _structure(pinned.markdown, row["markdown"], manifest.manifest, persisted=True)
+        _validate_structure(structure, row["markdown"], persisted=True)
         previous_sha = row["content_sha256"]
     if edition["created_at"] != history[0]["committed_at"]:
         raise ApplicationStateIntegrityError("Run edition creation time is corrupt")
@@ -165,7 +168,7 @@ def _content(state, world_id, revision_n=None):
         content_sha256=row["content_sha256"] if row else pin.content_sha256,
         committed_at=row["committed_at"] if row else pin.created_at,
         observed_run_revision=row["observed_run_revision"] if row else run.run_revision,
-        structure_sha256=structure,
+        structure_sha256=structure.digest,
     )
 
 
@@ -256,7 +259,7 @@ def commit_content(
     digest = request_digest(world_id, run_id, command_id, request)
     with checked_unit_of_work() as conn:
         state = _locked_state(conn, run_id, world_id, allow_trashed=True)
-        run, manifest, source, structure, edition, history = state
+        run, _, _, structure, edition, history = state
         replay = next((row for row in history if row["command_id"] == command_id), None)
         if replay is not None:
             if authorize_world is not None:
@@ -283,7 +286,7 @@ def commit_content(
         content_hash = sha(request.markdown)
         if content_hash == current.content_sha256:
             raise ApplicationStateValidationError("Run content edit has no changes")
-        _structure(source.revision.markdown, request.markdown, manifest.manifest)
+        _validate_structure(structure, request.markdown)
         if validate_media is not None:
             validate_media(request.markdown)
         if authorize_world is not None:
@@ -301,7 +304,7 @@ def commit_content(
                     origin_work_revision_id=run.playable_work_revision_id,
                     origin_content_sha256=run.playable_content_sha256,
                     grammar_version=2,
-                    structure_sha256=structure,
+                    structure_sha256=structure.digest,
                     head_revision=n,
                     created_at=stamp,
                 ),

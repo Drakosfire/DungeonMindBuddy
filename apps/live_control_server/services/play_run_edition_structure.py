@@ -6,6 +6,7 @@ boundaries participate because they change which source ranges attach to scenes.
 
 import hashlib
 import json
+from typing import NamedTuple
 
 from markdown_it import MarkdownIt
 
@@ -100,7 +101,18 @@ def structure_signature(markdown: str) -> dict:
         raise EditionStructureError(str(exc)) from exc
 
 
-def validate_edition_structure(origin: str, candidate: str, manifest: dict) -> str:
+class EditionStructure(NamedTuple):
+    signature: dict
+    digest: str
+
+    def validate(self, candidate: str) -> None:
+        if structure_signature(candidate) != self.signature:
+            raise EditionStructureError(
+                "Run edition must preserve origin structure, order and attachment boundaries"
+            )
+
+
+def seal_edition_structure(origin: str, manifest: dict) -> EditionStructure:
     signature = structure_signature(origin)
     if manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
         raise EditionStructureError("Run content editions require a sealed v2 manifest")
@@ -109,12 +121,9 @@ def validate_edition_structure(origin: str, candidate: str, manifest: dict) -> s
             raise EditionStructureError(
                 "Origin structure disagrees with the sealed Run manifest"
             )
-    if structure_signature(candidate) != signature:
-        raise EditionStructureError(
-            "Run edition must preserve origin structure, order and attachment boundaries"
-        )
-    return hashlib.sha256(
+    digest = hashlib.sha256(
         json.dumps(
             signature, sort_keys=True, separators=(",", ":"), ensure_ascii=False
         ).encode("utf-8")
     ).hexdigest()
+    return EditionStructure(signature, digest)

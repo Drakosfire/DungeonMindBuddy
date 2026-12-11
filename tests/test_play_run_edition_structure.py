@@ -4,12 +4,20 @@ import pytest
 
 from apps.live_control_server.services.play_run_edition_structure import (
     EditionStructureError,
-    validate_edition_structure,
+    seal_edition_structure,
 )
 from apps.live_control_server.services.play_run_reference_manifest import (
     derive_sealed_manifest,
 )
 from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+
+
+
+def validate_edition_structure(origin, candidate, manifest):
+    structure = seal_edition_structure(origin, manifest)
+    structure.validate(candidate)
+    return structure.digest
+
 
 SOURCE = V2_SOURCE_MARKDOWN.replace(
     "id=choice:route -->", "id=choice:route scene=scene:gate -->"
