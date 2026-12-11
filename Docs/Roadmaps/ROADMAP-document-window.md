@@ -39,10 +39,18 @@ Before implementing a shared control, settle placement and focus behavior with t
   closed the mapped page without changing its pinned revision.
 - Signed-in title-search round trips passed from Home, Build, Adventure
   preparation and live play, Graph, Ingest, Combat and the full statblock
-  view. The local rendered check distinguished Switch Build document from
-  the shared Open document control.
-- Controlled timing, guest or local surface rehearsal, and the remaining
-  interrupted-write and media edge cases are still open.
+  view. A signed-in Build check confirmed the separately labeled Switch Build
+  document and Open document controls on the combined release.
+- On deployed revision `13495303b172cb117da7568b6179919eabe36ef1`,
+  three fresh signed-in desktop tabs opened the illustrated 517-character
+  fixture, then immediately reopened it in the same tab. Passage times in
+  milliseconds were 811.5, 885.7 and 1,157.8 on first open (median 885.7),
+  and 169.9, 162.6 and 177.0 on reopen (median 169.9). One first open exceeded
+  one second. Prior browser HTTP cache was not cleared or measured. Search
+  took 1,073.7, 1,280.8 and 1,171.7 ms on the first query, and 361.8, 410.0
+  and 366.2 ms on immediate repeat.
+- Isolating the first-open outlier, guest or local surface rehearsal, and
+  the remaining interrupted-write and media edge cases are still open.
 
 ## Delivery order and acceptance
 
