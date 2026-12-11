@@ -97,6 +97,23 @@ def _submission(
     )
 
 
+def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application_state_dsn: str) -> None:
+    from application_state.authority import _fingerprint_table
+
+    service = AgentConversationService()
+    world = "world-chat-graph-migration"
+    conversation = _new_conversation(service, world)
+    service.accept_turn(_submission(world, conversation.conversation_id, uuid4()))
+    config = alembic_config()
+    command.downgrade(config, "20261210_0229")
+    with psycopg.connect(application_state_dsn) as conn:
+        before = _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id")
+    assert before.row_count == 1
+    command.upgrade(config, "head")
+    with psycopg.connect(application_state_dsn) as conn:
+        assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
+
+
 def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
     from application_state.agent_conversation.library import read_active_messages
 
