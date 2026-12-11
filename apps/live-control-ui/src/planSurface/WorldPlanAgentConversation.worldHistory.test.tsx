@@ -6700,6 +6700,27 @@ it.each(['read-failure','foreign-pointer','changed-references','changed-editor']
 });
 
 
+it('renders both saved Graph links on reopening from lightweight messages', async () => {
+  const turn = makeTurn(1, '33333333-3333-4333-8333-333333333331', 'Create and connect', 'Saved both records.');
+  const page = history('conversation-a', 4, [turn]);
+  const api = setupApi(page, false);
+  api.getMessages.mockImplementation(async () => {
+    const light = api.messages(page);
+    return {
+      ...light, messages: light.messages.map(row => ({
+        ...row, graph_write_receipt: { node_id: 'entity:node', assertion_id: 'assertion:edge' },
+      })),
+    };
+  });
+  render(conversationElement());
+  await waitForConversationReady(false);
+  expect(screen.getByRole('link', { name: 'Open saved node' }))
+    .toHaveAttribute('href', '/graph?' + new URLSearchParams({ world: worldId, node: 'entity:node' }));
+  expect(screen.getByRole('link', { name: 'Open saved relationship' }))
+    .toHaveAttribute('href', '/graph?' + new URLSearchParams({ world: worldId, edge: 'assertion:edge' }));
+  expect(api.getHistory).not.toHaveBeenCalled();
+});
+
 it('renders a saved statblock link from lightweight messages without treating it as history authority',async()=>{
  const turn=makeTurn(1,'33333333-3333-4333-8333-333333333331','Find the Meat Mind statblock','Found it');
  const page=history('conversation-a',4,[turn]);const api=setupApi(page,false);
