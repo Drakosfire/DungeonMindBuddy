@@ -31,7 +31,6 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     listWorldPlayRuns: vi.fn(),
     putWorldPlayRun: vi.fn(),
     getWorldPlayRun: vi.fn(),
-    getWorldPlayRunReferenceManifest: vi.fn(),
     putPlayRun: vi.fn(),
     putPlayRunReferenceManifest: vi.fn(),
     getPlayRun: vi.fn(),
@@ -272,7 +271,6 @@ describe("StartRunPanel", () => {
     );
     vi.mocked(liveApi.putWorldPlayRun).mockResolvedValue(createdSession());
     vi.mocked(liveApi.getWorldPlayRun).mockResolvedValue(worldPlayRun());
-    vi.mocked(liveApi.getWorldPlayRunReferenceManifest).mockResolvedValue(worldPlayManifest());
     vi.mocked(liveApi.putPlayRun).mockResolvedValue(playRun());
     vi.mocked(liveApi.putPlayRunReferenceManifest).mockResolvedValue(playManifest());
     vi.mocked(liveApi.getPlayRun).mockResolvedValue(playRun());

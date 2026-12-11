@@ -75,3 +75,9 @@ This measures the registry call. It excludes the editor, network, hosted authori
 Count Plan reads after Start Play and before the first session preview. Prep used to verify the saved revision, load an editor snapshot and fetch the revision again. The panel now uses the revision Prep just verified, reducing three reads to one. A linked chooser offering a new session uses a single committed revision for both title and preview eligibility, superseding the earlier snapshot sharing change. An existing session can still need a title lookup.
 
 These are component request counts. The server checks the source during preview and the client still reads the latest committed revision before retaining a new creation attempt. A revision change between preview and creation must block the write. Foreign or discarded sources must never supply a heading.
+
+### Opening and resuming a World Run
+
+The record and sealed manifest GETs each read and validated the same Run aggregate. World Run startup now calls `GET /api/live/world-play-runs/v2/{run_id}/opening?world_id=…` once. The response pairs the record and manifest from one aggregate. This replaces the standalone World manifest route. Refresh older clients after cutover. Record-only inspection and Campaign V1 keep their existing routes.
+
+The browser carries the pair through the active Run URL change once. The pinned revision and session content still load concurrently after World and lifecycle checks. The HTTP test asserts one aggregate read and the UI tests cover opening, resume and navigation during loading. For a Plan this cuts Run, manifest, pinned revision and content reads from four requests to three. Response bodies add a small JSON wrapper. Wait time depends on the other parallel reads and transfer of the manifest.

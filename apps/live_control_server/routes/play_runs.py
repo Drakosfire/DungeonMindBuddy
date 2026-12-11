@@ -48,7 +48,8 @@ from apps.live_control_server.services.play_run_reference_manifest import (
     AnyPlayRunReferenceManifest,
     PlayRunReferenceManifestError,
     get_play_run_reference_manifest,
-    get_world_play_run_reference_manifest,
+    WorldPlayRunOpening,
+    get_world_play_run_opening,
     seal_or_replay_play_run_reference_manifest,
 )
 
@@ -417,27 +418,21 @@ def put_world_play_run_rebase_v2(
 
 
 @router.get(
-    "/world-play-runs/v2/{run_id}/reference-manifest",
-    response_model=AnyPlayRunReferenceManifest,
-    response_model_exclude_none=True,
+    "/world-play-runs/v2/{run_id}/opening",
+    response_model=WorldPlayRunOpening,
 )
-def get_world_play_run_reference_manifest_v2(
+def get_world_play_run_opening_v2(
     run_id: str,
     world_id: Annotated[str, Query(min_length=1)],
     request: Request = None,
-) -> dict[str, Any]:
+) -> WorldPlayRunOpening:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
     try:
-        manifest = get_world_play_run_reference_manifest(
-            world_id=world_id, run_id=run_id
-        )
-    except PlayRunRegistryError as exc:
+        return get_world_play_run_opening(world_id=world_id, run_id=run_id)
+    except (PlayRunRegistryError, PlayRunReferenceManifestError) as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    except PlayRunReferenceManifestError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return manifest.model_dump(mode="json", exclude_none=True)
 
 
 # Run-local editions deliberately coexist with the original Run/manifest DTOs.

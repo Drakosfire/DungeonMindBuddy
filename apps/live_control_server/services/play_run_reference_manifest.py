@@ -8,10 +8,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, NamedTuple
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serializer, field_validator, model_validator
 
 from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
+    WorldPlayRunRecord,
+    _world_record_from_aggregate,
+    read_world_play_run_aggregate,
 )
 
 PLAY_RUN_REFERENCE_MANIFEST_SCHEMA = "dmb_play_run_reference_manifest_v1"
@@ -855,6 +858,24 @@ def seal_or_replay_play_run_reference_manifest(
     except ApplicationStateError as exc:
         raise PlayRunReferenceManifestError(str(exc), status_code=exc.status_code) from exc
     return parse_manifest_payload(stored.manifest, run_id=str(stored.run_id))
+
+
+class WorldPlayRunOpening(BaseModel):
+    run: WorldPlayRunRecord
+    manifest: AnyPlayRunReferenceManifest
+
+    @field_serializer("manifest")
+    def serialize_manifest(self, manifest: AnyPlayRunReferenceManifest):
+        return manifest.model_dump(mode="json", exclude_none=True)
+
+
+def get_world_play_run_opening(*, world_id: str, run_id: str) -> WorldPlayRunOpening:
+    aggregate = read_world_play_run_aggregate(world_id=world_id, run_id=run_id)
+    record = _world_record_from_aggregate(aggregate)
+    return WorldPlayRunOpening(
+        run=record,
+        manifest=parse_manifest_payload(aggregate.manifest.manifest, run_id=record.run_id),
+    )
 
 
 def get_world_play_run_reference_manifest(

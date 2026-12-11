@@ -30,7 +30,7 @@ export function startRunStartupTrace(runId: string) {
         if (url.origin !== window.location.origin) return [];
         const path = url.pathname;
         const kind = path === runBase ? "run record"
-          : path === `${runBase}/reference-manifest` ? "manifest"
+          : path === `${runBase}/opening` ? "run and manifest"
           : path === `${runBase}/content` ? "effective content"
           : path === planRevision ? "pinned Plan revision"
           : path === `${runbookAuthority}/${revision}` ? "pinned Runbook revision"

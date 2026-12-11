@@ -44,7 +44,7 @@ export function guestBuildRequestEpoch(path: string, method: string): number | n
   const play = import.meta.env.VITE_HOSTED_GUEST_PLAY === "1" &&
     (pathname === "/api/live/world-play-runs/v2" || pathname === "/api/live/world-play-runs/v2/active" ||
       pathname === "/api/live/world-play-runs/v2/preparation" || pathname === "/api/live/workspace-documents/world-runbooks" ||
-      /^\/api\/live\/world-play-runs\/v2\/[0-9a-f-]{36}(?:\/progress|\/reference-manifest|\/content|\/creation)?$/.test(pathname) ||
+      /^\/api\/live\/world-play-runs\/v2\/[0-9a-f-]{36}(?:\/progress|\/opening|\/content|\/creation)?$/.test(pathname) ||
       /^\/api\/live\/workspace-documents\/[0-9a-f-]{36}\/committed-revision(?:\/[1-9][0-9]*)?$/.test(pathname));
   const read = method === "GET" && (pathname === "/api/live/workspace-documents/pages/inventory"
     || import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && (pathname === "/api/live/workspace-documents/world-plans" || pathname === "/api/live/plan-view")

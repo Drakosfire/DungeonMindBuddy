@@ -4317,17 +4317,20 @@ export async function putWorldPlayRunRebase(
   return run;
 }
 
-export async function getWorldPlayRunReferenceManifest(
-  runId: string,
-  worldId: string,
-): Promise<PlayRunReferenceManifest> {
-  const manifest = await apiFetch<PlayRunReferenceManifest>(
-    `/api/live/world-play-runs/v2/${encodeURIComponent(runId)}/reference-manifest?${worldQuery(worldId)}`,
+export interface WorldPlayRunOpening {
+  run: WorldPlayRunRecordV2;
+  manifest: PlayRunReferenceManifest;
+}
+
+export async function getWorldPlayRunOpening(runId: string, worldId: string): Promise<WorldPlayRunOpening> {
+  const opening = await apiFetch<WorldPlayRunOpening>(
+    `/api/live/world-play-runs/v2/${encodeURIComponent(runId)}/opening?${worldQuery(worldId)}`,
   );
-  if (manifest.run_id !== runId) {
+  assertWorldPlayRun(opening.run, worldId, runId);
+  if (opening.manifest?.run_id !== runId) {
     throw new TypeError("World Play Run manifest does not match the requested Run.");
   }
-  return manifest;
+  return opening;
 }
 
 export async function getAgentSourcePassage(worldId: string, turnId: string, citationIndex: number):

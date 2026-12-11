@@ -39,7 +39,7 @@ import {
   putWorldPlayActiveRun,
   putPlayRunReferenceManifest,
   getWorldPlayRun,
-  getWorldPlayRunReferenceManifest,
+  getWorldPlayRunOpening,
   listWorldPlayRuns,
   putWorldPlayRun,
   putWorldPlayRunProgress,
@@ -2972,6 +2972,15 @@ describe("World Play V2 API transport", () => {
     sealed_at: "2026-09-30T00:00:00Z",
   };
 
+  it("rejects a World Run opening with a foreign record or mismatched manifest", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(mockJsonResponse({run: {...run, world_id: "other"}, manifest}))
+      .mockResolvedValueOnce(mockJsonResponse({run, manifest: {...manifest, run_id: documentId}}));
+    await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("selected World");
+    await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("requested Run");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
   it("uses World V2 routes, owner data, exact revision pins, and CAS request bodies", async () => {
     setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const committed = {
@@ -3032,7 +3041,7 @@ describe("World Play V2 API transport", () => {
       {schema_version:"dmb_world_session_creation_v1",state:"applied",run,manifest,receipt:{}},
       { ...run, run_revision: 5 },
       { ...run, run_revision: 6, playable_revision: 8, playable_content_sha256: "b".repeat(64) },
-      manifest,
+      { run, manifest },
     ];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => mockJsonResponse(responses.shift()));
     const playInventoryController = new AbortController();
@@ -3051,7 +3060,7 @@ describe("World Play V2 API transport", () => {
     const rebase = { expected_run_revision: 4, target_playable_revision: 8, target_playable_content_sha256: "b".repeat(64) };
     await putWorldPlayRunProgress(runId, worldId, progress);
     await putWorldPlayRunRebase(runId, worldId, rebase);
-    await getWorldPlayRunReferenceManifest(runId, worldId);
+    expect(await getWorldPlayRunOpening(runId, worldId)).toEqual({ run, manifest });
 
     expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
       "/api/live/workspace-documents/world-runbooks?world_id=world%20one",
@@ -3066,7 +3075,7 @@ describe("World Play V2 API transport", () => {
       `/api/live/world-play-runs/v2/${runId}?world_id=world%20one`,
       `/api/live/world-play-runs/v2/${runId}/progress?world_id=world%20one`,
       `/api/live/world-play-runs/v2/${runId}/rebase?world_id=world%20one`,
-      `/api/live/world-play-runs/v2/${runId}/reference-manifest?world_id=world%20one`,
+      `/api/live/world-play-runs/v2/${runId}/opening?world_id=world%20one`,
     ]);
     expect(fetchSpy.mock.calls[7]?.[1]?.signal).toBeInstanceOf(AbortSignal);
     expect(fetchSpy.mock.calls[7]?.[1]?.signal).not.toBe(playInventoryController.signal);
