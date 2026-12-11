@@ -735,6 +735,20 @@ function PlayRuntimePage() {
         setLoadStatus("trashed");
         return;
       }
+      // Both reads depend on the admitted Run, and both must succeed before
+      // publishing a card. Capture the revision outcome while the manifest
+      // resolves so manifest failure retains its existing precedence.
+      const pinnedRevision = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
+        ? getWorldOwnedPinnedPlayableRevision(
+          loaded.playable_artifact_id,
+          selectedWorldId,
+          loaded.playable_revision,
+          loaded.playable_content_sha256,
+        ).then(
+          revision => ({ ok: true as const, revision }),
+          (error: unknown) => ({ ok: false as const, error }),
+        )
+        : null;
       let manifest;
       try {
         manifest = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
@@ -760,16 +774,15 @@ function PlayRuntimePage() {
       }
       let committed;
       try {
-        committed = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
-          ? await getWorldOwnedPinnedPlayableRevision(
-            loaded.playable_artifact_id,
-            selectedWorldId,
-            loaded.playable_revision,
-            loaded.playable_content_sha256,
-          )
-          : loaded.schema_version === "dmb_play_run_record_v1"
+        if (pinnedRevision) {
+          const result = await pinnedRevision;
+          if (!result.ok) throw result.error;
+          committed = result.revision;
+        } else {
+          committed = loaded.schema_version === "dmb_play_run_record_v1"
             ? await getCommittedWorkspaceRevision(loaded.playable_artifact_id, loaded.playable_revision)
             : null;
+        }
         if (committed == null) throw new TypeError("Run schema does not match the selected committed-revision scope.");
       } catch (error) {
         if (loadSerialRef.current !== serial) return;
