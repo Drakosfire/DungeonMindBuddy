@@ -1,6 +1,8 @@
 """Locate exact native admissions that no longer match a saved Buddy document."""
 
 from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Literal
 
 from dungeonmind.application.vnext.native_source_access import _contract_visibility_visible
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1
@@ -10,14 +12,20 @@ from apps.live_control_server.integrations.dungeonmind.native_world_source_admis
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
 
-def stale_document_admissions(
+@dataclass(frozen=True, slots=True)
+class DocumentSupportChange:
+    admission: NativeSourceAdmissionReceiptV1
+    reason: Literal["edited", "discarded", "deleted", "visibility"]
+
+
+def plan_document_support_changes(
     repository,
     *,
     native_world_id: str,
     work: DocumentSupportWork,
     saved_content_sha256: str | None,
-) -> Iterator[NativeSourceAdmissionReceiptV1]:
-    """Plan against one source epoch. The caller must fence the work when applying it."""
+) -> Iterator[DocumentSupportChange]:
+    """Plan against one epoch. Preserve reversible access changes as distinct actions."""
     if work.status == "active" and (not saved_content_sha256 or work.revision_id is None):
         raise ValueError("Active document reconciliation requires an exact saved revision")
     source_view = repository.open_native_source_view(native_world_id)
@@ -40,13 +48,16 @@ def stale_document_admissions(
                 raise ValueError("Retained document source provenance is missing")
             if artifact.status != "active":
                 continue
-            if work.status != "active" or revision.content_sha256 != saved_content_sha256:
-                yield admission
+            if work.status != "active":
+                yield DocumentSupportChange(admission, work.status)
+                continue
+            if revision.content_sha256 != saved_content_sha256:
+                yield DocumentSupportChange(admission, "edited")
                 continue
             if work.visibility == "internal" and _contract_visibility_visible(
                 artifact,
                 audience=frozenset({PLAYER_LABEL}),
                 declared_labels=frozenset({GM_LABEL, PLAYER_LABEL}),
             ):
-                yield admission
+                yield DocumentSupportChange(admission, "visibility")
         cursor = admissions[-1].source_authority_epoch

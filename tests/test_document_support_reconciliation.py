@@ -4,10 +4,10 @@ import pytest
 @pytest.mark.parametrize(
     ("status", "visibility", "expected"),
     [
-        ("active", "player_safe", ["old"]),
-        ("active", "internal", ["old", "public"]),
-        ("discarded", "internal", ["old", "private", "public"]),
-        ("deleted", None, ["old", "private", "public"]),
+        ("active", "player_safe", [("old", "edited")]),
+        ("active", "internal", [("old", "edited"), ("public", "visibility")]),
+        ("discarded", "internal", [(doc, "discarded") for doc in ("old", "private", "public")]),
+        ("deleted", None, [(doc, "deleted") for doc in ("old", "private", "public")]),
     ],
 )
 def test_reconciliation_plans_exact_stale_document_admissions(status, visibility, expected):
@@ -15,7 +15,7 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
     from uuid import UUID
 
     from application_state.ingest.document_support_work import DocumentSupportWork
-    from apps.live_control_server.services.document_support_reconciliation import stale_document_admissions
+    from apps.live_control_server.services.document_support_reconciliation import plan_document_support_changes
     from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import ORIGIN_NAMESPACE
     from dungeonmind.contracts.vnext.common import LabelsAnyVisibility, PublicVisibility
     from graph_memory.vnext.domain_runtime import GM_LABEL
@@ -50,11 +50,11 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
     repository = SimpleNamespace(
         list_native_origin_admissions=page, open_native_source_view=lambda _: view,
     )
-    stale = list(stale_document_admissions(
+    changes = list(plan_document_support_changes(
         repository, native_world_id="native", work=work,
         saved_content_sha256="current" if status == "active" else None,
     ))
-    assert [item.source_revision_id for item in stale] == expected
+    assert [(item.admission.source_revision_id, item.reason) for item in changes] == expected
     assert calls == [
         dict(space_id="native", namespace=ORIGIN_NAMESPACE, object_id=str(work.source_id),
              through_epoch=4, after_epoch=after)
