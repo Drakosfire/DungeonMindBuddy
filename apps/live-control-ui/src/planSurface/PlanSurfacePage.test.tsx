@@ -226,10 +226,50 @@ it("opens an exact hosted Plan with one snapshot read", async () => {
   vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
     status: "authenticated", subject: "plan-admission-test", displayName: null, refreshWarning: false,
   });
-  render(<SelectedWorldProvider locationSnapshot={window.location.href}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><AgentEnabledPlanPage /></SelectedWorldProvider>);
 
   await screen.findByText("The keeper waits beneath the black arch.");
   expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(savedAgentPlanId);
+});
+
+it.each([true, false])("starts a remembered Plan snapshot before context completes (valid World: %s)", async (validWorld) => {
+  const record = mockSavedPlanForAgent();
+  const location = `/plan?world=${worldId}`;
+  window.history.replaceState({}, "", location);
+  localStorage.setItem(`dmb:world-plan-local-draft:v2:${worldId}`, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2",
+    scope_mode: "world",
+    world_id: worldId,
+    document_id: record.document_id,
+    title: record.title,
+    markdown: savedAgentPlanText,
+    revision: record.revision,
+  }));
+  let resolveContext!: (value: Awaited<ReturnType<typeof liveApi.getManagedWorldPlanContext>>) => void;
+  vi.mocked(liveApi.getManagedWorldPlanContext).mockReturnValueOnce(new Promise(resolve => {
+    resolveContext = resolve;
+  }));
+  if (!validWorld) vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockRejectedValueOnce(new Error("Snapshot failed first"));
+  const view = render(
+    <SelectedWorldProvider locationSnapshot={location}><AgentEnabledPlanPage /></SelectedWorldProvider>,
+  );
+
+  await waitFor(() => expect(liveApi.getWorldOwnedPlanSnapshot)
+    .toHaveBeenCalledExactlyOnceWith(record.document_id, expect.any(AbortSignal)));
+  const signal = vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mock.calls[0][1];
+  expect(liveApi.getManagedWorldPlanContext).toHaveBeenCalledWith(worldId, signal);
+  expect(screen.getByText("Loading World Plan…")).toBeVisible();
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).not.toBeVisible();
+  await act(async () => resolveContext(managedContext(validWorld ? worldId : "another-world")));
+  if (validWorld) {
+    expect(await screen.findByText("The keeper waits beneath the black arch.")).toBeVisible();
+  } else {
+    expect(await screen.findByText("Managed Plan context does not match the selected World.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeVisible();
+    expect(signal?.aborted).toBe(true);
+  }
+  view.unmount();
+  expect(signal?.aborted).toBe(true);
 });
 
 it.each([true, false])("reopens the exact hosted Plan on Back and Forward (explicit World: %s)", async (explicitWorld) => {
@@ -2198,7 +2238,7 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
     writer_confirm_token: "prepared-world-token",
   }));
   expect(getPlanView).not.toHaveBeenCalled();
-  expect(liveApi.getManagedWorldPlanContext).toHaveBeenCalledWith(worldId);
+  expect(liveApi.getManagedWorldPlanContext).toHaveBeenCalledWith(worldId, expect.any(AbortSignal));
   const savedJournal = localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`);
   prePromotionControls.changeTitle({ target: { value: "Stale local title" } });
   prePromotionControls.bold();
