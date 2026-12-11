@@ -10,6 +10,7 @@ import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation"
 import type { AppRouteKey } from "./chrome/appChromeConfig";
 import {
   appRouteFromLocationSnapshot,
+  interceptPrimaryNavigationClick,
 } from "./chrome/appNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
 import { isWorkspaceStartRoute, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
@@ -231,20 +232,30 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   }, [admission, auth.status, auth.subject, guestBuild, locationSnapshot]);
   const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
     .some(param => routeParams.has(param));
+  const hostedLiveControl = route === "surface" && auth.status === "authenticated";
   const canOpenWorkspace = selectedWorld.kind === "managed" || buildDraftWithoutWorld
     || (auth.status !== "authenticated" && selectedWorld.kind === "legacy");
   useEffect(() => {
-    if (route === "index" || !canOpenWorkspace) return;
+    if (route === "index" || hostedLiveControl || !canOpenWorkspace) return;
     if (route === "graph" && selectedWorld.kind === "legacy" && auth.status === "signed_out"
       && import.meta.env.VITE_HOSTED_GUEST_GRAPH !== "1") return;
     if (route !== "graph" || selectedWorld.kind !== "legacy") LocalWorkspace.preload();
     workspaceSurfaceModules[route].preload();
-  }, [route, canOpenWorkspace, selectedWorld.kind, auth.status]);
+  }, [route, canOpenWorkspace, selectedWorld.kind, auth.status, hostedLiveControl]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
       <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
+  if (hostedLiveControl) return <IsolatedEntry>
+    <AppChrome activeRoute="surface" workspaceLayout="bounded">
+      <main className="workspace-start" aria-labelledby="live-control-unavailable-title">
+        <h1 id="live-control-unavailable-title">Live Control is available in local operator mode</h1>
+        <p>Use Adventure to run your session or Combat Tracker to open an encounter.</p>
+        <a href="/" onClick={interceptPrimaryNavigationClick}>Return to Home</a>
+      </main>
+    </AppChrome>
+  </IsolatedEntry>;
   if (selectedWorld.kind === "loading") {
     const loading = <main className="app-status" role="status">Verifying World selection…</main>;
     return loading;
