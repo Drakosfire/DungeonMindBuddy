@@ -665,6 +665,8 @@ async def resolve_hosted_workspace_lifecycle(request: Request) -> str:
 async def resolve_hosted_play_read(request: Request) -> str:
     if await request.body():
         raise _denied()
+    if request.url.path == "/api/live/world-play-runs/v2":
+        return await _resolve_hosted_play_world(request, optional_keys={"playable_artifact_id"})
     return await _resolve_hosted_play_world(request)
 
 
@@ -679,7 +681,7 @@ async def resolve_hosted_play_command(request: Request) -> str:
 async def resolve_hosted_play_table_receipts(request: Request) -> str:
     if await request.body():
         raise _denied()
-    return await _resolve_hosted_play_world(request, pagination_keys={"before", "limit"})
+    return await _resolve_hosted_play_world(request, optional_keys={"before", "limit"})
 
 
 async def resolve_hosted_play_table_roll(request: Request) -> str:
@@ -687,14 +689,14 @@ async def resolve_hosted_play_table_roll(request: Request) -> str:
 
 
 async def _resolve_hosted_play_world(
-    request: Request, *, pagination_keys: frozenset[str] | set[str] = frozenset()
+    request: Request, *, optional_keys: frozenset[str] | set[str] = frozenset()
 ) -> str:
     world_id = request.query_params.get("world_id")
     selectors = request.query_params.multi_items()
     if (
         not world_id
         or len(selectors) != len(request.query_params)
-        or any(key != "world_id" and key not in pagination_keys for key, _ in selectors)
+        or any(key != "world_id" and key not in optional_keys for key, _ in selectors)
     ):
         raise _denied()
     run_id = getattr(request.state, "hosted_route_run_id", None)

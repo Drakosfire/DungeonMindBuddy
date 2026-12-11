@@ -55,3 +55,17 @@ These small synthetic documents isolate repeated SQL. The results do not estimat
 Correction to finding 3. The API already shares pending reads by URL. Three concurrent calls in a focused probe made one transport request and three source digest computations for a conversation plan. A page reference with an existing digest skips hashing. Each caller still validates the record.
 
 DurableWorkPlan now skips timer ticks while a refresh is being processed. At seven seconds with the first poll unresolved, the component test counts two calls including initial load, down from four. Rejection releases the guard, the next successful refresh clears its own warning and a changed revision preserves the local draft for comparison. The two-second cadence and per-caller scope checks remain unchanged.
+
+### Selected Adventure history
+
+Start Play from Prep, the creation lock's final check and a linked Run chooser now send the selected document as `playable_artifact_id`. The lock still checks for a session created during preparation. Keep unfiltered browsing for entry without a selected document, including guest example discovery. Hosted and guest access admit the optional selector only on the World list. World authorization, duplicate rejection and the registry UUID check still apply. Selection happens in SQL before revision and manifest reads.
+
+Local PostgreSQL 19 with 50 historical sessions on 50 distinct V2 fixture sources, using the same database for all three paths. One warmup then 20 interleaved calls to list_world_play_runs including compact JSON serialization. Bytes exclude HTTP headers and compression.
+
+| Selection | Records | Bytes | Median ms | p95 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Entire World | 50 | 35,128 | 13.17 | 14.91 |
+| One matching source | 1 | 779 | 7.39 | 8.30 |
+| No prior session | 0 | 80 | 6.42 | 7.04 |
+
+This measures the registry call. It excludes the editor, network, hosted authorization and session startup.

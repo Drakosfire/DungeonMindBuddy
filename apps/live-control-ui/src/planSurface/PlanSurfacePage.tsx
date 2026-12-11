@@ -2390,7 +2390,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setStartPlayError(null);
     try {
       if (direct && !guidance?.tracking) {
-        const inventory = await listWorldPlayRuns(worldId);
+        const inventory = await listWorldPlayRuns(worldId, { artifactId: selectedDocumentId });
         if (!isCurrent()) return;
         const run = latestAdventureRun(
           inventory.records.filter(candidate => candidate.world_id === worldId), selectedDocumentId,

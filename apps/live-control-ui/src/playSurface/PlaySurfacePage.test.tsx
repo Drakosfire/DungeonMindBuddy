@@ -272,7 +272,7 @@ describe("Play selected-World admission", () => {
 
     expect(await screen.findByTestId(`play-session-${runId}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`play-session-${secondRunId}`)).not.toBeInTheDocument();
-    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", expect.any(AbortSignal));
+    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, signal: expect.any(AbortSignal) });
   });
 
   it("keeps missing guided recovery scoped to the exact run", async () => {
@@ -397,7 +397,7 @@ describe("Play selected-World admission", () => {
   it("aborts the previous World's run inventory when navigation changes", async () => {
     const first = deferred<Awaited<ReturnType<typeof listWorldPlayRuns>>>();
     let firstSignal: AbortSignal | undefined;
-    vi.mocked(listWorldPlayRuns).mockImplementation((worldId, signal) => {
+    vi.mocked(listWorldPlayRuns).mockImplementation((worldId, { signal } = {}) => {
       if (worldId === "world-b") {
         firstSignal = signal;
         return first.promise;
@@ -539,7 +539,7 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
     expect(playDetails("play-source-cue")).toHaveTextContent("Created from saved Runbook version 1");
     expect(getWorldPlayRun).toHaveBeenCalledWith(runId, "world-b");
-    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", expect.any(AbortSignal));
+    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, signal: expect.any(AbortSignal) });
     expect(listPlayRuns).not.toHaveBeenCalled();
     expect(getWorldPlayRunReferenceManifest).toHaveBeenCalledWith(runId, "world-b");
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b", 1, shaA);
@@ -921,7 +921,7 @@ describe("Play selected-World admission", () => {
       view.rerender(<PlaySurfacePage />);
     });
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    await waitFor(() => expect(listWorldPlayRuns).toHaveBeenCalledWith("world-a", expect.any(AbortSignal)));
+    await waitFor(() => expect(listWorldPlayRuns).toHaveBeenCalledWith("world-a", { artifactId: null, signal: expect.any(AbortSignal) }));
 
     await act(async () => {
       pendingRebase.resolve(worldRun({
@@ -986,7 +986,7 @@ describe("Play selected-World admission", () => {
       view.rerender(<PlaySurfacePage />);
     });
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    await waitFor(() => expect(listWorldPlayRuns).toHaveBeenCalledWith("world-a", expect.any(AbortSignal)));
+    await waitFor(() => expect(listWorldPlayRuns).toHaveBeenCalledWith("world-a", { artifactId: null, signal: expect.any(AbortSignal) }));
 
     await act(async () => {
       pendingRebase.reject(new Error("rebase response lost"));

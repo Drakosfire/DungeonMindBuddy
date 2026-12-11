@@ -309,7 +309,11 @@ async def admit_guest_build_request(request: Request) -> str:
                 raise HTTPException(403, detail={"code": "guest_document_forbidden"})
             request.state.hosted_plan_context_world = world_id
         elif path in {_PLAY_ROOT, _PLAY_ROOT + "/active", _PLAY_ROOT + "/preparation", "/api/live/workspace-documents/world-runbooks"} or play_run:
-            allowed = {"world_id", "entry_scene_id"} if path == _PLAY_ROOT + "/preparation" else {"world_id"}
+            allowed = {"world_id"}
+            if path == _PLAY_ROOT + "/preparation":
+                allowed.add("entry_scene_id")
+            elif path == _PLAY_ROOT and request.method == "GET":
+                allowed.add("playable_artifact_id")
             if set(key for key, _ in query) - allowed or request.query_params.get("world_id") != world_id:
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
             if request.method == "GET" and await request.body():

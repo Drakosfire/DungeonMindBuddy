@@ -3044,7 +3044,7 @@ describe("World Play V2 API transport", () => {
     await getWorldOwnedRunbookCommittedRevision(documentId, worldId, 7, sha);
     await prepareWorldRunbookMarkdownWrite(worldId, { document_id: documentId, markdown: "# Gate\n", expected_revision: 7 });
     await commitWorldRunbookMarkdownWrite(worldId, { document_id: documentId, markdown: "# Gate\n", writer_confirm_token: "token", expected_revision: 7 });
-    await listWorldPlayRuns(worldId, playInventoryController.signal);
+    await listWorldPlayRuns(worldId, { signal: playInventoryController.signal });
     await getWorldPlayRun(runId, worldId);
     await putWorldPlayRun(runId, worldId, {schema_version:"dmb_world_session_create_v1", playable_artifact_id: documentId, expected_playable_revision: 7, expected_playable_work_revision_id:run.playable_work_revision_id, expected_playable_content_sha256: sha,entry_scene_id:null,encounters:[] });
     const progress = { expected_run_revision: 4, progress: run.progress };
@@ -3074,6 +3074,16 @@ describe("World Play V2 API transport", () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[5]?.[1]?.body))).toMatchObject({ scope_mode: "world", world_id: worldId });
     expect(JSON.parse(String(fetchSpy.mock.calls[10]?.[1]?.body))).toEqual(progress);
     expect(JSON.parse(String(fetchSpy.mock.calls[11]?.[1]?.body))).toEqual(rebase);
+  });
+
+  it("limits World history to the selected playable artifact", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      mockJsonResponse({ schema_version: "dmb_world_play_runs_list_v2", records: [run] }),
+    );
+    await listWorldPlayRuns(worldId, { artifactId: documentId });
+    expect(fetchSpy.mock.calls[0]?.[0]).toContain(
+      `/api/live/world-play-runs/v2?world_id=world%20one&playable_artifact_id=${documentId}`,
+    );
   });
 
   it("rejects foreign and campaign-shaped V2 ownership responses", async () => {

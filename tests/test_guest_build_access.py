@@ -1493,6 +1493,13 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     assert second.put(path, params={"world_id": world}, headers={"X-DMB-Index-Graph-CSRF": other_token}, json=body).status_code == 403
     created = first.put(path, params={"world_id": world}, headers=headers, json=body)
     assert created.status_code == 200, created.text
+    inventory = "/api/live/world-play-runs/v2"
+    selected = {"world_id": world, "playable_artifact_id": str(plan.work_object_id)}
+    assert [row["run_id"] for row in first.get(inventory, params=selected).json()["records"]] == [run]
+    assert first.get(inventory, params={**selected, "playable_artifact_id": str(uuid4())}).json()["records"] == []
+    assert second.get(inventory, params=selected).status_code == 403
+    assert first.get(path, params=selected).status_code == 403
+    assert first.get(inventory, params=[*selected.items(), ("playable_artifact_id", run)]).status_code == 400
     monkeypatch.setattr(guest_build_access, "MAX_GUEST_RUNS", 1)
     assert first.put(path, params={"world_id": world}, headers=headers, json=body).status_code == 200
     assert first.put(f"/api/live/world-play-runs/v2/{uuid4()}", params={"world_id": world}, headers=headers, json=body).status_code == 409
