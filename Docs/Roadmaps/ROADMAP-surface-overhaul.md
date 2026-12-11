@@ -16,3 +16,9 @@ The Build change and roadmap are independently reviewable. Run and Graph investi
 ## Evidence
 
 Record click to readable content, click to first usable action, blocking request count and bytes, and visible content replacements. Compare fresh entry, warm same-World navigation, and a World switch. Standalone request timings include browser navigation overhead. Use paired request and render traces to attribute remaining time.
+
+### Production startup evidence
+
+- [Build resume fix](https://github.com/Drakosfire/DungeonMindBuddy/pull/6372). Five signed-in returns to Tower Salvage Exchange showed one saved editor appearance, no starter editor, and no repeated verification. Time to readable content was 1.32–1.87 s with a 1.78 s median. The original two runs took 2.89–3.03 s.
+- [Shared startup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6383) and [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48677667182). Three measured warm Build returns before deployment took 1.30–2.28 s and showed both module-loading messages. Five after deployment took 1.61–2.27 s with a 2.07 s median. None showed either module-loading message. The sample establishes fewer visible transitions. Elapsed times overlapped.
+- Fresh signed-in Home showed the Buddy app script in the browser asset inventory. Workspace and Build scripts appeared after opening Build. A warm 390 px return showed one editor for the saved page. Asset inventory establishes presence, while import overlap, request bytes, and first usable action timings still need a paired trace. Prep and Run retain their own mode-specific import boundaries.
