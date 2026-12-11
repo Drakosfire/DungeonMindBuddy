@@ -23,7 +23,6 @@ import { useOptionalMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanv
 import { DurableSaveStatus } from "../components/DurableSaveStatus";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import {
-  SurfaceContextAction,
   SurfaceContextBadge,
   SurfaceContextModule,
   SurfaceContextStatus,
@@ -257,15 +256,15 @@ export function BuildSurfaceContext({
               markdown={savedPage.committed_markdown}
               disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             /> : null}
-          {rulesAvailable && <SurfaceContextAction className="build-navbar-tool"
-            onClick={() => openReferenceTool?.(RULES_LOOKUP_TOOL.id)}>{RULES_LOOKUP_TOOL.label}</SurfaceContextAction>}
-          {statblocksAvailable && <SurfaceContextAction className="build-navbar-tool"
-            onClick={() => openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id)}>{STATBLOCK_WORKBENCH_TOOL.label}</SurfaceContextAction>}
+          {rulesAvailable && <SurfaceNavbarIconButton className="build-navbar-tool" icon="lookup" label={RULES_LOOKUP_TOOL.label} showLabel
+            onClick={() => openReferenceTool?.(RULES_LOOKUP_TOOL.id)} />}
+          {statblocksAvailable && <SurfaceNavbarIconButton className="build-navbar-tool" icon="statblock" label={STATBLOCK_WORKBENCH_TOOL.label} showLabel
+            onClick={() => openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id)} />}
           {activeDocumentId ? <>
-            <SurfaceContextAction className="build-navbar-tool" aria-label="Link existing node" title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
-              onClick={() => { if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }}>Link node</SurfaceContextAction>
-            <SurfaceContextAction className="build-navbar-tool" aria-label="Open Image Studio" title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
-              onClick={() => requestBuildStudioAction("image")}>Images</SurfaceContextAction>
+            <SurfaceNavbarIconButton className="build-navbar-tool" icon="link" label="Link existing node" visibleLabel="Link node" showLabel title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
+              onClick={() => { if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }} />
+            <SurfaceNavbarIconButton className="build-navbar-tool" icon="image" label="Open Image Studio" visibleLabel="Images" showLabel title={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" ? "Image creation is not yet available to guests" : "Create or place an image"} disabled={guest && import.meta.env.VITE_HOSTED_GUEST_MEDIA !== "1" || !renameAdmitted || documentMutationBusy}
+              onClick={() => requestBuildStudioAction("image")} />
           </> : null}
           {!guest && trashWorldId ? <WorkspaceTrashControl showTrash={false} worldId={trashWorldId}
             current={liveRecord && activeDocumentId ? {kind:"document", id:activeDocumentId, title:displayTitle ?? "Build document", surface:"build", revision:liveRecord.revision} : null}
