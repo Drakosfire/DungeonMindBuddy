@@ -1287,6 +1287,35 @@ def test_compact_graph_retains_exact_projection(explorer):
     assert len(compact.content) < len(full.content)
 
 
+def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer):
+    ids = _seed_objects(explorer)
+    repo = explorer.lane.repo
+    space = explorer.bound["native_world_id"]
+    source = explorer.lane.receipt
+    request = {"managed_world_id": "managed", "compact": True}
+    path = "/api/live/native-graph-explorer/graph"
+
+    first = explorer.client.post(path, json=request)
+    assert first.status_code == 200, first.text
+    before = first.json()["graph"]
+    assert any(row[0] == ids["alice"] and row[1] == "Alice" for row in before["nodes"])
+    assert explorer.client.post(path, json=request).content == first.content
+
+    repo.withdraw_native_source(
+        space_id=space,
+        source_artifact_id=source.source_artifact_id,
+        source_revision_id=source.source_revision_id,
+    )
+
+    refreshed = explorer.client.post(path, json=request)
+    assert refreshed.status_code == 200, refreshed.text
+    after = refreshed.json()["graph"]
+    assert after["revision_id"] == before["revision_id"]
+    assert after["graph_sha256"] == before["graph_sha256"]
+    assert all(row[1] != "Alice" for row in after["nodes"])
+    assert after != before
+
+
 def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, monkeypatch):
     from dungeonmind.application.vnext import native_source_access
 
