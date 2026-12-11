@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getExtractionRun, getPlanView, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
+import { getExtractionRun, getNativeGraphAccessGeneration, getPlanView, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
 import type { ExtractionRunRecord, PlanViewProjection } from "../api/types";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { IngestionModule } from "../modules/IngestionModule";
@@ -8,7 +8,7 @@ import { AppChrome } from "../chrome/AppChrome";
 import { buildIngestContextFromPlanView } from "../planSurface/config/ingestSurfaceConfig";
 import { GraphReviewWorkbenchModule } from "../planSurface/graphReviewWorkbench/GraphReviewWorkbenchModule";
 import { parseGraphReviewRunHandoff, assertExactRunHandoff } from "../planSurface/graphReviewWorkbench/graphReviewRunSelection";
-import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
+import { useAdmittedExtractionRun, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import "../planSurface/planSurface.css";
 import "./MemoryIngestPage.css";
@@ -76,6 +76,10 @@ const ELDERWYLD_RECAP_SESSION = 29;
 
 function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId }: { managedWorldId: string }) {
   const selectedWorld = useSelectedWorld();
+  const handoffRun = useAdmittedExtractionRun();
+  // Reuse only the observation that admitted this mount. Receipt changes
+  // cannot retire a workbench that has already opened.
+  const [admittedRun] = useState(handoffRun);
   const managedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const [storedStatus, setStatus] = useState<LoadStatus>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +144,11 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
     let initialRun: ExtractionRunRecord | null = null;
     let nextSourceReview: typeof sourceReview = null;
     if (managedWorldId && handoff?.extractionRunId && handoff.errors.length === 0) {
-      const run = await getExtractionRun(handoff.extractionRunId, signal);
+      const reusable = generation === 1 && accessGeneration.current === 0
+        && admittedRun?.search === searchSnapshot
+        && admittedRun.accessGeneration === getNativeGraphAccessGeneration()
+        && admittedRun.run.run_id === handoff.extractionRunId;
+      const run = reusable ? admittedRun.run : await getExtractionRun(handoff.extractionRunId, signal);
       if (signal.aborted) throw signal.reason;
       if (run.run_id !== handoff.extractionRunId) {
         throw new Error("handoff extractionRunId does not match the loaded run");
@@ -179,7 +187,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
       throw new Error(`Ingest context does not match selected World ${managedWorldId}.`);
     }
     return { planView: response, sourceReview: nextSourceReview, initialRun };
-  }, [managedWorldId]);
+  }, [admittedRun, generation, managedWorldId]);
 
   useEffect(() => {
     let active = true;
