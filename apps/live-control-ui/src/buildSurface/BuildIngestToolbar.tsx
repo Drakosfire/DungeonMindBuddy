@@ -72,7 +72,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
     }
   }, [documentId, savedRecapCampaign, savedRecapSession]);
 
-  const canSaveRecapSession = document?.content_status === "committed"
+  const canSaveRecapSession = document?.status === "active"
     && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(campaignId)
     && (!documentCampaign || documentCampaign === documentWorld || campaignId === documentCampaign)
     && Number.isInteger(Number(session)) && Number(session) >= 1 && Number(session) <= 2147483647
@@ -87,7 +87,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
         recap_campaign_id: campaignId,
         recap_session: Number(session),
       });
-      if (!result.ok) setRecapSessionError("Could not save the recap session. Check the current page and try again.");
+      if (!result.ok) setRecapSessionError(result.reason);
     } catch (error) {
       setRecapSessionError(error instanceof Error ? error.message : "Could not save the recap session.");
     } finally {
@@ -120,7 +120,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
             setCampaignId(documentCampaign ?? "");
           }
         }}>
-        <option value="worldbuilding">Worldbuilding</option><option value="recap">Recap</option></select></label>
+        <option value="worldbuilding" disabled={savedRecapSession != null}>Worldbuilding</option><option value="recap">Recap</option></select></label>
       <p>Configuration changes apply to the next extraction. The current run keeps its original source and mode.</p>
       {mode==="recap"?<BuildRecapConfiguration documentId={documentId} worldId={worldId} campaignId={campaignId} session={session} evidence={evidence}
         onCampaign={setCampaignId} onSession={setSession} onEvidence={setEvidence} disabled={launching||reviewBusy||pendingRecap}/>:<label>

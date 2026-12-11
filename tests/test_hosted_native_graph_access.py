@@ -2752,6 +2752,29 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
     }
     assert hosted.client.request("PATCH", document, json=recap, session="other-session").status_code == 403
     assert hosted.client.request("PATCH", document, json={**recap, "recap_session": True}).status_code == 403
+    from apps.live_control_server.services import managed_world_graph_projection, recap_ingest_context
+
+    binding = SimpleNamespace(managed_world_id="managed", native_world_id="managed-native", binding_version=1)
+
+    def verified_recap_context(*, managed_world_id, campaign_id):
+        assert managed_world_id == "managed"
+        if campaign_id != "winter-campaign":
+            raise recap_ingest_context.RecapIngestContextError(
+                "Campaign is absent from this World", code="campaign_not_found", status_code=404,
+            )
+        return binding
+
+    monkeypatch.setattr(recap_ingest_context, "read_recap_ingest_context", verified_recap_context)
+    monkeypatch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", lambda _: binding)
+    assert hosted.client.request(
+        "PATCH", document, json={**recap, "recap_campaign_id": "another-world-campaign"},
+    ).status_code == 404
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            managed_world_graph_projection, "resolve_managed_world_binding",
+            lambda _: SimpleNamespace(managed_world_id="managed", native_world_id="new-native", binding_version=2),
+        )
+        assert hosted.client.request("PATCH", document, json=recap).status_code == 409
     saved_recap = hosted.client.request("PATCH", document, json=recap)
     assert saved_recap.status_code == 200, saved_recap.text
     assert hosted.client.request("PATCH", document, json=recap).status_code == 409

@@ -123,11 +123,15 @@ branching for the publisher PR.
 1. Save the recap's verified campaign and session alongside the document so
    users set them once. Keep a saved recap out of the generic lore reader.
    Reuse the verified campaign route and keep supplemental session evidence
-   separate from recap text. Verify signed-in save and reload, historical
-   document handling, and denial of a mismatched World or campaign.
+   separate from recap text. A draft can be classified before its first
+   content save. Keep already-published lore revisions in their original lane
+   until support reconciliation lands. Verify signed-in save and reload,
+   historical document handling, and denial of a mismatched World or campaign.
 2. Schedule the existing recap reader using the saved binding. Publish eligible
    groups through the shared writer with separate chronology and semantic
-   links. Prove exact citations and distinct treatment of observed events,
+   links. Reconcile prior lore support if an already-published document is
+   classified as a recap, while keeping the original receipts recoverable.
+   Prove exact citations and distinct treatment of observed events,
    plans, and speculation. Preserve recovery for already committed review
    receipts, and leave pending historical reviews untouched. Verify a new
    recap in signed-in Buddy without a separate Extract or review action.

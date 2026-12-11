@@ -642,14 +642,44 @@ def patch_workspace_document_metadata(
 ) -> dict[str, Any]:
     from apps.live_control_server.services import hosted_auth
 
+    from apps.live_control_server.services.recap_ingest_context import RecapIngestContextError, read_recap_ingest_context
+    from apps.live_control_server.services.managed_world_graph_projection import (
+        WorldGraphProjectionServiceError, resolve_managed_world_binding,
+    )
+
     record = _require_campaign_workspace_document(document_id)
+    hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
     fields_set = body.model_fields_set
-    if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+    if hosted:
         if record.kind != "worldbuilding_source" or fields_set not in (
             {"title", "expected_revision"}, {"recap_campaign_id", "recap_session", "expected_revision"},
         ):
             raise HTTPException(status_code=403, detail="Hosted Build allows a title or recap session update")
         require_hosted_build_page_world(request, record.world_id)
+    recap_context = None
+    if body.recap_campaign_id is not None or body.recap_session is not None:
+        if not record.world_id or not body.recap_campaign_id or body.recap_session is None:
+            raise HTTPException(status_code=422, detail="Recap requires a World, campaign and session")
+        try:
+            recap_context = read_recap_ingest_context(
+                managed_world_id=record.world_id, campaign_id=body.recap_campaign_id,
+            )
+        except RecapIngestContextError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+    def authorize_update(world):
+        if hosted:
+            require_hosted_build_page_world(request, world)
+        if recap_context is not None:
+            try:
+                binding = resolve_managed_world_binding(world)
+            except WorldGraphProjectionServiceError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+            if (binding.managed_world_id, binding.native_world_id, binding.binding_version) != (
+                recap_context.managed_world_id, recap_context.native_world_id, recap_context.binding_version,
+            ):
+                raise HTTPException(status_code=409, detail="World Graph binding changed while saving recap settings")
+
     try:
         record = update_workspace_document_metadata(
             repo_root(),
@@ -673,9 +703,7 @@ def patch_workspace_document_metadata(
             expected_revision=body.expected_revision,
             recap_session=body.recap_session,
             recap_campaign_id=body.recap_campaign_id,
-            authorize_world=(
-                lambda world: require_hosted_build_page_world(request, world)
-            ) if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT else None,
+            authorize_world=authorize_update,
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
