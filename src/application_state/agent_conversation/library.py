@@ -340,7 +340,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     with storage_phase("history_message_fetch"):
         rows = conn.execute(
             f"""SELECT turn_id,sequence,status,user_text,assistant_text,idempotency_key,
-                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt{presentation}
+                revision,world_id,surface_resolution,surface_id,surface_instance_id,attempt,graph_write_root_turn_id{presentation}
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
             ORDER BY sequence DESC LIMIT %s""",

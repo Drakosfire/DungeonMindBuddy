@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, uuid5
 
 from apps.live_control_server.models.native_graph_explorer import (
@@ -107,7 +108,14 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
     if result["status"] == "unknown":
         result = explorer.operation(identity, principal)
     if result["status"] == "committed":
-        return f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+        reply = f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+        node_id = result.get("created_node_id")
+        edge_id = result.get("assertion_id")
+        if not node_id or not edge_id:
+            return f"{reply} The saved records are unavailable in the current Graph view."
+        node_href = "/graph?" + urlencode({"world": world_id, "node": node_id})
+        edge_href = "/graph?" + urlencode({"world": world_id, "edge": edge_id})
+        return f"{reply}\n\n[Open saved node]({node_href}) · [Open saved relationship]({edge_href})"
     if result["status"] == "rejected":
         return f"The Graph change was rejected. {result.get('error', '')}".strip()
     raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.")

@@ -63,7 +63,7 @@ _TURN_BASE_COLS = """
     status, user_text, assistant_text, failure_code, surface_resolution,
     surface_id, surface_instance_id, submitted_intent_fingerprint_v1, attempt,
     submitted_intent_fingerprint_v2, graph_context_receipt, completion,
-    graph_context_execution, play_context_receipt,
+    graph_context_execution, play_context_receipt, graph_write_root_turn_id,
     claim_expires_at, accepted_at, completed_at, updated_at
 """
 def _rules_summary_select(owner: str) -> str:
@@ -705,7 +705,10 @@ def _turn_reference_page(conn: psycopg.Connection, rows: list[dict[str, Any]]):
 
 def turn_provenance(row, references):
     primary, supporting, selected = references
+    graph_write_root = row.get("graph_write_root_turn_id")
     return TurnProvenance(
+        direct_graph_write=True if graph_write_root is not None else None,
+        graph_write_root_turn_id=graph_write_root,
         world_id=row["world_id"],
         surface_resolution=row["surface_resolution"],
         surface_id=row["surface_id"],
@@ -737,6 +740,7 @@ def _turn_from_row(
             "surface_resolution",
             "surface_id",
             "surface_instance_id",
+            "graph_write_root_turn_id",
             "answer_composition_kind",
             "rules_summary",
         }
@@ -1883,13 +1887,13 @@ def insert_turn(
                 failure_code, surface_resolution, surface_id, surface_instance_id,
                 submitted_intent_fingerprint_v1, submitted_intent_fingerprint_v2, submitted_intent_schema,
                 graph_context_receipt, completion, graph_context_execution,
-                play_context_receipt,
+                play_context_receipt, graph_write_root_turn_id,
                 attempt, claim_expires_at,
                 accepted_at, completed_at, updated_at
             ) VALUES (
                 %s, %s, %s, %s, %s, %s,
                 1, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, NULL, %s, %s, %s
             )
             RETURNING {_TURN_COLS}
@@ -1916,6 +1920,7 @@ def insert_turn(
                 None,
                 Jsonb(payloads["graph_context_execution"]) if graph_context_execution is not None else None,
                 Jsonb(payloads["play_context_receipt"]) if play_context_receipt is not None else None,
+                (provenance.graph_write_root_turn_id or turn_id) if provenance.direct_graph_write else None,
                 attempt,
                 now,
                 now if status in {"completed", "failed", "interrupted"} else None,
@@ -1953,7 +1958,7 @@ def insert_turn(
                 submitted_intent_fingerprint_v1=submitted_intent_fingerprint_v1,
                 submitted_intent_fingerprint_v2=submitted_intent_fingerprint_v2,
                 completion=None, claim_expires_at=None, accepted_at=now, completed_at=None, updated_at=now,
-                answer_composition_kind='base', rules_summary=None, **payloads,
+                answer_composition_kind='base', rules_summary=None, graph_write_root_turn_id=None, **payloads,
             )
             if row != expected:
                 raise ApplicationStateIntegrityError("Fresh native Turn differs from its admitted submission")

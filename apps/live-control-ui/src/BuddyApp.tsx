@@ -125,7 +125,7 @@ export function OpeningManagedWorldGraph({ worldId, worldTitle, stateScopeId, ne
   }, [worldId, needsInitialization, attempt]);
   if (state === "opening") return <main className="app-status" role="status">Preparing your World graph…</main>;
   if (state === "error") return <main className="app-status"><p role="alert">Your World graph could not be opened. Please try again.</p><button type="button" onClick={() => setAttempt(value => value + 1)}>Retry</button></main>;
-  return <ManagedWorldGraph worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={worldScopedSurfaceHref("/build", worldId)} freshInitialRead={needsInitialization} />;
+  return <ManagedWorldGraph worldId={worldId} worldTitle={worldTitle} stateScopeId={stateScopeId} openBuildHref={worldScopedSurfaceHref("/build", worldId)} freshInitialRead={needsInitialization} />;
 }
 
 function BuddyGraphPage({

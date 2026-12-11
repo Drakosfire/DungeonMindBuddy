@@ -640,6 +640,7 @@ class PlanAskContextBasis(StrictModel):
 
 
 class TurnProvenance(StrictModel):
+    direct_graph_write: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str
     surface_resolution: Resolution

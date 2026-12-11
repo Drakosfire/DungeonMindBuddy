@@ -96,6 +96,26 @@ def _submission(
     )
 
 
+def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
+    from application_state.agent_conversation.library import read_active_messages
+
+    service = AgentConversationService()
+    world_id = "world-chat-graph-recovery"
+    conversation = _new_conversation(service, world_id)
+    provenance = _provenance(world_id).model_copy(update={"direct_graph_write": True})
+    accepted = service.accept_turn(_submission(
+        world_id, conversation.conversation_id, uuid4(), provenance=provenance,
+    ))
+    assert accepted.provenance.graph_write_root_turn_id == accepted.turn_id
+    saved = AgentConversationService().inspect_turn(world_id=world_id, turn_id=accepted.turn_id)
+    assert saved.provenance.graph_write_root_turn_id == accepted.turn_id
+    assert saved.provenance.direct_graph_write is True
+    page = read_active_messages(world_id)
+    projected = page["messages"][0]["provenance"]
+    assert projected["direct_graph_write"] is True
+    assert projected["graph_write_root_turn_id"] == str(accepted.turn_id)
+
+
 def test_completed_turn_retry_after_world_switch_returns_original_receipt(
     application_state_dsn: str,
 ) -> None:

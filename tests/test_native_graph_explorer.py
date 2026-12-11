@@ -1624,7 +1624,9 @@ def test_conversation_graph_command_matches_explicit_whole_message(message, dire
         assert parsed.predicate == "located_in"
 
 
-def test_conversation_graph_write_commits_once_with_original_turn_id(explorer):
+def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, monkeypatch):
+    from urllib.parse import urlencode
+
     from apps.live_control_server.services import conversation_graph_write as chat
 
     x = explorer
@@ -1633,13 +1635,25 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer):
     target = next(node for node in before["nodes"] if node["kind"] == "location")
     command = chat.CreateAndConnectCommand("person", "Chat Witness", target["name"], "source", "located_in")
     turn = dict(principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    real_confirm = service.confirm
+
+    def lose_commit_response(*args, **kwargs):
+        assert real_confirm(*args, **kwargs)["status"] == "committed"
+        raise service.NativeGraphExplorerError("test_response_lost", "Response lost", 503)
+
+    monkeypatch.setattr(service, "confirm", lose_commit_response)
+    with pytest.raises(chat.GraphWriteUnverified):
+        chat.execute(command, **turn)
     reply = chat.execute(command, **turn)
     assert "in one Graph commit" in reply
     after = _read(x).json()["graph"]
     added = [node for node in after["nodes"] if node["name"] == "Chat Witness"]
     assert len(added) == 1
-    assert sum(edge["source_id"] == added[0]["id"] and edge["target_id"] == target["id"]
-               for edge in after["edges"]) == 1
+    edges = [edge for edge in after["edges"]
+             if edge["source_id"] == added[0]["id"] and edge["target_id"] == target["id"]]
+    assert len(edges) == 1
+    assert "[Open saved node](/graph?" + urlencode({"world": "managed", "node": added[0]["id"]}) + ")" in reply
+    assert "[Open saved relationship](/graph?" + urlencode({"world": "managed", "edge": edges[0]["id"]}) + ")" in reply
     assert chat.execute(command, **turn) == reply
     assert _read(x).json()["graph"] == after
 

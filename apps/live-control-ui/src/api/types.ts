@@ -1715,6 +1715,7 @@ export interface AgentConversationHistoryReferenceV1 {
 }
 
 export interface AgentConversationTurnProvenanceV1 {
+  direct_graph_write?: true;
   world_id: string;
   surface_resolution: "resolved" | "absent" | "unresolved" | "unavailable";
   surface_id: string | null;
