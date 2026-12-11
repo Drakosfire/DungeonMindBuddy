@@ -259,3 +259,16 @@ The focused integration test restored a saved Build proposal with real page pres
 The prior absent-proposal fixture recorded 519 B for the active-message pointer probe. The first deployed desktop sample reached the saved heading in 3,051 ms with fresh release assets. The cached samples still transferred 5,476 B through the heading observation, before the availability completion. The World switch reached the other World's starter content in 436 ms and the old saved page was absent.
 
 Focused disposable Postgres checks exercised current, inserted, other-page, and inactive-conversation proposals, plus the hosted guest World boundary. The focused browser integration restored a positive proposal into the closed-dock page with one normal proposal-list read. The production fixture had no pending proposal. The compact response avoids decoding and transferring unrelated proposals, while the database still filters rows in the active conversation.
+
+### Production compact Graph transfer
+
+[Compact overview reads](https://github.com/Drakosfire/DungeonMindBuddy/pull/6472) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48710334907). The signed-in Elderwyld overview transferred **728,285 B**, down from **1,668,250 B** (56.3% less). The client reconstructs the same graph before validation. Focused parity checks covered recorded names, classifications, and exact edge endpoints. The existing projection size guard still serializes the canonical graph.
+
+| Visible sample with warming deferred | Graph transfer | Request to headers | Headers to body decoded | Snapshot validation after decode | Overview paint opportunity |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pre-release desktop reload | 1,668,250 B | 1,475 ms | 276 ms | 6 ms | 2,961 ms |
+| First desktop entry measured after release | 728,285 B | 5,360 ms | 223 ms | 7 ms | 6,972 ms |
+| Post-release desktop reload | 728,285 B | 1,257 ms | 134 ms | 6 ms | 2,832 ms |
+| Post-release 390 × 844 reload | 728,285 B | 1,202 ms | 222 ms | 7 ms | 2,652 ms |
+
+On the phone, the settled overview exposed the compact canvas and node details. Switching to Sizzek displayed its Graph, and Back restored the Elderwyld overview. The matched desktop reload finished 129 ms earlier. The first post-release sample spent 5.36 s waiting for headers, so the data establish lower transfer cost without establishing a cold-start speedup. Prioritize the pre-header delay over further transport changes. Keep validation and rendering separate in follow-up timings.
