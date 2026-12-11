@@ -4,7 +4,7 @@ import {openSavedConversationVariant,saveConversationVariantPortrait,type Varian
 import type {MechanicsLocatorV1} from '../api/types';
 import {getThreatDraft,openSavedMechanicsVersion} from '../api/liveApi';
 import {AppChrome} from '../chrome/AppChrome';
-import {getAppLocationSnapshot,navigatePrimaryAppHref,subscribeAppLocation} from '../chrome/appNavigation';
+import {getAppLocationSnapshot,interceptPrimaryNavigationClick,navigatePrimaryAppHref,subscribeAppLocation} from '../chrome/appNavigation';
 import {DeferredMediaImageWizard} from '../media/DeferredMediaImageWizard';
 import {SavedMediaImage} from '../media/SavedMediaImage';
 import {MEDIA_ASSET_ID} from '../media/mediaReferences';
@@ -161,6 +161,7 @@ function VariantPortraitControls({target, base, name}: {
 function SavedConversationVariantView({target}: {target: SavedConversationVariantTarget}) {
  const [saved, setSaved] = useState<Awaited<ReturnType<typeof openSavedConversationVariant>>>();
  const [error, setError] = useState("");
+ const [attempt, setAttempt] = useState(0);
  useEffect(() => {
   let active = true;
   void openSavedConversationVariant(target, target.reviewId, target.portraitOperationId).then(result => {
@@ -169,9 +170,12 @@ function SavedConversationVariantView({target}: {target: SavedConversationVarian
    if (active) setError(failure instanceof Error ? failure.message : "The saved variant is unavailable.");
   });
   return () => { active = false; };
- }, [target.worldId, target.conversationId, target.turnId, target.reviewId, target.portraitOperationId]);
+ }, [target.worldId, target.conversationId, target.turnId, target.reviewId, target.portraitOperationId, attempt]);
  return <main className="saved-statblock-page" aria-label="Saved conversation variant">
-  {error ? <p role="alert">{error}</p> : saved
+  {error ? <>
+   <p role="alert">{error}</p>
+   <button type="button" onClick={() => {setError(""); setAttempt(value => value + 1);}}>Retry saved variant</button>
+  </> : saved
    ? <>
       {!target.portraitOperationId && <>
        <a href={savedConversationVariantHref(target).replace(/^\/statblock\?/, '/combat?')}>Open in Combat</a>
@@ -191,6 +195,12 @@ export function StatblockPage() {
   {variant && world.kind === 'managed' && world.worldId === variant.worldId
    ? <SavedConversationVariantView key={snapshot} target={variant}/>
    : target&&world.kind==='managed' &&world.worldId===target.worldId?<SavedStatblockFullView target={target}/>
-   :<main className="saved-statblock-page"><h1>Statblock unavailable</h1><p role="alert">Open a saved statblock link with its World, creature and revision.</p></main>}
+   :<main className="saved-statblock-page">
+      <h1>Statblock unavailable</h1>
+      <p role="alert">Open a saved statblock link with its World, creature and revision.</p>
+      {world.kind === 'managed'
+       ? <a href={`/combat?${new URLSearchParams({world: world.worldId})}`} onClick={interceptPrimaryNavigationClick}>Open Combat Tracker</a>
+       : <a href="/" onClick={interceptPrimaryNavigationClick}>Return to Home</a>}
+    </main>}
  </AppChrome>;
 }

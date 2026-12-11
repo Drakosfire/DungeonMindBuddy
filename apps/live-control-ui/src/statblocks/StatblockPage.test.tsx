@@ -40,7 +40,11 @@ it('ignores a delayed previous-target read and hides the prior render immediatel
  await act(async()=>finish(packet()));expect(screen.queryByRole('heading',{name:fixture.definition.identity.name})).toBeNull();expect(screen.getByRole('heading',{name:'Next exact creature'})).toBeVisible();
 });
 it.each(['/statblock?world=foreign&draft=d&revision=r','/statblock?world=test-world&draft=d','/statblock?world=test-world&draft=d&revision=r&revision=s'])(
- 'does not read an inadmissible page target %s',url=>{window.history.replaceState({},'',url);render(<StatblockPage/>);expect(screen.getByRole('alert')).toBeInTheDocument();expect(api.openSavedMechanicsVersion).not.toHaveBeenCalled();});
+ 'does not read an inadmissible page target %s',url=>{window.history.replaceState({},'',url);render(<StatblockPage/>);expect(screen.getByRole('alert')).toBeInTheDocument();
+  expect(screen.getByRole('link',{name:'Open Combat Tracker'})).toHaveAttribute('href','/combat?world=test-world');
+  expect(api.openSavedMechanicsVersion).not.toHaveBeenCalled();
+  expect(variantApi.openSavedConversationVariant).not.toHaveBeenCalled();
+ });
 
 it.each([true,false])('opens creature review for a saved revision on the matching World draft (%s)',async matches=>{
  const current=packet();
@@ -68,6 +72,21 @@ it('places the retained PDF portrait inside the left column of the saved statblo
  const portrait = await screen.findByRole('img', {name: `Source artwork for ${fixture.definition.identity.name}`});
  expect(portrait).toHaveAttribute('src', 'data:image/jpeg;base64,retained-jpeg');
  expect(container.querySelector('.statblock-campaign-grid > .statblock-campaign-col')).toContainElement(portrait);
+});
+
+it('retries only the exact saved conversation variant',async()=>{
+ const review='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ window.history.replaceState({},'',`/statblock?world=test-world&conversation=${review}&turn=${review}&variantReview=${review}`);
+ const {locator,resource}=packet();
+ const open=vi.mocked(variantApi.openSavedConversationVariant);
+ open.mockRejectedValueOnce(new Error('Variant temporarily unavailable')).mockResolvedValueOnce({locator,revision:resource});
+ render(<StatblockPage/>);
+ expect(await screen.findByRole('alert')).toHaveTextContent('Variant temporarily unavailable');
+ fireEvent.click(screen.getByRole('button',{name:'Retry saved variant'}));
+ await screen.findByRole('heading',{name:fixture.definition.identity.name});
+ expect(open).toHaveBeenCalledTimes(2);
+ expect(open.mock.calls[1]).toEqual(open.mock.calls[0]);
+ expect(api.openSavedMechanicsVersion).not.toHaveBeenCalled();
 });
 
 it('retains the exact portrait command until the new revision reopens',async()=>{
