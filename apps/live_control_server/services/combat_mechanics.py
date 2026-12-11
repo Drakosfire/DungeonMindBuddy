@@ -18,7 +18,8 @@ from apps.live_control_server.integrations.dungeonmind_statblocks.mechanics_loca
 def preview(*, world_id: str, selection: CombatMechanicsSelection, records=None, creature_view=None):
     if selection.target.managed_world_id != world_id:
         raise ApplicationStateConflictError("Creature belongs to a different World")
-    records = associations.list_current(world_id=world_id) if records is None else records
+    if records is None:
+        records = associations.list_current(world_id=world_id, node_ids={selection.target.node_id})
     record = next((r for r in records if r.association_id == selection.association_id), None)
     if (record is None or record.version != selection.association_version
         or not record.request.target.matches_association_target(selection.target)):

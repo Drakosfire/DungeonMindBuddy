@@ -45,6 +45,33 @@ def replace(p):
     return associations.append_verified(request=request,proof=p.record.proof,actor='gm')
 
 
+def test_preview_and_save_only_load_selected_creatures(combat, monkeypatch):
+    p = combat
+    other = {**p.body["target"], "node_id": "node:other"}
+    request = AssociateWorldMechanicsRequest.model_validate({
+        **p.body, "request_id": str(uuid4()), "target": other,
+    })
+    associations.append_verified(request=request, proof=p.record.proof, actor="gm")
+    loaded = []
+    load = associations._load
+
+    def track(row):
+        record = load(row)
+        loaded.append(record.request.target.node_id)
+        return record
+
+    monkeypatch.setattr(associations, "_load", track)
+    result = preview(p)
+    assert result.status_code == 200, result.text
+    selected = p.body["target"]["node_id"]
+    assert loaded == [selected]
+    loaded.clear()
+    saved = p.client.put(p.url, json=body(p, result.json()))
+    assert saved.status_code == 200, saved.text
+    # One independent external verification and one transactional recheck for both copies.
+    assert loaded == [selected, selected]
+
+
 def test_preview_save_copies_offline_reopen_and_independent_tracking(combat,monkeypatch):
     p=combat;r=preview(p);assert r.status_code==200,r.text
     assert associations.list_current(world_id='elderwyld')==[p.record]

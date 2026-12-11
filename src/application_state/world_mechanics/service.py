@@ -56,12 +56,14 @@ def find_request(*, world_id: str, request_id) -> WorldMechanicsAssociation | No
         ).fetchone())
 
 
-def list_current(*, world_id: str) -> list[WorldMechanicsAssociation]:
+def list_current(*, world_id: str, node_ids: set[str] | None = None) -> list[WorldMechanicsAssociation]:
+    query = "SELECT DISTINCT ON (node_id) payload FROM world_mechanics.association WHERE world_id=%s"
+    params: tuple = (world_id,)
+    if node_ids is not None:
+        query += " AND node_id = ANY(%s::text[])"
+        params += (sorted(node_ids),)
     with unit_of_work(_dsn()) as conn:
-        rows = conn.execute(
-            "SELECT DISTINCT ON (node_id) payload FROM world_mechanics.association "
-            "WHERE world_id=%s ORDER BY node_id,version DESC", (world_id,),
-        ).fetchall()
+        rows = conn.execute(query + " ORDER BY node_id,version DESC", params).fetchall()
         return [_load(row) for row in rows]
 
 
