@@ -4839,11 +4839,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it("prepends a requested Play history page without moving the reader or duplicating turns", async () => {
     const messages = vi.mocked(readActiveConversationMessages), prior = messages.getMockImplementation();
+    const readStatus = vi.fn((row: ReturnType<typeof turn>) => row.lifecycle_status);
     messages.mockImplementation(async (world,before) => {
       const page = before === undefined ? [turn("play",2,"Middle answer"),turn("play",3,"Latest answer")] : [turn("play",1,"Oldest answer")];
       return {schema:'dmb_active_conversation_messages_v4',world_id:world,conversation_state:'active',
         conversation_id:'11111111-1111-4111-8111-111111111111',active_conversation_id:'11111111-1111-4111-8111-111111111111',pointer_revision:1,
-        messages:page.map(row=>({turn_id:row.turn_id,sequence:row.sequence,status:row.lifecycle_status,user_text:row.user_text,assistant_text:row.assistant_text,
+        messages:page.map(row=>({turn_id:row.turn_id,sequence:row.sequence,get status() { return readStatus(row); },user_text:row.user_text,assistant_text:row.assistant_text,
           citation_preview:null,reply_object:null,authored_references:null,revision:1,idempotency_key:`11111111-1111-4111-8111-${String(row.sequence).padStart(12,'0')}`,provenance:row.provenance})),
         next_before_sequence:before === undefined ? 2 : null};
     });
@@ -4852,6 +4853,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole("button",{name:"Open",exact:true}));
     await screen.findByText("Latest answer");
     expect(screen.getByText("Middle answer")).toBeVisible();
+    const input = screen.getByLabelText("Message DungeonBuddy");
+    readStatus.mockClear();
+    fireEvent.change(input, {target: {value: "Unsent draft"}});
+    expect(readStatus).not.toHaveBeenCalled();
     const viewport=screen.getByRole("log",{name:"Conversation messages"});
     Object.defineProperties(viewport,{
       clientHeight:{configurable:true,value:120},
@@ -4861,6 +4866,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const before=viewport.scrollHeight;
     fireEvent.click(screen.getByRole("button",{name:"Load earlier messages"}));
     await screen.findByText("Oldest answer");
+    expect(input).toHaveValue("Unsent draft");
+    expect(readStatus).toHaveBeenCalled();
     expect(viewport.scrollTop).toBe(40+viewport.scrollHeight-before);
     expect(screen.getAllByText("Middle answer")).toHaveLength(1);
     expect(screen.queryByRole("button",{name:"Load earlier messages"})).toBeNull();
