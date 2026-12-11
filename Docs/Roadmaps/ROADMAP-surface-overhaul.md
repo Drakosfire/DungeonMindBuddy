@@ -68,3 +68,15 @@ Keep current same-World projection warming. Every measured Build → Graph and R
 [Hosted Live Control recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/6413) reached production in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48688878788/attempts/2). Three signed-in Elderwyld reloads reached the previous raw route-policy error in 0.59, 1.25 and 1.20 s. Three reloads after deployment reached the visible Return to Home link in 0.49, 0.59 and 0.48 s. These are browser-observed reload-to-visible times with different end states. The browser asset list no longer showed either the operator app or the local workspace script. Request bytes and same-World return timing were not measured.
 
 At 390 × 620 the Home link ended at y=397 with no horizontal overflow. Enter opened Buddy Home and rendered its Welcome back heading. A desktop reload displayed the signed-in navigation and recovery explanation.
+
+### Production Combat picker
+
+The [picker summary](https://github.com/Drakosfire/DungeonMindBuddy/pull/6417) shipped in [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48689881940). The signed-in Combat entry requested the scoped picker once in the inspected browser asset inventory. For two saved Elderwyld encounters, the full list contained 67,134 bytes of compact UTF-8 JSON and the deployed summary contained 260 bytes, a 99.6% reduction before compression. Repeating those actual record shapes gives the following sizes. These are payload estimates at scale rather than measured request times or compressed transfer bytes.
+
+| Encounters | Full list | Picker |
+| --- | ---: | ---: |
+| 24 | 805,597 B | 3,109 B |
+| 50 | 1,678,326 B | 6,476 B |
+| 100 | 3,356,651 B | 12,951 B |
+
+Three post-deploy reloads showed the saved option after 0.90, 1.70 and 5.15 s. The earlier reload sample overlapped the deployment window, so it cannot establish a latency delta. The existing Open action loaded Old Bath House at 390 × 844, with populated participant cards including Edge Meat Mind at 207/207 HP and no horizontal overflow. Switching to Buddy Cloud Pilot cleared the Elderwyld options immediately and after the load settled. Switching back restored both options. A desktop Combat → Home → Combat round trip in that World took 1.68 s to the saved option.
