@@ -1,0 +1,165 @@
+"""Serial, isolated mounted execution for registered Right Action cases."""
+
+from concurrent.futures import ProcessPoolExecutor
+from hashlib import sha256
+import json
+import multiprocessing
+import os
+from pathlib import Path
+
+from .artifacts import immutable_save
+from .right_action_coverage import MATRIX, TIERS, matrix_cases, mounted_case_contracts
+
+
+def selected_members(path, *, case_id=None, tier=None, surface=None):
+    from .workflow import read_pin
+
+    path = Path(path).resolve()
+    config = json.loads(path.read_bytes())
+    if config.get("schema") != "dmb_right_action_execution_v1":
+        raise ValueError("Unknown Right Action execution manifest")
+    matrix = read_pin(config["matrix"], path.parent)
+    if matrix != MATRIX.read_bytes():
+        raise ValueError("Execution manifest differs from the current canonical matrix")
+    cases = matrix_cases(matrix)
+    if case_id is not None and case_id not in cases:
+        raise ValueError(f"Unknown Right Action case {case_id}")
+    if tier is not None and tier not in TIERS:
+        raise ValueError(f"Unknown Right Action tier {tier}")
+    contracts = mounted_case_contracts()
+    members = {}
+    for member in config["members"]:
+        case, variant = member["id"], member["variant"]
+        if (case not in cases or case not in contracts or variant not in contracts[case][2]
+                or (case, variant) in members):
+            raise ValueError(f"Unknown or duplicate mounted member {case}/{variant}")
+        members[case, variant] = member["capture"]
+
+    registered_cases = {case for case, _ in members}
+    selected = {
+        case: contracts[case] for case in cases if case in registered_cases
+        and (case_id is None or case == case_id)
+        and (tier is None or cases[case] == tier)
+        and (surface is None or contracts[case][1] == surface)
+    }
+    if not selected:
+        raise ValueError("No registered mounted members match the selectors")
+    jobs, registrations = [], []
+    for case, (kind, owner_surface, variants) in selected.items():
+        registrations.append({"id": case, "surface": owner_surface, "required_variants": sorted(variants)})
+        for variant in sorted(variants):
+            if (case, variant) not in members:
+                raise ValueError(f"Missing required mounted member {case}/{variant}")
+            pin = members[case, variant]
+            jobs.append((case, variant, kind, (path.parent / pin["path"]).resolve(), pin["sha256"]))
+    return config["matrix"] | {"path": str((path.parent / config["matrix"]["path"]).resolve())}, jobs, registrations
+
+
+def capture_right_action(path, output, *, case_id=None, tier=None, surface=None):
+    from apps.live_control_server.services.plan_jev_dispatch import request_budget
+
+    from .browser_capture import browser_inputs
+    from .build_page_edit import FIXTURE
+    from .cohort_capture import APP_DSN, CORE_DSN, _capture_member, _endpoint, require_read_only_core
+    from .workflow import load_manifest, read_pin, validate_template, verify_runtime
+
+    matrix, jobs, registrations = selected_members(path, case_id=case_id, tier=tier, surface=surface)
+    for name in (APP_DSN, CORE_DSN, "TYPESAFE_JEV_API_KEY", "OPENAI_API_KEY"):
+        if not os.environ.get(name, "").strip():
+            raise ValueError(f"Missing configured input {name}")
+    policy = request_budget()
+    fixtures = json.loads(FIXTURE.with_name("clarification.json").read_bytes())["cases"]
+    fixtures.append(json.loads(FIXTURE.read_bytes()))
+    fixtures_by_id = {fixture["id"]: fixture for fixture in fixtures}
+    require_read_only_core(os.environ[CORE_DSN])
+    for case, variant, kind, manifest, digest in jobs:
+        member, base = load_manifest(manifest, expected_sha256=digest)
+        if not member.get("pins"):
+            raise ValueError("Capture requires pinned runtime/source evidence")
+        if member["provider_policy"] != policy:
+            raise ValueError("Mounted capture provider policy differs from the configured routes")
+        spec = member["browser_capture"]
+        template = member["request_template"]
+        validate_template(template, member["world"], build_sequence=True)
+        if ("build_history" in member or "build_editor_snapshot" in member
+                or any("lore_confirmation" in row for row in member["cases"])):
+            raise ValueError("Right Action members require a fresh standalone Build capture")
+        fixture = fixtures_by_id[case]
+        if ([(row["id"], row["question"]) for row in member["cases"]] != [(case, fixture["question"])]
+                or member.get("conversation_mode") != "build_sequence"
+                or template["surface"]["surface_id"] != "build"):
+            raise ValueError(f"Mounted capture member differs from {case}/{variant}")
+        if kind == "clarification":
+            if spec.get("clarification") is not True:
+                raise ValueError(f"Expected the mounted clarification driver for {case}")
+        else:
+            key = "stale_page_edit" if variant == "stale_target" else "lose_confirm_ack"
+            if (spec.get("confirm_save") is not True or spec.get(key) is not True
+                    or set(spec) != {"bundle", "bundle_inventory", "selection_text", "confirm_save", key}
+                    or spec["selection_text"] != fixture["selection"]
+                    or template["primary_work"]["expected_content_sha256"]
+                        != sha256(fixture["starting_markdown"].encode()).hexdigest()):
+                raise ValueError(f"Expected the mounted {variant} Build page edit driver")
+        app, core = (member["isolation"][owner] for owner in ("app", "native"))
+        if (app["system_identifier"], app["oid"]) == (core["system_identifier"], core["oid"]):
+            raise ValueError("App template must be distinct from read-only Core")
+        _endpoint(os.environ[APP_DSN], app)
+        _endpoint(os.environ[CORE_DSN], core)
+        read_pin(core["inventory"], base)
+        verify_runtime(member["runtime"], base)
+        browser_inputs(member, base, build_fixture=True)
+
+    output = Path(output).resolve()
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    outcomes = [{"id": case, "variant": variant, "status": "not_started",
+                 "capture_manifest": {"path": str(manifest), "sha256": digest}}
+                for case, variant, _, manifest, digest in jobs]
+    assessments = []
+    try:
+        with ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1,
+                                 mp_context=multiprocessing.get_context("spawn")) as executor:
+            for job, outcome in zip(jobs, outcomes, strict=True):
+                case, variant, kind, manifest, digest = job
+                target = output / "members" / f"{case}-{variant}"
+                outcome["status"] = "interrupted"
+                try:
+                    executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
+                                    browser_case=case, context_only=False, driver="live_build",
+                                    dedicated_app=True).result()
+                    assessment = retain_member_assessment(target / case, case, kind, variant)
+                    assessments.append(assessment)
+                    outcome["status"] = "captured"
+                    outcome["assessment"] = assessment
+                except Exception as error:
+                    outcome.update(status="capture_failed", error_type=type(error).__name__)
+                    raise RuntimeError(f"Mounted member {case}/{variant} did not yield complete capture evidence") from error
+                finally:
+                    immutable_save(target, "outcome", outcome)
+    finally:
+        immutable_save(output, "members", {"cases": outcomes})
+        immutable_save(output, "coverage-manifest", {
+            "schema": "dmb_right_action_coverage_v1", "matrix": matrix, "cases": registrations,
+            "assessments": assessments,
+        })
+
+
+def retain_member_assessment(directory, case, kind, variant):
+    from .workflow import action_report
+
+    def pin(path):
+        return {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    if kind == "clarification":
+        observation = directory / "clarification-observation.json"
+        immutable_save(directory, "clarification-assessment", {
+            "schema": "dmb_aw_assessment_v1",
+            "cases": [{"id": case, "kind": kind, "observation": pin(observation)}],
+        })
+        path = directory / "clarification-assessment.json"
+    else:
+        path = directory / "page-edit-assessment.json"
+    assessment = pin(path)
+    rows = action_report(path, expected_sha256=assessment["sha256"])["cases"]
+    if [(row["id"], row["kind"], row.get("variant", "primary")) for row in rows] != [(case, kind, variant)]:
+        raise ValueError(f"Mounted assessment differs from {case}/{variant}")
+    return assessment

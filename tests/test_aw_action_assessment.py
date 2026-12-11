@@ -362,3 +362,91 @@ def test_right_action_coverage_regrades_pinned_evidence_and_preserves_denominato
     assessment.write_text("{}")
     with pytest.raises(ValueError, match="Evidence pin mismatch"):
         coverage_report(path)
+
+
+def test_mounted_execution_selects_all_required_variants_for_the_case(tmp_path):
+    from hashlib import sha256
+    import json
+    import pytest
+    from evals.buddy_benchmark.right_action_capture import selected_members
+    from evals.buddy_benchmark.right_action_coverage import MATRIX
+
+    manifest = tmp_path / "execution.json"
+    config = {
+        "schema": "dmb_right_action_execution_v1",
+        "matrix": {"path": str(MATRIX), "sha256": sha256(MATRIX.read_bytes()).hexdigest()},
+        "members": [
+            {"id": case, "variant": variant, "capture": {"path": f"{case}-{variant}.json", "sha256": "pin"}}
+            for case, variant in [("CLARIFY-1", "primary"), ("PAGE-EDIT-3", "primary"), ("PAGE-EDIT-3", "stale_target")]
+        ],
+    }
+
+    def select(**selectors):
+        manifest.write_text(json.dumps(config))
+        return selected_members(manifest, **selectors)[1]
+
+    assert [job[:2] for job in select(tier="workflow", surface="build")] == [
+        ("PAGE-EDIT-3", "primary"), ("PAGE-EDIT-3", "stale_target"),
+    ]
+    assert [job[:2] for job in select(case_id="CLARIFY-1")] == [("CLARIFY-1", "primary")]
+    with pytest.raises(ValueError, match="No registered mounted members"):
+        select(surface="plan")
+    config["members"].pop()
+    with pytest.raises(ValueError, match="Missing required mounted member PAGE-EDIT-3/stale_target"):
+        select(tier="workflow")
+    assert len(select(tier="direct")) == 1
+
+
+def test_mounted_preflight_rejects_bad_later_member_before_any_worker(monkeypatch, tmp_path):
+    from copy import deepcopy
+    from hashlib import sha256
+    import json
+    import pytest
+    from apps.live_control_server.services import plan_jev_dispatch
+    from evals.buddy_benchmark import browser_capture, cohort_capture, right_action_capture, workflow
+    from evals.buddy_benchmark.build_page_edit import FIXTURE
+
+    fixture = json.loads(FIXTURE.read_bytes())
+    case = fixture["id"]
+    primary = tmp_path / "primary.json"
+    stale = tmp_path / "stale.json"
+    capture = {
+        "world": "fixture",
+        "cases": [fixture],
+        "conversation_mode": "build_sequence",
+        "provider_policy": {"fixture": True},
+        "pins": [{}],
+        "runtime": {},
+        "isolation": {"app": {"system_identifier": "app", "oid": "1"},
+                      "native": {"system_identifier": "core", "oid": "2", "inventory": {}}},
+        "request_template": {
+            "schema": "dmb_agent_turn_request_v1",
+            "surface": {"surface_id": "build", "instance_id": "page"},
+            "client_work_state": "saved_clean",
+            "owner_scope": {"kind": "world", "world_id": "fixture"},
+            "graph_request": {"mode": "world", "world_id": "fixture"},
+            "primary_work": {"kind": "build", "object_id": "page", "expected_revision": 1,
+                             "expected_content_sha256": sha256(fixture["starting_markdown"].encode()).hexdigest()},
+        },
+        "browser_capture": {"bundle": "", "bundle_inventory": {}, "selection_text": fixture["selection"],
+                            "confirm_save": True, "lose_confirm_ack": True},
+    }
+    bad_capture = deepcopy(capture)
+    bad_capture["browser_capture"].pop("lose_confirm_ack")
+    bad_capture["browser_capture"]["stale_page_edit"] = True
+    bad_capture["request_template"]["owner_scope"]["world_id"] = "other"
+    jobs = [(case, variant, "build_page_edit", path, "pin")
+            for variant, path in [("primary", primary), ("stale_target", stale)]]
+    monkeypatch.setattr(right_action_capture, "selected_members", lambda *_, **__: ({}, jobs, []))
+    monkeypatch.setattr(workflow, "load_manifest",
+                        lambda path, **_: (capture if path == primary else bad_capture, tmp_path))
+    monkeypatch.setattr(plan_jev_dispatch, "request_budget", lambda: capture["provider_policy"])
+    for module, name in [(cohort_capture, "_endpoint"), (cohort_capture, "require_read_only_core"),
+                         (workflow, "read_pin"), (workflow, "verify_runtime"), (browser_capture, "browser_inputs")]:
+        monkeypatch.setattr(module, name, lambda *_, **__: None)
+    for name in (cohort_capture.APP_DSN, cohort_capture.CORE_DSN, "TYPESAFE_JEV_API_KEY", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "fixture")
+    monkeypatch.setattr(right_action_capture, "ProcessPoolExecutor",
+                        lambda **_: pytest.fail("A worker was created before all members were validated"))
+    with pytest.raises(ValueError, match="pinned saved page and ordinary World scope"):
+        right_action_capture.capture_right_action(tmp_path / "execution.json", tmp_path / "out")
