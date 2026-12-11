@@ -1,8 +1,8 @@
 # Graph writing and automatic corpus ingestion
 
-**Closeout audit, 2026-12-11.** Graph writing and chat receipt recovery are live.
-C1 schedules durable work when Buddy documents are saved. C2 is next and will
-use that work to expose authored tags as related source context in Graph.
+**Closeout audit, 2026-12-11.** Graph writing, chat receipt recovery, and automatic
+Markdown publication are live. C6 is next and brings recap publication onto the
+same path. C7–C10 follow in delivery order.
 [Delivery evidence](#delivery-evidence-through-2026-12-11)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -35,7 +35,16 @@ below before selecting the next slice.
 | G3–G4 | Managed Graph uses one deliberate Save for Add, Connect and Create and connect. Hosted keyboard saves and narrow-layout checks passed, and objects and edges survived reload. [One-Save acceptance #6474](https://github.com/Drakosfire/DungeonMindBuddy/pull/6474) |
 | G5–G6 | Signed-in Build chat recovered the saved reply after reload, opened both records and found the directed relationship from a fresh chat. The controlled regression proved retry after a lost post-commit response returns the same records. The user waived separate browser interception. [G6 production evidence #6515](https://github.com/Drakosfire/DungeonMindBuddy/pull/6515) |
 | C1 | Production startup recovered a pre-release document revision. Signed-in content and tag-only saves each scheduled one durable job, and only the latest revision was eligible. A focused PostgreSQL test proved an older completion waiting on the source lock cannot apply after a newer save commits. [C1 production evidence #6533](https://github.com/Drakosfire/DungeonMindBuddy/pull/6533) |
-| C2–C10 | The remaining corpus slices retain their separate [delivery plan](../Plans/PLAN-automatic-corpus.md) and acceptance criteria. |
+| C2 | Deployed. Saved document tags appear as Related context on the linked Graph object and open the source at its tag. [Related context #6544](https://github.com/Drakosfire/DungeonMindBuddy/pull/6544) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48854395071) |
+| C3 | Signed-in production Graph and fresh chat agreed on the surviving citation after a source edit. Source-only objects disappeared, while the independently supported object and a manual NPC remained. [Cutover and acceptance #6564](https://github.com/Drakosfire/DungeonMindBuddy/pull/6564) |
+| C4 | A signed-in Markdown import opened immediately, extracted automatically, and retained completed extraction status across reload. [Reader and acceptance #6573](https://github.com/Drakosfire/DungeonMindBuddy/pull/6573) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48884424410) |
+| C5 | Signed-in Graph reload showed a cited fact and relationship from imported Markdown. Editing that source withdrew its fact and relationship while preserving the other import's relationship. Eligible authored prose uses the same reader. When a passage already has an incompatible evidence role, the affected candidate is skipped and independent groups can publish. [Authored prose #6590](https://github.com/Drakosfire/DungeonMindBuddy/pull/6590) · [Production acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/6594#issuecomment-7639101190) |
+| C6 | Next. Route recaps through the shared publisher and verify cross-session identity, campaign scope, exact citations, and receipt recovery. |
+| C7–C10 | Open. See the [delivery plan](../Plans/PLAN-automatic-corpus.md) for remaining scope and acceptance. |
+
+Update this table as each slice closes. Record its merged PR, applicable
+production evidence, remaining limitations, and the next open slice. Track
+each C10 workflow retirement separately as it lands.
 
 ## Product decision and ownership
 
