@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from typing import Callable, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from application_state.content.pages import read_selected_page_body_in_transaction
+from application_state.unit_of_work import unit_of_work
 from apps.live_control_server import config
 from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentSnapshot,
@@ -465,9 +469,10 @@ def _ensure_native_source_space(repository, world_id, native_world_id, *, author
 class AuthorizedTextAdmissionRepository:
     """Recheck ownership after the pinned admission helper's last authority read."""
 
-    def __init__(self, repository, authorize_write):
+    def __init__(self, repository, authorize_write, write_fence=nullcontext):
         self._repository = repository
         self._authorize_write = authorize_write
+        self._write_fence = write_fence
 
     def __getattr__(self, name):
         return getattr(self._repository, name)
@@ -476,6 +481,37 @@ class AuthorizedTextAdmissionRepository:
         head = self._repository.get_head(space_id)
         self._authorize_write()
         return head
+
+    def publish_native_text_source_evidence(self, **kwargs):
+        with self._write_fence():
+            return self._repository.publish_native_text_source_evidence(**kwargs)
+
+
+@contextmanager
+def _saved_source_write_fence(root, snapshot, binding, authorize_write):
+    record = snapshot.record
+    document = UUID(record.document_id)
+    with unit_of_work() as conn:
+        # Match the reconciliation worker's lock order.
+        conn.execute(
+            "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
+            (record.world_id,),
+        )
+        conn.execute(
+            "SELECT 1 FROM content.work_object WHERE world_id = %s AND work_object_id = %s FOR SHARE",
+            (record.world_id, document),
+        )
+        saved = read_selected_page_body_in_transaction(
+            conn, document, world_id=record.world_id, object_revision=snapshot.loaded_revision,
+            title=record.title, visibility="internal",
+        )
+        if saved != (snapshot.markdown, snapshot.content_sha256):
+            raise NativeWorldSourceAdmissionError(
+                "source_revision_changed", "The saved source changed before native admission",
+            )
+        _require_source_binding(root, record.world_id, binding)
+        authorize_write()
+        yield
 
 
 def admit_native_world_source(
@@ -549,12 +585,15 @@ def admit_native_world_source(
             spans=[span],
         )
         _require_source_binding(root, world_id, sealed_world_binding)
-        admission_repository = repository
-        if authorize_world is not None:
-            authorize_world(world_id)
-            admission_repository = AuthorizedTextAdmissionRepository(
-                repository, lambda: authorize_world(world_id),
-            )
+        def authorize_write():
+            if authorize_world is not None:
+                authorize_world(world_id)
+
+        authorize_write()
+        admission_repository = AuthorizedTextAdmissionRepository(
+            repository, authorize_write,
+            lambda: _saved_source_write_fence(root, snapshot, sealed_world_binding, authorize_write),
+        )
         try:
             receipt = publish_native_text_source_evidence(
                 repository=admission_repository,
@@ -575,6 +614,15 @@ def admit_native_world_source(
         except Exception as exc:
             if authorize_world is not None:
                 authorize_world(world_id)
+            # Core probes the receipt on publication failure and wraps a
+            # missing receipt as an unknown outcome. The local write fence
+            # refused before the native repository was called.
+            for failure in (exc, exc.__cause__):
+                if (
+                    isinstance(failure, NativeWorldSourceAdmissionError)
+                    and failure.code == "source_revision_changed"
+                ):
+                    raise failure from None
             try:
                 recovered = repository.get_native_source_admission_receipt(native_world_id, admission_id)
             except Exception as probe_error:

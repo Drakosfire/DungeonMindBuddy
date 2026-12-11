@@ -87,6 +87,38 @@ def memory_repository(monkeypatch: pytest.MonkeyPatch) -> InMemoryNativeSourceEv
     return repository
 
 
+def test_prepared_admission_cannot_publish_after_a_newer_document_save(tmp_path, monkeypatch, memory_repository):
+    from application_state.content import pages
+    from application_state.ingest.document_support_work import (
+        complete_document_support_work,
+        pending_document_support_work,
+    )
+
+    world, record = _committed_source(tmp_path, markdown="# Old revision\n")
+    publish = native.publish_native_text_source_evidence
+
+    def delayed(**kwargs):
+        snapshot = pages.snapshot_page(record.document_id, world_id=world.world_id)
+        pages.commit_page(
+            record.document_id, "# New revision\n", world_id=world.world_id,
+            expected_revision=record.revision,
+            expected_working_copy_revision=snapshot.working_copy_revision,
+        )
+        work, = pending_document_support_work()
+        assert complete_document_support_work(work, lambda *_: None)
+        return publish(**kwargs)
+
+    monkeypatch.setattr(native, "publish_native_text_source_evidence", delayed)
+    with pytest.raises(native.NativeWorldSourceAdmissionError) as refused:
+        _admit(tmp_path, record.document_id)
+    assert refused.value.code == "source_revision_changed"
+    view = memory_repository.open_native_source_view(world.world_id)
+    assert memory_repository.list_native_origin_admissions(
+        space_id=world.world_id, namespace=native.ORIGIN_NAMESPACE,
+        object_id=record.document_id, through_epoch=view.epoch,
+    ) == ()
+
+
 def test_admission_is_exact_replayable_and_exposes_the_committed_whole_span(
     tmp_path: Path,
     memory_repository: InMemoryNativeSourceEvidenceRepository,

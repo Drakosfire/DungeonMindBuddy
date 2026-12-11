@@ -16,6 +16,7 @@ from application_state.ingest import document_work
 from application_state.ingest.document_work import complete_document_work, pending_document_work
 from application_state.ingest.document_support_work import (
     complete_document_support_work,
+    current_document_support_visibility,
     pending_document_support_work,
 )
 from application_state.world_catalog.service import create_world
@@ -68,7 +69,17 @@ def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(appli
 def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
     world, page = _page()
     document_id = str(page.page.work_object_id)
+    with psycopg.connect(application_state_dsn) as conn:
+        native_world, = conn.execute(
+            "SELECT native_world_id FROM workspace.world_native_binding WHERE world_id = %s",
+            (world,),
+        ).fetchone()
+
+    def current_visibility():
+        return current_document_support_visibility(native_world, [page.page.work_object_id])
+
     assert pending_document_support_work() == []
+    assert current_visibility() == {}
 
     saved, revision = _save(world, page, "The lantern is in the north tower.\n")
     initial, = pending_document_support_work()
@@ -78,6 +89,18 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     saved, replay = _save(world, saved, revision.markdown)
     assert replay == revision
     assert pending_document_support_work() == [initial]
+    initial_support = (page.page.work_object_id, revision.content_sha256)
+    assert current_visibility() == {initial_support: "internal"}
+    assert current_document_support_visibility("world:other", [page.page.work_object_id]) == {}
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = 'test', validated_head_revision_id = 'rev:test',
+                   initialization_revision_id = 'rev:test'
+               WHERE world_id = %s""",
+            (world,),
+        )
+    assert current_visibility() == {initial_support: "internal"}
 
     def update(state, **patch):
         return pages.update_page(
@@ -88,10 +111,12 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     visible, = pending_document_support_work()
     assert (visible.revision_id, visible.visibility) == (initial.revision_id, "player_safe")
     assert visible.generation > initial.generation
+    assert current_visibility() == {initial_support: "player_safe"}
     saved = update(saved, metadata=saved.metadata.model_copy(update={"visibility_state": "internal"}))
     restricted, = pending_document_support_work()
     assert restricted.generation > visible.generation
     assert restricted.visibility == "internal"
+    assert current_visibility() == {initial_support: "internal"}
     assert not complete_document_support_work(visible, lambda *_: pytest.fail("old visibility applied"))
     assert not complete_document_support_work(initial, lambda *_: pytest.fail("initial generation replayed"))
 
@@ -106,15 +131,19 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
     saved, newer = _save(world, saved, "The lantern has moved to the west tower.\n")
     changed, = pending_document_support_work()
     assert changed.revision_id == newer.work_revision_id
+    newer_support = (page.page.work_object_id, newer.content_sha256)
+    assert current_visibility() == {newer_support: "internal"}
     archived = update(saved, status="discarded")
     discarded, = pending_document_support_work()
     assert discarded.status == "discarded"
+    assert current_visibility() == {}
     assert not complete_document_support_work(changed, lambda *_: pytest.fail("archived source reapplied"))
 
     restored = update(archived, status="active")
     revived, = pending_document_support_work()
     assert revived.generation > discarded.generation
     assert revived.status == "active"
+    assert current_visibility() == {newer_support: "internal"}
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute(
             """WITH owned AS (SELECT %s::uuid AS id),
@@ -136,10 +165,67 @@ def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(applic
             (restored.page.work_object_id,),
         )
     removed, = pending_document_support_work()
+    assert current_visibility() == {}
     assert (removed.status, removed.revision_id, removed.visibility) == ("deleted", None, None)
     assert not complete_document_support_work(revived, lambda *_: pytest.fail("deleted support reapplied"))
     assert complete_document_support_work(removed, lambda *_: None)
     assert pending_document_support_work() == []
+
+
+def test_support_worker_retries_after_remote_commit_without_reapplying(application_state_dsn, monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services import document_support_reconciliation as service
+
+    world, page = _page()
+    saved, _ = _save(world, page, "First revision.\n")
+    older, = pending_document_support_work()
+    _save(world, saved, "Current revision.\n")
+    current, = pending_document_support_work()
+    retired = set()
+    admission = SimpleNamespace(source_artifact_id="artifact:retired", source_revision_id="revision:retired")
+    with psycopg.connect(application_state_dsn) as conn:
+        native_world, = conn.execute(
+            "SELECT native_world_id FROM workspace.world_native_binding WHERE world_id = %s",
+            (world,),
+        ).fetchone()
+
+    def withdraw(**identity):
+        assert identity == dict(
+            space_id=native_world, source_artifact_id="artifact:retired", source_revision_id="revision:retired",
+        )
+        assert not retired
+        retired.add(identity["source_revision_id"])
+        raise RuntimeError("reply lost after withdrawal")
+
+    def plan(repository, *, native_world_id, work, saved_content_sha256):
+        assert native_world_id == native_world
+        assert work == current
+        if not retired:
+            yield service.DocumentSupportChange(admission, "edited")
+
+    monkeypatch.setattr(service, "_repository", lambda: SimpleNamespace(withdraw_native_source=withdraw))
+    monkeypatch.setattr(service, "plan_document_support_changes", plan)
+    assert not service.reconcile_retired_document_support(older)
+    with pytest.raises(RuntimeError, match="reply lost"):
+        service.reconcile_retired_document_support(current)
+    assert pending_document_support_work() == [current]
+    assert service.reconcile_retired_document_support(current)
+    assert not service.reconcile_retired_document_support(current)
+    assert retired == {"revision:retired"}
+    assert pending_document_support_work() == []
+
+
+def test_support_work_lock_timeout_leaves_generation_pending(application_state_dsn):
+    world, page = _page()
+    _save(world, page, "A source with a busy World lock.\n")
+    work, = pending_document_support_work()
+    with psycopg.connect(application_state_dsn) as holder:
+        holder.execute("SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR UPDATE", (world,))
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            complete_document_support_work(work, lambda *_: pytest.fail("locked work reached publication"))
+    assert pending_document_support_work() == [work]
+    assert complete_document_support_work(work, lambda *_: None)
 
 
 def test_support_work_insert_and_update_under_runtime_role(application_state_dsn, application_state_database):
