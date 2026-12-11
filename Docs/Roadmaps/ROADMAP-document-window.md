@@ -70,8 +70,7 @@ Before implementing a shared control, settle placement and focus behavior with t
   an image error, and retires the inspected image when World access changes.
 - Three fresh anonymous Chromium contexts with HTTP caching disabled
   opened the 934-character guest Build fixture in 317.0, 299.2 and 264.3 ms
-  (median 299.2). Escape restored focus in each. The signed-in illustrated
-  page still needs equivalent cache-controlled timing.
+  (median 299.2). Escape restored focus in each.
 - The GM confirmed the deployed workflow was working after opening the
   Session 31 rehearsal. A separate signed-in check on
   `cc600ccc966fa6c084473915f5bc791653795a61` opened the 8,132-character
@@ -85,6 +84,16 @@ Before implementing a shared control, settle placement and focus behavior with t
   heading held its vertical position through all four states at 390 px
   (509.5 px) and at 1,280 px (754.375 px). The inspect control stayed in
   place, and Escape returned focus to Open document at both widths.
+- On revision `dacf7d39ae7ebd99e7b74e4072aecc54c452e343`, a fresh
+  signed-in Adventure tab opened the same 517-character illustrated
+  Warehouse Map in 162.7 ms at 1,265 px, including a 157.3 ms uncached
+  document read. The exact lazy reader chunk recorded 1,230 transfer bytes
+  and 930 encoded body bytes for a request that began during the open,
+  establishing a full network transfer. This observation covers the reader
+  chunk and the document read. It does not establish cache state for shared
+  app dependencies. The immediate warm reopen took 183.2 ms and issued no
+  new reader chunk request. One paired sample on the production release
+  met both latency targets with no network throttle.
 
 ## Delivery order and acceptance
 
@@ -117,6 +126,10 @@ verification from the remaining body render and positioning time. Read
 reader activation for an uncached sample and reopen the same source immediately
 in that tab for the reuse sample. Record bundle and response cache conditions
 separately from the observation labels.
+For the lazy reader chunk, compare `data-reader-transfer-bytes` with
+`data-reader-encoded-bytes`. A full transfer includes the encoded body and
+HTTP overhead. An absent sample means there was no observed request for the
+chunk during the current opening.
 
 Show the frame immediately. Fetch the body independently of large media and editor code. Reuse already-loaded content under the authenticated account, World, document and revision. Distinguish pinned reads from latest reads. Revalidate latest reads, invalidate after save, and bound retained content. Deduplicate concurrent reads and ignore stale completions if the reader closes or the target changes. Reserve image dimensions so media loading cannot move the passage.
 
