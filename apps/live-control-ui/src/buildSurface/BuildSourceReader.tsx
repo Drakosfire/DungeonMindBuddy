@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { markdownDocumentHeadings } from "../markdownReader/MarkdownDocumentOutline";
 import { MarkdownDocumentReader } from "../markdownReader/MarkdownDocumentReader";
 import { findDocumentGraphTag } from "../documentReference/documentReference";
+import { followSavedTagLayout } from "../documentReference/followSavedTagLayout";
 
 export type BuildSourceNavigationTargetStatus =
   | "none"
@@ -83,7 +84,13 @@ export function BuildSourceReader({
     if (!tag) return;
     tag.setAttribute("data-reference-target", "");
     tag.scrollIntoView?.({ block: "center" });
-    return () => tag.removeAttribute("data-reference-target");
+    const stopFollowing = followSavedTagLayout(reader, reader, () => {
+      tag.scrollIntoView?.({ block: "nearest" });
+    });
+    return () => {
+      stopFollowing?.();
+      tag.removeAttribute("data-reference-target");
+    };
   }, [graphTag, markdown]);
   const parsedBody = useMemo(() => parseMarkdownAst(stripLeadingYamlFrontmatter(markdown).markdown), [markdown]);
   const outline = useMemo(() => markdownDocumentHeadings(markdown, parsedBody), [markdown, parsedBody]);
