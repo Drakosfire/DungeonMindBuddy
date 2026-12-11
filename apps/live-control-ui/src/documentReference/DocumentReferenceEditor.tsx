@@ -83,6 +83,20 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     }
   }
 
+  async function checkSavedVersion() {
+    if (writing || leaving) return;
+    setLeaving(true);
+    setLeaveError(undefined);
+    try {
+      await editor.flushLocalDraft();
+      await editor.reloadFromSnapshot();
+    } catch (error) {
+      setLeaveError(error instanceof Error ? error.message : 'The local draft could not be verified. Keep this editor open.');
+    } finally {
+      setLeaving(false);
+    }
+  }
+
   return <section className="document-window-editor" aria-label="Edit saved Build page">
     <p role="status">{editor.statusLabel}</p>
     {editor.error && <p role="alert">{editor.error}</p>}
@@ -93,7 +107,7 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
       ariaLabel="Saved page body" onEditorChange={editor.setEditor} onUpdate={editor.handleEditorUpdate}
       editable={!writing && !leaving} />}
     <BuildDraftRecovery session={{ ...editor, documentId: target.documentId, activeCommand: null }} />
-    {editor.phase === 'save_error' && <button type="button" onClick={() => void editor.reloadFromSnapshot()}>
+    {editor.phase === 'save_error' && <button type="button" disabled={leaving} onClick={() => void checkSavedVersion()}>
       Check current saved version
     </button>}
     <div className="document-window-editor__actions">
