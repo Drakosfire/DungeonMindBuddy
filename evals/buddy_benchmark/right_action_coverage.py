@@ -31,6 +31,17 @@ def matrix_cases(matrix_bytes):
     return rows
 
 
+def mounted_case_contracts():
+    from .build_page_edit import FIXTURE
+
+    clarification = json.loads(FIXTURE.with_name("clarification.json").read_bytes())
+    page_edit = json.loads(FIXTURE.read_bytes())
+    return {
+        **{case["id"]: ("clarification", case["surface"], {"primary"}) for case in clarification["cases"]},
+        page_edit["id"]: ("build_page_edit", page_edit["surface"], {"primary", "stale_target"}),
+    }
+
+
 def coverage_report(path, *, case_id=None, tier=None, surface=None):
     """Regrade pinned evidence and retain missing cases in the denominator."""
     from .workflow import action_report, read_pin
@@ -49,6 +60,7 @@ def coverage_report(path, *, case_id=None, tier=None, surface=None):
     if tier is not None and tier not in TIERS:
         raise ValueError(f"Unknown Right Action tier {tier}")
 
+    contracts = mounted_case_contracts()
     registrations = {}
     for registration in cohort["cases"]:
         case = registration["id"]
@@ -60,6 +72,10 @@ def coverage_report(path, *, case_id=None, tier=None, surface=None):
                 or any(not isinstance(value, str) or not value for value in required)
                 or len(required) != len(set(required))):
             raise ValueError(f"Invalid required variants for {case}")
+        if case in contracts:
+            _, expected_surface, expected_variants = contracts[case]
+            if owner_surface != expected_surface or set(required) != expected_variants:
+                raise ValueError(f"Registration differs from mounted case contract for {case}")
         registrations[case] = (owner_surface, required)
 
     observations = {}
@@ -75,6 +91,8 @@ def coverage_report(path, *, case_id=None, tier=None, surface=None):
             if (case not in registrations or variant not in registrations[case][1]
                     or (case, variant) in variants or result["status"] not in VERDICTS):
                 raise ValueError(f"Unregistered, duplicate, or invalid Right Action verdict for {case}/{variant}")
+            if case not in contracts or result["kind"] != contracts[case][0]:
+                raise ValueError(f"Assessment kind differs from mounted case contract for {case}")
             variants.add((case, variant))
             observations.setdefault(case, []).append({"assessment": pin, **result, "variant": variant})
 
