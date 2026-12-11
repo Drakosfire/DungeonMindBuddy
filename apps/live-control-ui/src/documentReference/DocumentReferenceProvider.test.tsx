@@ -100,8 +100,14 @@ describe('one surface document inspection capability',()=>{
       const height = this.tagName === 'HEADER' ? 30 : this.tagName === 'P' ? 25 : 400;
       return { top, bottom: top + height, left: 0, right: 600, width: 600, height, x: 0, y: top, toJSON: () => ({}) };
     });
-    const load = vi.fn().mockImplementation(target => Promise.resolve(target.documentId === A
-      ? saved : { ...saved, title: 'Warehouse', markdown: 'The saved passage.' }));
+    let transfer: PerformanceEntry[] = [];
+    const originalEntries = performance.getEntriesByName;
+    const resourceEntries = vi.spyOn(performance, 'getEntriesByName').mockImplementation((name, type) => type === 'resource' && name.includes('DocumentReferenceBody')
+      ? transfer : originalEntries.call(performance, name, type));
+    const load = vi.fn().mockImplementation(target => {
+      transfer = [{ startTime: target.documentId === A ? performance.now() : 0, transferSize: 1218, encodedBodySize: 918 } as PerformanceResourceTiming];
+      return Promise.resolve(target.documentId === A ? saved : { ...saved, title: 'Warehouse', markdown: 'The saved passage.' });
+    });
     const view = render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="play" load={load}>
       <MarkdownDocumentReader markdown={source} />
     </DocumentReferenceProvider>));
@@ -109,14 +115,18 @@ describe('one surface document inspection capability',()=>{
       fireEvent.click(screen.getByRole('link', { name: 'Edge' }));
       const pane = screen.getByRole('region', { name: 'Document reference' });
       await waitFor(() => expect(pane).toHaveAttribute('data-passage-chars', String(saved.markdown.length)));
+      expect(pane).toHaveAttribute('data-reader-transfer-bytes', '1218');
+      expect(pane).toHaveAttribute('data-reader-encoded-bytes', '918');
       fireEvent.click(await within(pane).findByRole('link', { name: 'Nested' }));
       await waitFor(() => expect(pane).toHaveAttribute('data-passage-chars', String('The saved passage.'.length)));
+      expect(pane).not.toHaveAttribute('data-reader-transfer-bytes');
       fireEvent.click(screen.getByRole('button', { name: /Previous reference/ }));
       await within(pane).findByRole('heading', { name: 'Saved Edge' });
       expect(pane).not.toHaveAttribute('data-passage-ms');
     } finally {
       view.unmount();
       bounds.mockRestore();
+      resourceEntries.mockRestore();
     }
   });
   it('shows invalid local references instead of falling through to new-tab navigation',async()=>{
