@@ -1,5 +1,7 @@
 """Locate exact native admissions that no longer match a saved Buddy document."""
 
+import asyncio
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Literal
@@ -10,6 +12,7 @@ from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionRecei
 from application_state.ingest.document_support_work import (
     DocumentSupportWork,
     complete_document_support_work,
+    pending_document_support_work,
 )
 from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
     ORIGIN_NAMESPACE,
@@ -17,6 +20,9 @@ from apps.live_control_server.integrations.dungeonmind.native_world_source_admis
     _source_world_binding,
 )
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
+
+
+_LOG = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,13 +76,11 @@ def plan_document_support_changes(
         cursor = admissions[-1].source_authority_epoch
 
 
-class ReversibleSupportChangePending(RuntimeError):
-    """A reversible access change cannot be applied as permanent withdrawal."""
-
-
 def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
     """Apply exact, irreversible withdrawals under the current App generation."""
     def apply(conn, current):
+        if current.status == "discarded":
+            return  # Current reads hide discarded documents until restoration.
         binding = _source_world_binding(None, current.world_id)
         repository = _repository()
         saved_digest = None
@@ -95,15 +99,15 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
             if row is None:
                 raise ValueError("Current document support input does not match the saved revision")
             saved_digest = row[0]
-        changes = tuple(plan_document_support_changes(
+        changes = plan_document_support_changes(
             repository,
             native_world_id=binding.native_world_id,
             work=current,
             saved_content_sha256=saved_digest,
-        ))
-        if any(item.reason in {"discarded", "visibility"} for item in changes):
-            raise ReversibleSupportChangePending("Document support requires reversible access reconciliation")
+        )
         for item in changes:
+            if item.reason not in {"edited", "deleted"}:
+                continue
             if _source_world_binding(None, current.world_id) != binding:
                 raise ValueError("Document support World binding changed")
             admission = item.admission
@@ -114,3 +118,31 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
             )
 
     return complete_document_support_work(work, apply)
+
+
+async def reconcile_document_support_until_stopped(stop: asyncio.Event, *, retry_seconds: float = 15) -> None:
+    """Drain durable work, allowing later documents past a failed generation."""
+    while not stop.is_set():
+        cursor = 0
+        try:
+            while not stop.is_set():
+                work = await asyncio.to_thread(pending_document_support_work, after_generation=cursor)
+                if not work:
+                    break
+                for item in work:
+                    if stop.is_set():
+                        return
+                    cursor = item.generation
+                    try:
+                        await asyncio.to_thread(reconcile_retired_document_support, item)
+                    except Exception as exc:
+                        _LOG.warning(
+                            "Document support generation %s deferred (%s)",
+                            cursor, type(exc).__name__,
+                        )
+        except Exception as exc:
+            _LOG.warning("Document support queue unavailable (%s)", type(exc).__name__)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=retry_seconds)
+        except TimeoutError:
+            continue

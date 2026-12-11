@@ -97,7 +97,7 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
     ]
 
 
-@pytest.mark.parametrize("scenario", ["stale", "edited", "visibility", "rebound"])
+@pytest.mark.parametrize("scenario", ["stale", "edited", "visibility", "discarded", "rebound"])
 def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, scenario):
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -108,7 +108,8 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
 
     work = DocumentSupportWork(
         world_id="world", source_id=UUID(int=1), generation=2,
-        status="active", revision_id=UUID(int=2), visibility="internal",
+        status="discarded" if scenario == "discarded" else "active",
+        revision_id=UUID(int=2), visibility="internal",
     )
     repository = Mock()
     conn = Mock()
@@ -132,14 +133,11 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
     ])
     monkeypatch.setattr(service, "plan_document_support_changes", plan)
 
-    if scenario == "visibility":
-        with pytest.raises(service.ReversibleSupportChangePending):
-            service.reconcile_retired_document_support(work)
-    elif scenario == "rebound":
+    if scenario == "rebound":
         with pytest.raises(ValueError, match="World binding changed"):
             service.reconcile_retired_document_support(work)
     else:
-        assert service.reconcile_retired_document_support(work) is (scenario == "edited")
+        assert service.reconcile_retired_document_support(work) is (scenario != "stale")
 
     if scenario == "edited":
         plan.assert_called_once_with(repository, native_world_id="native", work=work, saved_content_sha256="saved")
@@ -148,6 +146,41 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
         )
     else:
         repository.withdraw_native_source.assert_not_called()
-    if scenario == "stale":
+    if scenario in {"stale", "discarded"}:
         binding.assert_not_called()
         plan.assert_not_called()
+
+
+def test_support_worker_retries_failed_generation_without_blocking_later_work(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services import document_support_reconciliation as service
+
+    first, second = SimpleNamespace(generation=1), SimpleNamespace(generation=2)
+    pending = {1: first, 2: second}
+    attempts = []
+
+    async def run():
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def apply(item):
+            attempts.append(item.generation)
+            if attempts == [1]:
+                raise RuntimeError("temporarily unavailable")
+            del pending[item.generation]
+            if not pending:
+                loop.call_soon_threadsafe(stop.set)
+
+        monkeypatch.setattr(service, "reconcile_retired_document_support", apply)
+        monkeypatch.setattr(service, "pending_document_support_work", lambda *, after_generation: [
+            item for generation, item in pending.items() if generation > after_generation
+        ][:1])
+        await asyncio.wait_for(
+            service.reconcile_document_support_until_stopped(stop, retry_seconds=0.001),
+            timeout=2,
+        )
+
+    asyncio.run(run())
+    assert attempts == [1, 2, 1]

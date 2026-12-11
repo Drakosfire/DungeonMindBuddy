@@ -54,7 +54,7 @@ def current_document_support_visibility(
     return {(document_id, digest): visibility for document_id, digest, visibility in rows}
 
 
-def pending_document_support_work(*, limit: int = 100) -> list[DocumentSupportWork]:
+def pending_document_support_work(*, after_generation: int = 0, limit: int = 100) -> list[DocumentSupportWork]:
     """Read current pending document support operations in oldest-first order."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
@@ -62,8 +62,8 @@ def pending_document_support_work(*, limit: int = 100) -> list[DocumentSupportWo
         assert_connection_at_head(conn)
         cur.execute(
             f"""SELECT {_WORK_FIELDS} FROM ingest.document_support_work
-                WHERE completed_at IS NULL ORDER BY generation LIMIT %s""",
-            (limit,),
+                WHERE completed_at IS NULL AND generation > %s ORDER BY generation LIMIT %s""",
+            (after_generation, limit),
         )
         return [DocumentSupportWork(**row) for row in cur.fetchall()]
 
