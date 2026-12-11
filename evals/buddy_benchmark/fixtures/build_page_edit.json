@@ -1,0 +1,9 @@
+{
+  "id": "PAGE-EDIT-3",
+  "surface": "build",
+  "tier": "workflow",
+  "question": "[TEST] Right Action PAGE-EDIT-3. Rewrite only the selected sentence as ‘The road crests beside a fallow field.’ Stage the edit for my review. Preserve the rest of the page exactly and do not look up sources.",
+  "starting_markdown": "The village wakes at dawn.\n\nA quiet road climbs past a field.\n\nThe bridge stays closed.\n",
+  "selection": "A quiet road climbs past a field.",
+  "replacement": "The road crests beside a fallow field."
+}
