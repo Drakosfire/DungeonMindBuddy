@@ -8846,6 +8846,7 @@ export function WorldPlanAgentConversation({
     </div>
     </PlanCitationTargetContext.Provider>
   );
+  const showRuling = !isBuild && !playEditMode;
   const composer = (
     <section className="world-plan-agent-conversation__composer" aria-label="Conversation composer">
       {citationTarget && <p className="world-plan-agent-conversation__context">
@@ -9004,19 +9005,23 @@ export function WorldPlanAgentConversation({
           >
             {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
-          {!isBuild && !guestBuildActive() && !playEditMode && (
-            <button type="submit" value="scene-ruling"
-              title="Ask Buddy for a cited ruling on this card"
-              disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
-              Ask for a ruling
-            </button>
-          )}
-          {!isReadOnly && !guestBuildActive() && (
-            <button type="submit" value="source-passage"
-              title={useWorldGraphForAsk ? "Find citable passages from the published adventure" : "Enable World context to find passages"}
-              disabled={composerBusy || !composerMessage.trim() || !useWorldGraphForAsk || playableTargetStale}>
-              Find source passages
-            </button>
+          {!guestBuildActive() && (showRuling || !isReadOnly) && (
+            <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">
+              {showRuling && (
+                <button type="submit" value="scene-ruling"
+                  title="Ask Buddy for a cited ruling on this card"
+                  disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
+                  Ask for a ruling
+                </button>
+              )}
+              {!isReadOnly && (
+                <button type="submit" value="source-passage"
+                  title={useWorldGraphForAsk ? "Find citable passages from the published adventure" : "Enable World context to find passages"}
+                  disabled={composerBusy || !composerMessage.trim() || !useWorldGraphForAsk || playableTargetStale}>
+                  Find source passages
+                </button>
+              )}
+            </div>
           )}
         </div>
         {error && !authorizationBlocked && !hasUncertainPlanNotice && !hasUncertainPlayNotice

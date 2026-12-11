@@ -824,6 +824,15 @@
   line-height: 1.2;
 }
 
+/* Only the primary submit shares the input row in docked layouts. */
+.world-plan-agent-conversation__evidence-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  min-inline-size: 0;
+}
+
 .world-plan-agent-conversation__composer-footer button {
   min-height: 2rem;
   padding: 0.35rem 0.55rem;

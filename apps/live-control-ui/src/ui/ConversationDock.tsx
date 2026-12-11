@@ -54,8 +54,8 @@ export function ConversationDock({
       if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) { menu.current.open = false; setMenuOpen(false); }
     };
     const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.target instanceof Element && event.target.closest("dialog:modal")) return;
       if (event.key === "Escape" && menu.current?.open) {
+        if (event.target instanceof Element && event.target.closest("dialog")?.closest("dialog:modal")) return;
         event.preventDefault(); event.stopPropagation(); menu.current.open = false; setMenuOpen(false);
         menu.current.querySelector<HTMLElement>("summary")?.focus({preventScroll:true});
       }

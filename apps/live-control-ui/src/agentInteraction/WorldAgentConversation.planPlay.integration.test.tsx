@@ -5513,22 +5513,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(getHistoricalRulesPassage).not.toHaveBeenCalled();
   });
 
-  it.each([["plan", "passage"], ["plan", "ruling"], ["play", "ruling"], ["plan", "ordinary"], ["play", "ordinary"]] as const)
+  it.each([["plan", "passage"], ["plan", "ruling"], ["play", "ruling"], ["plan", "ordinary"], ["play", "ordinary"], ["plan", "click"], ["play", "click"]] as const)
   ("uses the existing %s request owner for a %s composer send", async (surface, route) => {
     const question = "Can I willingly end movement in another creature’s space?";
     vi.mocked(postWorldPlanAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
     vi.mocked(postWorldPlayAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
-    render(<Harness initial={surface} />);
+    render(<Harness initial={surface} planDock />);
     fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     fireEvent.change(input, { target: { value: question } });
     const ruling = screen.getByRole("button", { name: "Ask for a ruling" });
     await waitFor(() => expect(ruling).toBeEnabled());
     const standard = screen.getByRole("button", { name: "Send message" });
+    const evidence = screen.getByRole("group", { name: "Evidence requests" });
+    expect(evidence).toContainElement(ruling);
+    expect(evidence).not.toContainElement(standard);
+    if (surface === "plan") expect(evidence).toContainElement(screen.getByRole("button", { name: "Find source passages" }));
     expect(standard.compareDocumentPosition(ruling) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     if (surface === "play") expect(screen.queryByRole("button", { name: "Find source passages" })).not.toBeInTheDocument();
     if (route === "passage") fireEvent.click(screen.getByRole("button", { name: "Find source passages" }));
     else if (route === "ruling") fireEvent.click(ruling);
+    else if (route === "click") fireEvent.click(standard);
     else fireEvent.keyDown(input, { key: "Enter" });
     const owner = surface === "plan" ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
     await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
@@ -5548,7 +5553,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(request.owner_scope).toEqual({ kind: "world", world_id: WORLD });
     if (surface === "plan") {
       expect(request).toMatchObject({ primary_work: { kind: "plan", object_id: "plan-one" } });
-      expect((request as WorldPlanAgentTurnRequestV1).plan_requested_operation).toBe(route === "ordinary" ? undefined : "discuss");
+      expect((request as WorldPlanAgentTurnRequestV1).plan_requested_operation).toBe(route === "ordinary" || route === "click" ? undefined : "discuss");
     } else expect(request).toMatchObject({ primary_work: { kind: "run", object_id: RUN }, play_target: { scene_id: "scene:west-gate" } });
   });
 
