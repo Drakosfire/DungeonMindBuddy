@@ -119,3 +119,21 @@ Inspect `smoke.json` for configuration, provider, output validation, and
 evidence failures. A failed smoke exits nonzero with no cohort member
 dispatched. When `CLARIFY-1` is selected and the smoke passes, its capture
 also supplies that case's assessment. Delivery is graded independently.
+
+## Compare retained mounted cohorts
+
+Run `python -m evals.buddy_benchmark.workflow right-action-compare --against reference.json --manifest candidate.json --output out/comparison`.
+Both inputs are coverage manifests for this matrix. The comparison regrades
+their pinned observations using the current scorer and records the two
+manifest digests. It reports changes by case and check, lists coverage gained
+or lost, and keeps missing evidence out of the measured changes.
+
+A matched case requires the same surface, complete variants, bound fixture
+state, and compatible checks. Build page-edit assessments bind the registered
+starting page and the required variants. They compare the committed content
+digest and owner metadata including the World, title, revision, and
+visibility. Fresh page IDs and creation or update timestamps vary when an
+equivalent fixture is seeded in a new disposable App database. Clarification captures currently
+bind the prompt but do not bind the full starting state for comparison.
+Historical grades in the closed 90-case baseline remain contextual evidence
+until their fixtures and checks can be matched to the new run.

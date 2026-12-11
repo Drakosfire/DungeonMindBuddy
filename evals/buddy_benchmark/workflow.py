@@ -1939,8 +1939,17 @@ def action_report(manifest_path, *, expected_sha256=None):
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}
-        if stale_fixture_sha256 is not None:
-            row["variant"] = "stale_target"
+        if kind == "build_page_edit":
+            initial = evidence["initial"]["body"]
+            row["fixture_binding"] = {
+                "page_edit": observation["fixture_sha256"],
+                "starting_page": {key: value for key, value in initial["record"].items()
+                                  if key not in {"document_id", "created_at", "updated_at"}},
+                "starting_content_sha256": initial["committed_content_sha256"],
+            }
+            if stale_fixture_sha256 is not None:
+                row["variant"] = "stale_target"
+                row["fixture_binding"]["stale_edit"] = stale_fixture_sha256
         if "turn_capture" in case:
             pin = case["turn_capture"]
             capture = json.loads(read_pin(pin, path.parent))
@@ -1952,7 +1961,7 @@ def action_report(manifest_path, *, expected_sha256=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("report", "action-report", "right-action-coverage", "right-action-capture", "capture", "capture-context",
+    parser.add_argument("mode", choices=("report", "action-report", "right-action-coverage", "right-action-compare", "right-action-capture", "capture", "capture-context",
         "capture-context-cohort", "capture-cohort", "writer-prepare", "writer-capture", "context-tasting", "trace-report"))
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--output", required=True)
@@ -1971,6 +1980,7 @@ def main(argv=None):
     parser.add_argument("--case", help="Manifest case ID for reports or isolated browser capture")
     parser.add_argument("--tier", choices=("direct", "contrast", "workflow"), help="Right Action case tier")
     parser.add_argument("--surface", help="Right Action case surface")
+    parser.add_argument("--against", help="Reference coverage manifest for right-action-compare")
     parser.add_argument("--clone-app", action="store_true",
                         help="Own and drop a temporary clone of the pinned local App fixture")
     args = parser.parse_args(argv)
@@ -2003,6 +2013,8 @@ def main(argv=None):
         parser.error("--live-build requires --build-fixture")
     if args.build_fixture and (args.mode != "capture" or args.case is None or not args.clone_app):
         parser.error("--build-fixture requires capture, --case and --clone-app")
+    if (args.against is not None) != (args.mode == "right-action-compare"):
+        parser.error("--against is required for right-action-compare and unavailable in other modes")
     if (args.tier is not None or args.surface is not None) and args.mode not in {"right-action-coverage", "right-action-capture"}:
         parser.error("--tier and --surface require a Right Action report or capture")
     if args.case is not None and args.mode not in {"right-action-coverage", "right-action-capture"} and not (args.mode == "capture-context" and args.writer_transport or args.mode == "capture" and (args.build_fixture or args.live_plan)):
@@ -2016,6 +2028,10 @@ def main(argv=None):
 
         result = coverage_report(args.manifest, case_id=args.case, tier=args.tier, surface=args.surface)
         immutable_save(Path(args.output), "right-action-coverage", result)
+    elif args.mode == "right-action-compare":
+        from .right_action_comparison import compare_coverage
+
+        immutable_save(Path(args.output), "right-action-comparison", compare_coverage(args.against, args.manifest))
     elif args.mode == "right-action-capture":
         from .right_action_capture import capture_right_action
 

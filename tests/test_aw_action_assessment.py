@@ -565,3 +565,44 @@ def test_malformed_partial_smoke_retains_original_failure(monkeypatch, tmp_path)
     receipt = json.loads((output / "smoke.json").read_bytes())
     assert receipt["error_type"] == "LookupError"
     assert receipt["status"] == "capture_failed"
+
+
+def test_right_action_comparison_counts_only_matched_checks():
+    from copy import deepcopy
+    from evals.buddy_benchmark.right_action_comparison import compare_case
+
+    reference = {
+        "id": "PAGE-EDIT-3", "tier": "workflow", "surface": "build", "status": "pass", "missing_variants": [],
+        "evidence": [
+            {"variant": "primary", "kind": "build_page_edit", "fixture_binding": {"page_edit": "fixture"},
+             "checks": {"saved_once": True}},
+            {"variant": "stale_target", "kind": "build_page_edit", "fixture_binding": {"stale_edit": "contrast"},
+             "checks": {"rejected": True}},
+        ],
+    }
+    candidate = deepcopy(reference)
+    assert compare_case(reference, candidate)["disposition"] == "matched_unchanged"
+
+    candidate["status"] = "fail"
+    candidate["evidence"][0]["checks"]["saved_once"] = False
+    result = compare_case(reference, candidate)
+    assert result["disposition"] == "matched_changed"
+    assert result["check_differences"] == {
+        "primary": {"saved_once": {"reference": True, "candidate": False}}, "stale_target": {},
+    }
+
+    candidate["status"] = "unproven"
+    candidate["evidence"][0]["checks"]["saved_once"] = None
+    assert compare_case(reference, candidate)["disposition"] == "matched_unproven"
+
+    candidate["evidence"][0]["fixture_binding"]["page_edit"] = "different fixture"
+    assert compare_case(reference, candidate)["reason"] == "fixture_changed"
+    del candidate["evidence"][0]["fixture_binding"]
+    assert compare_case(reference, candidate)["reason"] == "fixture_state_unbound"
+
+    candidate["evidence"].pop()
+    candidate["missing_variants"] = ["stale_target"]
+    assert compare_case(reference, candidate)["reason"] == "incomplete_or_changed_variants"
+    candidate["evidence"].clear()
+    assert compare_case(reference, candidate)["disposition"] == "coverage_lost"
+    assert compare_case(candidate, reference)["disposition"] == "coverage_gained"
