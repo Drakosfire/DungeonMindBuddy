@@ -15,7 +15,7 @@ import psycopg
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict
 
-from application_state.cli import assert_at_head
+from application_state.cli import assert_at_head, assert_connection_at_head
 from application_state.config import load_runtime_dsn
 from application_state.content import repository as repo
 from application_state.content import service as content
@@ -83,12 +83,16 @@ def _state(conn, document_id: str, world_id: str, *, lock: bool = False) -> Page
     page = (repo.lock_work_object if lock else repo.get_work_object)(conn, ident)
     if not isinstance(page, AuthoredPageObject) or page.world_id != world_id:
         raise ApplicationStateNotFoundError("authored page not found in selected World")
+    return _page_state(conn, page)
+
+
+def _page_state(conn, page: AuthoredPageObject) -> PageState:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             "SELECT m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,p.profile "
             "FROM content.page_metadata m LEFT JOIN content.page_layout_writer_profile p USING (work_object_id) "
             "WHERE m.work_object_id=%s",
-            (ident,),
+            (page.work_object_id,),
         )
         row = cur.fetchone()
     if row is None:
@@ -628,12 +632,13 @@ def workspace_page_snapshot(
     document_id: str, *, committed: bool = False
 ) -> PageSnapshot | CommittedPageSnapshot | None:
     """Opaque-ID workspace dispatch and body projection in one observation."""
-    with unit_of_work(_dsn()) as conn:
+    with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
         obj = repo.get_work_object(conn, content._require_uuid(document_id))
         if not isinstance(obj, AuthoredPageObject):
             return None
-        state = _state(conn, document_id, obj.world_id)
+        state = _page_state(conn, obj)
         return (
             _committed_snapshot(conn, state)
             if committed
