@@ -410,7 +410,7 @@ def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(ex
     )
 
 
-def test_registered_connection_is_published_as_exact_native_predicate(explorer):
+def test_registered_connection_is_published_as_exact_native_predicate(explorer, monkeypatch):
     x = explorer
     ids = _seed_objects(x)
     graph = _read(x).json()["graph"]
@@ -425,7 +425,18 @@ def test_registered_connection_is_published_as_exact_native_predicate(explorer):
         "target_id": ids["tower"],
         "predicate": "located_in",
     }
+    catalogue_reads = []
+    presentation_records = service.native_graph_inspection.presentation_records
+
+    def count_catalogue_read(scope, principal, **kwargs):
+        catalogue_reads.append(scope)
+        return presentation_records(scope, principal, **kwargs)
+
+    monkeypatch.setattr(
+        service.native_graph_inspection, "presentation_records", count_catalogue_read,
+    )
     prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
+    assert len(catalogue_reads) == 1
     assert prepared.status_code == 200, prepared.text
     assert prepared.json()["status"] == "prepared"
     stored = InMemoryExplorerStore.rows[
@@ -1300,13 +1311,17 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
     evidence_id = case.root.bindings[0].evidence_ref_id
 
     def publish(operation_id, request):
-        request = request | {"managed_world_id": bound["managed_world_id"]}
+        request = request | {
+            "managed_world_id": bound["managed_world_id"],
+            "expected_revision_id": case.repo.get_head(case.space).head_revision_id,
+        }
         runtime = service.transport.runtime(
             case.repo, case.domain, case.profile, now=fixture.NOW,
             operation_id=service._publication_id(operation_id, "editor", bound),
         )
         intent = service._intent(
             request, evidence_id, case.space, case.profile, audience_schema=migrated,
+            principal_subject="editor",
         )
         prepared = runtime.prepare_change(intent)
         packet = service.transport.encode_prepared(prepared)
