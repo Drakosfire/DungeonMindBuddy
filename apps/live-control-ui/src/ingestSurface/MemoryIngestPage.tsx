@@ -71,6 +71,9 @@ export function MemoryIngestPage() {
   );
 }
 
+const ELDERWYLD_RECAP_CAMPAIGN = "longmont-c2";
+const ELDERWYLD_RECAP_SESSION = 29;
+
 function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId }: { managedWorldId: string }) {
   const selectedWorld = useSelectedWorld();
   const managedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
@@ -96,6 +99,8 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
   const [initialRunObservation, setInitialRunObservation] = useState<IngestInitialRunObservation | null>(null);
   const coherent = loadedOwner?.key === requestKey && loadedOwner.generation === generation;
   const status = coherent ? storedStatus : "loading";
+  const exactReview = Boolean(parseGraphReviewRunHandoff(locationSearch));
+  const recapEntry = !exactReview && managedWorldId === "elderwyld";
 
   useEffect(() => {
     const retireUnresolvedRead = () => {
@@ -129,6 +134,8 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
     if (handoff) {
       const errors = assertExactRunHandoff(handoff);
       if (errors.length) throw new Error(errors.join("; "));
+    } else {
+      return { planView: null, sourceReview: null, initialRun: null };
     }
     let initialRun: ExtractionRunRecord | null = null;
     let nextSourceReview: typeof sourceReview = null;
@@ -243,7 +250,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
         sourceEnvelope: null,
       };
     }
-    if (status === "error" || !context || !initialRunObservation) {
+    if (status === "error" || (exactReview && (!context || !initialRunObservation))) {
       return {
         surfaceId: "ingest",
         label: "Memory Ingest",
@@ -251,6 +258,17 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
         documentId: null,
         sessionNumber: null,
         ambientSummary: error ?? "Unable to load ingest context",
+        sourceEnvelope: null,
+      };
+    }
+    if (!context) {
+      return {
+        surfaceId: "ingest",
+        label: "Memory Ingest",
+        campaignId: recapEntry ? ELDERWYLD_RECAP_CAMPAIGN : null,
+        documentId: null,
+        sessionNumber: recapEntry ? ELDERWYLD_RECAP_SESSION : null,
+        ambientSummary: recapEntry ? "Review a session recap." : "Bring a source into the selected World.",
         sourceEnvelope: null,
       };
     }
@@ -263,7 +281,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
       ambientSummary: `Graph Review · ${context.campaignId} · session ${context.ingestSession}`,
       sourceEnvelope: null,
     };
-  }, [context, error, status, initialRunObservation]);
+  }, [context, error, status, initialRunObservation, exactReview, recapEntry]);
 
   usePublishAgentSurfaceContext(agentSurfaceContext);
 
@@ -277,7 +295,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
     );
   }
 
-  if (status === "error" || !context || !initialRunObservation) {
+  if (status === "error" || (exactReview && (!context || !initialRunObservation))) {
     return (
       <AppChrome activeRoute="ingest">
         <main className="app-status app-error">
@@ -292,12 +310,12 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
   // The established recap pipeline owns the Longmont corpus in Elderwyld.
   // Keep it separate from exact managed extraction-run review; never infer
   // a Longmont campaign for another World.
-  if (managedWorldId && !parseGraphReviewRunHandoff(locationSearch)) {
+  if (!context || !initialRunObservation) {
     return (
       <AppChrome activeRoute="ingest">
         <main className="ingest-surface-root" aria-label="Memory Ingest">
-          {managedWorldId === "elderwyld" ? (
-            <IngestionModule campaignId="longmont-c2" session={29} managedWorldId={selectedManagedWorldId} initialSourceSession={29} />
+          {recapEntry ? (
+            <IngestionModule campaignId={ELDERWYLD_RECAP_CAMPAIGN} session={ELDERWYLD_RECAP_SESSION} managedWorldId={selectedManagedWorldId} initialSourceSession={ELDERWYLD_RECAP_SESSION} />
           ) : (
             <section className="ingest-welcome-card ingest-welcome-card--world" aria-labelledby="ingest-world-welcome-title">
               <p className="ingest-welcome-kicker">{selectedWorld.kind === "managed" ? selectedWorld.name : "Your World"}</p>
