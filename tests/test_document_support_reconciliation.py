@@ -29,7 +29,7 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
             source_artifact_id=identity, source_revision_id=identity,
             source_authority_epoch=epoch,
         )
-        for epoch, identity in enumerate(("old", "private", "public", "already-retracted"), start=1)
+        for epoch, identity in enumerate(("old", "private", "public", "already-retracted", "after-pin"), start=1)
     ]
     for_page = SimpleNamespace(
         get_artifact=lambda identity: SimpleNamespace(
@@ -45,7 +45,10 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
 
     def page(**selector):
         calls.append(selector)
-        return tuple(item for item in admissions if item.source_authority_epoch > selector["after_epoch"])
+        return tuple(
+            item for item in admissions
+            if selector["after_epoch"] < item.source_authority_epoch <= selector["through_epoch"]
+        )[:2]
 
     repository = SimpleNamespace(
         list_native_origin_admissions=page, open_native_source_view=lambda _: view,
@@ -58,5 +61,5 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
     assert calls == [
         dict(space_id="native", namespace=ORIGIN_NAMESPACE, object_id=str(work.source_id),
              through_epoch=4, after_epoch=after)
-        for after in (0, 4)
+        for after in (0, 2, 4)
     ]
