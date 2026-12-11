@@ -4673,11 +4673,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const storageKey = legacyPendingKey(WORLD);
     const bytes = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
     window.localStorage.setItem(storageKey, bytes);
+    const pendingAtRefresh = vi.fn();
     vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (posted) => {
       const response = playResponse(posted);
-      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([
-        { ...turn("play", 1, response.answer.text), turn_id: posted.turn_id, user_text: posted.message },
-      ]));
+      vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => {
+        pendingAtRefresh(pendingTurnEntries(localStorage, WORLD));
+        return history([
+          { ...turn("play", 1, response.answer.text), turn_id: posted.turn_id, user_text: posted.message },
+        ]);
+      });
       return { ...response, graph: { ...response.graph, status: "replayed" as const } };
     });
     render(<Harness initial="play" />);
@@ -4689,10 +4693,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const retry = await screen.findByRole("button", { name: "Retry exact saved turn" });
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
     fireEvent.click(retry);
-    await screen.findByText("Original Play answer");
+    await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledWith(request));
     await waitFor(() => expect(pendingTurnEntries(localStorage, WORLD)).toEqual([]));
+    await waitFor(() => expect(pendingAtRefresh).toHaveBeenNthCalledWith(1, []));
+    await screen.findByText("Original Play answer");
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
-    expect(postWorldPlayAgentTurn).toHaveBeenCalledWith(request);
     expect(window.localStorage.getItem(storageKey)).toBe(bytes);
     expect(window.localStorage.getItem(`${storageKey}:retained:${request.turn_id}`)).toBe(bytes);
     expect(playResponse(request).graph.world_id).toBe("native-world-one");
