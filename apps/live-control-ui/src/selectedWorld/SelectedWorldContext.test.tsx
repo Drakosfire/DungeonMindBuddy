@@ -8,6 +8,7 @@ import { getWorldIdForCampaign } from "../worldGraph/worldGraphSurfaceContext";
 import {
   SelectedWorldProvider,
   requestedWorldSelection,
+  useAdmittedPlanSnapshot,
   useRetrySelectedWorld,
   useSelectedWorldAdmission,
   useSelectedWorld,
@@ -261,8 +262,10 @@ describe("selected managed World", () => {
 function AdmissionProbe() {
   const world = useSelectedWorld();
   const admission = useSelectedWorldAdmission();
+  const snapshot = useAdmittedPlanSnapshot();
   const retry = useRetrySelectedWorld();
   return <><output data-testid="identity">{world.kind}:{world.kind === 'managed' ? world.worldId : ''}:{world.kind === 'managed' ? world.documentId ?? '' : ''}</output>
+    <output data-testid="plan-snapshot">{snapshot?.markdown ?? "none"}</output>
     <output data-testid="admission">{admission.kind}</output><button onClick={retry}>Retry admission</button></>;
 }
 function deferred<T>() { let resolve!:(value:T)=>void; const promise=new Promise<T>(r=>{resolve=r}); return {promise,resolve}; }
@@ -421,8 +424,23 @@ it.each([
     expect(getHostedWorldContainer).toHaveBeenCalledWith(world.world_id, expect.any(AbortSignal));
     expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(planId);
     expect(getWorkspaceDocumentAny).not.toHaveBeenCalled();
+    expect(screen.getByTestId("plan-snapshot")).toHaveTextContent(expected === "managed" ? "# Arrival" : "none");
     if (expected === "managed") expect(screen.getByTestId("identity"))
       .toHaveTextContent(`managed:${world.world_id}:${planId}`);
+    if (expected === "managed") {
+      const retry = deferred<Awaited<ReturnType<typeof getWorldOwnedPlanSnapshot>>>();
+      vi.mocked(getWorldOwnedPlanSnapshot).mockReturnValueOnce(retry.promise);
+      vi.mocked(getHostedWorldContainer).mockResolvedValueOnce(world);
+      fireEvent.click(screen.getByRole("button", { name: "Retry admission" }));
+      expect(screen.getByTestId("plan-snapshot")).toHaveTextContent("none");
+      expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(2);
+      retry.resolve({
+        schema_version: "dmb_workspace_document_snapshot_v2", record,
+        markdown: "# Revised", content_sha256: "b".repeat(64), file_fingerprint: "updated",
+        file_exists: true, loaded_revision: record.revision,
+      });
+      await waitFor(() => expect(screen.getByTestId("plan-snapshot")).toHaveTextContent("# Revised"));
+    }
   } finally {
     auth.mockRestore();
   }

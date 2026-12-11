@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { appRouteFromLocationSnapshot, normalizeAppPathname } from "../chrome/appNavigation";
-import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2 } from "../api/types";
+import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
 
 type WorkspaceDocumentRecordAny = WorkspaceDocumentRecord | WorldOwnedPlanRecordV2;
 
@@ -25,6 +25,7 @@ export type SelectedWorldState =
 const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" });
 // Route/work admission is separate from the lifetime of an already verified World.
 const SelectedWorldAdmissionContext = createContext<SelectedWorldState>({ kind: "legacy" });
+const AdmittedPlanSnapshotContext = createContext<WorldOwnedPlanSnapshotV2 | null>(null);
 const SelectedWorldRetryContext = createContext<() => void>(() => undefined);
 export const SELECTED_WORLD_LOCATION_CHANGED_EVENT = "dmb:selected-world-location-changed";
 
@@ -107,8 +108,12 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const hostedPlanDocument = hosted && appRouteFromLocationSnapshot(locationSnapshot) === "plan" && selection.documentId !== null;
   const [retryGeneration, setRetryGeneration] = useState(0);
   // Each selector transition owns fresh page admission, including A→B→A.
-  const selectionScope = useMemo(() => ({ key: selectionKey }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled]);
-  const [loaded, setLoaded] = useState<{ scope: typeof selectionScope; value: SelectedWorldState } | null>(null);
+  const selectionScope = useMemo(() => ({ key: selectionKey }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled, hosted ? auth.subject : null]);
+  const [loaded, setLoaded] = useState<{
+    scope: typeof selectionScope;
+    value: SelectedWorldState;
+    planSnapshot?: WorldOwnedPlanSnapshotV2;
+  } | null>(null);
   const retry = useCallback(() => {
     setLoaded(null);
     setRetryGeneration((current) => current + 1);
@@ -158,8 +163,8 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
           setLoaded({ scope: selectionScope, value: { kind: "error", message: "World selection is empty." } });
           return;
         }
-        const readDocument = async (documentId: string): Promise<WorkspaceDocumentRecordAny> => {
-          if (!hostedPlanDocument) return getWorkspaceDocumentAny(documentId);
+        const readDocument = async (documentId: string) => {
+          if (!hostedPlanDocument) return { record: await getWorkspaceDocumentAny(documentId) };
           // The hosted Plan read uses the snapshot route's exact ownership policy.
           const snapshot = await getWorldOwnedPlanSnapshot(documentId);
           const record = snapshot.record;
@@ -169,18 +174,19 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
             || record.document_id !== documentId) {
             throw new Error("The saved Plan could not be verified.");
           }
-          return record;
+          return { record, planSnapshot: snapshot };
         };
         const parallelHostedWorldId = hosted && !selection.runId && !selection.extractionRunId
           ? selection.worldId
           : null;
-        const [document, resolvedWorld] = parallelHostedWorldId && selection.documentId
+        const [documentRead, resolvedWorld] = parallelHostedWorldId && selection.documentId
           ? await Promise.all([
             readDocument(selection.documentId),
             getHostedWorldContainer(parallelHostedWorldId, catalogRequest.signal),
           ])
           : [selection.documentId ? await readDocument(selection.documentId) : null, null] as const;
         if (cancelled) return;
+        const document = documentRead?.record ?? null;
         const worldOwnedPlan = document?.schema_version === "dmb_world_owned_plan_record_v2";
         // An exact Play link can arrive without a World query. Resolve the
         // server-owned Run before mounting Play, so its campaign cannot be
@@ -221,6 +227,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
           setLoaded({
             scope: selectionScope,
             value: verified,
+            planSnapshot: verified.kind === "managed" ? documentRead?.planSnapshot : undefined,
           });
           if (verified.kind === "managed" && (selection.runId || selection.extractionRunId)
             && selectionIdentity(requestedWorldSelection(window.location.href)) === selectionKey) {
@@ -249,7 +256,13 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     return () => { cancelled = true; catalogRequest.abort(); };
   }, [selectionScope, continuedWorldOnly, hosted, hostedPlanDocument, enabled]);
 
-  return { state, admission, retry };
+  const planSnapshot = loaded?.scope === selectionScope && hostedPlanDocument
+    ? loaded.planSnapshot ?? null : null;
+  return { state, admission, retry, planSnapshot };
+}
+
+export function useAdmittedPlanSnapshot(): WorldOwnedPlanSnapshotV2 | null {
+  return useContext(AdmittedPlanSnapshotContext);
 }
 
 export function useSelectedWorld(): SelectedWorldState {
@@ -350,7 +363,11 @@ export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, ch
 
   return <SelectedWorldRetryContext.Provider value={retry}>
     <SelectedWorldContext.Provider value={state}>
-      <SelectedWorldAdmissionContext.Provider value={admission}>{children}</SelectedWorldAdmissionContext.Provider>
+      <SelectedWorldAdmissionContext.Provider value={admission}>
+        <AdmittedPlanSnapshotContext.Provider value={guestBuild ? null : managed.planSnapshot}>
+          {children}
+        </AdmittedPlanSnapshotContext.Provider>
+      </SelectedWorldAdmissionContext.Provider>
     </SelectedWorldContext.Provider>
   </SelectedWorldRetryContext.Provider>;
 }

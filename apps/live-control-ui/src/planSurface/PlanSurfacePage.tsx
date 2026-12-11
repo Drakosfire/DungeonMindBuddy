@@ -80,7 +80,7 @@ import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWo
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
-import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
+import { useAdmittedPlanSnapshot, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { isCanonicalUuid, CANONICAL_SHA256_RE } from "../playSurface/runbook/nativeRunbookProjection";
 import { WorldPlanSurfaceContext } from "./components/PlanSurfaceContext";
 import {
@@ -471,6 +471,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const [initialDocumentId] = useState(() =>
     new URLSearchParams(window.location.search).get("documentId")?.trim() || localDraft?.document_id || null,
   );
+  const admittedSnapshot = useAdmittedPlanSnapshot();
+  const [initialSnapshot] = useState(() => admittedSnapshot?.record.document_id === initialDocumentId
+    && admittedSnapshot.record.world_id === worldId ? admittedSnapshot : null);
   const [forkRequest] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const runId = params.get("fromRun");
@@ -1025,7 +1028,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         }
         if (cancelled) return;
         if (initialDocumentId) {
-          const snapshot = await getWorldOwnedPlanSnapshot(initialDocumentId);
+          const snapshot = initialLoadAttempt === 0 && initialSnapshot
+            ? initialSnapshot
+            : await getWorldOwnedPlanSnapshot(initialDocumentId);
           if (snapshot.record.world_id !== worldId || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan") {
             throw new Error("This Plan does not belong to the selected World.");
           }
@@ -1121,7 +1126,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       }
     })();
     return () => { cancelled = true; };
-  }, [initialDocumentId, initialLoadAttempt, localDraft, worldId]);
+  }, [initialDocumentId, initialLoadAttempt, initialSnapshot, localDraft, worldId]);
 
   useEffect(() => {
     if (status !== "ready" || !documentId || recoveryConflict || createUncertain) return;

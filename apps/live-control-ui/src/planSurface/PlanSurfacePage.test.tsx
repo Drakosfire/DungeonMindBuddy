@@ -14,6 +14,7 @@ vi.mock("../api/buildDocumentProposalApi", async original => ({
 }));
 
 import * as liveApi from "../api/liveApi";
+import * as hostedAuth from "../auth/HostedAuthGate";
 import { BrowserReplyTiming } from "../agentInteraction/browserReplyTiming";
 import * as conversationLibraryApi from "../api/conversationLibraryApi";
 import * as markdownImporter from "../tiptap/markdown/markdownToTiptap";
@@ -215,6 +216,19 @@ async function openPlanConversation() {
   await waitFor(() => expect(within(region).getByRole("region", {name: "World conversation transcript"})).toHaveAttribute("aria-busy", "false"));
   return region;
 }
+
+it("opens an exact hosted Plan with one snapshot read", async () => {
+  mockSavedPlanForAgent();
+  const { records: [world] } = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "plan-admission-test", displayName: null, refreshWarning: false,
+  });
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+
+  await screen.findByText("The keeper waits beneath the black arch.");
+  expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(savedAgentPlanId);
+});
 
 function savedWorldPlanConversation() {
   const region = screen.getByRole("region", { name: "World conversation" });
