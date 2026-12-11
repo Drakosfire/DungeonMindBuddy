@@ -184,9 +184,22 @@ Prioritize the remaining serial effective-content read and measure the result be
 
 ### Production active-pointer Resume
 
-[Resume record handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/6439) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48695212701). The focused regression check verifies one exact World Run read for Resume, zero active-pointer writes, and a fresh exact read on direct reopen. The browser reached the same canonical URL and current card on three signed-in desktop entries in 7.49, 4.69 and 2.65 s, compared with the earlier 2.90, 3.56 and 2.82 s. One 390 px attempt took 2.85 s and showed no horizontal overflow. The small, variable series does not show a latency improvement. The browser check did not independently count duplicate requests.
+[Resume record handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/6439) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48695212701). The focused regression check verifies one exact World Run read for Resume, zero active-pointer writes, and a fresh exact read on direct reopen. The browser reached the same canonical URL and current card on three signed-in desktop entries in 7.49, 4.69 and 2.65 s, compared with the earlier 2.90, 3.56 and 2.82 s. One 390 px attempt took 2.85 s and showed no horizontal overflow. The small, variable series does not show a latency improvement.
 
 A direct keyboard World switch from the active Run opened Buddy Cloud Pilot’s own saved Run without the prior Elderwyld card. Switching back restored the same Elderwyld Run and card. Stopping to Prep and activating Resume play returned to the same card in 1.04 s with the card ID in the URL. That warm route uses an explicit Run link and is separate from the active-pointer timing comparison.
+
+### Current Run Resume request counts
+
+On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275), the signed-in active-pointer route and the resulting exact route both showed the same Elderwyld current card, The welcome, with Stop play usable. These are individual cached-document observations.
+
+| Entry | Desktop ms / entries / bytes | 390 px ms / entries / bytes |
+| --- | ---: | ---: |
+| Direct exact Run | 1,213 / 99 / 5,907 | 1,129 / 99 / 5,907 |
+| Active-pointer Resume | 2,843 / 101 / 734,656 | 2,243 / 100 / 6,371 |
+
+Each direct entry completed one 998 B exact Run read, then the 1,480 B pinned revision, 1,625 B manifest and 868 B content reads dispatched within 1 ms. Resume added one 464 B active-pointer response before the same four reads, including only one exact Run read across the URL rewrite. The broad resource labels were checked against the browser URL inventory. Desktop Resume also completed a separate 728,285 B background Graph projection before the snapshot. The phone snapshot did not include a completed Graph projection. These observations establish request count and ordering for this saved Run. They use different payloads and cache conditions from the original admission measurements.
+
+Switching to Buddy Cloud Pilot showed its Arrival card without the Elderwyld card, at 852 ms on desktop and 954 ms at 390 px. Phone Back restored the exact Elderwyld card in 1,544 ms. One desktop Back attempt reached Play is unavailable with Failed to fetch and no in-app retry action. Reload restored the exact card and another desktop World switch and Back succeeded. The failed request was not attributed to a specific server stage. Keep retry on the exact Run in scope as a separate recovery slice.
 
 ### Production effective-content overlap
 
