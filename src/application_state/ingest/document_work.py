@@ -29,11 +29,13 @@ class DocumentRevisionWork:
     content_sha256: str
     context_sha256: str
     reader_version: str
+    markdown_import: bool = False
 
 
 _WORK_FIELDS = """
     work.work_id, work.world_id, work.source_id, work.revision_id,
-    work.campaign_id, work.content_sha256, work.context_sha256, work.reader_version
+    work.campaign_id, work.content_sha256, work.context_sha256, work.reader_version,
+    work.markdown_import
 """
 _CURRENT_INPUT = """
     input.world_id = work.world_id
