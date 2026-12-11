@@ -1889,7 +1889,7 @@ def _clarification_assessment_input(case, observation):
     }
 
 
-def action_report(manifest_path):
+def action_report(manifest_path, *, expected_sha256=None):
     """Score retained action observations without starting an ordinary turn."""
     from .action_assessment import (
         assess_blocked_action,
@@ -1906,7 +1906,9 @@ def action_report(manifest_path):
     }
 
     path = Path(manifest_path)
-    manifest = json.loads(path.read_text())
+    contents = path.read_bytes() if expected_sha256 is None else read_pin(
+        {"path": path.name, "sha256": expected_sha256}, path.parent)
+    manifest = json.loads(contents)
     if manifest.get("schema") == "dmb_right_action_baseline_status_v1":
         return retained_action_report(manifest, path.parent)
     if manifest.get("schema") != "dmb_aw_assessment_v1":
@@ -1921,17 +1923,22 @@ def action_report(manifest_path):
         kind = case.get("kind", "conversation_only")
         if kind == "clarification":
             observation = _clarification_assessment_input(case, observation)
+        stale_fixture_sha256 = None
         if kind == "build_page_edit":
             from .build_page_edit import assess_page_edit
 
+            if "stale_fixture_sha256" in observation:
+                stale_fixture_sha256 = observation["stale_fixture_sha256"]
+                if not isinstance(stale_fixture_sha256, str):
+                    raise ValueError("Stale page edit requires a pinned fixture digest")
             evidence = {name: json.loads(read_pin(observation[name], path.parent))
                         for name in ("request", "initial", "confirmation")}
             assessment = assess_page_edit(case["id"], **evidence, fixture_sha256=observation["fixture_sha256"],
-                                          stale_fixture_sha256=observation.get("stale_fixture_sha256"))
+                                          stale_fixture_sha256=stale_fixture_sha256)
         else:
             assessment = assess[kind](**observation)
-        row = {"id": case["id"], "observation": case["observation"], **assessment}
-        if kind == "build_page_edit" and "stale_fixture_sha256" in observation:
+        row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}
+        if stale_fixture_sha256 is not None:
             row["variant"] = "stale_target"
         if "turn_capture" in case:
             pin = case["turn_capture"]
@@ -1944,7 +1951,7 @@ def action_report(manifest_path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("report", "action-report", "capture", "capture-context",
+    parser.add_argument("mode", choices=("report", "action-report", "right-action-coverage", "capture", "capture-context",
         "capture-context-cohort", "capture-cohort", "writer-prepare", "writer-capture", "context-tasting", "trace-report"))
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--output", required=True)
@@ -1960,7 +1967,9 @@ def main(argv=None):
                         help="Capture ordinary browser Send to the local writer transport sink for each cohort member")
     parser.add_argument("--detailed-trace", action="store_true", help="Retain individual host timing intervals")
     parser.add_argument("--trace-input", type=Path, help="Retained detailed capture directory")
-    parser.add_argument("--case", help="Manifest case ID for trace-report or isolated browser capture")
+    parser.add_argument("--case", help="Manifest case ID for reports or isolated browser capture")
+    parser.add_argument("--tier", choices=("direct", "contrast", "workflow"), help="Right Action coverage tier")
+    parser.add_argument("--surface", help="Right Action coverage surface")
     parser.add_argument("--clone-app", action="store_true",
                         help="Own and drop a temporary clone of the pinned local App fixture")
     args = parser.parse_args(argv)
@@ -1993,12 +2002,19 @@ def main(argv=None):
         parser.error("--live-build requires --build-fixture")
     if args.build_fixture and (args.mode != "capture" or args.case is None or not args.clone_app):
         parser.error("--build-fixture requires capture, --case and --clone-app")
-    if args.case is not None and not (args.mode == "capture-context" and args.writer_transport or args.mode == "capture" and (args.build_fixture or args.live_plan)):
-        parser.error("--case requires trace-report, Build fixture, or capture-context --writer-transport")
+    if (args.tier is not None or args.surface is not None) and args.mode != "right-action-coverage":
+        parser.error("--tier and --surface require right-action-coverage")
+    if args.case is not None and args.mode != "right-action-coverage" and not (args.mode == "capture-context" and args.writer_transport or args.mode == "capture" and (args.build_fixture or args.live_plan)):
+        parser.error("--case requires right-action-coverage, trace-report, Build fixture, or capture-context --writer-transport")
     if args.mode == "report":
         immutable_save(Path(args.output), "report", report(args.manifest, oracle=args.oracle, citation_readback=args.citation_readback))
     elif args.mode == "action-report":
         immutable_save(Path(args.output), "action-report", action_report(args.manifest))
+    elif args.mode == "right-action-coverage":
+        from .right_action_coverage import coverage_report
+
+        result = coverage_report(args.manifest, case_id=args.case, tier=args.tier, surface=args.surface)
+        immutable_save(Path(args.output), "right-action-coverage", result)
     elif args.mode == "capture":
         options = {"browser_case": args.case, "build_fixture": True, "live_build": args.live_build} if args.build_fixture else {}
         if args.live_plan:

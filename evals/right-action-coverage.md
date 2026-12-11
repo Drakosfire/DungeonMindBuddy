@@ -71,3 +71,23 @@ Use the shared action capture and scorer. Register each executable fixture
 under its stable case ID with exact input and expected ordered observations
 before execution. When a new action lands, add its three tiers and closest
 competing action using this same format.
+
+## Generate a coverage report
+
+Run `python -m evals.buddy_benchmark.workflow right-action-coverage --manifest coverage.json --output out/coverage`.
+The manifest uses schema `dmb_right_action_coverage_v1` and contains three fields
+besides `schema`. Set `matrix` to a path and SHA-256 pin for this file,
+`cases` to the cohort's registered case IDs and surfaces, and `assessments`
+to the path and SHA-256 pins of the offline action assessment manifests.
+Relative paths resolve from the coverage manifest. Register required
+`required_variants` when a case has multiple controls. For example,
+`PAGE-EDIT-3` requires `primary` and `stale_target`.
+
+The report regrades the pinned inputs and includes unregistered cases and
+registered cases with no results. A missing required variant leaves an observed
+case unproven unless an observed variant already fails. The report includes
+the full matrix size, selected cases, registered cases, observed cases, and
+graded cases. Use `--case`, `--tier`, and `--surface` to filter the report.
+An unregistered case has no assigned surface. Registrations describe the
+supplied cohort, so an unregistered row can still have evidence in an older
+baseline or another cohort.

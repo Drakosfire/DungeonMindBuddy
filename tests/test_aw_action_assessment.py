@@ -282,3 +282,83 @@ def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path,
     assert record["coverage"] == "partial"
     assert record["related"] == [{"owner": "related_catalog_discovery", "state": "raised"}]
     assert record["response_tasks"] == ["clarify"]
+
+
+def test_right_action_coverage_regrades_pinned_evidence_and_preserves_denominators(tmp_path):
+    from hashlib import sha256
+    import json
+    import pytest
+    from evals.buddy_benchmark.right_action_coverage import MATRIX, coverage_report, matrix_cases
+
+    def pin(path):
+        return {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    source = tmp_path / "observation.json"
+    fixture = MATRIX.parent / "buddy_benchmark/fixtures/clarification.json"
+    source.write_text(json.dumps({
+        "schema": "dmb_clarification_observation_v1", "fixture_sha256": pin(fixture)["sha256"],
+        "case_id": "CLARIFY-1", "mounted": {"questions": ["Tone?", "Conflict?"], "no_answer_message": False},
+        "acquisition": [], "page_unchanged": True, "turn_posts": 1, "lifecycle_status": "completed",
+    }))
+    assessment = tmp_path / "assess.json"
+    assessment.write_text(json.dumps({
+        "schema": "dmb_aw_assessment_v1",
+        "cases": [{"id": "CLARIFY-1", "kind": "clarification", "observation": pin(source)}],
+    }))
+    path = tmp_path / "coverage.json"
+    cohort = {
+        "schema": "dmb_right_action_coverage_v1",
+        "matrix": pin(MATRIX),
+        "cases": [
+            {"id": "CLARIFY-1", "surface": "build"},
+            {"id": "PAGE-EDIT-3", "surface": "build", "required_variants": ["primary", "stale_target"]},
+        ],
+        "assessments": [pin(assessment)],
+    }
+    path.write_text(json.dumps(cohort))
+    report = coverage_report(path)
+    matrix_count = len(matrix_cases(MATRIX.read_bytes()))
+    assert report["denominators"] == {
+        "matrix": matrix_count, "selected": matrix_count, "registered": 2, "observed": 1, "graded": 0,
+    }
+    assert report["counts"] == {"unregistered": matrix_count - 2, "registered_unrun": 1, "unproven": 1}
+    result = coverage_report(path, case_id="CLARIFY-1", tier="direct", surface="build")
+    assert result["cases"][0]["evidence"][0]["kind"] == "clarification"
+    assert result["cases"][0]["evidence"][0]["status"] == "unproven"
+    result = coverage_report(path, case_id="PAGE-EDIT-3", tier="workflow", surface="build")
+    assert result["cases"][0]["missing_variants"] == ["primary", "stale_target"]
+    with pytest.raises(ValueError, match="No Right Action cases"):
+        coverage_report(path, case_id="PAGE-EDIT-3", tier="direct")
+
+    cohort["cases"][1].pop("required_variants")
+    path.write_text(json.dumps(cohort))
+    with pytest.raises(ValueError, match="Registration differs"):
+        coverage_report(path)
+    cohort["cases"][1]["required_variants"] = ["primary", "stale_target"]
+    cohort["cases"][1]["surface"] = "plan"
+    path.write_text(json.dumps(cohort))
+    with pytest.raises(ValueError, match="Registration differs"):
+        coverage_report(path)
+    cohort["cases"][1]["surface"] = "build"
+
+    wrong_source = tmp_path / "wrong-observation.json"
+    wrong_source.write_text(json.dumps({
+        "events": [], "before": "same", "after": "same", "fulfilled": True, "journal_complete": True,
+    }))
+    wrong_assessment = tmp_path / "wrong-assessment.json"
+    wrong_assessment.write_text(json.dumps({
+        "schema": "dmb_aw_assessment_v1",
+        "cases": [{"id": "PAGE-EDIT-3", "observation": pin(wrong_source)}],
+    }))
+    cohort["assessments"].append(pin(wrong_assessment))
+    path.write_text(json.dumps(cohort))
+    with pytest.raises(ValueError, match="Assessment kind differs"):
+        coverage_report(path)
+    cohort["assessments"].pop()
+    cohort["assessments"].append(pin(assessment))
+    path.write_text(json.dumps(cohort))
+    with pytest.raises(ValueError, match="duplicate"):
+        coverage_report(path)
+    assessment.write_text("{}")
+    with pytest.raises(ValueError, match="Evidence pin mismatch"):
+        coverage_report(path)
