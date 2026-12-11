@@ -51,7 +51,6 @@ Linked issues own status and next actions. The pinned links preserve the exact o
 | Check ownership of the standalone hub timeline rebuilder | Buddy recap evaluation and private evidence-storage owner | Retain the documented lab CLI and verified exact replay. [#3575](https://github.com/Drakosfire/DungeonMindBuddy/issues/3575) owns the unique ignored input: select a private durable locator and verify its digest and 19-row replay before any relocation or deletion. Operator confirmation is not a new gate for retaining the useful CLI. |
 | Revisit Graph descriptor batching if live traces show recurring multi-ID fallback | Buddy local Graph review | Revisit batching only if live traces show recurring multi-ID fallback. [Prior evidence](https://github.com/Drakosfire/DungeonMindBuddy/blob/6b2d4844fd4e0045f55042c3c88dce5c00be583b/Backlog.md#L113) |
 | Verify event-driven frontend reload before changing the polling default | Buddy local tooling | Prove non-local filesystem hot reload before changing the polling default. [Owning issue #3611](https://github.com/Drakosfire/DungeonMindBuddy/issues/3611) · [Prior evidence](https://github.com/Drakosfire/DungeonMindBuddy/blob/6b2d4844fd4e0045f55042c3c88dce5c00be583b/Backlog.md#L125) |
-| Profile binary attachment storage in Local World | Buddy Local World | Original profiling is complete: current native 14 MiB restore, notes save and export timings plus reopened/ZIP integrity are recorded in [the completed backlog](https://github.com/Drakosfire/DungeonMindBuddy/blob/ea9726ca8e9730f2cea0f7cb323bf190f0c7bf62/Backlog-DONE.md). Notes still rewrite unrelated attachments. Any further storage redesign belongs to [the existing notes lane #2219](https://github.com/Drakosfire/DungeonMindBuddy/pull/2219), preserving legacy records, byte validation, atomic restore and conflict behavior. [Profiling evidence #3548](https://github.com/Drakosfire/DungeonMindBuddy/issues/3548). |
 | Reproduce the Old Bath House extraction failure | Buddy Build extraction | [#3531](https://github.com/Drakosfire/DungeonMindBuddy/pull/3531) owns the database-backed extraction fix; the Old Bath House is the acceptance example, not a duplicate ticket. Retain the exact committed-revision and stale-source checks from [#2389](https://github.com/Drakosfire/DungeonMindBuddy/pull/2389). |
 
 ### Repository retirement decisions
@@ -65,6 +64,10 @@ The shipped demolition and verification record is [pinned here](https://github.c
 - **Extraction lab outputs:** preserve the production recap runner, pinned restores, active-provider evidence and unique inputs. The exact original record contains the storage sizes, restore evidence and downstream references.
 - **Corpus and adopted World evidence:** preserve exact bytes, provenance and replay proof. [#3579](https://github.com/Drakosfire/DungeonMindBuddy/issues/3579) records verified recovery and retirement of one checkout duplicate; it does not authorize changes to other evidence.
 - **Legacy import CI:** retain until the contract retires or replacement coverage proves parity, idempotence and rollback.
+
+## Resolved dispositions — 2026-12-11
+
+- **Local World binary attachment profiling:** [#3548](https://github.com/Drakosfire/DungeonMindBuddy/issues/3548) closed as completed. The [profiling record](https://github.com/Drakosfire/DungeonMindBuddy/blob/ea9726ca8e9730f2cea0f7cb323bf190f0c7bf62/Backlog-DONE.md) preserves 14 MiB restore, notes-save, export, and ZIP integrity evidence. Notes still rewrite unrelated attachments. Any storage redesign belongs to [the existing notes lane #2219](https://github.com/Drakosfire/DungeonMindBuddy/pull/2219).
 
 ## Resolved dispositions — 2026-11-24
 

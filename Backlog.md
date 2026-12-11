@@ -28,17 +28,11 @@ Terminal work leaves this file rather than accumulating under `DONE` / `DROPPED`
 6. **One slice, one independently useful capability.** “Design and implement,” immediate UX plus future architecture, or multiple authority boundaries must be split before READY.
 7. **No shadow sequencing.** Root backlog never overrides a tracker/roadmap because its note happens to be newer.
 
-**Audit anchor:** remote `main@fcaab28ab1db7ce2c024152d15ca844e4c3bb3ef`, 2026-10-19.
-This is a document reconciliation anchor, not fresh acceptance of every retained idea.
+**Audit anchor:** remote `main@fe8d49eed87`, 2026-12-11. This reconciliation updates the documented evidence and ownership for conversation and Graph authoring. Other entries retain their own verification dates.
 
 ### Current sequencing posture
 
-[ROADMAP-demo.md](Docs/Roadmaps/ROADMAP-demo.md) is the sole Buddy product
-sequencing owner. It records the delivered local authoring/Play baseline,
-remaining acceptance and candidates currently under operator discussion.
-Build reply streaming has merged. [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838) remains open and owns outstanding acceptance.
-The old demo-ready roadmap and 2026-09-08 dispatch snapshot are historical.
-Do not infer a current blocker or READY assignment from them.
+[ROADMAP-demo.md](Docs/Roadmaps/ROADMAP-demo.md) owns the connected Buddy demo. The [roadmap index](Docs/Roadmaps/README.md) points to workstream owners. The [conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md) records hosted Build and Plan streaming and the remaining per-surface evidence. [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838) remains open.
 
 ---
 ## Product ideas at a glance
@@ -47,8 +41,6 @@ One row per product idea. These rows are pointers, not separate status records. 
 
 | Idea | Next useful slice or decision |
 | --- | --- |
-| [Structured clarification choices](#idea-high-priority--structured-clarification-choices) | **High priority.** Let the GM resolve an ambiguous follow-up by choosing a specific next action in chat. |
-| [Agent Graph writing](#idea-high-priority--finish-agent-graph-writing) | **High priority.** Prove real Graph writes from ordinary Buddy chat and track regressions. |
 | [Build page Graph visualization](#idea-build-page-graph-visualization) | Draft and review a design for a toggleable view of the open page’s nodes and connections. |
 | [Extend bulk selection and deletion](#idea-extend-bulk-selection-and-deletion-to-other-collections--captured-2026-11-25) | Extend verified conversation-library patterns to other collections. |
 | [Delightful Buddy landing page](#idea-delightful-buddy-landing-page--captured-2026-11-16) | [Home implementation #3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged; signed-in return-visit path verified. First-visit acceptance remains. |
@@ -120,26 +112,15 @@ One row per product idea. These rows are pointers, not separate status records. 
 **Refs:** `Docs/Plans/HANDOFF-COMPOSITION-citation-first-experiment.md`; PR2357; retained `out/response-writing-contract-v1/citation-first-experiment-v1/`.
 
 
-## [IDEA] High priority — structured clarification choices
+## Delegated workstreams
 
-**Priority:** HIGH, requested by the operator on 2026-12-04.
-**Context:** Revisit Buddy’s existing inline clarification flow after the short-follow-up routing experiment. “Check again” and “Yes” can leave multiple plausible next actions.
-**Action:** When Buddy can name the plausible next actions, ask one inline multiple-choice question with concise labels and a way to specify something else. Bind each choice to its exact follow-up request in the same conversation. Selecting a choice starts only that request. An ambiguous typed “Yes” leaves the choice open. Preserve existing review and confirmation for edits.
-**Verification:** Compare an unresolved choice with a clear contextual follow-up and a closed exchange. Verify that options represent the actual alternatives, the selected request reaches the intended workflow once, and a stale choice cannot dispatch work in another conversation.
-**Surfaces when:** Planning the next clarification or conversation recovery milestone, or evaluating the handoff after Jev chooses to ask the GM.
-**Refs:** [Existing inline clarification work](Docs/Plans/HANDOFF-CLARIFICATION-duplicate-question-delivery.md) · [Jev short-follow-up benchmark](evals/right-action-short-followup.md)
+### [IDEA] High priority — structured clarification choices
 
-## [IDEA] High priority — finish Agent Graph writing
+The [conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md#delivery-sequence) owns further work. Signed-in Build already showed two choices and continued exactly once in the same saved exchange. Broader routing and fresh benchmark qualification remain with the conversation milestone. The original operator request is preserved in [#5961](https://github.com/Drakosfire/DungeonMindBuddy/pull/5961).
 
-**Priority:** HIGH, requested by the operator on 2026-12-04.
+### [IDEA] High priority — finish Agent Graph writing
 
-**Context:** A hosted Elderwyld Build turn attempting Graph authoring ended with `build_execution_exception` at `controller_validation` (`ValueError`). The export records two Jev responses and no confirmed Graph write. The private exception detail is absent, so the precise cause remains to be traced. Private trace reference `591ca8e3-0ae6-4ec8-bae3-a7da0fbcf7c7`.
-
-**Action:** Reproduce with a synthetic fixture in Buddy Cloud Pilot. Trace the ordinary chat request from controller intent through supported Graph actions, evidence and World authorization, review where required, and commit. Finish the supported authoring path for creating a sourced node and connecting existing nodes. Verify the resulting Graph revision and reopen the saved objects and relationship with their evidence.
-
-**Benchmark and regression checks:** Use ordinary Buddy requests in a disposable World. Include node creation, relationship creation, an ambiguous target, a discussion-only request, a denied cross-World write, and a retry that must produce one durable change. Score the committed Graph diff and reopened evidence. Run deterministic cases in CI and repeat the hosted benchmark on relevant releases with the serving revision, expected and actual effects, and trace references recorded. Flag regressions for the owning lane.
-
-**Surfaces when:** Agent Graph actions, controller validation, native Graph publication, or authoring benchmarks change.
+The [Graph writing roadmap](Docs/Roadmaps/ROADMAP-graph-writing.md#delivery-order) owns the remaining authoring slices. Signed-in Build already created one location and one directed relationship on an ordinary Send. Both survived a full Graph reload. The original Elderwyld failure and broader regression scenarios remain recorded in the [pre-audit backlog](https://github.com/Drakosfire/DungeonMindBuddy/blob/fe8d49eed87/Backlog.md#idea-high-priority--finish-agent-graph-writing). [Hosted verification #6488](https://github.com/Drakosfire/DungeonMindBuddy/pull/6488)
 
 ## [IDEA] Build page Graph visualization
 
