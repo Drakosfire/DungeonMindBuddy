@@ -17,6 +17,7 @@ import { getWorldPlayRunContent } from "../api/playRunContentApi";
 import { admitEffectivePlayRunContent } from "./playRunEffectiveContent";
 import { PlaySessionContentEditor } from "./content/PlaySessionContentEditor";
 import { hasUnsubmittedPlayRunContent } from "./content/usePlayRunContentController";
+import { startRunStartupTrace } from "./runStartupTiming";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import {
@@ -683,6 +684,7 @@ function PlayRuntimePage() {
   } | null>(null);
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   const loadSerialRef = useRef(0);
+  const startupTraceRef = useRef<{ serial: number; trace: NonNullable<ReturnType<typeof startRunStartupTrace>> } | null>(null);
   const rebaseRequestRef = useRef(0);
   const activeWriteRunRef = useRef<string | null>(null);
   const activeWorldWriteFenceRef = useRef<{ key: string } | null>(null);
@@ -708,6 +710,8 @@ function PlayRuntimePage() {
     if (skipWorldActiveWrite) skipWorldActiveWriteRunRef.current = null;
     const serial = loadSerialRef.current + 1;
     loadSerialRef.current = serial;
+    const trace = selectedWorldId ? startRunStartupTrace(runId) : undefined;
+    startupTraceRef.current = null;
     setLoadStatus("loading");
     setDetail(null);
     setAdmission(null);
@@ -717,6 +721,7 @@ function PlayRuntimePage() {
       const loaded = selectedWorldId
         ? await getWorldPlayRun(runId, selectedWorldId)
         : await getPlayRun(runId, { ensureNativeReady: true });
+      trace?.mark("run record validated");
       if (loadSerialRef.current !== serial) return;
       if(canceledGuidance())return;
       if (
@@ -808,14 +813,18 @@ function PlayRuntimePage() {
         setMutationStatus("idle");
         return;
       }
+      trace?.mark("manifest and revision validated");
       let nextAdmission = admitNativeRunbook({ run: loaded, manifest, committed });
+      trace?.mark("pinned deck checked");
       if (selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
         && isNativeRunbookReadyV2(nextAdmission)) {
         try {
           const content = await getWorldPlayRunContent(loaded.run_id, selectedWorldId);
+          trace?.mark("effective content validated");
           if (loadSerialRef.current !== serial) return;
           if(canceledGuidance())return;
           nextAdmission = await admitEffectivePlayRunContent(nextAdmission, content);
+          trace?.mark("effective deck checked");
           if (loadSerialRef.current !== serial) return;
           if(canceledGuidance())return;
         } catch (error) {
@@ -840,6 +849,7 @@ function PlayRuntimePage() {
         );
         if (loadSerialRef.current !== serial) return;
         if(canceledGuidance())return;
+        trace?.mark("current authority validated");
         if (current.status !== "active") {
           setLoadStatus("integrity_failure");
           setDetail("The bound World Runbook is discarded; Play will not rebase to it.");
@@ -867,6 +877,10 @@ function PlayRuntimePage() {
       if(canceledGuidance())return;
       setAdmission(nextAdmission);
       if (nextAdmission.status === "ready") {
+        if (trace) {
+          trace.mark("admission ready");
+          startupTraceRef.current = { serial, trace };
+        }
         destination?.complete();
         setLoadStatus("ready");
         setDetail(null);
@@ -1113,6 +1127,17 @@ function PlayRuntimePage() {
     loadStatus === "ready" && admission != null && isNativeRunbookReadyV2(admission)
       ? admission
       : null;
+  useEffect(() => {
+    const startup = startupTraceRef.current;
+    if (!v2Deck || !startup || startup.serial !== loadSerialRef.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (startup.serial !== loadSerialRef.current || startupTraceRef.current !== startup
+        || !document.querySelector('[data-testid="play-surface-ready"] #play-workspace-heading')) return;
+      startupTraceRef.current = null;
+      startup.trace.finish(v2Deck.run.playable_artifact_id, v2Deck.run.playable_revision);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [v2Deck]);
   const admittedRun = v2Deck?.run ?? null;
   const adventureRun = admittedRun?.schema_version === "dmb_world_play_run_record_v2" ? admittedRun : null;
   const adventureNavigation = useWorkspacePrimaryNavigation();

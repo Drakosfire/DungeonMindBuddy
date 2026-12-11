@@ -1025,6 +1025,41 @@ describe("World session-copy projection", () => {
     await act(async () => { manifest.resolve(data.manifest); });
     expect(await screen.findByText("Session prose.")).toBeInTheDocument();
   });
+  it("reports opt-in Run timing and bytes only after the saved card appears", async () => {
+    window.history.replaceState({}, "", `/play?world=world-b&run=${runId}&runTiming=1`);
+    const now = performance.now() + 500;
+    const resource = {
+      initiatorType: "fetch", startTime: now, responseStart: now + 20, responseEnd: now + 25,
+      transferSize: 195, encodedBodySize: 95, decodedBodySize: 400,
+    };
+    const resources = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      { ...resource, name: `${location.origin}/api/live/workspace-documents/${artifactId}/committed-revision/1` },
+      { ...resource, name: `${location.origin}/api/live/world-play-runs/v2/${runId}/content?world_id=world-b` },
+      { ...resource, name: `${location.origin}/api/live/world-play-runs/v2/another-run/content` },
+    ] as PerformanceResourceTiming[]);
+    const report = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    try {
+      render(<PlaySurfacePage />);
+      expect(report).not.toHaveBeenCalled();
+      expect(await screen.findByText("Session prose.")).toBeInTheDocument();
+      await waitFor(() => expect(report).toHaveBeenCalledWith("Run startup timing", expect.any(String)));
+      const [, json] = report.mock.calls.find(([event]) => event === "Run startup timing")!;
+      const timing = JSON.parse(json as string);
+      expect(timing.points.map(([point]: [string, number]) => point)).toEqual([
+        "run record validated", "manifest and revision validated", "pinned deck checked",
+        "effective content validated", "effective deck checked", "admission ready", "first card frame opportunity",
+      ]);
+      expect(timing.requests).toEqual([
+        expect.objectContaining({ kind: "pinned Plan revision", transferBytes: 195, decodedBodyBytes: 400 }),
+        expect.objectContaining({ kind: "effective content", encodedBodyBytes: 95 }),
+      ]);
+      expect(json).not.toContain(runId);
+      expect(json).not.toContain("world-b");
+    } finally {
+      resources.mockRestore();
+      report.mockRestore();
+    }
+  });
   it("reports the manifest failure when both admission reads fail", async () => {
     vi.mocked(getWorldPlayRunReferenceManifest).mockRejectedValueOnce(new LiveApiError("Missing manifest", 404));
     vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Revision conflict", 409));
