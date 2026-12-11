@@ -130,3 +130,9 @@ In a local 50-message Vitest fixture, 12 draft changes dropped from 12 projectio
 ### Saved reply previews
 
 Skip reply-object parsing for Run and for ordinary answers with explicit null collaboration. Keep citation validation independent and fully validate placement receipts, which omit collaboration. A local Python benchmark projected reply objects and citations for 50 rows from the native citation fixture. Median time across seven batches of 50 pages fell from 2.02 to 1.06 ms per Run page, 2.02 to 1.08 ms for Prep and 2.03 to 1.06 ms for Build. These numbers exclude SQL, transport and rendering. The stored Build snapshot regression checks that the native completion is validated once and citations remain available.
+
+### Page layout projection
+
+In a 300-paragraph fixture with CRLF, YAML and Unicode, admitting 53,912 source bytes encoded 16,213,582 bytes. Counting offsets while hashing each exact slice reduced encoding to 53,912 bytes. Parsing dominated the elapsed time. Reuse the admitted blocks during validation of the newly projected layout. Cold hydration still reconstructs its own blocks.
+
+The local alternating comparison put the first two paragraphs into a two-column row and checked identical output on every iteration. Median projection time after two warmups fell from 196.5 to 87.4 ms over nine samples per version. This measures the mapper only. Existing validation rejects lossy inputs and altered source bindings.
