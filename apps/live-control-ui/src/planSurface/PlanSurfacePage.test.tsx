@@ -25,6 +25,7 @@ import type { AgentInteractionTrace, WorldOwnedCommittedRevisionV2, WorldOwnedPl
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { LegacyProjectionHostAdapter } from "./projection/LegacyProjectionHostAdapter";
 import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
+import { worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { GuidedTourProvider, useGuidedTour } from "../guidedTour/GuidedTour";
 import { createWalkthrough, reduceTour } from "../guidedTour/protocol";
 import { readWalkthrough, writeWalkthrough } from "../guidedTour/storage";
@@ -306,10 +307,86 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   ]);
   fireEvent.click(screen.getByRole("button", { name: "New Plan", exact: true }));
   await waitFor(() => expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument());
+  fireEvent.change(await screen.findByLabelText("Plan title"), { target: { value: "Unsaved history draft" } });
+  const draftSurface = screen.getByTestId("world-owned-plan-markdown-editor");
+  const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+  act(() => { draftEditor.commands.insertContent("Notes for the next game."); });
   act(() => window.history.back());
   await screen.findByText("The watch arrives.");
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   expect(read).toHaveBeenLastCalledWith(second.document_id);
+  act(() => window.history.forward());
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Unsaved history draft"));
+  await screen.findByText("Notes for the next game.");
+  expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
+  await screen.findByRole("option", { name: second.title });
+  fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+    target: { value: second.document_id },
+  });
+  await screen.findByText("The watch arrives.");
+  act(() => window.history.back());
+  await screen.findByText("Notes for the next game.");
+  expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
+  if (explicitWorld) {
+    const key = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
+    const current = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({
+      ...current, local_draft_id: `local-plan:${world.world_id}:other-tab`,
+      title: "Other tab draft", markdown: "Other tab notes.", create_uncertain: true,
+      uncertain_create_draft: { title: "Other tab recovery", markdown: "Other tab recovery notes.", edit_generation: 1 },
+    }));
+    const editorSurface = screen.getByTestId("world-owned-plan-markdown-editor");
+    const editor = (editorSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+    act(() => { editor.commands.insertContent(" More notes."); });
+    expect(JSON.parse(localStorage.getItem(key)!).local_draft_id).toBe(current.local_draft_id);
+    expect(JSON.parse(localStorage.getItem(key)!).uncertain_create_draft).toBeNull();
+    localStorage.setItem(key, JSON.stringify({
+      ...current, local_draft_id: `local-plan:${world.world_id}:other-tab`,
+      title: "Other tab draft", markdown: "Other tab notes.",
+    }));
+    const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue({
+      ...first, document_id: "newly-promoted-draft", title: "Unsaved history draft",
+    });
+    const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop after verifying promotion input"));
+    fireEvent.click(screen.getByRole("button", { name: "Save Plan", exact: true }));
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: "Unsaved history draft" }));
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ markdown: expect.stringContaining("More notes.") }));
+    expect(new URLSearchParams(window.location.search).get("documentId")).toBe("newly-promoted-draft");
+    expect(window.history.state.prepDraft).toBeUndefined();
+  }
+});
+
+it("keeps another signed-in account's blank Plan recovery out of the current draft", async () => {
+  mockSavedPlanForAgent();
+  const { records: [world] } = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "current-account", displayName: null, refreshWarning: false,
+  });
+  const foreignKey = worldPlanLocalDraftKey(world.world_id, "account:different-account");
+  const foreign = JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: world.world_id,
+    document_id: null, local_draft_id: `local-plan:${world.world_id}:foreign`, history_scope: "account:different-account",
+    title: "Foreign title", markdown: "Foreign body", revision: null, create_uncertain: true,
+    uncertain_create_draft: { title: "Foreign recovery", markdown: "Foreign recovery body", edit_generation: 1 },
+  });
+  localStorage.setItem(foreignKey, foreign);
+  localStorage.setItem(worldPlanLocalDraftKey(world.world_id), foreign);
+  window.history.replaceState({}, "", `/plan?world=${world.world_id}`);
+  const tree = <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
+  const current = render(tree);
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  expect(JSON.parse(localStorage.getItem(worldPlanLocalDraftKey(world.world_id, "account:current-account"))!)).toMatchObject({
+    history_scope: "account:current-account", title: "Plan", uncertain_create_draft: null,
+  });
+  expect(localStorage.getItem(foreignKey)).toBe(foreign);
+  current.unmount();
+  auth.mockReturnValue({ status: "authenticated", subject: "different-account", displayName: null, refreshWarning: false });
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  render(tree);
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Foreign title"));
 });
 
 function savedWorldPlanConversation() {

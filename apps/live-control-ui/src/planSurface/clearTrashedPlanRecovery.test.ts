@@ -1,11 +1,24 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
+import { clearTrashedPlanRecovery, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 const world="elderwyld", key=`dmb:world-plan-local-draft:v2:${world}`;
 const basis={document_id:"plan-a",revision:7,title:"Disposable",markdown:"# Exact source\r\n",edit_generation:3};
 const draft={schema_version:"dmb_plan_promotion_recovery_v2",scope_mode:"world",world_id:world,...basis,pending_write:null,create_uncertain:false,uncertain_create_draft:null};
 beforeEach(()=>{localStorage.clear();vi.restoreAllMocks();});
 it("retires only the exact clean recovery cache after confirmed Trash",()=>{
  localStorage.setItem(key,JSON.stringify(draft));expect(clearTrashedPlanRecovery(world,basis)).toBe(true);expect(localStorage.getItem(key)).toBeNull();
+});
+it("suppresses the legacy resume for only the account that trashed its clean Plan", () => {
+ const account = "account:first";
+ const currentKey = worldPlanLocalDraftKey(world, account);
+ const otherKey = worldPlanLocalDraftKey(world, "account:second");
+ const raw = JSON.stringify(draft);
+ localStorage.setItem(key, raw);
+ localStorage.setItem(currentKey, raw);
+ localStorage.setItem(otherKey, raw);
+ expect(clearTrashedPlanRecovery(world, basis, account)).toBe(true);
+ expect(localStorage.getItem(currentKey)).toBe("null");
+ expect(localStorage.getItem(key)).toBe(raw);
+ expect(localStorage.getItem(otherKey)).toBe(raw);
 });
 it.each([
  {document_id:"other-plan"},{world_id:"other-world"},{revision:8},{title:"New title"},{markdown:"Newer unsaved prose"},
