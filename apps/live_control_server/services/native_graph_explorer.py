@@ -531,7 +531,27 @@ def graph(
     bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
-    return _graph_envelope(bound, principal, reuse_graph_proof=True, mark=mark)
+    envelope = _graph_envelope(bound, principal, reuse_graph_proof=True, mark=mark)
+    if not request.compact:
+        return envelope
+    snapshot = envelope["graph"]
+    indexes = {node["id"]: index for index, node in enumerate(snapshot["nodes"])}
+    nodes = []
+    for node in snapshot["nodes"]:
+        names = node["presentation"]["recorded_names"]
+        nodes.append([
+            node["id"], node["name"], node["kind"],
+            None if names == [node["name"]] else names,
+            node["presentation"]["classification_terms"],
+        ])
+    edges = [
+        [edge["id"], indexes[edge["source_id"]], indexes[edge["target_id"]], edge["predicate"]]
+        for edge in snapshot["edges"]
+    ]
+    return {
+        **envelope, "schema": "dmb_native_graph_explorer_compact_v1",
+        "graph": {**snapshot, "nodes": nodes, "edges": edges},
+    }
 
 
 def _normalize_request(

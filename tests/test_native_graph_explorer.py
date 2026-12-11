@@ -1236,6 +1236,44 @@ def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
     assert response.status_code == 200, response.text
 
 
+def test_compact_graph_retains_exact_projection(explorer):
+    ids = _seed_objects(explorer)
+    prepared = _prepare(
+        explorer, "connect", source_id=ids["alice"], target_id=ids["tower"],
+        predicate="located_in",
+    )
+    assert prepared.status_code == 200, prepared.text
+    confirmed = explorer.client.post(
+        "/api/live/native-graph-explorer/confirm",
+        json={"managed_world_id": "managed", "operation_id": prepared.json()["operation_id"]},
+    )
+    assert confirmed.status_code == 200, confirmed.text
+    full = _read(explorer)
+    compact = explorer.client.post(
+        "/api/live/native-graph-explorer/graph",
+        json={"managed_world_id": "managed", "compact": True},
+    )
+    assert full.status_code == compact.status_code == 200
+    expanded = compact.json()
+    assert expanded["schema"] == "dmb_native_graph_explorer_compact_v1"
+    graph = expanded["graph"]
+    assert graph["edges"]
+    graph["nodes"] = [
+        {"id": identity, "name": name, "kind": kind, "presentation": {
+            "recorded_names": [name] if names is None else names, "classification_terms": terms,
+        }}
+        for identity, name, kind, names, terms in graph["nodes"]
+    ]
+    graph["edges"] = [
+        {"id": identity, "source_id": graph["nodes"][source]["id"],
+         "target_id": graph["nodes"][target]["id"], "predicate": predicate}
+        for identity, source, target, predicate in graph["edges"]
+    ]
+    expanded["schema"] = "dmb_native_graph_explorer_v1"
+    assert expanded == full.json()
+    assert len(compact.content) < len(full.content)
+
+
 def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, monkeypatch):
     from dungeonmind.application.vnext import native_source_access
 
