@@ -157,6 +157,7 @@ def read_context(
         repo = _TimedRead(repo, {
             "get_revision": "core_revision",
             "get_revision_for_native_read": "core_revision",
+            "get_head_revision_for_native_read": "core_revision",
             "open_native_source_view": "core_source_epoch",
         }, measure)
         if parsed_cache is not None:
@@ -182,7 +183,7 @@ def read_context(
     read = build_dungeonbuddy_read_context(
         parsed_revision=access.parsed,
         projection_input=DungeonBuddyVNextProjectionInput(
-            world_id=space, revision_id=revision, scope_mode=scope_mode,
+            world_id=space, revision_id=access.revision_id, scope_mode=scope_mode,
             campaign_id=campaign, role=role,
         ),
         source_reader=source_reader,
