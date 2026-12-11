@@ -252,3 +252,21 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     with pytest.raises(RuntimeError, match="fresh pin"):
         automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
     assert resumed == [True]
+
+
+def test_world_edge_checks_exclude_admitted_claims_from_unrelated_campaigns(monkeypatch):
+    def claim(campaign):
+        scope = (SimpleNamespace(axis=automatic.CAMPAIGN_SCOPE_AXIS, value=campaign),) if campaign else ()
+        return SimpleNamespace(predicate="dnd5e:contains", metadata=SimpleNamespace(scope=scope))
+
+    assertions = {"world": claim(None), "campaign": claim("another-campaign")}
+    parsed = SimpleNamespace(get_assertion=assertions.get)
+    access = SimpleNamespace(parsed=parsed)
+    listing = SimpleNamespace(admitted_assertion_ids=tuple(assertions), completeness=SimpleNamespace(status="complete"))
+    monkeypatch.setattr(automatic.native, "read_context", lambda *_a, **_k: (None, access, None, None))
+    monkeypatch.setattr(automatic, "EntityReadService", lambda: SimpleNamespace(
+        list_entities_with_support=lambda _: SimpleNamespace(listing=listing),
+    ))
+
+    assert automatic._current_identities(None, "world", "head", None)[2] == ("world",)
+    assert automatic._current_identities(None, "world", "head", "another-campaign")[2] == ("world", "campaign")

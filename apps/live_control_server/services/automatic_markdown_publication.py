@@ -39,11 +39,15 @@ def _current_identities(repository, space, revision, campaign):
     if listing.completeness.status != "complete":
         raise ValueError("Graph identity lookup was incomplete")
     facts = {}
+    scoped_assertion_ids = []
     for identifier in listing.admitted_assertion_ids:
         assertion = access.parsed.get_assertion(identifier)
+        scope = next((part.value for part in assertion.metadata.scope if part.axis == CAMPAIGN_SCOPE_AXIS), None)
+        if scope is not None and scope != campaign:
+            continue
+        scoped_assertion_ids.append(identifier)
         if assertion.predicate not in {"dnd5e:name", "dnd5e:classification", "dnd5e:summary"}:
             continue
-        scope = next((part.value for part in assertion.metadata.scope if part.axis == CAMPAIGN_SCOPE_AXIS), None)
         facts.setdefault((assertion.subject_entity_id, scope), []).append(assertion)
     kinds = {term: kind for kind, term in _KINDS.items()}
     kinds.update({"dnd5e:npc": "character", "dnd5e:pc": "character"})
@@ -59,7 +63,7 @@ def _current_identities(repository, space, revision, campaign):
                 classifications.append(kinds.get(item.value.term, item.value.term))
         if names:
             rows.append(PublicationIdentity(entity, scope, classifications[0] if len(set(classifications)) == 1 else "", tuple(names), tuple(summaries)))
-    return tuple(rows), access, listing.admitted_assertion_ids
+    return tuple(rows), access, tuple(scoped_assertion_ids)
 
 
 def _metadata(refs, campaign, audience_schema):
