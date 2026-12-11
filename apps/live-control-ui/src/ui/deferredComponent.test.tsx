@@ -49,6 +49,36 @@ describe("deferred renderer ownership", () => {
     expect(screen.getByLabelText("Draft")).toHaveValue("Retained");
   });
 
+  it("offers a page reload for primary route load failures and keeps the local retry", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const load = vi.fn<() => Promise<{ default: typeof Counter }>>()
+        .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
+        .mockResolvedValueOnce({ default: Counter });
+      const Deferred = deferredComponent(load, "Build", { reloadAfterLoadFailure: true });
+      render(<Deferred label="recovered" />);
+      const reload = await screen.findByRole("button", { name: "Reload page" });
+      expect(reload).toBeVisible();
+      expect(load).toHaveBeenCalledTimes(1);
+      fireEvent.click(screen.getByRole("button", { name: "Retry Build" }));
+      await screen.findByRole("button", { name: "recovered 0" });
+      expect(screen.queryByRole("button", { name: "Reload page" })).not.toBeInTheDocument();
+      expect(load).toHaveBeenCalledTimes(2);
+    } finally { errorLog.mockRestore(); }
+  });
+
+  it("does not offer a page reload for errors rendering an already loaded route", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const Deferred = deferredComponent(async () => ({ default: () => {
+        throw new Error("Render failed");
+      } }), "Build", { reloadAfterLoadFailure: true });
+      render(<Deferred />);
+      await screen.findByRole("button", { name: "Retry Build" });
+      expect(screen.queryByRole("button", { name: "Reload page" })).not.toBeInTheDocument();
+    } finally { errorLog.mockRestore(); }
+  });
+
   it("retries a failed child load without replacing its surrounding owner", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     try {
@@ -62,6 +92,7 @@ describe("deferred renderer ownership", () => {
       }
       render(<Host />);
       const retry = await screen.findByRole("button", { name: "Retry Play" });
+      expect(screen.queryByRole("button", { name: "Reload page" })).not.toBeInTheDocument();
       fireEvent.change(screen.getByLabelText("Draft"), { target: { value: "Keep pending work" } });
       fireEvent.click(retry);
       await screen.findByRole("button", { name: "recovered 0" });

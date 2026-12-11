@@ -33,21 +33,24 @@ import { initializeWorldGraph } from "./api/liveApi";
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
   "World workspace",
+  { reloadAfterLoadFailure: true },
 );
 const LiveControlApp = deferredComponent(
   () => import("./LiveControlApp").then(module => ({ default: module.LiveControlApp })),
   "Live Control",
+  { reloadAfterLoadFailure: true },
 );
 const LocalWorldSurface = deferredComponent(
   () => import("./localWorld/localWorldSurface/LocalWorldSurface").then(module => ({ default: module.LocalWorldSurface })),
   "local World",
+  { reloadAfterLoadFailure: true },
 );
-const AdventureWorkspace = deferredComponent(() => import("./adventure/AdventureWorkspace").then(module => ({ default: module.AdventureWorkspace })), "Adventure");
-const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build");
-const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock");
-const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat");
-const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest");
-const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home");
+const AdventureWorkspace = deferredComponent(() => import("./adventure/AdventureWorkspace").then(module => ({ default: module.AdventureWorkspace })), "Adventure", { reloadAfterLoadFailure: true });
+const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build", { reloadAfterLoadFailure: true });
+const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock", { reloadAfterLoadFailure: true });
+const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat", { reloadAfterLoadFailure: true });
+const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest", { reloadAfterLoadFailure: true });
+const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home", { reloadAfterLoadFailure: true });
 
 const workspaceSurfaceModules = {
   build: BuildSurfacePage,
