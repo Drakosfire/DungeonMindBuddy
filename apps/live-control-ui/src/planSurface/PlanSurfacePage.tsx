@@ -39,6 +39,7 @@ import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, re
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -214,16 +215,31 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
 
 export function PlanWorkspace() {
   const selectedWorld = useSelectedWorld();
+  const auth = useHostedAuthStatus();
+  const draftScope = auth.status === "authenticated" ? auth.subject ?? "" : auth.status;
   const managedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
+  const [historyDraft, setHistoryDraft] = useState(() => ({ entry: planDraftHistoryEntry(), visit: 0 }));
+  useEffect(() => {
+    const restoreDraftEntry = () => {
+      const entry = planDraftHistoryEntry();
+      setHistoryDraft(previous => entry || previous.entry
+        ? { entry, visit: previous.visit + 1 } : previous);
+    };
+    window.addEventListener("popstate", restoreDraftEntry);
+    return () => window.removeEventListener("popstate", restoreDraftEntry);
+  }, []);
   if (selectedWorld.kind === "loading") {
     return <main className="app-status"><p>Resolving selected World…</p></main>;
   }
   if (selectedWorld.kind === "error") {
     return <main className="app-status app-error"><h1>Plan</h1><p>{selectedWorld.message}</p></main>;
   }
-  if (managedWorldId) return (
-    <WorldOwnedPlanPage key={managedWorldId} worldId={managedWorldId} worldName={selectedWorld.kind === "managed" ? selectedWorld.name : managedWorldId} />
-  );
+  if (selectedWorld.kind === "managed" && managedWorldId) {
+    const { entry, visit } = historyDraft;
+    const draftId = entry?.worldId === managedWorldId && entry.scope === draftScope ? entry.id : null;
+    return <WorldOwnedPlanPage key={draftId ? `${draftId}:${visit}` : managedWorldId} worldId={managedWorldId}
+      worldName={selectedWorld.name} historyDraftId={draftId} draftScope={draftScope} />;
+  }
 
   return (
     <main className="app-status plan-world-entry" aria-label="Plan workspace">
@@ -253,6 +269,7 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   world_id: string;
   document_id: string | null;
   local_draft_id?: string | null;
+  history_scope?: string;
   title: string;
   markdown: string;
   revision: number | null;
@@ -322,9 +339,42 @@ function worldPlanLocalDraftKey(worldId: string): string {
   return `dmb:world-plan-local-draft:v2:${worldId}`;
 }
 
-function readWorldPlanLocalDraft(worldId: string): WorldPlanLocalDraftV2 | null {
+interface PlanDraftHistoryEntry { id: string; worldId: string; scope: string }
+
+function planDraftHistoryEntry(): PlanDraftHistoryEntry | null {
+  if (new URLSearchParams(window.location.search).has("documentId")) return null;
+  const entry = window.history.state?.prepDraft;
+  return typeof entry?.worldId === "string" && typeof entry.scope === "string"
+    && typeof entry.id === "string" && entry.id.startsWith(`local-plan:${entry.worldId}:`)
+    ? entry : null;
+}
+
+function planDraftHistoryKey(worldId: string, scope: string, id: string): string {
+  return `dmb:prep-draft-history:${JSON.stringify([worldId, scope, id])}`;
+}
+const inMemoryPlanHistory = new Map<string, string>();
+
+function readWorldPlanLocalDraft(worldId: string, history?: { scope: string; id: string }): WorldPlanLocalDraftV2 | null {
   try {
-    const raw = localStorage.getItem(worldPlanLocalDraftKey(worldId));
+    const latest = parseWorldPlanLocalDraft(worldId, localStorage.getItem(worldPlanLocalDraftKey(worldId)));
+    if (!history) return latest;
+    const matches = (draft: WorldPlanLocalDraftV2 | null) => draft?.document_id === null
+      && draft.local_draft_id === history.id && draft.history_scope === history.scope;
+    if (matches(latest)) return latest;
+    const key = planDraftHistoryKey(worldId, history.scope, history.id);
+    let raw = inMemoryPlanHistory.get(key) ?? null;
+    if (raw === null) {
+      try { raw = sessionStorage.getItem(key); } catch { /* Browser storage is best effort. */ }
+    }
+    const retained = parseWorldPlanLocalDraft(worldId, raw);
+    return matches(retained) ? retained : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPlanLocalDraftV2 | null {
+  try {
     if (!raw) return null;
     const value = JSON.parse(raw) as Partial<WorldPlanLocalDraftV2>;
     if (value.schema_version !== "dmb_plan_promotion_recovery_v2" || value.scope_mode !== "world"
@@ -340,6 +390,7 @@ function readWorldPlanLocalDraft(worldId: string): WorldPlanLocalDraftV2 | null 
       world_id: worldId,
       document_id: documentId,
       local_draft_id: localDraftId,
+      ...(typeof value.history_scope === "string" ? { history_scope: value.history_scope } : {}),
       title: value.title,
       markdown: value.markdown,
       page_presentation: value.page_presentation,
@@ -393,10 +444,22 @@ function persistWorldPlanLocalDraft(
   worldId: string,
   draft: Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "markdown" | "revision">
     & PlanPresentationFields
-    & Partial<Pick<WorldPlanLocalDraftV2, "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>,
+    & Partial<Pick<WorldPlanLocalDraftV2, "local_draft_id" | "history_scope" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>,
 ): void {
   try {
     const previous = readWorldPlanLocalDraft(worldId);
+    const sameBlank = draft.document_id === null && previous?.document_id === null
+      && (draft.local_draft_id === undefined || draft.local_draft_id === previous.local_draft_id);
+    if (!sameBlank && previous?.document_id === null && previous.local_draft_id && previous.history_scope !== undefined) {
+      const key = planDraftHistoryKey(worldId, previous.history_scope, previous.local_draft_id);
+      const value = JSON.stringify(previous);
+      try {
+        sessionStorage.setItem(key, value);
+        inMemoryPlanHistory.delete(key);
+      } catch {
+        inMemoryPlanHistory.set(key, value);
+      }
+    }
     const uncertainCreateDraft = Object.hasOwn(draft, "uncertain_create_draft")
       ? draft.uncertain_create_draft ?? null
       : previous?.uncertain_create_draft ?? null;
@@ -405,6 +468,7 @@ function persistWorldPlanLocalDraft(
       scope_mode: "world",
       world_id: worldId,
       local_draft_id: previous?.local_draft_id ?? null,
+      ...(sameBlank && previous.history_scope !== undefined ? { history_scope: previous.history_scope } : {}),
       edit_generation: 0,
       create_uncertain: false,
       pending_write: null,
@@ -447,7 +511,9 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
  return <WorldPlanCardProjection {...props} onActivateGraphNode={activateNode}/>;
 }
 
-function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
+function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: {
+  worldId: string; worldName: string; historyDraftId: string | null; draftScope: string;
+}) {
   const contextRailId = useId();
   const admission = useSelectedWorldAdmission();
   const [historyOwner] = useState(() => createWorldPlanLocalDraftId(worldId));
@@ -469,15 +535,18 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
-    const existing = readWorldPlanLocalDraft(worldId);
+    const existing = readWorldPlanLocalDraft(worldId,
+      historyDraftId ? { id: historyDraftId, scope: draftScope } : undefined);
     const requestedDocumentId = new URLSearchParams(window.location.search).get("documentId")?.trim();
-    if (existing || requestedDocumentId) return existing;
+    if (existing && (existing.history_scope === undefined || existing.history_scope === draftScope)) return existing;
+    if (requestedDocumentId) return null;
     const fresh: WorldPlanLocalDraftV2 = {
       schema_version: "dmb_plan_promotion_recovery_v2",
       scope_mode: "world",
       world_id: worldId,
       document_id: null,
-      local_draft_id: createWorldPlanLocalDraftId(worldId),
+      local_draft_id: historyDraftId ?? createWorldPlanLocalDraftId(worldId),
+      ...(historyDraftId ? { history_scope: draftScope } : {}),
       title: "Plan",
       markdown: "",
       revision: null,
@@ -1128,6 +1197,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           revisionRef.current = null;
           serverDigestRef.current = null;
           setSavedBasis({ status: "unavailable" });
+          const draftPresentation = checkedPlanPresentation(localDraft.markdown, localDraft);
+          updatePresentation(draftPresentation);
+          setComposing(Boolean(draftPresentation));
           persistWorldPlanLocalDraft(worldId, localDraft);
         }
         if (!cancelled) {
@@ -1325,6 +1397,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       // The app observes all other selector transitions. It keeps this page
       // mounted when Back returns to the exact selector it already admitted.
       if (!prep || !sameWorld
+        || historyDraftId !== null
         || !exactDocumentId || exactDocumentId === documentIdRef.current
         || admission.kind !== "managed" || admission.worldId !== worldId
         || admission.documentId !== exactDocumentId) return;
@@ -1372,6 +1445,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     url.searchParams.delete("view");
     url.searchParams.delete("card");
     pushAppHistoryEntry(`${url.pathname}${url.search}`);
+    window.history.replaceState({
+      ...window.history.state, prepDraft: { id: nextLocalDraftId, worldId, scope: draftScope } satisfies PlanDraftHistoryEntry,
+    }, "");
     setDocumentId(null);
     setTitle("Plan");
     setMarkdown("");
@@ -1379,6 +1455,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     persistWorldPlanLocalDraft(worldId, {
       document_id: null,
       local_draft_id: nextLocalDraftId,
+      history_scope: draftScope,
       title: "Plan",
       markdown: "",
       revision: null,
@@ -1527,7 +1604,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           const url = new URL(window.location.href);
           url.searchParams.set("world", worldId);
           url.searchParams.set("documentId", exactId);
-          window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
+          const historyState = { ...window.history.state };
+          delete historyState.prepDraft;
+          window.history.replaceState(historyState, "", `${url.pathname}${url.search}`);
         }
       }
 

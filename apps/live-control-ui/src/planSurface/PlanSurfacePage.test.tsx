@@ -306,10 +306,27 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   ]);
   fireEvent.click(screen.getByRole("button", { name: "New Plan", exact: true }));
   await waitFor(() => expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument());
+  fireEvent.change(await screen.findByLabelText("Plan title"), { target: { value: "Unsaved history draft" } });
+  const draftSurface = screen.getByTestId("world-owned-plan-markdown-editor");
+  const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+  act(() => { draftEditor.commands.insertContent("Notes for the next game."); });
   act(() => window.history.back());
   await screen.findByText("The watch arrives.");
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   expect(read).toHaveBeenLastCalledWith(second.document_id);
+  act(() => window.history.forward());
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Unsaved history draft"));
+  await screen.findByText("Notes for the next game.");
+  expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
+  await screen.findByRole("option", { name: second.title });
+  fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+    target: { value: second.document_id },
+  });
+  await screen.findByText("The watch arrives.");
+  act(() => window.history.back());
+  await screen.findByText("Notes for the next game.");
+  expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
 });
 
 function savedWorldPlanConversation() {
