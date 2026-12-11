@@ -1444,19 +1444,18 @@ describe("canonical local guest entry", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     window.history.replaceState({}, "", "/graph?world=world-a");
-    const user = userEvent.setup();
     render(<App />);
-    await revealIsolatedObject(user, "Aster");
+    await screen.findByRole("button", { name: "Aster, person" });
     subject = "owner-b";
     fireEvent(window, new Event("focus"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Aster, person" })).not.toBeInTheDocument());
-    await revealIsolatedObject(user, "Bramble");
+    await screen.findByRole("button", { name: "Bramble, person" });
     expect(screen.queryByRole("button", { name: "Aster, person" })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/live/world-containers/lookup?managed_world_id=world-a")).toHaveLength(2);
     subject = "owner-a";
     fireEvent(window, new Event("focus"));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Bramble, person" })).not.toBeInTheDocument());
-    await revealIsolatedObject(user, "Aster");
+    await screen.findByRole("button", { name: "Aster, person" });
   });
 
   it.each(["signed_out", "unavailable"] as const)("removes the selected graph on %s and discards its pending response", async nextStatus => {
@@ -1473,10 +1472,9 @@ describe("canonical local guest entry", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     window.history.replaceState({}, "", "/graph?world=world-a");
-    const user = userEvent.setup();
     render(<App />);
-    await revealIsolatedObject(user, "Aster");
-    await user.click(await graphMenuAction("Refresh"));
+    await screen.findByRole("button", { name: "Aster, person" });
+    await userEvent.click(await graphMenuAction("Refresh"));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/live/native-graph-explorer/graph")).toHaveLength(2));
     status = nextStatus;
     fireEvent(window, new Event("focus"));
