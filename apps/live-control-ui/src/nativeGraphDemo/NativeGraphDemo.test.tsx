@@ -1395,7 +1395,92 @@ describe("NativeGraphDemo", () => {
     expect(api.prepare).not.toHaveBeenCalled();
   });
 
-  it.each(["source", "target"] as const)("prepares one managed write with a new %s", async (end) => {
+  it("cancels a managed connection draft before saving and can then save it once", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test", worldTitle: "Test World" });
+    async function openConnect() {
+      await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+      await user.click(screen.getByRole("button", { name: "Connect", exact: true }));
+    }
+    await openConnect();
+    await user.selectOptions(screen.getByLabelText("From"), "entity:mara");
+    await user.selectOptions(screen.getByLabelText("To"), "entity:inn");
+    await user.type(screen.getByLabelText("Relationship"), "located_in");
+    await user.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    expect(api.prepare).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+    await openConnect();
+    expect(screen.getByText("Save applies this change to Test World.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      kind: "connect", source_id: "entity:mara", target_id: "entity:inn", predicate: "located_in",
+    }));
+  });
+
+  it("can resume a recovered authorized Save if recording confirmation fails", async () => {
+    const user = userEvent.setup();
+    const operationId = "bb9c10ac-c94a-4693-b7bc-4d001c398770";
+    sessionStorage.setItem("dungeonmind-native-demo:draft:managed%3Atest:space%3Anative-demo", JSON.stringify({
+      version: 1, world_id: graph.world_id, pending_phase: "prepare",
+      draft: { objectName: "Mira", objectKind: "person", sourceId: "", targetId: "", predicate: "", authorizedSaveId: operationId },
+      pending: { kind: "create_object", object_kind: "person", name: "Mira",
+        operation_id: operationId, expected_revision_id: graph.revision_id },
+    }));
+    const api = makeApi({
+      readOperation: vi.fn().mockResolvedValue({
+        status: "prepared", operation_id: operationId, review: { summary: "Create Mira." },
+      }),
+    });
+    const setItem = Storage.prototype.setItem;
+    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (value.includes('"pending_phase":"confirm"')) throw new Error("storage full");
+      setItem.call(this, key, value);
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    const resume = await screen.findByRole("button", { name: "Resume save" });
+    expect(api.confirm).not.toHaveBeenCalled();
+    storage.mockRestore();
+    await user.click(resume);
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledExactlyOnceWith(operationId));
+    expect(api.prepare).not.toHaveBeenCalled();
+  });
+
+  it("recovers one managed Save after a lost commit response", async () => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      confirm: vi.fn().mockRejectedValue(new Error("Lost response")),
+      readOperation: vi.fn().mockImplementation(async (operationId) => ({
+        status: "committed", operation_id: operationId, created_node_id: "entity:mira",
+        graph: createdGraph,
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.dblClick(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText(/Create person is committed in DungeonMind/)).toBeInTheDocument();
+    const prepare = vi.mocked(api.prepare);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const operationId = prepare.mock.calls[0][0].operation_id;
+    expect(api.confirm).toHaveBeenCalledExactlyOnceWith(operationId);
+    expect(api.readOperation).toHaveBeenCalledExactlyOnceWith(operationId);
+  });
+
+  it("keeps the managed draft when Save is denied", async () => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      prepare: vi.fn().mockRejectedValue(new NativeGraphDemoApiError("Access denied", "owned_world_access_required", 403)),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await user.click(await screen.findByRole("button", { name: "Dismiss rejected operation" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("Mira");
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each(["source", "target"] as const)("saves one managed write with a new %s", async (end) => {
     const user = userEvent.setup();
     const api = makeApi();
     const view = render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
@@ -1408,7 +1493,7 @@ describe("NativeGraphDemo", () => {
     render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
     expect(await screen.findByLabelText("New object name")).toHaveValue("New Witness");
     expect(screen.getByLabelText("New object name")).toHaveAttribute("maxlength", "120");
-    await user.click(screen.getByRole("button", { name: "Prepare object and connection" }));
+    await user.click(screen.getByRole("button", { name: "Save object and connection" }));
 
     expect(api.prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       kind: "create_and_connect",
@@ -1419,7 +1504,8 @@ describe("NativeGraphDemo", () => {
       new_object_end: end,
       predicate: "located_in",
     }));
-    expect(api.confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("button", { name: "Confirm in DungeonMind" })).not.toBeInTheDocument();
   });
 
   it("preserves a form draft across navigation and constrains directed relationship predicates", async () => {

@@ -166,6 +166,16 @@ unresolvable operation references fail closed before confirmation. There is no
 object-first publication, placeholder relationship, second repair publication,
 or prospective durable-ID algorithm in Buddy or WorldKeeper.
 
+## Manual saves in managed Graph
+
+Save authorizes the exact World and directed change shown in the form. Buddy
+prepares and confirms that operation internally using its stable operation ID.
+Add object, Connect, and Create and connect use this rule. Canceling before
+Save sends no write. An interrupted save keeps its original operation and
+recovers the receipt before showing success. Older prepared reviews require
+a deliberate action to resume because opening the page grants no authority
+to publish them.
+
 ## Prepare, confirm, and result
 
 1. Buddy selects product source context and constructs one complete
@@ -174,7 +184,7 @@ or prospective durable-ID algorithm in Buddy or WorldKeeper.
    accept a separate raw source-context argument or admit a source.
 2. WorldKeeper interprets semantic dependencies and returns a
    `PreparedWorldChange` without durable mutation.
-3. Buddy presents that exact prepared change and collects explicit confirmation.
+3. In managed Graph, the deliberate Save supplies authorization for the exact form intent. Other flows present the prepared change and collect explicit confirmation.
 4. WorldKeeper coordinates confirmation of that exact preparation.
 5. DungeonMind performs authority checks, durable-ID allocation, substitution,
    and atomic publication.
