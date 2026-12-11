@@ -151,3 +151,42 @@ dispatching new turns.
 The signed-in readback notes are in the same archive under
 `scratch/right-action-production-build-witness-20261211.md`
 with digest `b51f06f08499df370ec30c04facb6099507ef14d295cb5bc031e73dfc123d890`.
+
+## Runtime experiments on the registered Build cohort
+
+Each pair used the same Buddy build and capture manifest pins. The pairs
+tested different builds. Times are in seconds. The p95 is the nearest rank
+among four members.
+
+| Experiment and mode | Cohort wall | First member | Median member | p95 member | Provider calls | Reported tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Inventory experiment, client hashing | 563.572 | 139.092 | 140.746 | 143.104 | 10 | 14,315 |
+| Inventory experiment, PostgreSQL projection | 197.657 | 51.401 | 49.082 | 51.401 | 10 | 14,294 |
+| Worker experiment, one worker | 195.765 | 50.187 | 48.224 | 48.903 | 10 | 14,234 |
+| Worker experiment, two workers | 149.311 | 49.238 | 48.396 | 50.280 | 10 | 14,253 |
+
+PostgreSQL projection cut wall time by 65% and reproduced the exact
+inventories and scored checks. Right Action now uses it by default.
+`--core-inventory client` selects the control. The inventory experiment
+measured member intervals from evidence checkpoints. [Inventory PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/6416)
+
+Two workers cut wall time by 24% with 26.8 seconds of observed overlap.
+The concurrently eligible cases had identical scored checks. CLARIFY-1
+changed from unproven to failed delivery when the no-answer message
+appeared in the standalone smoke run, before parallel dispatch. One worker
+remains the default. `--workers 2` opts in. The worker experiment measured
+member duration in each worker and first-case availability in the parent.
+[Worker PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/6426)
+
+All four variants completed in each run. Both experiments verified identical
+Core inventory bytes, separate App clones, and disposable seed and reader
+cleanup. Provider cost was unavailable. The measured cases remain the
+three registered Build cases described above.
+
+The benchmark archive contains the evidence under
+`buddy-full-benchmarks-1210/scratch`:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `right-action-inventory-cohort-ab-2cf0253831/projection-a-b-evidence.json` | `690cf12072f054fd477f7bec3d76ba64d0b4b56b943914861bf20ceaee2f448d` |
+| `right-action-worker-cohort-ab-ed256da18a/worker-a-b-evidence.json` | `ed0130098cf5b4dbff56ae597938e27ef6f0a6819f612dc2fabc626a99787826` |
