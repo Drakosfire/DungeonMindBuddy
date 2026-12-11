@@ -702,6 +702,27 @@ describe("canonical local guest entry", () => {
     expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
   });
 
+  it.each([true, false])("carries only a verified World through Live Control recovery (owned: %s)", async owned => {
+    const worldLookup = "/api/live/world-containers/lookup?managed_world_id=world-a";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/api/auth/session") return Response.json({ status: "authenticated", subject: "hosted-owner" });
+      if (path === worldLookup && owned) return Response.json(managedWorldRecord("world-a", "Owned World"));
+      return response(403, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState({}, "", "/surface?world=world-a");
+    render(<App />);
+
+    const recovery = await screen.findByRole("link", { name: "Return to Home" });
+    await waitFor(() => expect(recovery).toHaveAttribute("href", owned ? "/?world=world-a" : "/"));
+    expect(fetchMock.mock.calls.some(([path]) => String(path) === worldLookup)).toBe(true);
+    fireEvent.click(recovery);
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+    expect(window.location.search).toBe(owned ? "?world=world-a" : "");
+    if (owned) expect(await screen.findByRole("link", { name: "Continue Owned World" })).toBeInTheDocument();
+  });
+
   it("never treats an unavailable authentication check as signed out or as a playground", async () => {
     const fetchMock = vi.fn(async () => response(503, { status: "unavailable" }));
     vi.stubGlobal("fetch", fetchMock);
