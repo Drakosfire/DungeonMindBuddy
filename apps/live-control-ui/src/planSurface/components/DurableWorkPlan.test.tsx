@@ -1,4 +1,4 @@
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react'
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react'
 import {webcrypto} from 'node:crypto'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {DurableWorkPlan} from './DurableWorkPlan'
@@ -136,3 +136,37 @@ it('preserves saved step references when reconciling an older V2 local wording d
  fireEvent.click(screen.getByRole('button',{name:'Save reviewed plan'}));
  await waitFor(()=>expect(saveWorkPlan).toHaveBeenCalledWith(scope,2,merged,planObjective(plan()),roots));
 });
+
+it('skips ticks during a slow refresh, retries after failure and preserves edits on completion', async () => {
+  vi.useFakeTimers()
+  try {
+    const running: WorkPlan = {
+      ...plan(),
+      dispatches: [{command_id:one,step_id:one,client_thread_id:two,client_turn_id:one,message:'Exact'}],
+      execution: [{command_id:one,step_id:one,status:'running',turn_id:two,attempt:1,result:null}],
+    }
+    let fail!: (error: Error) => void
+    const slow = new Promise<WorkPlan>((_,reject) => { fail = reject })
+    vi.mocked(getWorkPlan)
+      .mockResolvedValueOnce(running)
+      .mockReturnValueOnce(slow)
+      .mockResolvedValue({...running,revision:2,execution:[{
+        ...running.execution[0],status:'completed',result:{kind:'reply',text:'Ready'},
+      }]})
+    await act(async () => { mount() })
+    fireEvent.change(screen.getByLabelText('Saved step 2'),{target:{value:'Keep my edit'}})
+    await act(async () => { await vi.advanceTimersByTimeAsync(7000) })
+    expect(getWorkPlan).toHaveBeenCalledTimes(2)
+    await act(async () => { fail(new Error('Temporary outage')) })
+    expect(screen.getByText(/Temporary outage/)).toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.queryByText(/Temporary outage/)).toBeNull()
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+    expect(getWorkPlan).toHaveBeenCalledTimes(3)
+    expect(screen.getByLabelText('Saved step 2')).toHaveValue('Keep my edit')
+    expect(screen.getByText(/saved review changed/)).toBeInTheDocument()
+  } finally {
+    cleanup()
+    vi.useRealTimers()
+  }
+})

@@ -8,6 +8,7 @@ export type WorkPlanToolbarControls={add:ReactNode;save:ReactNode}
 export type ReviewedRow={text:string;include:boolean;kind?:'discuss'|'prepare_insertion'}
 export function DurableWorkPlan({scope,disabled,onContinue,renderDraft,saveLabel="Save reviewed plan",renderResult,continuationDisabled=false,beginContinuation,renderToolbar}:{renderToolbar?:(controls:WorkPlanToolbarControls)=>ReactNode;continuationDisabled?:boolean;beginContinuation?:(plan:WorkPlan)=>()=>boolean;saveLabel?:string;renderResult?:(execution:WorkExecution)=>ReactNode;scope:WorkPlanScope;disabled:boolean;onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void;renderDraft:(save:(rows:ReviewedRow[])=>Promise<void>,busy:boolean)=>ReactNode}){
  const [plan,setPlan]=useState<WorkPlan|null>(null),[steps,setSteps]=useState<WorkStep[]>([]),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null)
+ const [refreshError,setRefreshError]=useState<string|null>(null)
  const [objective,setObjective]=useState('')
  const [rootReferences,setRootReferences]=useState<AuthoredReference[]|undefined>(undefined)
  const [staleDraft,setStaleDraft]=useState(false),[blockedDraft,setBlockedDraft]=useState(false)
@@ -41,9 +42,31 @@ export function DurableWorkPlan({scope,disabled,onContinue,renderDraft,saveLabel
  const changed=!!plan&&(JSON.stringify(steps)!==JSON.stringify(plan.steps)||objective!==planObjective(plan)||JSON.stringify(rootReferences)!==JSON.stringify(plan.schema==='dmb_reviewed_work_plan_v3'?plan.root_references:undefined))
  const locked=(id:string)=>!!plan?.dispatches.some(d=>d.step_id===id)
  useEffect(()=>{
+  setRefreshError(null)
   if(!plan||!plan.execution.some(x=>['awaiting_dispatch','accepted','running'].includes(x.status)))return
   let active=true
-  const timer=setInterval(()=>{void getWorkPlan(scope).then(p=>{if(active&&current.current===identity&&p){if(edited.current&&p.revision!==plan.revision)setStaleDraft(true);setPlan(p);if(!edited.current){setSteps(p.steps);setObjective(planObjective(p));setRootReferences(p.schema==='dmb_reviewed_work_plan_v3'?p.root_references:undefined)}}}).catch(e=>{if(active)setError(String(e))})},2000)
+  let refreshing = false
+  const timer = setInterval(async () => {
+    if (refreshing) return
+    refreshing = true
+    try {
+      const updated = await getWorkPlan(scope)
+      if (!active || current.current !== identity || !updated) return
+      setRefreshError(null)
+      setPlan(updated)
+      if (edited.current) {
+        if (updated.revision !== plan.revision) setStaleDraft(true)
+        return
+      }
+      setSteps(updated.steps)
+      setObjective(planObjective(updated))
+      setRootReferences(updated.schema === 'dmb_reviewed_work_plan_v3' ? updated.root_references : undefined)
+    } catch (error) {
+      if (active) setRefreshError(String(error))
+    } finally {
+      refreshing = false
+    }
+  }, 2000)
   return()=>{active=false;clearInterval(timer)}
  },[identity,plan?.revision,plan?.execution.map(x=>x.status).join(',')])
  function edit(id:string,update:Partial<WorkStep>){retain(steps.map(s=>s.step_id===id?{...s,...update}:s))}
@@ -51,7 +74,7 @@ export function DurableWorkPlan({scope,disabled,onContinue,renderDraft,saveLabel
  const saveControl=<SurfaceNavbarIconButton icon="save" label={saveLabel} disabled={!plan||disabled||busy||staleDraft||blockedDraft||!changed||!objective.trim()||steps.some(s=>!s.text.trim())} onClick={()=>{if(!plan)return;const saved=plan;void run(async()=>{const p=await saveReview(saved.revision,steps,objective);if(current.current===identity)adopted(p)})}}/>;
  return <section className="surface-work-plan-review" aria-label="Saved work plan">
   {renderToolbar?.({add:addControl,save:saveControl})}
-  {error&&<p role="alert">{error}</p>}
+  {(error || refreshError) && <p role="alert">{error || refreshError}</p>}
   {error&&!plan&&<button type="button" disabled={busy} onClick={()=>{void run(async()=>{const p=await getWorkPlan(scope);if(current.current===identity){setPlan(p);setObjective(planObjective(p));setRootReferences(p?.schema==='dmb_reviewed_work_plan_v3'?p.root_references:undefined);setSteps(p?restore(p):[]);setLoaded(true)}})}}>Reload saved plan</button>}
   {!loaded?<p role="status">Opening saved plan…</p>:!plan?<><label>Expected outcome<textarea aria-label="Expected outcome" value={objective} disabled={disabled||busy} onChange={e=>setObjective(e.target.value)}/></label>{renderDraft(saveDraft,busy)}</>:<>
    {disabled?<p><strong>Expected outcome</strong><br/>{objective||'Not specified in this plan.'}</p>:<label>Expected outcome<textarea aria-label="Expected outcome" value={objective} disabled={busy} onChange={e=>retain(steps,e.target.value)}/></label>}

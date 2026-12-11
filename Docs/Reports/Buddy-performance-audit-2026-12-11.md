@@ -49,3 +49,9 @@ Local PostgreSQL 19, baseline e6be26c81b2, 50 historical runs in a disposable Wo
 | 50 | 152 → 103 | 14.35 / 15.87 | 12.40 / 13.07 |
 
 These small synthetic documents isolate repeated SQL. The results do not estimate hosted navigation time. The three-run regression checks ordering and counts for two pins, rejection of a changed digest on an otherwise identical pin and rejection of a missing manifest.
+
+### Active work plan refresh
+
+Correction to finding 3. The API already shares pending reads by URL. Three concurrent calls in a focused probe made one transport request and three source digest computations for a conversation plan. A page reference with an existing digest skips hashing. Each caller still validates the record.
+
+DurableWorkPlan now skips timer ticks while a refresh is being processed. At seven seconds with the first poll unresolved, the component test counts two calls including initial load, down from four. Rejection releases the guard, the next successful refresh clears its own warning and a changed revision preserves the local draft for comparison. The two-second cadence and per-caller scope checks remain unchanged.
