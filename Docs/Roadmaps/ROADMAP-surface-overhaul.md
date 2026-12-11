@@ -745,3 +745,14 @@ The reader has already admitted an exact saved mechanics packet. Its review butt
 [Saved creature review from the exact revision](https://github.com/Drakosfire/DungeonMindBuddy/pull/6550) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48857249969). The existing authorized revision response now carries the creature draft version used by native preparation. Enter on Open creature review exposed Review creature creation in 13 ms on desktop and 12 ms at 390 CSS px. Both timelines completed one 48,558 B exact mechanics response, up 34 B from the earlier packet, and no second draft request. Neither viewport overflowed or showed the former policy alert. The exact saved heading and its review control appeared at 1,318 ms in the sampled phone entry.
 
 The signed-in check stopped at the review panel. Native prepare still rejects a foreign World or stale draft version before source admission, as confirmed by the focused authority fixture. If the draft changed while the reader was open, reopen the exact revision to refresh the draft version before preparing the review. The local database-backed revision replay case requires an assigned App fixture and did not run here.
+
+### Production Live Control recovery preserves World
+
+[The recovery link correction](https://github.com/Drakosfire/DungeonMindBuddy/pull/6552) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48858538889). Before the change, Enter on Return to Home from Elderwyld discarded the World query. The deployed route preserves the verified World in its recovery URL.
+
+| Signed-in full-document entry | Recovery link before → after | Keyboard recovery to Home after |
+| --- | ---: | ---: |
+| Desktop at 1280 CSS px | 474 → 474 ms | 28 ms |
+| Narrow at 390 CSS px | 523 → 534 ms | 14 ms |
+
+Both widths showed the hosted recovery page once after sign-in and Buddy loading. The link used the Elderwyld URL and Enter landed on Home with Continue Elderwyld available. The phone's Back action restored the same scoped recovery link. An unscoped entry still offered general Home. Neither width overflowed. The diagnostic logged one 548 B World lookup on each scoped entry and no operator or Graph API read. These are individual browser observations, including control overhead. The change preserves navigation context without adding a request to the recovery route.
