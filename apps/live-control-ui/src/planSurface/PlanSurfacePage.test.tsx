@@ -353,6 +353,8 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     await waitFor(() => expect(prepare).toHaveBeenCalled());
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: "Unsaved history draft" }));
     expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ markdown: expect.stringContaining("More notes.") }));
+    expect(new URLSearchParams(window.location.search).get("documentId")).toBe("newly-promoted-draft");
+    expect(window.history.state.prepDraft).toBeUndefined();
   }
 });
 

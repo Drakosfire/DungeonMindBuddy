@@ -18,7 +18,9 @@ export function clearTrashedPlanRecovery(worldId: string, expected: TrashedPlanC
       || draft.markdown !== expected.markdown || (draft.edit_generation ?? 0) !== expected.edit_generation
       || draft.pending_write || draft.create_uncertain || draft.uncertain_create_draft) return false;
     if (localStorage.getItem(key)!==raw) return false;
-    localStorage.removeItem(key);
+    if (key === worldPlanLocalDraftKey(worldId)) localStorage.removeItem(key);
+    // A scoped empty value prevents reopening a trashed legacy Plan on redirect.
+    else localStorage.setItem(key, "null");
     return true;
   } catch { return false; }
 }
