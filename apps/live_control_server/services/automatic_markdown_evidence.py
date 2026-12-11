@@ -4,7 +4,10 @@ from datetime import UTC, datetime
 from hashlib import sha256
 
 from dungeonmind.application.vnext import open_admitted_native_text, publish_native_source_evidence_extension
-from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextEvidenceSpanRequestV1
+from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_SPANS,
+    NativeSourceEvidenceExtensionV1, NativeTextEvidenceSpanRequestV1,
+)
 
 from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
 from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
@@ -14,7 +17,7 @@ from graph_memory.anchor_quotes import find_anchor_quote_matches
 from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, CandidateSourceObservation
 
 
-def project_automatic_candidate_support(data, record: CandidateNode | CandidateEdge | CandidateSourceObservation):
+def checked_candidate_witness(data, record: CandidateNode | CandidateEdge | CandidateSourceObservation):
     """Use the same saved-span verifier as native reviewed publication for one record."""
     if isinstance(record, CandidateEdge):
         identifier, kind, label = record.edge_id, "relationship", record.label
@@ -22,12 +25,15 @@ def project_automatic_candidate_support(data, record: CandidateNode | CandidateE
         identifier, kind, label = record.observation_id, "source_observation", record.title
     else:
         identifier, kind, label = record.node_id, "object", record.label
-    assertion = project_candidate_record_evidence(
+    return project_candidate_record_evidence(
         assertion_id=identifier, kind=kind, label=label, summary="", evidence_refs=record.evidence_refs,
         source_prose=data.source_bytes.decode("utf-8"), source_artifact_id=data.source_artifact.source_artifact_id,
         span_index=data.span_index,
     )
-    return exact_candidate_support(data.source_bytes, assertion)
+
+
+def project_automatic_candidate_support(data, record: CandidateNode | CandidateEdge | CandidateSourceObservation):
+    return exact_candidate_support(data.source_bytes, checked_candidate_witness(data, record))
 
 
 def exact_candidate_support(
@@ -56,10 +62,14 @@ def exact_candidate_support(
             match = matches[0]
             start = block_start + len(block[:match.char_start].encode("utf-8"))
             end = block_start + len(block[:match.char_end].encode("utf-8"))
+            if end - start > MAX_NATIVE_TEXT_PASSAGE_BYTES:
+                raise ValueError("Candidate support exceeds the native passage limit")
             intervals.add((start, end))
 
     if not intervals:
         raise ValueError("Candidate support is missing")
+    if len(intervals) > MAX_NATIVE_TEXT_SPANS:
+        raise ValueError("Candidate support exceeds the native passage count limit")
     return tuple(
         NativeTextEvidenceSpanRequestV1(
             client_ref=f"support:{start}:{end}", evidence_role="support",

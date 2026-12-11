@@ -184,6 +184,11 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     class Provider:
         def run_pass(self, pass_name, **request):
             parsed = {"observation_edges": []} if pass_name == "edge_pass" else {"observation_nodes": []}
+            if pass_name == "edge_pass":
+                parsed["observation_edges"] = [{
+                    "edge_id": "broken", "from_node_id": "missing-subject", "to_node_id": "missing-object",
+                    "label": "Points to a missing destination", "relationship_type": "located_in", "evidence_refs": [],
+                }]
             if pass_name == "location_pass":
                 handle = re.search(r"\bS[0-9a-f]+_1\b", request["user_content"]).group()
                 parsed["observation_nodes"] = [{
@@ -230,6 +235,9 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     nodes = payload(automatic, "candidate_graph")["nodes"]
     assert nodes == payload(manual, "candidate_graph")["nodes"]
     assert any(node["label"] == "Mirathorn" and node["evidence_refs"] for node in nodes)
+    assert payload(automatic, "consolidation_diagnostics")["rejected_world_edge_endpoints"] == [
+        {"ordinal": 1, "reason": "unknown_candidate_endpoint"},
+    ]
     telemetry = payload(automatic, "pass_telemetry")
     assert telemetry == payload(manual, "pass_telemetry")
     assert telemetry["requested_model_id"] == automatic.lineage["model_id"]

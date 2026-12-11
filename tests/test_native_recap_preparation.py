@@ -96,6 +96,8 @@ def lane(monkeypatch, tmp_path, request):
     bound = {"native_world_id": SPACE_ID, "binding_version": 3}
     source_id = "artifact:recap:v2:review-fixture"
     text = "A traveller met Pippa near the towér.\r\n\r\nThe traveller brought a lantern.\r\n\r\nAnother unrelated episode.\r\n"
+    if getattr(request, "param", None) == "automatic_markdown":
+        text = text.replace("A traveller met Pippa near the towér.", "A traveller met Pippa. Pippa is inside the towér.")
     source_order = getattr(request, "param", None) in {"source_order", "source_order_closed", "source_order_observation", "source_order_manual"}
     if source_order:
         text = ("An arrival happened. A discussion happened. Each occurred before a departure. "
@@ -879,14 +881,15 @@ def test_different_review_cannot_reuse_committed_publication_id(lane, monkeypatc
 
 
 @pytest.fixture
-def world_lane(lane, application_state_dsn, monkeypatch):
+def world_lane(lane, application_state_dsn, monkeypatch, request):
     """Real committed APP page/source + existing World admission owner + WK/Core."""
     from tests.test_demo_j1_native_world_source_admission import _committed_source
     from tests.application_state.world_catalog_fixtures import change_binding
     from apps.live_control_server.services.source_artifact_registry import create_source_artifact_from_workspace_document
     from apps.live_control_server.services.workspace_document_registry import get_committed_page_snapshot
     monkeypatch.setattr(service.sources, "get_source_markdown", read_actual_source)
-    world, record = _committed_source(lane.tmp_path, markdown=lane.text)
+    campaign = getattr(request, "param", None)
+    world, record = _committed_source(lane.tmp_path, markdown=lane.text, campaign_id=campaign)
     change_binding(world.world_id, native_world_id=SPACE_ID, binding_version=3)
     artifact = create_source_artifact_from_workspace_document(lane.tmp_path,
         document_id=record.document_id, expected_revision=record.revision)
@@ -897,7 +900,7 @@ def world_lane(lane, application_state_dsn, monkeypatch):
     monkeypatch.setattr(service.world_admission, "_repository", lambda: lane.repo)
     admitted = service.world_admission.admit_native_world_source(lane.tmp_path,
         record.document_id, expected_revision=record.revision,
-        expected_body_sha256=source.content_sha256)
+        expected_body_sha256=source.content_sha256, **({"expected_campaign_id": campaign} if campaign else {}))
     first_end = len(lane.text.splitlines(keepends=True)[0].encode())
     extension = publish_native_source_evidence_extension(
         repository=lane.repo, domain_contract=lane.domain, semantic_profile=lane.profile,
@@ -916,12 +919,12 @@ def world_lane(lane, application_state_dsn, monkeypatch):
     lane.world, lane.record = world, record
     lane.source, lane.artifact, lane.world_admitted = source, artifact, admitted
     lane.data.source_artifact = artifact
-    lane.run.source_domain, lane.run.campaign_id, lane.run.session_id = "worldbuilding", world.world_id, None
+    lane.run.source_domain, lane.run.campaign_id, lane.run.session_id = "worldbuilding", record.campaign_id, None
     lane.run.lineage = {"generation": {"historical": True}}
     spans = build_source_span_index_for_text(source_artifact_id=artifact.source_artifact_id,
                                             content_sha256=artifact.content_sha256, text=lane.text)
     lane.data.span_index = spans
-    lane.payload.update(campaign_id=world.world_id, session_id=None,
+    lane.payload.update(campaign_id=record.campaign_id, session_id=None,
                         source_artifact_ids=[artifact.source_artifact_id])
     for kind in ("nodes", "edges", "beats", "ignored_items", "deferred_items"):
         for row in lane.payload[kind]:
@@ -949,6 +952,8 @@ def world_lane(lane, application_state_dsn, monkeypatch):
 
 
 @pytest.mark.parametrize("edit_before_commit", [False, True])
+@pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
+@pytest.mark.parametrize("world_lane", [None, "fixture-campaign"], indirect=True)
 def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, edit_before_commit):
     from application_state.ingest.document_work import pending_document_work
     from application_state.ingest.document_publication import read_publication_candidates
@@ -958,14 +963,26 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     work, = [item for item in pending_document_work() if str(item.source_id) == lane.record.document_id]
     monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: lane.data)
     monkeypatch.setattr(publisher, "initialize_empty_world_graph", lambda world, *, authorize_world: authorize_world(world))
-    for row, label, quote in zip(lane.payload["nodes"], ("Pippa", "towér"), ("Pippa", "towér"), strict=True):
-        row.update(label=label, description=quote)
+    lane.run.lineage["model_id"] = "test-source-assessor"
+    def assess(_work, model, claims):
+        assert model == "test-source-assessor"
+        return ["not_supported" if (
+            item["assertion"].get("description") == "Pippa commands a fleet."
+            or item["assertion"].get("predicate") == "owns"
+        ) else "entailed" for item in claims]
+    monkeypatch.setattr(publisher, "assess_markdown_claims", assess)
+    for row, label in zip(lane.payload["nodes"], ("Pippa", "towér"), strict=True):
+        row.update(label=label, description=label)
         row.pop("corpus_ref", None)
-        row["evidence_refs"] = [{**row["evidence_refs"][0], "anchor_quotes": [quote]}]
+        row["evidence_refs"] = [{**row["evidence_refs"][0], "anchor_quotes": ["Pippa is inside the towér"]}]
+    lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
-    edge["evidence_refs"] = [{**edge["evidence_refs"][0], "anchor_quotes": ["Pippa near the towér"]}]
-    lane.payload["edges"].insert(0, {**edge, "edge_id": "reversed", "from_node_id": "existing", "to_node_id": "new"})
+    edge["evidence_refs"] = [{**edge["evidence_refs"][0], "anchor_quotes": ["Pippa is inside the towér"]}]
+    lane.payload["edges"].insert(0, {**edge, "edge_id": "unentailed", "relationship_type": "owns"})
+    lane.payload["edges"].insert(0, {
+        **edge, "edge_id": "reversed", "relationship_type": "located_in", "from_node_id": "existing", "to_node_id": "new",
+    })
     lane.payload["beats"] = []
     lane.refresh()
     if edit_before_commit:
@@ -994,10 +1011,21 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     records = read_publication_candidates(work.work_id)
     assert {key: value.state for key, value in records.items()} == {
         ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
-        ("edge", "reversed"): "rejected",
-    }
+        ("edge", "reversed"): "rejected", ("edge", "unentailed"): "rejected",
+    }, {key: value.payload.get("reason") for key, value in records.items()}
     assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
+    assert records["edge", "unentailed"].payload["reason"] == "relationship_not_entailed"
+    assert {item["client_op_id"] for item in records["node", "new"].payload["result"]["assertion_results"]} == {
+        "new:name", "new:kind",
+    }
     assert records["edge", "edge"].payload["result"]["assertion_results"]
+    edge_id = records["edge", "edge"].payload["result"]["assertion_results"][0]["durable_assertion_id"]
+    _, access = publisher.native.access_context(lane.repo, SPACE_ID)
+    edge_scope = access.parsed.get_assertion(edge_id).metadata.scope
+    expected_campaign = lane.record.campaign_id if lane.record.campaign_id != work.world_id else None
+    assert [(part.axis, part.value) for part in edge_scope] == (
+        [(publisher.CAMPAIGN_SCOPE_AXIS, expected_campaign)] if expected_campaign else []
+    )
     head = lane.repo.get_head(SPACE_ID)
     assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
     assert lane.repo.get_head(SPACE_ID) == head

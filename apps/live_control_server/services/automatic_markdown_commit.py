@@ -23,7 +23,7 @@ class AutomaticPublicationBindingChanged(AutomaticPublicationPinChanged):
     """Retain the old packet without touching a Graph outside the authorized binding."""
 
 
-def prepare_automatic_candidate(repository, context, candidate, operations, support_refs, *, binding, entity_id=None):
+def prepare_automatic_candidate(repository, context, candidate, operations, support_refs, *, binding, assessment, entity_id=None):
     """Save the complete packet before allowing any Graph mutation."""
     if candidate.state != "deferred":
         raise ValueError("Only an unpublished candidate can be prepared")
@@ -42,6 +42,7 @@ def prepare_automatic_candidate(repository, context, candidate, operations, supp
         raise ValueError("Automatic Graph preparation changed candidate operations")
     return save_publication_candidate(replace(candidate, state="prepared", payload={
         "parent": context, "binding": binding, "prepared": transport.encode_prepared(prepared), "entity_id": entity_id,
+        "assessment": assessment,
     }))
 
 
@@ -73,5 +74,5 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
     )
     return save_publication_candidate(replace(candidate, state="published", payload={
         "parent": parent, "binding": binding, "result": jsonable_encoder(result),
-        "entity_id": candidate.payload.get("entity_id"),
+        "entity_id": candidate.payload.get("entity_id"), "assessment": candidate.payload.get("assessment", {}),
     }))

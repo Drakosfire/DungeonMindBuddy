@@ -21,9 +21,16 @@ def upgrade():
             payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
             PRIMARY KEY (work_id, kind, candidate_id)
         );
+        CREATE TABLE ingest.document_publication_assessment (
+            work_id bigint NOT NULL REFERENCES ingest.document_revision_work(work_id) ON DELETE CASCADE,
+            request_sha256 text NOT NULL CHECK (request_sha256 ~ '^[a-f0-9]{64}$'),
+            receipt jsonb NOT NULL CHECK (jsonb_typeof(receipt) = 'object'),
+            PRIMARY KEY (work_id, request_sha256)
+        );
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime') THEN
                 GRANT SELECT, INSERT ON ingest.document_publication_candidate TO dmb_app_runtime;
+                GRANT SELECT, INSERT ON ingest.document_publication_assessment TO dmb_app_runtime;
                 GRANT UPDATE (state, generation, payload) ON ingest.document_publication_candidate TO dmb_app_runtime;
             END IF;
         END $$;

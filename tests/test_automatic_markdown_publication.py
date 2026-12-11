@@ -1,5 +1,6 @@
 from contextlib import contextmanager
 from hashlib import sha256
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +19,7 @@ from apps.live_control_server.services.automatic_markdown_relationships import (
     automatic_relationship_operation, contradicts_admitted_relationship,
 )
 from apps.live_control_server.services import automatic_markdown_commit as publication
+from apps.live_control_server.services import automatic_markdown_grounding as grounding
 from apps.live_control_server.services import automatic_markdown_publication as automatic
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, EvidenceRef, SemanticState
@@ -226,13 +228,13 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     digest = sha256(raw).hexdigest()
     work = SimpleNamespace(work_id=1, world_id="world", source_id="page", content_sha256=digest, campaign_id=None)
     run = SimpleNamespace(run_id="saved-run")
-    artifact = SimpleNamespace(workspace_document_id="page", world_id="world", content_sha256=digest)
+    artifact = SimpleNamespace(workspace_document_id="page", world_id="world", campaign_id=None, content_sha256=digest)
     node = SimpleNamespace(node_id="keeper", label="Keeper")
     journal = PublicationCandidate(1, "node", "keeper", run.run_id, "Keeper", "deferred", 1, {
         "reason": "ambiguous_identity", "pin": ["head", 2],
     })
     head = {"revision_id": "head", "source_epoch": 2}
-    monkeypatch.setattr(automatic, "load_reviewable_extraction_data", lambda *_: SimpleNamespace(source_artifact=artifact, source_bytes=raw))
+    monkeypatch.setattr(automatic, "load_reviewable_extraction_data", lambda *_: SimpleNamespace(run=run, source_artifact=artifact, source_bytes=raw))
     monkeypatch.setattr(automatic, "_reviewable_preview", lambda *_: SimpleNamespace(nodes=[node], edges=[], source_observations=[]))
     monkeypatch.setattr(automatic, "read_publication_candidates", lambda *_: {("node", "keeper"): journal})
     monkeypatch.setattr(automatic, "initialize_empty_world_graph", lambda *_a, **_k: None)
@@ -270,3 +272,37 @@ def test_world_edge_checks_exclude_admitted_claims_from_unrelated_campaigns(monk
 
     assert automatic._current_identities(None, "world", "head", None)[2] == ("world",)
     assert automatic._current_identities(None, "world", "head", "another-campaign")[2] == ("world", "campaign")
+
+
+def test_source_assessment_retains_negation_and_reuses_only_the_exact_request(monkeypatch):
+    source = b"Heading\nElodie does not live at Tideglass.\n"
+    witness = _assertion("live at Tideglass")
+    blocks = grounding.assessment_passages(source, witness)
+    assert blocks == ["Elodie does not live at Tideglass.\n"]
+    claims = [{
+        "assertion": {"source": "Elodie", "predicate": "located_in", "target": "Tideglass"},
+        "excerpts": ["live at Tideglass"], "surrounding_blocks": blocks,
+    }]
+    receipts = {}
+    sent = []
+
+    def request(model, body):
+        sent.append((model, body))
+        assert json.loads(body) == [{"index": 0, **claims[0]}]
+        return {"response": {"judgments": [{"index": 0, "verdict": "contradicted"}]}}
+
+    monkeypatch.setattr(grounding, "_request_assessment", request)
+    monkeypatch.setattr(grounding, "read_publication_assessment", lambda work, digest: receipts.get((work, digest)))
+    monkeypatch.setattr(grounding, "save_publication_assessment", lambda work, digest, receipt: receipts.update({(work, digest): receipt}))
+    assert grounding.assess_markdown_claims(17, "assessor", claims) == ["contradicted"]
+    assert grounding.assess_markdown_claims(17, "assessor", claims) == ["contradicted"]
+    assert len(sent) == 1
+    assert "17" not in sent[0][1]
+
+
+def test_source_assessment_rejects_an_incomplete_response_before_saving(monkeypatch):
+    monkeypatch.setattr(grounding, "read_publication_assessment", lambda *_: None)
+    monkeypatch.setattr(grounding, "_request_assessment", lambda *_: {"response": {"judgments": []}})
+    monkeypatch.setattr(grounding, "save_publication_assessment", lambda *_: pytest.fail("Incomplete judgment persisted"))
+    with pytest.raises(ValueError, match="account for every claim"):
+        grounding.assess_markdown_claims(1, "assessor", [{"assertion": {"description": "A note"}}])

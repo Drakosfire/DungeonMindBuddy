@@ -65,3 +65,14 @@ def automatic_relationship_operation(
     return wk.CreateRelationship(
         edge.edge_id, wk.DurableObjectRef(subject[0]), predicate, wk.DurableObjectRef(obj[0]), metadata,
     )
+
+
+def relationship_predicate_is_declared(profile, predicate: str) -> bool:
+    declaration = next((entry for entry in profile.predicates if entry.term == predicate), None)
+    if declaration is not None:
+        return "entity_ref" in declaration.allowed_value_kinds
+    namespace = predicate.split(":", 1)[0]
+    return any(
+        rule.namespace == namespace and "entity_ref" in rule.allowed_value_kinds
+        for rule in getattr(profile, "open_predicate_namespaces", ())
+    )

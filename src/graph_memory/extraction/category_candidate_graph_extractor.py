@@ -1922,6 +1922,7 @@ def _run_category_pipeline_impl(
     deferred_planning = deferred_source_rows(withheld_rows)
     original_client = client
     world_aliases = None
+    rejected_world_edge_endpoints: list[dict[str, Any]] = []
     if (active_profile.use_model_evidence_aliases
             or active_profile.admitted_source_domains == frozenset({"worldbuilding"})):
         if options.source_text is None:
@@ -1961,7 +1962,12 @@ def _run_category_pipeline_impl(
         parsed_output = result["parsed"]
         if world_aliases is not None:
             spec = kwargs.get("pass_spec")
-            parsed_output = world_aliases.resolve_output(parsed_output, endpoints=getattr(spec, "kind", None) in {"edge", "beat"})
+            kind = getattr(spec, "kind", None)
+            parsed_output = world_aliases.resolve_output(
+                parsed_output, endpoints=kind in {"edge", "beat"},
+                rejected_edges=rejected_world_edge_endpoints
+                if kind == "edge" and active_profile.admitted_source_domains == frozenset({"worldbuilding"}) else None,
+            )
         if compact_context is not None and args[0] in compact_passes:
             parsed_output = compact_context.expand(parsed_output)
         parsed, deferred = filter_planning_pass_output(
@@ -2223,6 +2229,8 @@ def _run_category_pipeline_impl(
         "profile_id": active_profile.profile_id,
         "profile_version": active_profile.profile_version,
     }
+    if rejected_world_edge_endpoints:
+        merged_diag["rejected_world_edge_endpoints"] = rejected_world_edge_endpoints
     if compact_context is not None:
         merged_diag["compact_evidence_context"] = compact_context.record()
     source_artifact_id, source_ref_id = resolve_source_identity(options)

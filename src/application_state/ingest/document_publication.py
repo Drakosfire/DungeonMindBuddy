@@ -27,6 +27,25 @@ class PublicationCandidate:
     payload: dict
 
 
+def read_publication_assessment(work_id: int, request_sha256: str) -> dict | None:
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn:
+        assert_connection_at_head(conn)
+        row = conn.execute(
+            """SELECT receipt FROM ingest.document_publication_assessment
+               WHERE work_id = %s AND request_sha256 = %s""", (work_id, request_sha256),
+        ).fetchone()
+    return row[0] if row else None
+
+
+def save_publication_assessment(work_id: int, request_sha256: str, receipt: dict) -> None:
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn:
+        assert_connection_at_head(conn)
+        conn.execute(
+            """INSERT INTO ingest.document_publication_assessment (work_id, request_sha256, receipt)
+               VALUES (%s, %s, %s)""", (work_id, request_sha256, Jsonb(receipt)),
+        )
+
+
 def read_publication_candidates(work_id: int) -> dict[tuple[str, str], PublicationCandidate]:
     with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn, conn.cursor(row_factory=dict_row) as cur:
         assert_connection_at_head(conn)
@@ -52,7 +71,7 @@ def search_unresolved_document_mentions(world_id: str, query: str) -> list[dict[
                   = (work.world_id, work.source_id, work.revision_id, work.context_sha256, work.reader_version)
                JOIN content.work_object page ON page.work_object_id = work.source_id
                JOIN content.page_metadata metadata ON metadata.work_object_id = page.work_object_id
-               WHERE work.world_id = %s AND metadata.visibility_state = 'internal'
+               WHERE work.world_id = %s AND metadata.visibility_state IN ('internal', 'player_safe')
                  AND candidate.kind = 'node' AND candidate.state = 'deferred'
                  AND candidate.payload->>'reason' IN ('ambiguous_identity', 'explicit_identity_unavailable')
                  AND strpos(lower(candidate.label), lower(%s)) > 0
