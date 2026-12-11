@@ -1,0 +1,109 @@
+"""Execute an explicit, bounded Graph command from the current user message."""
+
+import re
+from dataclasses import dataclass
+from uuid import NAMESPACE_URL, uuid5
+
+from apps.live_control_server.models.native_graph_explorer import (
+    NativeGraphExplorerCreateAndConnectRequest,
+    NativeGraphExplorerGraphRequest,
+    NativeGraphExplorerOperationRequest,
+)
+
+from . import native_graph_explorer as explorer
+
+# Match the entire user message. Context, quoted examples and model output
+# never enter this parser. Double quotes may delimit individual names.
+_NAME = r'(?:"[^"\r\n]{1,120}"|[\w][\w\x20\x27-]{0,119}?)'
+_COMMAND = re.compile(
+    rf"(?:please )?create (?:a )?(?P<kind>person|location) (?:called |named )?"
+    rf"(?P<name>{_NAME}) and connect (?:(?P<source>it to) |(?P<reverse>from) )"
+    rf"(?P<existing>{_NAME})(?(reverse) to it) as (?P<predicate>[a-z][a-z0-9_ -]*?)\.?$",
+    re.IGNORECASE,
+)
+_INCOMPLETE = re.compile(
+    rf"(?:please )?create (?:a )?(?:person|location) (?:called |named )?"
+    rf"{_NAME} and connect (?:it to|from) {_NAME}(?: to it)?\.?$",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class CreateAndConnectCommand:
+    kind: str
+    name: str
+    existing: str
+    new_object_end: str
+    predicate: str
+
+
+def parse_command(message: str) -> CreateAndConnectCommand | str | None:
+    text = message.strip()
+    match = _COMMAND.fullmatch(text)
+    if match is None:
+        if _INCOMPLETE.fullmatch(text):
+            return "Which relationship should I use? For example, say “connect it to Mirathorn as located in.”"
+        return None
+    return CreateAndConnectCommand(
+        kind=match["kind"].lower(),
+        name=match["name"].strip('" ').strip(),
+        existing=match["existing"].strip('" ').strip(),
+        new_object_end="source" if match["source"] is not None else "target",
+        predicate="_".join(match["predicate"].lower().split()),
+    )
+
+
+class GraphWriteUnverified(RuntimeError):
+    """The durable outcome must be checked with the same turn identity."""
+
+
+def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str:
+    try:
+        return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
+    except explorer.NativeGraphExplorerError as exc:
+        if exc.status_code < 500:
+            return f"The Graph change was rejected. {exc}"
+        raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.") from exc
+
+
+def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str:
+    """Resolve against the authorized World and reconcile an exact operation ID."""
+    operation_id = str(uuid5(NAMESPACE_URL, f"buddy:conversation-graph:{world_id}:{turn_id}"))
+    identity = NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
+    result = explorer.operation(identity, principal)
+    if result["status"] == "not_found":
+        envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=world_id), principal)
+        graph = envelope["graph"]
+        if any(graph["completeness"].get(key) for key in ("omitted_entities", "unexamined_entities")):
+            return "The graph view is incomplete, so I can't identify the existing object safely."
+        matches = [
+            node for node in graph["nodes"]
+            if command.existing.casefold() in {
+                name.casefold() for name in (node["name"], *node["presentation"]["recorded_names"])
+            }
+        ]
+        if len(matches) != 1:
+            return f"I found {len(matches)} matches for “{command.existing}” in this World. Which existing object should I connect?"
+        if command.predicate not in graph["capabilities"]["allowed_predicates"]:
+            labels = ", ".join(graph["capabilities"]["allowed_predicates"])
+            return f"Which approved relationship should I use? Available labels: {labels}."
+        result = explorer.prepare(NativeGraphExplorerCreateAndConnectRequest(
+            **identity.model_dump(),
+            native_world_id=envelope["native_world_id"],
+            binding_version=envelope["binding_version"],
+            expected_revision_id=graph["revision_id"],
+            kind="create_and_connect", object_kind=command.kind, name=command.name,
+            existing_id=matches[0]["id"], new_object_end=command.new_object_end,
+            predicate=command.predicate,
+        ), principal)
+    if result.get("recovery_action") == "retry_prepare":
+        result = explorer.retry_create_and_connect(identity, principal)
+    if result["status"] == "prepared":
+        result = explorer.confirm(identity, principal)
+    if result["status"] == "unknown":
+        result = explorer.operation(identity, principal)
+    if result["status"] == "committed":
+        return f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+    if result["status"] == "rejected":
+        return f"The Graph change was rejected. {result.get('error', '')}".strip()
+    raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.")

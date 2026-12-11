@@ -7671,6 +7671,30 @@ def execute_agent_turn(
                 status_code=503,
             ) from exc
 
+    from . import conversation_graph_write
+    from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
+
+    # Build and World chat can run the bounded command without compiling a
+    # provider context. The signed-in World owner and admitted text remain
+    # the authority, and the durable reply follows the local turn path.
+    graph_command = (
+        conversation_graph_write.parse_command(request.message)
+        if request.surface.surface_id in {"build", "index"} else None
+    )
+    if graph_command is not None:
+        requested_graph_world = getattr(request.graph_request, "world_id", None)
+        if (requested_graph_world is not None
+                and (request.owner_scope is None or requested_graph_world != request.owner_scope.world_id)):
+            raise AgentTurnServiceError(
+                "Graph writes use the active World.",
+                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
+            )
+        request = request.model_copy(update={
+            "graph_request": AgentTurnGraphNone(mode="none"),
+            "graph_selection": None,
+            "plan_context_policy": None,
+        })
+
     if _governed_graph_turn(request) and conversation_service is None:
         raise AgentTurnServiceError(
             "auto_plan_world requires durable replay and execution authorization support.",
@@ -7768,6 +7792,66 @@ def execute_agent_turn(
                 return _completed_turn_replay(
                     request, owner=owner, turn=durable_turn, trace_builder=trace
                 )
+
+    if graph_command is not None:
+        if (conversation_service is None or native_principal is None or native_principal.role != "gm"
+                or canonical_world_id is None or owner is None
+                or native_principal.auth_method != "hosted_owner"):
+            raise AgentTurnServiceError(
+                "A signed-in World owner is required to write to Graph.",
+                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
+            )
+        try:
+            local_turn = durable_turn or _accept_world_turn(
+                conversation_service, request, world_id=canonical_world_id,
+                provenance=_conversation_provenance(request, world_id=canonical_world_id, work=None),
+                submitted_intent=submitted_intent,
+            )
+            graph_action_turn_id = local_turn.turn_id
+            if request.retry_of is not None:
+                original = conversation_service.inspect_turn(
+                    world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
+                )
+                if (not isinstance(original, Turn)
+                        or original.conversation_id != local_turn.conversation_id
+                        or original.user_text != request.message
+                        or original.revision != request.retry_of.revision):
+                    raise ApplicationStateConflictError("The retry does not match the original Graph command")
+                graph_action_turn_id = original.turn_id
+            claim = conversation_service.claim_turn(
+                local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
+                expected_revision=local_turn.revision, lease_seconds=120,
+            )
+            if claim.disposition == "completed":
+                return _completed_turn_replay(request, owner=owner, turn=claim.turn, trace_builder=trace)
+            if claim.disposition == "pending":
+                raise ApplicationStateConflictError("This Graph save is already running")
+            current = claim.turn
+            try:
+                reply = graph_command if isinstance(graph_command, str) else conversation_graph_write.execute(
+                    graph_command, principal=native_principal, world_id=canonical_world_id,
+                    turn_id=str(graph_action_turn_id),
+                )
+            except conversation_graph_write.GraphWriteUnverified as exc:
+                conversation_service.fail_turn(TurnFailure(
+                    world_id=current.world_id, conversation_id=current.conversation_id,
+                    turn_id=current.turn_id, expected_revision=current.revision,
+                    failure_code="conversation_graph_write_unverified",
+                ))
+                raise AgentTurnServiceError(
+                    str(exc), code="conversation_graph_write_unverified",
+                    status_code=503, provider_dispatched=False,
+                ) from exc
+            completed = conversation_service.complete_turn(TurnResult(
+                world_id=current.world_id, conversation_id=current.conversation_id,
+                turn_id=current.turn_id, expected_revision=current.revision, assistant_text=reply,
+            ))
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError(
+                str(exc), code="conversation_graph_write_unavailable",
+                status_code=exc.status_code, provider_dispatched=False,
+            ) from exc
+        return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace)
 
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:

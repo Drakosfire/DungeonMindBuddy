@@ -1764,6 +1764,25 @@ def confirm(
                 )
 
 
+def retry_create_and_connect(
+    identity: NativeGraphExplorerOperationRequest,
+    principal: NativeGraphPrincipal,
+) -> dict[str, Any]:
+    """Resume an interrupted prepare using its admitted request and parent."""
+    _require_gm(principal)
+    _require_access(principal, identity.managed_world_id)
+    bound = _resolve_binding(identity.managed_world_id)
+    with _open_store(principal, identity.managed_world_id) as store:
+        with store.atomic():
+            record = store.get_operation(identity.operation_id)
+            if record is None or record["request"]["kind"] != "create_and_connect":
+                raise NativeGraphExplorerError("operation_not_found", "No combined operation is available.", 404)
+            if record["prepared"] is not None or record["status"] == "rejected":
+                return _operation_lookup(record, bound, principal, store)
+            request = NativeGraphExplorerCreateAndConnectRequest.model_validate(record["request"])
+    return prepare(request, principal)
+
+
 def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,

@@ -1579,3 +1579,65 @@ def test_create_and_connect_stale_after_prepare_leaves_no_orphan(explorer):
     assert stale.status_code == 200 and stale.json()["status"] == "rejected", stale.text
     assert stale.json()["code"] == "stale_revision"
     assert _read(x).json()["graph"] == advanced
+
+
+@pytest.mark.parametrize(("message", "direction"), [
+    ("Create a person named New Witness and connect it to Tower as located in.", "source"),
+    ('Create a person named "New Witness" and connect from "Tower" to it as located_in.', "target"),
+    ('"Create a person named New Witness and connect it to Tower as located in."', None),
+    ("What if we create a person named New Witness and connect it to Tower as located in?", None),
+    ("Create a person named New Witness and connect it to Tower as located in?", None),
+])
+def test_conversation_graph_command_matches_explicit_whole_message(message, direction):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    parsed = chat.parse_command(message)
+    if direction is None:
+        assert parsed is None
+    else:
+        assert isinstance(parsed, chat.CreateAndConnectCommand)
+        assert parsed.new_object_end == direction
+        assert parsed.predicate == "located_in"
+
+
+def test_conversation_graph_write_commits_once_with_original_turn_id(explorer):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    x = explorer
+    _seed_objects(x)
+    before = _read(x).json()["graph"]
+    target = next(node for node in before["nodes"] if node["kind"] == "location")
+    command = chat.CreateAndConnectCommand("person", "Chat Witness", target["name"], "source", "located_in")
+    turn = dict(principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    reply = chat.execute(command, **turn)
+    assert "in one Graph commit" in reply
+    after = _read(x).json()["graph"]
+    added = [node for node in after["nodes"] if node["name"] == "Chat Witness"]
+    assert len(added) == 1
+    assert sum(edge["source_id"] == added[0]["id"] and edge["target_id"] == target["id"]
+               for edge in after["edges"]) == 1
+    assert chat.execute(command, **turn) == reply
+    assert _read(x).json()["graph"] == after
+
+
+def test_conversation_graph_write_holds_ambiguous_existing_name(explorer, monkeypatch):
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    x = explorer
+    _seed_objects(x)
+    before = _read(x).json()["graph"]
+    get_graph = service.graph
+
+    def ambiguous_graph(*args, **kwargs):
+        envelope = get_graph(*args, **kwargs)
+        envelope["graph"]["nodes"] = [
+            node | {"name": "Same Name"} for node in envelope["graph"]["nodes"]
+        ]
+        return envelope
+
+    monkeypatch.setattr(service, "graph", ambiguous_graph)
+    command = chat.CreateAndConnectCommand("person", "Chat Witness", "Same Name", "source", "located_in")
+    reply = chat.execute(command, principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    assert "Which existing object" in reply
+    monkeypatch.setattr(service, "graph", get_graph)
+    assert _read(x).json()["graph"] == before

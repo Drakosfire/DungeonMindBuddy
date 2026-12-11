@@ -7091,3 +7091,75 @@ def test_native_play_retry_reuses_only_the_frozen_play_receipt_and_source_scope(
     with pytest.raises(AgentTurnServiceError) as no_redispatch:
         service_module._restore_v2_retry_bootstrap(bootstrap, already_sent)
     assert no_redispatch.value.code == "turn_receipt_unverifiable"
+
+
+def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from apps.live_control_server.services import agent_turn_service as service
+    from apps.live_control_server.services import conversation_graph_write
+
+    request = _request(
+        surface={"surface_id": "build", "instance_id": "build-main"},
+        owner_scope={"kind": "world", "world_id": "test-world"},
+        graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None, "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        message="Create a person named Witness and connect it to Tower as located in.",
+    )
+    turn = SimpleNamespace(world_id="test-world", turn_id=uuid4(), conversation_id=uuid4(), revision=1)
+    completed = object()
+    durable = SimpleNamespace(
+        reconcile_turn=lambda *_args, **_kwargs: None,
+        claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=turn),
+        complete_turn=lambda result: completed if result.assistant_text == "Saved in one commit." else None,
+    )
+    monkeypatch.setattr(service, "_accept_world_turn", lambda *_args, **_kwargs: turn)
+    monkeypatch.setattr(service, "_completed_turn_replay", lambda _request, **kwargs: kwargs["turn"])
+    calls = []
+
+    def write(command, **kwargs):
+        calls.append((command, kwargs))
+        return "Saved in one commit."
+
+    monkeypatch.setattr(conversation_graph_write, "execute", write)
+    principal = SimpleNamespace(role="gm", auth_method="hosted_owner")
+    result = service.execute_agent_turn(
+        request, root=tmp_path, pointer_store=None,
+        owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+        work_resolver=lambda *_: pytest.fail("work resolver ran for direct Graph command"),
+        graph_resolver=lambda *_: pytest.fail("model Graph context resolver ran"),
+        runtime_factory=lambda: pytest.fail("provider runtime ran"),
+        conversation_service=durable, native_principal=principal,
+    )
+    assert result is completed
+    assert len(calls) == 1
+    assert calls[0][1] == {"principal": principal, "world_id": "test-world", "turn_id": str(turn.turn_id)}
+
+
+@pytest.mark.parametrize(("world_id", "auth_method", "role"), [
+    ("elsewhere", "hosted_owner", "gm"),
+    ("test-world", "hosted_guest", "gm"),
+    ("test-world", "hosted_owner", "player"),
+])
+def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, world_id, auth_method, role):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services import agent_turn_service as service
+
+    request = _request(
+        surface={"surface_id": "build", "instance_id": "build-main"},
+        owner_scope={"kind": "world", "world_id": "test-world"},
+        graph_request={"mode": "world", "world_id": world_id, "campaign_id": None,
+                       "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        message="Create a person named Witness and connect it to Tower as located in.",
+    )
+    with pytest.raises(service.AgentTurnServiceError) as denied:
+        service.execute_agent_turn(
+            request, root=tmp_path, pointer_store=None,
+            owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+            work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+            graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
+            conversation_service=SimpleNamespace(reconcile_turn=lambda *_: None),
+            native_principal=SimpleNamespace(role=role, auth_method=auth_method),
+        )
+    assert denied.value.code == "conversation_graph_write_denied"
