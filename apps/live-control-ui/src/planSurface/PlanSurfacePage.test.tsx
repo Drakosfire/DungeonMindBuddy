@@ -3555,6 +3555,8 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
   const beforeText=mountedEditor.textContent;
   let finishVerification!: (value: WorldOwnedCommittedRevisionV2) => void;
+  getCommitted.mockClear();
+  vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockClear();
   getCommitted.mockImplementationOnce(() => new Promise(resolve => { finishVerification = resolve; }));
   fireEvent.click(start);
   expect(start).toBeDisabled();
@@ -3570,13 +3572,15 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
   expect(getCommitted).toHaveBeenCalledWith(record.document_id);
   await waitFor(() => expect(preview).toHaveBeenCalledOnce());
+  expect(getCommitted.mock.invocationCallOrder.filter(order => order < preview.mock.invocationCallOrder[0])).toHaveLength(1);
+  expect(liveApi.getWorldOwnedPlanSnapshot).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: "Start session from Plan" })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Session preparation" })).not.toBeInTheDocument();
 });
 
 it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed-world", "changed-revision", "working-copy", "edit-during-check"] as const)(
   "starts Play after canonical authoring save without reopening, preserving guards: %s", async (mode) => {
-    const initial = mode === "crlf" ? currentTwoScenePlanMarkdown.replace(/\n/g, "\r\n") : currentTwoScenePlanMarkdown;
+    const initial = mode === "crlf" ? currentTwoScenePlanMarkdown.replace(/\n/g, "\r\n") : currentTwoScenePlanMarkdown + "\n\n";
     const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, initial);
     const prior = await liveApi.getWorldOwnedPlanCommittedRevision(savedAgentPlanId);
     const getCommitted = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({
@@ -3609,11 +3613,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
     await screen.findByTestId("world-owned-plan-markdown-editor");
     await waitFor(() => expect(screen.getByTestId("world-plan-start-play")).toBeEnabled());
     const mounted = screen.getByTestId("world-owned-plan-markdown-editor");
-    if (mode === "crlf") act(() => capturedPlanControls().changeTitle({ target: { value: "Renamed canonical Plan" } }));
-    else {
-      fireEvent.click(screen.getByRole("button", { name: "Edit Markdown source" }));
-      fireEvent.change(screen.getByRole("textbox", { name: "Plan Markdown" }), { target: { value: initial + "\n\n" } });
-    }
+    act(() => capturedPlanControls().changeTitle({ target: { value: "Renamed canonical Plan" } }));
     await act(async () => { capturedPlanControls().save(); });
     await waitFor(() => expect(commit).toHaveBeenCalledOnce());
     const submitted = commit.mock.calls[0][0].markdown;
@@ -3632,6 +3632,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
     if (mode === "edit-during-check") getCommitted.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
     fireEvent.click(start);
     if (mode === "edit-during-check") {
+      await waitFor(() => expect(release).toBeDefined());
       act(() => capturedPlanControls().changeTitle({ target: { value: "New unsaved title" } }));
       await act(async () => { release(saved); });
     }

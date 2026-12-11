@@ -69,3 +69,9 @@ Local PostgreSQL 19 with 50 historical sessions on 50 distinct V2 fixture source
 | No prior session | 0 | 80 | 6.42 | 7.04 |
 
 This measures the registry call. It excludes the editor, network, hosted authorization and session startup.
+
+### Adventure handoff from Prep to Run
+
+Count Plan reads after Start Play and before the first session preview. Prep used to verify the saved revision, load an editor snapshot and fetch the revision again. The panel now uses the revision Prep just verified, reducing three reads to one. A linked chooser offering a new session uses a single committed revision for both title and preview eligibility, superseding the earlier snapshot sharing change. An existing session can still need a title lookup.
+
+These are component request counts. The server checks the source during preview and the client still reads the latest committed revision before retaining a new creation attempt. A revision change between preview and creation must block the write. Foreign or discarded sources must never supply a heading.

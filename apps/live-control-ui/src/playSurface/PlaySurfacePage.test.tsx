@@ -463,25 +463,15 @@ describe("Play selected-World admission", () => {
     expect(screen.queryByText("Choose a Run")).not.toBeInTheDocument();
   });
 
-  it("uses one snapshot for the Adventure heading and enabled session start", async () => {
+  it("uses one committed revision for the linked Adventure heading and enabled session start", async () => {
     vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValue({ ...worldCommitted({ revision_n: 7, work_revision_id: newerWorkRevisionId }), kind: "plan" });
     window.history.replaceState({}, "", `/adventure?mode=run&world=world-b&choose=1&plan=${artifactId}&plan_revision=7&plan_work_revision_id=${newerWorkRevisionId}&plan_sha256=${shaA}`);
     vi.mocked(listWorldPlayRuns).mockResolvedValue({ schema_version: "dmb_world_play_runs_list_v2", records: [] });
-    vi.mocked(getWorldOwnedPlanSnapshot).mockResolvedValue({
-      schema_version: "dmb_workspace_document_snapshot_v2",
-      record: {
-        schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world",
-        document_id: artifactId, title: "North Gate", campaign_id: null, world_id: "world-b",
-        target_session: null, kind: "plan", target_relpath: null, status: "active",
-        content_status: "committed", revision: 7,
-        created_at: "2026-10-06T00:00:00Z", updated_at: "2026-10-06T00:00:00Z",
-      },
-      markdown: "", content_sha256: shaA, file_fingerprint: "postgres", file_exists: true, loaded_revision: 7,
-    });
     render(<PlaySurfacePage />);
     expect(await screen.findByRole("heading", { name: "North Gate" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByTestId("play-start-run-submit")).toBeEnabled());
-    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(artifactId);
+    expect(getWorldOwnedPlanSnapshot).not.toHaveBeenCalled();
+    expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(artifactId);
   });
 
   it("does not recommend an unrelated session when the selected Plan has never been played", async () => {
@@ -492,9 +482,9 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByText("You haven’t played this Plan yet. Start a session below.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Resume session/ })).not.toBeInTheDocument();
     expect(screen.getByText("Start this Adventure").parentElement).toHaveAttribute("open");
-    expect(await screen.findByTestId("play-start-plan-unavailable")).toHaveTextContent("Plan unavailable");
-    expect(getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(newerWorkRevisionId);
-    expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("play-start-plan-unavailable")).toHaveTextContent("Plan revision not found");
+    expect(getWorldOwnedPlanSnapshot).not.toHaveBeenCalled();
+    expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(newerWorkRevisionId);
   });
 
   it("rejects a foreign World V2 Run without using campaign V1", async () => {
