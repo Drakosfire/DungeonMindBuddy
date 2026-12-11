@@ -249,6 +249,7 @@ export function useWorkspaceDocumentAuthoring(
   const editorMutationGenerationRef = useRef(0);
   const localDirtyRef = useRef(false);
   const snapshotRef = useRef<WorkspaceDocumentSnapshot | null>(null);
+  const sourceDiagnostics = useRef<{ markdown: string; blocking: boolean } | null>(null);
   const localStateRef = useRef<WorkspaceDocumentLocalState | null>(null);
   const requireDirtyToSave = args.requireDirtyToSave !== false;
   const emptyMarkdownFallback = args.emptyMarkdownFallback;
@@ -398,7 +399,10 @@ export function useWorkspaceDocumentAuthoring(
     catch (error) { projectionError = error; }
     const serializationUnsafe = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson)).length > 0;
     const projectionPending = Boolean(projectionError) && !serializationUnsafe;
-    const sourceHasBlockingImport = snap != null && hasBlockingMarkdownImportDiagnostics(snap.markdown);
+    if (snap && sourceDiagnostics.current?.markdown !== snap.markdown) {
+      sourceDiagnostics.current = { markdown: snap.markdown, blocking: hasBlockingMarkdownImportDiagnostics(snap.markdown) };
+    }
+    const sourceHasBlockingImport = snap != null && sourceDiagnostics.current?.blocking === true;
     // When editor JSON is outside the supported Markdown grammar, or the loaded
     // source already has blocking import diagnostics, preserve authoritative
     // snapshot markdown instead of a lossy TipTap serialization. Do not call the

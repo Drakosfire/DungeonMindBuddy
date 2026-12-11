@@ -41,5 +41,9 @@ export function markdownToTiptapDoc(
 }
 
 export function hasBlockingMarkdownImportDiagnostics(markdown: string): boolean {
-  return markdownToTiptapDoc(markdown).diagnostics.some((diagnostic) => diagnostic.level === "warning");
+  return hasImportWarnings(markdownToTiptapDoc(markdown));
+}
+
+export function hasImportWarnings(result: MarkdownImportResult): boolean {
+  return result.diagnostics.some((diagnostic) => diagnostic.level === "warning");
 }
