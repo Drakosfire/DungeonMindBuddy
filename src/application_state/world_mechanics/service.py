@@ -60,6 +60,8 @@ def list_current(*, world_id: str, node_ids: set[str] | None = None) -> list[Wor
     query = "SELECT DISTINCT ON (node_id) payload FROM world_mechanics.association WHERE world_id=%s"
     params: tuple = (world_id,)
     if node_ids is not None:
+        if any("\x00" in node for node in node_ids):
+            raise ApplicationStateConflictError("Invalid creature identity")
         query += " AND node_id = ANY(%s::text[])"
         params += (sorted(node_ids),)
     with unit_of_work(_dsn()) as conn:
