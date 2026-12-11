@@ -6,6 +6,7 @@ import { PAGE_COMPOSER_EXTENSIONS, PageComposerTools } from '../tiptap/pageCompo
 import { MarkdownEditorCore } from '../tiptap/MarkdownEditorCore';
 import { useWorkspaceDocumentAuthoring } from '../workspaceDocument/useWorkspaceDocumentAuthoring';
 import { BuildDraftRecovery } from '../buildSurface/buildMarkdownCanvasAdapter';
+import { worldPlanEditorTransport } from './worldPlanEditorTransport';
 import type { DocumentReference } from './documentReference';
 
 export default function DocumentReferenceEditor({ target, account, expectedDigest, onDismiss, onHold }: {
@@ -18,6 +19,9 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
   const [leaveError, setLeaveError] = useState<string>();
   const [leaving, setLeaving] = useState(false);
   const opening = useRef(true);
+  const plan = target.surface === 'plan';
+  const planTransport = useMemo(() => plan ? worldPlanEditorTransport(target.worldId, target.documentId) : null,
+    [plan, target.worldId, target.documentId]);
   const storage = useMemo(() => {
     const scope = JSON.stringify(['buddy:document-window', account, target.worldId]);
     const key = (value: string) => scope + value;
@@ -29,9 +33,9 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
   }, [account, target.worldId]);
   const readSnapshot = useCallback(async (id: string) => {
     const generation = getNativeGraphAccessGeneration();
-    const snapshot = await getCommittedPageSnapshot(id);
+    const snapshot = planTransport ? await planTransport.read() : await getCommittedPageSnapshot(id);
     if (generation !== getNativeGraphAccessGeneration() || snapshot.record.document_id !== target.documentId
-      || snapshot.record.world_id !== target.worldId || snapshot.record.kind !== 'worldbuilding_source'
+      || snapshot.record.world_id !== target.worldId || snapshot.record.kind !== (plan ? 'plan' : 'worldbuilding_source')
       || snapshot.record.status !== 'active' || snapshot.record.content_status !== 'committed'
       || snapshot.loaded_revision !== snapshot.record.revision) {
       throw new Error('The saved page is no longer available to edit.');
@@ -41,9 +45,10 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     }
     opening.current = false;
     return snapshot;
-  }, [target.documentId, target.worldId, expectedDigest]);
+  }, [target.documentId, target.worldId, expectedDigest, plan, planTransport]);
   const editor = useWorkspaceDocumentAuthoring({
-    documentId: target.documentId, surface: 'build', kind: 'worldbuilding_source', storage, readSnapshot,
+    documentId: target.documentId, surface: target.surface, kind: plan ? 'plan' : 'worldbuilding_source', storage, readSnapshot,
+    prepareWrite: planTransport?.prepare, commitWrite: planTransport?.commit, supportsPagePresentation: plan,
   });
   const writing = ['preparing', 'committing', 'committed'].includes(editor.phase)
     || (editor.phase === 'committed_verification_pending' && !editor.error);
@@ -97,14 +102,14 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     }
   }
 
-  return <section className="document-window-editor" aria-label="Edit saved Build page">
+  return <section className="document-window-editor" aria-label={plan ? "Edit saved Plan" : "Edit saved Build page"}>
     <p role="status">{editor.statusLabel}</p>
     {editor.error && <p role="alert">{editor.error}</p>}
     {leaveError && <p role="alert">{leaveError}</p>}
     {ready && editor.pageComposerEnabled && <PageComposerTools editor={editor.editor}
       disabledReason={editor.pageComposerDisabledReason ?? undefined} />}
     {ready && <MarkdownEditorCore extensions={editor.pageComposerEnabled ? PAGE_COMPOSER_EXTENSIONS : undefined} documentKey={editor.documentKey} content={editor.editorContent as Content}
-      ariaLabel="Saved page body" onEditorChange={editor.setEditor} onUpdate={editor.handleEditorUpdate}
+      ariaLabel={plan ? "Saved Plan body" : "Saved page body"} onEditorChange={editor.setEditor} onUpdate={editor.handleEditorUpdate}
       editable={!writing && !leaving} />}
     <BuildDraftRecovery session={{ ...editor, documentId: target.documentId, activeCommand: null }} />
     {editor.phase === 'save_error' && <button type="button" disabled={leaving} onClick={() => void checkSavedVersion()}>
@@ -112,7 +117,7 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     </button>}
     <div className="document-window-editor__actions">
       {ready && <button type="button" onClick={() => void editor.saveMarkdown()} disabled={editor.saveDisabled || leaving}
-        title={editor.saveDisabledReason ?? undefined}>Save page</button>}
+        title={editor.saveDisabledReason ?? undefined}>{plan ? "Save Plan" : "Save page"}</button>}
       <button type="button" onClick={() => void returnToReader()} disabled={writing || leaving}>
         {editor.dirty ? 'Keep draft and return' : 'Return to document'}
       </button>

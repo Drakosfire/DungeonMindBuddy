@@ -52,6 +52,9 @@ export interface UseWorkspaceDocumentAuthoringArgs {
   /** Authorized editor snapshot for the first open of this document. */
   initialSnapshot?: WorkspaceDocumentSnapshot;
   readSnapshot?: typeof getWorkspaceDocumentSnapshot;
+  prepareWrite?: typeof prepareTiptapMarkdownWrite;
+  commitWrite?: typeof commitTiptapMarkdownWrite;
+  supportsPagePresentation?: boolean;
   documentId: string;
   surface: WorkspaceDocumentLocalSurface;
   kind: WorkspaceDocumentLocalKind;
@@ -207,8 +210,12 @@ export function useWorkspaceDocumentAuthoring(
   args: UseWorkspaceDocumentAuthoringArgs,
 ): WorkspaceDocumentAuthoringValue {
   const readSnapshot = args.readSnapshot ?? getWorkspaceDocumentSnapshot;
+  const prepareWrite = args.prepareWrite ?? prepareTiptapMarkdownWrite;
+  const commitWrite = args.commitWrite ?? commitTiptapMarkdownWrite;
+  const buildPage = args.kind === "worldbuilding_source" && args.surface === "build";
+  const pageComposerEnabled = buildPage || args.supportsPagePresentation === true;
   const rawStorage = args.storage ?? window.localStorage;
-  const useProtectedLayoutStorage = args.kind === "worldbuilding_source" && args.surface === "build";
+  const useProtectedLayoutStorage = pageComposerEnabled;
   const storage = useMemo(() => useProtectedLayoutStorage
     ? protectedLayoutDraftStorage(rawStorage, args.documentId)
     : rawStorage, [rawStorage, args.documentId, useProtectedLayoutStorage]);
@@ -382,9 +389,9 @@ export function useWorkspaceDocumentAuthoring(
     if (!current) return;
     const snap = snapshotRef.current;
     const retainedPlainBase = snap?.layout_writer_profile !== undefined
-      || (snap?.page_presentation != null && snap.page_presentation.items.every(item => item.kind === "block"));
-    const composing = args.kind === "worldbuilding_source" && args.surface === "build"
-      && (retainedPlainBase || current.page_presentation !== undefined || hasPresentation(tiptapJson) || hasEmptyParagraphs(tiptapJson));
+      || (snap?.page_presentation != null && (args.supportsPagePresentation || snap.page_presentation.items.every(item => item.kind === "block")));
+    const composing = pageComposerEnabled
+      && (retainedPlainBase || current.page_presentation !== undefined || hasPresentation(tiptapJson) || (buildPage && hasEmptyParagraphs(tiptapJson)));
     let projected: {markdown: string; presentation: PagePresentation | null} | undefined;
     let projectionError: unknown;
     try { if (composing) projected = projectPresentation(tiptapJson, current.exported_markdown, current.page_presentation_pending ? markdownToTiptapDoc(current.exported_markdown).doc : current.tiptap_json as JSONContent, current.page_presentation, retainedPlainBase); }
@@ -444,7 +451,7 @@ export function useWorkspaceDocumentAuthoring(
     } else if (wasDirty) {
       dispatch({ type: "OPEN_READY", dirty: false });
     }
-  }, [dispatch, storage,queueLocalState,args.kind,args.surface,useProtectedLayoutStorage]);
+  }, [dispatch, storage,queueLocalState,args.kind,args.surface,args.supportsPagePresentation,useProtectedLayoutStorage,pageComposerEnabled,buildPage]);
 
   const handleSetEditor = useCallback((nextEditor: Editor | null) => {
     setEditor(nextEditor);
@@ -737,7 +744,7 @@ export function useWorkspaceDocumentAuthoring(
     }
 
     const retainedPlainBase = snapshot.layout_writer_profile !== undefined
-      || (snapshot.page_presentation != null && snapshot.page_presentation.items.every(item => item.kind === "block"));
+      || (snapshot.page_presentation != null && (args.supportsPagePresentation || snapshot.page_presentation.items.every(item => item.kind === "block")));
     const tiptapJson = editor.getJSON();
     const serializationDiagnostics = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson));
     if (serializationDiagnostics.length > 0) {
@@ -750,8 +757,8 @@ export function useWorkspaceDocumentAuthoring(
 
     let projected: {markdown: string; presentation: PagePresentation | null} | undefined;
     try {
-      if (args.kind === "worldbuilding_source" && args.surface === "build"
-        && (retainedPlainBase || localState.page_presentation !== undefined || hasPresentation(tiptapJson) || hasEmptyParagraphs(tiptapJson))) {
+      if (pageComposerEnabled
+        && (retainedPlainBase || localState.page_presentation !== undefined || hasPresentation(tiptapJson) || (buildPage && hasEmptyParagraphs(tiptapJson)))) {
         projected = projectPresentation(tiptapJson, localState.exported_markdown, localState.page_presentation_pending ? markdownToTiptapDoc(localState.exported_markdown).doc : localState.tiptap_json as JSONContent, localState.page_presentation, retainedPlainBase);
       }
     } catch (error) {
@@ -765,11 +772,15 @@ export function useWorkspaceDocumentAuthoring(
       ? preserveRootImageInsertion(snapshot.markdown, tiptapJson) : null;
     const markdown = exactImageMarkdown ?? projected?.markdown
       ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
-    const profile = snapshot.layout_writer_profile ?? ((localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")
+    const profile = snapshot.layout_writer_profile ?? (buildPage && (localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")
       && projected?.presentation && presentationFingerprint(projected.presentation) !== snapshot.page_presentation_sha256
       ? "dmb_page_layout_writer_v1" as const : undefined);
+    if (!buildPage && projected?.presentation?.schema_version === "dmb_page_presentation_v2") {
+      dispatch({ type: "SAVE_FAILED", message: "Remove empty layout blocks before saving this Plan. Your local draft was kept." });
+      return;
+    }
     const presentationFields = {
-      ...(projected ? {page_presentation: projected.presentation} : {}),
+      ...(projected && (buildPage || projected.presentation) ? {page_presentation: projected.presentation} : {}),
       ...(profile ? {layout_writer_profile: profile} : {}),
     };
     if (!editableBody.trim()) {
@@ -784,7 +795,7 @@ export function useWorkspaceDocumentAuthoring(
 
     try {
       dispatch({ type: "PREPARE_STARTED" });
-      const prepared = await prepareTiptapMarkdownWrite({
+      const prepared = await prepareWrite({
         document_id: args.documentId,
         markdown,
         ...presentationFields,
@@ -798,7 +809,7 @@ export function useWorkspaceDocumentAuthoring(
       }
 
       dispatch({ type: "COMMIT_STARTED" });
-      const committed = await commitTiptapMarkdownWrite({
+      const committed = await commitWrite({
         document_id: args.documentId,
         markdown,
         ...presentationFields,
@@ -913,7 +924,7 @@ export function useWorkspaceDocumentAuthoring(
         message: saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
-  }, [args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot]);
+  }, [args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
 
   const discardLocalDraft = useCallback(async () => {
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);
@@ -1070,7 +1081,7 @@ export function useWorkspaceDocumentAuthoring(
     documentKey,
     dirty,
     exportedMarkdownAuthoritative: Boolean(localState?.exported_markdown_authoritative),
-    pageComposerEnabled: args.surface === "build" && args.kind === "worldbuilding_source",
+    pageComposerEnabled,
     pageComposerDisabledReason: localState ? composerDisabledReason(localState.exported_markdown) : "Load a page first.",
     localAdmission,
     statusLabel:persistenceStatus.pending?"Saving local copy…":persistenceStatus.error?"Local copy needs attention":statusLabel,

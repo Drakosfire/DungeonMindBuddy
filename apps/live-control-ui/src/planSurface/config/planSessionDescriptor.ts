@@ -64,6 +64,7 @@ export function workspaceRecordToPlanDocumentDescriptor(
   if (record.kind !== "plan" && record.kind !== "runbook") {
     throw new UnsupportedPlanningDocumentKindError(record.document_id, record.kind);
   }
+  if (record.campaign_id === null) throw new Error("This Plan belongs to a World. Open it through World Adventure.");
   return {
     documentId: record.document_id,
     title: record.title,
@@ -82,7 +83,7 @@ export function workspaceRecordToPlanDocumentDescriptor(
 }
 
 export function fixtureWorkspaceDocumentRecord(
-  overrides: Partial<Extract<WorkspaceDocumentRecord, { kind: "plan" | "runbook" }>> = {},
+  overrides: Partial<Extract<WorkspaceDocumentRecord, { kind: "plan" | "runbook"; campaign_id: string }>> = {},
 ): WorkspaceDocumentRecord {
   return {
     schema_version: "dmb_workspace_document_record_v1",
@@ -256,6 +257,7 @@ export async function resolvePlanningDocument(args: {
       if (record.kind === "runbook") {
         throw new CrossCampaignRunbookAdmissionError(requestedId, record.campaign_id, campaignId);
       }
+      if (record.campaign_id === null) throw new Error("This Plan belongs to a World. Open it through World Adventure.");
       throw new CrossCampaignPlanAdmissionError(requestedId, record.campaign_id, campaignId);
     }
     return workspaceRecordToPlanDocumentDescriptor(record);
