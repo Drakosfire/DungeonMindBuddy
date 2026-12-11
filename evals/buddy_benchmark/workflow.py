@@ -883,6 +883,10 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
     if browser_spec.get("clarification") is True and (
             not live_build or browser_case is None or (not clone_app and cohort_app is None)):
         raise ValueError("Clarification requires a selected live Build case on an owned App clone")
+    if browser_spec.get("stale_page_edit") is True and (
+            not build_fixture or not live_build or browser_case is None or not clone_app
+            or any((context_only, writer_transport, detailed_trace, live_plan))):
+        raise ValueError("Stale page edit requires a selected live Build case on a dedicated App clone")
     mounted_history = browser_spec.get("long_chat_page") is not None or browser_spec.get("conversation_image") is True
     if mounted_history and (not live_build or browser_case is None or (not clone_app and cohort_app is None)):
         raise ValueError("Mounted Build history requires selected live Build on an owned App clone")

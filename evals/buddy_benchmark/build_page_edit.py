@@ -101,6 +101,7 @@ def assess_stale_page_edit(confirmation, selection, *, expected_page, before, re
             else working_before.count(selection) == 1
             and working_after == working_before.replace(selection, replacement, 1)
         ),
+        "save_enabled_before_edit": stale.get("save_enabled_before"),
         "stale_placement_rejected": (
             None if save_withdrawn is None
             else save_withdrawn is True and "The page changed." in (stale.get("rejection") or "")
