@@ -227,3 +227,20 @@ The table subtracts consecutive ready-state shortcut timestamps in the same brow
 | Forward to the unsaved draft | 236 ms | 439 ms |
 
 Elapsed values subtract consecutive visible-state shortcut timestamps and include interaction overhead. Each Back added one saved snapshot. Forward restored local content and refreshed the plan inventory. Focused tests exercised same-World account switching, a competing draft from another tab, and promotion from the current draft. New hosted recovery is scoped by account and World. Preexisting recovery records have no account marker and retain their original first-read fallback.
+
+### Production closed Build and Prep conversation startup
+
+[Conversation controller deferral](https://github.com/Drakosfire/DungeonMindBuddy/pull/6467) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48706670992/attempts/2). Signed-in reloads of the same saved Elderwyld Build page reached the page heading and launcher without requesting the conversation controller on either width. The before samples recorded the 194,575 B encoded JavaScript file from cache before opening the dock. The first deployed desktop open transferred 194,935 B for the controller after activation and reached the composer in 368 ms. These samples measure the observed controls and include browser interaction overhead.
+
+| Cached Build reload | Before | After |
+| --- | ---: | ---: |
+| Desktop page and launcher | 809 ms / 106 resources | 1,032 ms / 100 resources |
+| Phone page and launcher | 811 ms / 106 resources | 925 ms / 100 resources |
+| Desktop click to composer | 268 ms | 385 ms |
+| Phone click to composer | 268 ms | 379 ms |
+
+Cached transfers through the closed Build observation were 5,476 B in all four samples. This demonstrates deferred code and fewer completed startup resources. The small samples did not show faster page readiness. A cold deployed desktop trace reached the saved Build heading in 2,627 ms. The background pointer request transferred 519 B and completed 2,328 ms after it started. Browser inventory confirmed the one-message request and showed the full 50-message request only after opening. The fixture did not request a proposal list.
+
+Closed Prep recorded no controller request at desktop or 390 × 844. The saved card and launcher took 1,048 ms and 2,198 ms to observe, respectively. Clicking the launcher reached the composer in 355 ms and 261 ms, respectively. Desktop close and reopen took 266 ms. After switching Worlds with the dock closed, the new picker appeared in 221 ms, the old card was absent, and the new World did not request the controller.
+
+The focused integration test restored a saved Build proposal with real page presentation hosts and the dock closed. A production fixture with a pending proposal was not exercised. In that path the probe can still transfer conversation-wide proposal text and the activated controller can fetch the same list again. Replace that discovery with a page-scoped read before treating proposal loading as optimized. Retained request and Work Plan demand are covered by focused activation tests.
