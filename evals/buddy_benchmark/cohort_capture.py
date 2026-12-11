@@ -6,6 +6,7 @@ import json
 import multiprocessing
 import os
 from pathlib import Path
+from time import monotonic
 from urllib.parse import quote, urlparse
 
 import psycopg
@@ -95,6 +96,7 @@ def _capture_member(manifest, output, app_dsn, manifest_sha256, *,
                     driver="request", dedicated_app=False, project_core_inventory=False):
     from .workflow import capture, load_manifest
 
+    started = monotonic()
     scratch = output.parent / "scratch" / output.name
     scratch.mkdir(parents=True, exist_ok=False)
     for key in ("DMB_MANAGED_WORLD_DATA_ROOT", "DUNGEONMIND_LIVE_SESSION_DIR", "DUNGEONMIND_WORLD_GRAPH_ROOT"):
@@ -115,6 +117,7 @@ def _capture_member(manifest, output, app_dsn, manifest_sha256, *,
             project_core_inventory=project_core_inventory,
             browser_case=browser_case, writer_transport=context_only and browser_case is not None and not ingest_review,
             detailed_trace=detailed_trace, cohort_app=shared_app, **_RESPONSE_DRIVERS[driver])
+    return monotonic() - started
 
 
 def protected_work_revisions(dsn, object_ids):
