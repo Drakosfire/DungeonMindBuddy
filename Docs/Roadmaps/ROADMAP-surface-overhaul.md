@@ -622,3 +622,18 @@ Source inspection confirms that selected-World resolution first reads the extrac
 | Narrow at 390 CSS px | 1,041 ms | 5,118 → 2,559 B | 4,106 → 1,887 ms |
 
 These are individual measurements on a variable hosted path. A separate deployed 390 px open reached the first assertion in 2,023 ms, versus 4,150 ms in the pre-release phone reload. The repeated result is removal of one request and 2,559 B. Enter selected the observatory evidence. Switching to Sizzek withheld the fixture's assertions, and Back restored all eight. Focused checks confirm that retry and access changes read fresh and that the canonical location and verified record arrive together.
+
+### Production Graph timing across World sizes
+
+An opt-in desktop trace on the [same serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48845281982) compared Elderwyld (3,012 loaded objects) with Sizzek (16). The same signed-in tab opened Elderwyld, returned from Home, switched to Sizzek, and returned from its Home. Each row is a single measured request. Values are milliseconds.
+
+| Entry | Headers | Route total | Core context | Verified revision | Entity listing | Projection | Validation to frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Elderwyld fresh | 1,333 | 1,153 | 380 | 350 | 473 | 131 | 375 |
+| Elderwyld return | 1,348 | 1,173 | 384 | 358 | 508 | 104 | 370 |
+| Sizzek after World switch | 1,553 | 1,029 | 178 | 89 | 135 | 1 | 12 |
+| Sizzek return | 1,273 | 407 | 57 | 25 | 43 | 1 | 7 |
+
+The verified revision time is included in Core context. Both measured returns decoded their confirmation within 1 ms of receiving headers. Elderwyld Find became usable at 1,740 ms and Sizzek Find at 1,322 ms. These observations identify which stages grew in this comparison. World size, connection conditions, and server load varied together, so the table cannot establish a scaling curve.
+
+The served conditional route builds the full projection and checks its byte size before encoding and hashing the wire representation for comparison. Its reported route total ends before the final encoding and hash. The pinned Core repository also fetches the full current revision payload and envelope as text on proof-cache hits, then compares all source fields. Preserve this proof and live provenance verification. Prioritize separating SQL execution and full-row transfer from proof comparison on the verified revision path, then measure the final encoding and hash independently before selecting a conditional shortcut. The small World exposes substantial latency outside those stages as well.
