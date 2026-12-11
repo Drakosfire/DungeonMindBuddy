@@ -687,6 +687,18 @@ describe("canonical local guest entry", () => {
     expect(screen.queryByRole("img", {name: /lamplit watermill/i})).not.toBeInTheDocument();
   });
 
+  it("gives signed-in Live Control links a recovery path without requesting operator session files", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ status: "authenticated", subject: "hosted-owner" }));
+    vi.stubGlobal("fetch", fetchMock);
+    window.history.replaceState({}, "", "/surface");
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Live Control is available in local operator mode" })).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([path]) => String(path))).toEqual(["/api/auth/session"]);
+    fireEvent.click(screen.getByRole("link", { name: "Return to Home" }));
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
+  });
+
   it("never treats an unavailable authentication check as signed out or as a playground", async () => {
     const fetchMock = vi.fn(async () => response(503, { status: "unavailable" }));
     vi.stubGlobal("fetch", fetchMock);
