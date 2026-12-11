@@ -79,30 +79,39 @@ def exact_candidate_support(
     )
 
 
+class AutomaticSupportRoleConflict(ValueError):
+    """An exact span is reserved for a different evidence role."""
+
+
 def register_candidate_support(repository, admission, spans, *, source_fence):
     """Reuse exact passages shared by multiple Graph assertions."""
     space = admission.space_id
     source_identity = (admission.source_artifact_id, admission.source_revision_id, admission.body_sha256)
     with source_fence():
         context, access = native.access_context(repository, space)
-        evidence_ids = [
-            evidence.evidence_ref_id for evidence in access.parsed.evidence_by_id.values()
+        roles = {
+            evidence.evidence_ref_id: evidence.evidence_role
+            for evidence in access.parsed.evidence_by_id.values()
             if (evidence.source_artifact_id, evidence.source_revision_id) == source_identity[:2]
-            and evidence.evidence_role == "support"
-        ]
-        existing = {
-            (opened.span_start_byte, opened.span_end_byte, opened.span_sha256): evidence_id
-            for evidence_id, opened in zip(
-                evidence_ids, open_admitted_native_text_batch(access, evidence_ids), strict=True,
-            )
-            if opened.status == "available"
-            and (opened.source_artifact_id, opened.source_revision_id, opened.body_sha256) == source_identity
         }
+        existing = {}
+        occupied = set()
+        for evidence_id, opened in zip(roles, open_admitted_native_text_batch(access, list(roles)), strict=True):
+            if opened.status != "available":
+                continue
+            if (opened.source_artifact_id, opened.source_revision_id, opened.body_sha256) != source_identity:
+                continue
+            interval = opened.span_start_byte, opened.span_end_byte
+            occupied.add(interval)
+            if roles[evidence_id] == "support":
+                existing[(*interval, opened.span_sha256)] = evidence_id
         bindings = {}
         missing = []
         for span in spans:
             evidence_id = existing.get((span.start_byte, span.end_byte, span.expected_slice_sha256))
             if evidence_id is None:
+                if (span.start_byte, span.end_byte) in occupied:
+                    raise AutomaticSupportRoleConflict("Exact passage is registered with a different evidence role")
                 missing.append(span)
             else:
                 bindings[span.client_ref] = evidence_id

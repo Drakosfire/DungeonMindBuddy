@@ -20,7 +20,7 @@ from apps.live_control_server.services.automatic_markdown_commit import (
     AutomaticPublicationBindingChanged, AutomaticPublicationPinChanged, commit_automatic_candidate, prepare_automatic_candidate,
 )
 from apps.live_control_server.services.automatic_markdown_evidence import (
-    checked_candidate_witness, exact_candidate_support, register_candidate_support,
+    AutomaticSupportRoleConflict, checked_candidate_witness, exact_candidate_support, register_candidate_support,
 )
 from apps.live_control_server.services.automatic_markdown_grounding import (
     assessment_passages, assess_markdown_claims, model_visible_passage,
@@ -374,7 +374,13 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
                 continue
             object_id = endpoint[0]
 
-        evidence_context, evidence = register_candidate_support(repository, admission, spans, source_fence=source_fence)
+        try:
+            evidence_context, evidence = register_candidate_support(repository, admission, spans, source_fence=source_fence)
+        except AutomaticSupportRoleConflict:
+            _mark(candidate, "rejected", "exact_passage_has_incompatible_evidence_role", assessment=assessed)
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
         current, access = native.access_context(repository, space)
         if current != evidence_context:
             raise AutomaticPublicationPinChanged("Native source or Graph changed after evidence admission")

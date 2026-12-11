@@ -1056,6 +1056,38 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     assert records["edge", "edge"].payload["result"]["assertion_results"]
     edge_id = records["edge", "edge"].payload["result"]["assertion_results"][0]["durable_assertion_id"]
     _, access = publisher.native.access_context(lane.repo, space)
+    if mode == "normal":
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+
+        from dungeonmind.application.vnext import open_admitted_native_text
+
+        from apps.live_control_server.services.automatic_markdown_evidence import (
+            AutomaticSupportRoleConflict, NativeTextEvidenceSpanRequestV1, register_candidate_support,
+        )
+
+        assertion = access.parsed.get_assertion(edge_id)
+        support_id, = assertion.metadata.evidence_ref_ids
+        support = open_admitted_native_text(access, support_id)
+        source_ids = {
+            ref.evidence_ref_id for ref in access.parsed.evidence_by_id.values()
+            if ref.source_revision_id == support.source_revision_id and ref.evidence_role == "context"
+        }
+        context_id, = source_ids
+        root = open_admitted_native_text(access, context_id)
+        assert (root.span_start_byte, root.span_end_byte) == (0, len(lane.data.source_bytes))
+        source = SimpleNamespace(
+            space_id=space, source_artifact_id=root.source_artifact_id,
+            source_revision_id=root.source_revision_id, body_sha256=root.body_sha256,
+        )
+        span = NativeTextEvidenceSpanRequestV1(
+            client_ref="whole", evidence_role="support", start_byte=root.span_start_byte,
+            end_byte=root.span_end_byte, expected_slice_sha256=root.span_sha256,
+        )
+        before = lane.repo.get_head(space)
+        with pytest.raises(AutomaticSupportRoleConflict):
+            register_candidate_support(lane.repo, source, (span,), source_fence=nullcontext)
+        assert lane.repo.get_head(space) == before
     edge_scope = access.parsed.get_assertion(edge_id).metadata.scope
     expected_campaign = lane.record.campaign_id if lane.record.campaign_id != work.world_id else None
     assert [(part.axis, part.value) for part in edge_scope] == (
