@@ -134,8 +134,15 @@ export function primaryAppNavigationTarget(href: string, options?: { allowBuildT
 export function navigatePrimaryAppHref(href: string, options?: { allowBuildTargetChange: boolean }): void {
   const next = primaryAppNavigationTarget(href, options);
   if (!next) return;
-  window.history.pushState({}, "", next);
+  pushAppHistoryEntry(next);
   window.dispatchEvent(new PopStateEvent("popstate"));
+}
+
+export const APP_HISTORY_ENTRY_PUSHED = "dmb:app-history-entry-pushed";
+
+export function pushAppHistoryEntry(href: string): void {
+  window.history.pushState({}, "", href);
+  window.dispatchEvent(new Event(APP_HISTORY_ENTRY_PUSHED));
 }
 
 export function interceptPrimaryNavigationClick(
