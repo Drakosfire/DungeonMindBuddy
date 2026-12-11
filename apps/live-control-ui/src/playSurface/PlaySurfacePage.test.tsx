@@ -534,18 +534,22 @@ describe("Play selected-World admission", () => {
     });
     vi.mocked(getWorldOwnedRunbookCommittedRevision).mockResolvedValue(committed);
 
-    render(<PlaySurfacePage />);
+    const resumed = render(<PlaySurfacePage />);
 
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
     expect(getWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith("world-b");
-    expect(getWorldPlayRun).toHaveBeenCalledTimes(2);
-    expect(getWorldPlayRun).toHaveBeenNthCalledWith(1, runId, "world-b");
-    expect(getWorldPlayRun).toHaveBeenNthCalledWith(2, runId, "world-b");
-    expect(window.location.search).toBe(`?world=world-b&run=${runId}`);
+    expect(getWorldPlayRun).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
+    expect(window.location.search).toBe(`?world=world-b&run=${runId}&mode=run`);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
     expect(getPlayActiveRun).not.toHaveBeenCalled();
     expect(putPlayActiveRun).not.toHaveBeenCalled();
+
+    resumed.unmount();
+    render(<PlaySurfacePage />);
+    expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
+    expect(getWorldPlayRun).toHaveBeenCalledTimes(2);
+    expect(getWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith("world-b");
   });
 
   function openPlayRoute(href: string) {

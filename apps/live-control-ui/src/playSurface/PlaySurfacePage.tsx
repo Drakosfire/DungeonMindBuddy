@@ -1,5 +1,5 @@
 import { latestAdventureRun } from "./adventureRun";
-import { adventureHref } from "../chrome/appNavigation";
+import { adventureHref, getAppLocationSnapshot } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
 import type {TourDispatchScope} from '../guidedTour/GuidedTour';
@@ -208,8 +208,8 @@ function LocalPlaySetupHint({ message }: { message: string | null | undefined })
   );
 }
 
-function replaceToRun(runId: string): void {
-  window.history.replaceState({}, "", playHref({ run: runId }));
+function replaceToRun(runId: string, href = playHref({ run: runId })): void {
+  window.history.replaceState({}, "", href);
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
@@ -689,14 +689,18 @@ function PlayRuntimePage() {
   const activeWriteRunRef = useRef<string | null>(null);
   const activeWorldWriteFenceRef = useRef<{ key: string } | null>(null);
   const settledWorldWriteIntentRef = useRef<{ key: string; status: "succeeded" | "failed" } | null>(null);
-  const skipWorldActiveWriteRunRef = useRef<string | null>(null);
+  const resumedRunRef = useRef<{
+    run: WorldPlayRunRecordV2;
+    href: string;
+    generation: number;
+  } | null>(null);
   const activeWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const isCurrentRoute = useCallback((route: PlayRouteIdentity) => (
     routeIdentityRef.current.generation === route.generation
   ), []);
 
   const tourNavigation=useTourNavigationRegistry();
-  const loadExactRun = useCallback(async (runId: string) => {
+  const loadExactRun = useCallback(async (runId: string, resumedRun?: WorldPlayRunRecordV2) => {
     const destination=selectedWorldId?tourNavigation?.claimDestination('play',selectedWorldId,runId):null;
     const inspectionPin=destination?.pin;
     const inspectionParent=destination?.parent;
@@ -704,10 +708,7 @@ function PlayRuntimePage() {
       if(!destination||destination.isCurrent())return false;
       setAdmission(null);setLoadStatus('unavailable');setDetail('Guided navigation canceled. Choose a saved Run explicitly to open it normally.');return true;
     };
-    const skipWorldActiveWrite = Boolean(
-      selectedWorldId && (skipWorldActiveWriteRunRef.current === runId||inspectionPin),
-    );
-    if (skipWorldActiveWrite) skipWorldActiveWriteRunRef.current = null;
+    const skipWorldActiveWrite = Boolean(selectedWorldId && (resumedRun || inspectionPin));
     const serial = loadSerialRef.current + 1;
     loadSerialRef.current = serial;
     const trace = selectedWorldId ? startRunStartupTrace(runId) : undefined;
@@ -719,7 +720,7 @@ function PlayRuntimePage() {
     setMutationStatus("idle");
     try {
       const loaded = selectedWorldId
-        ? await getWorldPlayRun(runId, selectedWorldId)
+        ? resumedRun ?? await getWorldPlayRun(runId, selectedWorldId)
         : await getPlayRun(runId, { ensureNativeReady: true });
       trace?.mark("run record validated");
       if (loadSerialRef.current !== serial) return;
@@ -1040,6 +1041,8 @@ function PlayRuntimePage() {
   }, [isCurrentRoute, loadExactRun, pendingWorldRebase, renderedRoute]);
 
   useEffect(() => {
+    const resumed = resumedRunRef.current;
+    resumedRunRef.current = null;
     if (chooserQuery) {
       loadSerialRef.current += 1;
       setLoadStatus("chooser");
@@ -1084,8 +1087,9 @@ function PlayRuntimePage() {
               setDetail("Resume state points to another World. Choose a Run explicitly.");
               return;
             }
-            skipWorldActiveWriteRunRef.current = activeRun.run_id;
-            replaceToRun(activeRun.run_id);
+            const href = playHref({ run: activeRun.run_id });
+            resumedRunRef.current = { run: activeRun, href, generation: routeIdentityRef.current.generation + 1 };
+            replaceToRun(activeRun.run_id, href);
             return;
           }
           if (active.run_id == null) {
@@ -1117,7 +1121,13 @@ function PlayRuntimePage() {
       setAdmission(null);
       return;
     }
-    void loadExactRun(runQuery);
+    // This is a handoff across the active-pointer URL rewrite, not a cache.
+    const resumedRun = resumed?.generation === routeIdentityRef.current.generation
+      && resumed.href === getAppLocationSnapshot()
+      && resumed.run.world_id === selectedWorldId
+      && resumed.run.run_id === runQuery
+        ? resumed.run : undefined;
+    void loadExactRun(runQuery, resumedRun);
     return () => {
       loadSerialRef.current += 1;
     };
