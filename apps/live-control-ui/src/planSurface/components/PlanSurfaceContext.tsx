@@ -100,7 +100,10 @@ export function WorldPlanSurfaceContext({
         </SurfaceContextSelect>
         {inventoryStatus === "error" && (
           <SurfaceContextStatus tone="warning">
-            <button type="button" onClick={onRetryInventory}>Retry loading saved Plans</button>
+            <button type="button" disabled={disabled} onClick={event => {
+              event.currentTarget.closest(".plan-surface-context__row")?.querySelector("select")?.focus();
+              onRetryInventory?.();
+            }}>Retry loading saved Plans</button>
           </SurfaceContextStatus>
         )}
         {documentId ? (

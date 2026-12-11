@@ -492,7 +492,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       if (inventoryRequest.current !== edits) return false;
       if (result.world_id !== worldId) throw new Error("Saved Plans do not match the selected World.");
       const current = new Map(result.records.map(record => [record.document_id, record]));
-      for (const [id, record] of edits) current.set(id, record);
+      for (const [id, record] of edits) {
+        const listed = current.get(id);
+        if (!listed || listed.revision <= record.revision) current.set(id, record);
+      }
       setRecords([...current.values()]);
       setInventoryStatus("ready");
       return true;
