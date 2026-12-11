@@ -64,7 +64,7 @@ _TURN_BASE_COLS = """
     status, user_text, assistant_text, failure_code, surface_resolution,
     surface_id, surface_instance_id, submitted_intent_fingerprint_v1, attempt,
     submitted_intent_fingerprint_v2, graph_context_receipt, completion,
-    graph_context_execution, play_context_receipt, graph_write_root_turn_id, graph_write_receipt,
+    graph_context_execution, play_context_receipt,
     claim_expires_at, accepted_at, completed_at, updated_at
 """
 def _rules_summary_select(owner: str) -> str:
@@ -79,10 +79,17 @@ def _rules_summary_select(owner: str) -> str:
         WHERE x.turn_id={owner}.turn_id AND x.product_attempt={owner}.attempt) AS rules_summary"""
 
 
+def graph_write_select(owner: str) -> str:
+    return f"""(SELECT g.root_turn_id FROM agent.turn_graph_write g
+                 WHERE g.turn_id = {owner}.turn_id) AS graph_write_root_turn_id,
+               (SELECT g.receipt FROM agent.turn_graph_write g
+                 WHERE g.turn_id = {owner}.turn_id) AS graph_write_receipt"""
+
+
 _TURN_COLS = (
     _TURN_BASE_COLS
     + ", answer_composition_kind, "
-    + _rules_summary_select("agent.turn")
+    + _rules_summary_select("agent.turn") + ", " + graph_write_select("agent.turn")
 )
 # A running execution may gain a checkpoint while a reader waits on its root lock.
 _TURN_LOCK_COLS = _TURN_COLS.replace(
@@ -100,7 +107,7 @@ _TURN_READ_COLS = _TURN_COLS.replace(
 _TURN_COLS_T = (
     ", ".join(f"t.{column.strip()}" for column in _TURN_BASE_COLS.split(","))
     + ", t.answer_composition_kind, "
-    + _rules_summary_select("t")
+    + _rules_summary_select("t") + ", " + graph_write_select("t")
 )
 _TURN_READ_COLS_T = _TURN_COLS_T.replace(
     "t.graph_context_execution, t.play_context_receipt",
@@ -1888,13 +1895,13 @@ def insert_turn(
                 failure_code, surface_resolution, surface_id, surface_instance_id,
                 submitted_intent_fingerprint_v1, submitted_intent_fingerprint_v2, submitted_intent_schema,
                 graph_context_receipt, completion, graph_context_execution,
-                play_context_receipt, graph_write_root_turn_id,
+                play_context_receipt,
                 attempt, claim_expires_at,
                 accepted_at, completed_at, updated_at
             ) VALUES (
                 %s, %s, %s, %s, %s, %s,
                 1, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s,
+                %s, %s, %s, %s, %s, %s, %s,
                 %s, NULL, %s, %s, %s
             )
             RETURNING {_TURN_COLS}
@@ -1921,7 +1928,6 @@ def insert_turn(
                 None,
                 Jsonb(payloads["graph_context_execution"]) if graph_context_execution is not None else None,
                 Jsonb(payloads["play_context_receipt"]) if play_context_receipt is not None else None,
-                (provenance.graph_write_root_turn_id or turn_id) if provenance.direct_graph_write else None,
                 attempt,
                 now,
                 now if status in {"completed", "failed", "interrupted"} else None,
@@ -1938,6 +1944,13 @@ def insert_turn(
             """,
             (turn_id, client_turn_id, model_fingerprint(baseline) if baseline is not None else None),
         )
+    if provenance.direct_graph_write:
+        root_turn_id = provenance.graph_write_root_turn_id or turn_id
+        conn.execute(
+            "INSERT INTO agent.turn_graph_write (turn_id, root_turn_id) VALUES (%s, %s)",
+            (turn_id, root_turn_id),
+        )
+        row["graph_write_root_turn_id"] = root_turn_id
     _insert_turn_reference(conn, turn_id, "primary", 0, provenance.primary_work)
     for ordinal, reference in enumerate(provenance.supporting_work):
         _insert_turn_reference(conn, turn_id, "supporting", ordinal, reference)
@@ -2157,7 +2170,7 @@ def complete_claimed_turn(
             UPDATE agent.turn
             SET status = 'completed', revision = revision + 1,
                 assistant_text = %s, failure_code = NULL,
-                completion = %s, graph_write_receipt = %s,
+                completion = %s,
                 graph_context_execution = %s,
                 claim_expires_at = NULL,
                 completed_at = clock_timestamp(), updated_at = clock_timestamp()
@@ -2173,7 +2186,6 @@ def complete_claimed_turn(
                 None
                 if completion is None
                 else Jsonb(completion.model_dump(mode="json", by_alias=True)),
-                Jsonb(graph_write_receipt.model_dump(mode="json")) if graph_write_receipt else None,
                 (
                     None
                     if graph_context_execution is None
@@ -2187,6 +2199,15 @@ def complete_claimed_turn(
         )
         row = cur.fetchone()
     if row is not None:
+        if graph_write_receipt is not None:
+            receipt = graph_write_receipt.model_dump(mode="json")
+            updated = conn.execute(
+                "UPDATE agent.turn_graph_write SET receipt = %s WHERE turn_id = %s AND receipt IS NULL",
+                (Jsonb(receipt), turn_id),
+            )
+            if updated.rowcount != 1:
+                raise ApplicationStateIntegrityError("Graph write receipt lost its admitted turn")
+            row["graph_write_receipt"] = receipt
         close_context_trace_locked(
             conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status="completed", closed_at=row["completed_at"],
