@@ -1546,8 +1546,8 @@ def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch
     response = x.client.post("graph", json=body)
     assert response.status_code == 200, response.text
     assert response.json()["schema"] == "dmb_native_graph_explorer_compact_v1"
-    assert checks == ["managed", "managed", "managed"]
-    assert len(x.catalog_reads) == 9  # Middleware, dependency, service checks, and four binding reads.
+    assert checks == ["managed", "managed"]
+    assert len(x.catalog_reads) == 8  # Middleware, dependency, service checks, and four binding reads.
 
 
 @pytest.mark.parametrize("change, expected_status", [("owner", 403), ("binding", 409)])
@@ -1571,15 +1571,23 @@ def test_compact_graph_checks_authority_after_packing(hosted, monkeypatch, chang
 
 
 @pytest.mark.parametrize("timing", [False, True])
-def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(hosted, monkeypatch, timing):
+@pytest.mark.parametrize("binding_unavailable", [False, True])
+def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(
+    hosted, monkeypatch, timing, binding_unavailable,
+):
     x = hosted
     binding = explorer_service.native.binding
     pack = explorer_service._compact_graph_envelope
+    body = {**_payload(x, "graph"), "compact": True}
+    first = x.client.post("graph", json=body, headers={"X-Buddy-Graph-Projection": "1"})
+    assert first.status_code == 200, first.text
 
     def revoke_during_binding(world_id):
         result = binding(world_id)
         record = x.records["managed"]
         x.records["managed"] = record.model_copy(update={"owner_subject": OTHER_OWNER})
+        if binding_unavailable:
+            raise RuntimeError("binding unavailable")
         return result
 
     def pack_and_schedule_revocation(envelope):
@@ -1587,13 +1595,14 @@ def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(
         return pack(envelope)
 
     monkeypatch.setattr(explorer_service, "_compact_graph_envelope", pack_and_schedule_revocation)
-    response = x.client.post(
-        "graph", json={**_payload(x, "graph"), "compact": True},
-        headers={"X-Buddy-Graph-Timing": "1"} if timing else None,
-    )
+    headers = {"X-Buddy-Graph-Projection": first.headers["x-buddy-graph-projection"]}
+    if timing:
+        headers["X-Buddy-Graph-Timing"] = "1"
+    response = x.client.post("graph", json=body, headers=headers)
     assert response.status_code == 403, response.text
     assert "graph" not in response.json()
     assert "server-timing" not in response.headers
+    assert "x-buddy-graph-projection" not in response.headers
 
 
 def test_graph_result_is_withheld_when_owner_changes_during_native_read(
