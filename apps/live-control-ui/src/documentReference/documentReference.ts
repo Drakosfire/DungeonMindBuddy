@@ -6,6 +6,7 @@ export interface DocumentReference {
   revisionN?: number;
   digest?: string;
   heading?: string;
+  graphTag?: string;
 }
 export type ReferenceParse = { kind: 'document'; target: DocumentReference }
   | { kind: 'invalid'; message: string } | { kind: 'other' };
@@ -13,6 +14,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const WORLD = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const selectors = new Set(['world', 'documentId', 'campaign', 'revision', 'revision_n', 'content_sha256', 'view']);
+const GRAPH_TAG_FRAGMENT = /^#dmb-ref:graph-node:([a-z0-9][a-z0-9_.:-]*)$/i;
+export const graphTagFromFragment = (fragment: string) => GRAPH_TAG_FRAGMENT.exec(fragment)?.[1];
 
 /** URL syntax is a navigation request, never proof of document ownership. */
 export function parseDocumentReference(href: string, origin: string): ReferenceParse {
@@ -46,7 +49,9 @@ export function parseDocumentReference(href: string, origin: string): ReferenceP
   const surface = url.pathname === '/build' ? 'build' : 'plan';
   const view = url.searchParams.get('view');
   if (view !== null && !(surface === 'plan' ? ['document', 'cards', 'markdown'] : ['read', 'edit']).includes(view)) return invalid;
-  return { kind: 'document', target: { surface, worldId, documentId, registryRevision, revisionN, digest, heading: url.hash.slice(1) || undefined } };
+  const graphTag = surface === 'build' ? graphTagFromFragment(url.hash) : undefined;
+  return { kind: 'document', target: { surface, worldId, documentId, registryRevision, revisionN, digest,
+    heading: graphTag ? undefined : url.hash.slice(1) || undefined, ...(graphTag ? { graphTag } : {}) } };
 }
 
 /** Narrow root-relative admission; arbitrary relative files remain unsupported. */
@@ -58,4 +63,13 @@ export function admittedDocumentHref(value: unknown): boolean {
 export function owningDocumentHref(target: DocumentReference): string {
   const path = target.surface === 'plan' ? '/adventure' : '/build';
   return `${path}?${new URLSearchParams({ world: target.worldId, documentId: target.documentId })}`;
+}
+
+export function taggedDocumentHref(worldId: string, documentId: string, nodeId: string): string {
+  return owningDocumentHref({ surface: 'build', worldId, documentId }) + '#dmb-ref:graph-node:' + encodeURIComponent(nodeId).replace(/%3A/g, ':');
+}
+
+export function findDocumentGraphTag(body: HTMLElement, nodeId: string): HTMLElement | undefined {
+  return Array.from(body.querySelectorAll<HTMLElement>('[data-document-graph-tag]'))
+    .find(element => element.getAttribute('data-document-graph-tag') === nodeId);
 }

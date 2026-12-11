@@ -12,7 +12,8 @@ export type NativeGraphCatalog={schema:'dmb_native_graph_catalog_v1';scope:Inspe
  admitted_assertion_ids:string[];completeness:{status:'complete'|'partial';reason:string|null};
  request_sha256:string;result_digest:string};assertions:NativeAssertion[]};
 export type InspectionSelection={kind:'entity';entity_id:string}|{kind:'source';assertion_id:string;evidence_ref_id:string};
-export type NativeGraphEntity={schema:'dmb_native_graph_entity_v1';scope:InspectionPin;entity:{found:boolean;
+export type TaggedDocument={document_id:string;title:string};
+export type NativeGraphEntity={schema:'dmb_native_graph_entity_v1';scope:InspectionPin;tagged_documents?:TaggedDocument[];entity:{found:boolean;
  assertions:NativeAssertion[];evidence:{evidence_ref_id:string;evidence_role:string}[];
  completeness:{status:'complete'|'partial';reason:string|null}}};
 export type NativeGraphSource={schema:'dmb_native_graph_source_v1';scope:InspectionPin;source:{status:'available';

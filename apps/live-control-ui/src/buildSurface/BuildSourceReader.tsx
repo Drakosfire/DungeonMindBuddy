@@ -1,8 +1,9 @@
 import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { stripLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { useMemo, useRef } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { markdownDocumentHeadings } from "../markdownReader/MarkdownDocumentOutline";
 import { MarkdownDocumentReader } from "../markdownReader/MarkdownDocumentReader";
+import { findDocumentGraphTag } from "../documentReference/documentReference";
 
 export type BuildSourceNavigationTargetStatus =
   | "none"
@@ -36,6 +37,7 @@ export interface BuildSourceReaderProps {
   dirty: boolean;
   /** Server re-resolved graph evidence target; never trusted from URL alone. */
   navigationTarget?: BuildSourceNavigationTarget;
+  graphTag?: string;
 }
 
 function navigationStatusMessage(target: BuildSourceNavigationTarget): string | null {
@@ -68,9 +70,21 @@ export function BuildSourceReader({
   markdown,
   dirty,
   navigationTarget = { status: "none" },
+  graphTag,
 }: BuildSourceReaderProps) {
   const outlineRef = useRef<HTMLDetailsElement>(null);
   const readerRef = useRef<HTMLElement>(null);
+  const [missingTag, setMissingTag] = useState(false);
+  useLayoutEffect(() => {
+    const reader = readerRef.current;
+    if (!reader || !graphTag) return;
+    const tag = findDocumentGraphTag(reader, graphTag);
+    setMissingTag(!tag);
+    if (!tag) return;
+    tag.setAttribute("data-reference-target", "");
+    tag.scrollIntoView?.({ block: "center" });
+    return () => tag.removeAttribute("data-reference-target");
+  }, [graphTag, markdown]);
   const parsedBody = useMemo(() => parseMarkdownAst(stripLeadingYamlFrontmatter(markdown).markdown), [markdown]);
   const outline = useMemo(() => markdownDocumentHeadings(markdown, parsedBody), [markdown, parsedBody]);
   const minimumDepth = Math.min(...outline.map(heading => heading.depth));
@@ -93,6 +107,7 @@ export function BuildSourceReader({
     <article ref={readerRef} className="build-source-reader" data-testid="build-source-reader">
       <header className="build-source-reader__header">
         {showTitle && <h1 className="build-source-reader__title">{title}</h1>}
+        {graphTag && missingTag && <p role="status">The linked tag could not be found in this saved document.</p>}
         {dirty ? (
           <p
             className="build-source-reader__dirty-warning"

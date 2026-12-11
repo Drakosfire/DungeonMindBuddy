@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import type { Editor } from '@tiptap/core';
 import { DocumentReferenceProvider } from './DocumentReferenceProvider';
+import { taggedDocumentHref } from './documentReference';
 import type { DocumentInspection } from './resolveDocumentReference';
 import { PeekClaim, PeekRegionProvider, PeekRegionSlot } from '../surfaceInteraction/peekHost';
 import { MarkdownEditorCore } from '../tiptap/MarkdownEditorCore';
@@ -93,6 +94,20 @@ describe('one surface document inspection capability',()=>{
     const passage = await within(screen.getByRole('dialog')).findByRole('heading', { name: 'Safe directions' });
     expect(passage).toHaveAttribute('data-reference-target');
     expect(screen.queryByText('The linked passage could not be found')).not.toBeInTheDocument();
+  });
+  it('opens the current saved page at the matching Graph tag', async () => {
+    const tagged = '[Other](#dmb-ref:graph-node:ent:other)\n\n[**Formatted**](#dmb-ref:graph-node:ent:lantern)\n\nRelevant: [Lantern](#dmb-ref:graph-node:ent:lantern)';
+    const load = vi.fn().mockResolvedValue({ ...saved, markdown: tagged });
+    render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="graph" load={load}>
+      <a data-document-reference href={taggedDocumentHref('elderwyld', A, 'ent:lantern')}>Lantern notes</a>
+    </DocumentReferenceProvider>));
+    fireEvent.click(screen.getByRole('link', { name: 'Lantern notes' }));
+    const reader = within(screen.getByRole('dialog'));
+    const tag = await reader.findByRole('button', { name: 'Lantern' });
+    expect(tag).toHaveAttribute('data-reference-target');
+    expect(reader.getByRole('button', { name: 'Other' })).not.toHaveAttribute('data-reference-target');
+    expect(reader.getByRole('button', { name: 'Formatted' })).not.toHaveAttribute('data-reference-target');
+    expect(load.mock.calls[0][0]).toMatchObject({ documentId: A, graphTag: 'ent:lantern' });
   });
   it('exposes only the visible entry’s measured passage across nested navigation', async () => {
     const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {

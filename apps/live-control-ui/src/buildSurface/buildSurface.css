@@ -432,6 +432,11 @@
   opacity: 0.75;
 }
 
+.build-source-reader [data-reference-target] {
+  outline: 2px solid currentColor;
+  outline-offset: .25rem;
+}
+
 .markdown-reader-source-highlight {
   border-left: 3px solid rgba(122, 162, 247, 0.75);
   padding-left: 0.65rem;

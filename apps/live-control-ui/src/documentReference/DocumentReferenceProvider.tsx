@@ -8,7 +8,7 @@ import { DocumentImageContext, type DocumentImage } from './documentImageContext
 import { DocumentImageInspector } from './DocumentImageInspector';
 import { DocumentTitleSearch } from './DocumentTitleSearch';
 import { deferredComponent } from '../ui/deferredComponent';
-import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
+import { findDocumentGraphTag, owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
 import './documentReference.css';
 
@@ -235,28 +235,30 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         link.getAttribute('href') === href);
       links[occurrence]?.focus({ preventScroll: true });
     }
-    const hint = active.kind === 'document' ? active.target.heading : undefined;
     if (active.kind !== 'document') return;
+    const { heading: hint, graphTag } = active.target;
     let id = hint ?? "";
     try { id = decodeURIComponent(id); } catch { /* An invalid escape cannot match a generated heading. */ }
     const heading = id ? Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
       .find(element => (element.id || slugifyHeading(element.textContent ?? '')) === id) : undefined;
-    setMissingPassage(hint && !heading ? active : null);
-    if (heading && active.scroll === null) {
-      body.scrollTop = heading.getBoundingClientRect().top - body.getBoundingClientRect().top
+    const tag = graphTag ? findDocumentGraphTag(body, graphTag) : undefined;
+    const target = tag ?? heading;
+    setMissingPassage((hint || graphTag) && !target ? active : null);
+    if (target && active.scroll === null) {
+      body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top
         - (body.querySelector('header')?.offsetHeight ?? 0);
-      heading.setAttribute('data-reference-target', '');
+      target.setAttribute('data-reference-target', '');
     }
     const sample = opening.current;
     let painted = 0;
     const frame = requestAnimationFrame(() => {
       painted = requestAnimationFrame(() => {
-        if (!sample || sample.readReady === undefined || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
+        if (!sample || sample.readReady === undefined || sample !== opening.current || sample.recorded || active.scroll !== null || ((hint || graphTag) && !target)) return;
         const next = heading?.nextElementSibling;
         const beginning = body.querySelector('[data-document-reading-body] p, [data-document-reading-body] li');
         const passage = heading
           ? next && !next.matches('h1,h2,h3,h4,h5,h6') && next.textContent?.trim() ? next : heading
-          : beginning;
+          : tag ?? beginning;
         if (!passage?.textContent?.trim()) return;
         const bounds = passage.getBoundingClientRect();
         const viewport = body.getBoundingClientRect();
@@ -278,7 +280,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(painted);
-      heading?.removeAttribute('data-reference-target');
+      target?.removeAttribute('data-reference-target');
     };
   }, [outcome, active]);
   const observed = passageSample?.entry === active && passageSample?.data === data && !inspected && !currentEdit

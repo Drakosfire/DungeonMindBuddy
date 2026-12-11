@@ -12,6 +12,7 @@ import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { graphTagFromFragment } from "../documentReference/documentReference";
 import { createPortal } from "react-dom";
 import { SurfaceContextAction, SurfaceContextStatus } from "../surfaceInteraction/contextHost";
 
@@ -52,12 +53,14 @@ function BuildPresentableSourceView({
   session,
   editSlots,
   navigationTarget,
+  graphTag,
   composeBridge,
 }: {
   composeBridge: BuildComposeBridge;
   session: MarkdownCanvasSessionValue;
   editSlots: MarkdownCanvasSlots;
   navigationTarget: BuildSourceNavigationTarget;
+  graphTag?: string;
 }) {
   useBuildAutosave(session);
   const { status: authStatus, subject } = useHostedAuthStatus();
@@ -127,10 +130,11 @@ function BuildPresentableSourceView({
   };
 
   return <div className="build-surface-shell" data-testid="build-surface-shell">
-    {navigationTarget.status !== "none" ? <details className="build-source-evidence" open>
-      <summary>Saved evidence passage</summary>
+    {navigationTarget.status !== "none" || graphTag ? <details className="build-source-evidence" open>
+      <summary>{graphTag ? "Saved document tag" : "Saved evidence passage"}</summary>
       <BuildSourceReader showOutline={false} title={session.record!.title}
-        markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty} navigationTarget={navigationTarget} />
+        markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty}
+        navigationTarget={navigationTarget} graphTag={graphTag} />
     </details> : null}
     {session.editor && <details onToggle={event => setFormatAndOutlineOpen(event.currentTarget.open)}>
       <summary>Format and outline</summary>
@@ -548,6 +552,9 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
   // document is loading, conflicted, or rejected, session.record is null — mounting
   // then would skip scope admission and race a later rejection.
   const graphPointer = parseBuildGraphPointerFromLocation();
+  const tagSearch = window.location.hash ? new URLSearchParams(window.location.search) : null;
+  const graphTag = tagSearch?.get("documentId") === session.record?.document_id
+    && tagSearch?.get("world") === session.record?.world_id ? graphTagFromFragment(window.location.hash) : undefined;
 
   const editSlots: MarkdownCanvasSlots = {
     ...slots,
@@ -573,6 +580,7 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
           session={session}
           editSlots={editSlots}
           navigationTarget={navigationTarget}
+          graphTag={graphTag}
           composeBridge={composeBridge}
         />
       )}

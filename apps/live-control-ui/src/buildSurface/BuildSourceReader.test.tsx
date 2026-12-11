@@ -52,6 +52,13 @@ describe("BuildSourceReader", () => {
     expect(screen.getByText("Body only.")).toBeInTheDocument();
   });
 
+  it("reveals the requested Graph tag in saved source", () => {
+    const markdown = "[**Formatted**](#dmb-ref:graph-node:ent:gate)\n\nRelevant: [Gate](#dmb-ref:graph-node:ent:gate)\n";
+    render(<BuildSourceReader title="Gate notes" markdown={markdown} dirty={false} graphTag="ent:gate" />);
+    expect(screen.getByRole("button", { name: "Gate" })).toHaveAttribute("data-reference-target");
+    expect(screen.getByRole("button", { name: "Formatted" })).not.toHaveAttribute("data-reference-target");
+  });
+
   it("passes exact line targets to the reader and omits them when stale", () => {
     const { rerender } = render(
       <BuildSourceReader

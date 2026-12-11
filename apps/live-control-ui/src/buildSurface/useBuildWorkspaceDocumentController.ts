@@ -1,4 +1,5 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
+import { graphTagFromFragment } from "../documentReference/documentReference";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
 import { buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -483,10 +484,13 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
             ) {
               setLocationSearch(window.location.search);
             } else {
+              const tagHash = currentParams.get("documentId") === record.document_id
+                && currentParams.get("world") === record.world_id
+                && graphTagFromFragment(window.location.hash) ? window.location.hash : "";
               window.history.replaceState(
                 {},
                 "",
-                `${window.location.pathname}${canonical}`,
+                `${window.location.pathname}${canonical}${tagHash}`,
               );
               setLocationSearch(canonical);
             }
