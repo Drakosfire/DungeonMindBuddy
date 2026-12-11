@@ -190,3 +190,17 @@ The two exact Prep observations each registered two 24,115 B snapshot transfers 
 | Phone reload | 691 ms | 965 ms | 2,831 ms | 3,462 ms | 5,334 ms |
 
 Both repeat Core spans were below the previous 905–1,113 ms range. The first Core span and phone end-to-end span were slower, so these observations support a repeat-read improvement without establishing a cold-entry or overall speedup. The browser timing does not identify proof hits. Keep Graph warming and prioritize the remaining cold Core and entity-listing variance, then the 1.67 MB projection transfer. Client snapshot validation remained 4–5 ms.
+
+### Production exact Prep snapshot reuse
+
+[Exact Prep snapshot reuse](https://github.com/Drakosfire/DungeonMindBuddy/pull/6455) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48700974199). Signed-in Elderwyld opens of the same saved Plan rendered the expected authored card and usable Plan picker. Each recorded one 24,115 B snapshot instead of two. The remaining 4,243 B inventory read completed before the desktop snapshot and after the phone snapshot.
+
+| Sample | Card and picker observation | Completed resources | Transfer excluding HTML |
+| --- | ---: | ---: | ---: |
+| Cached desktop, before (reload) | 1,610 ms | — | — |
+| Cached desktop, after (exact entry) | 1,027 ms | 100 | 29,855 B |
+| First desktop entry after deployment | 2,979 ms | 100 | 869,163 B |
+| Phone, earlier baseline | 4,403 ms | 101 | 53,970 B |
+| Phone, after (reload) | 3,536 ms | 99 | 25,612 B |
+
+The direct read count and bytes identify the removed operation. These are individual observations across release and cache states. After a phone World switch, the other World’s picker was ready in 533 ms and the old card was absent. A same-World picker change opened the second Plan, but Back restored the first Plan URL while keeping the second Plan visible. Forward reopened the second Plan and reissued its snapshot. Correct Prep history before closing the navigation acceptance criterion.
