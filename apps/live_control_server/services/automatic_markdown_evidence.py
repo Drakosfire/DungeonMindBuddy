@@ -3,7 +3,8 @@
 from datetime import UTC, datetime
 from hashlib import sha256
 
-from dungeonmind.application.vnext import open_admitted_native_text, publish_native_source_evidence_extension
+from dungeonmind.application.vnext import open_admitted_native_text_batch, publish_native_source_evidence_extension
+from dungeonmind.application.vnext.errors import NativeTextSourceAdmissionIntegrityError
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_SPANS,
     NativeSourceEvidenceExtensionV1, NativeTextEvidenceSpanRequestV1,
@@ -79,42 +80,81 @@ def exact_candidate_support(
     )
 
 
+class AutomaticSupportRoleConflict(ValueError):
+    """An exact span is reserved for a different evidence role."""
+
+
 def register_candidate_support(repository, admission, spans, *, source_fence):
-    """Reuse a native evidence receipt only after checking its current exact passages."""
+    """Reuse exact passages shared by multiple Graph assertions."""
     space = admission.space_id
-    extension_key = [admission.admission_id, [span.model_dump(mode="json") for span in spans]]
-    extension_id = "automatic-markdown-support:" + sha256(transport.canonical(extension_key)).hexdigest()
+    source_identity = (admission.source_artifact_id, admission.source_revision_id, admission.body_sha256)
     with source_fence():
-        context, _ = native.access_context(repository, space)
-        receipt = repository.get_native_source_evidence_extension_receipt(space, extension_id)
-        if receipt is None:
-            domain, profile = native.descriptors(repository, space, context["revision_id"])
-            receipt = publish_native_source_evidence_extension(
-                repository=repository, domain_contract=domain, semantic_profile=profile,
-                audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
-                request=NativeSourceEvidenceExtensionV1(
-                    space_id=space, extension_id=extension_id, original_admission_id=admission.admission_id,
-                    source_artifact_id=admission.source_artifact_id, source_revision_id=admission.source_revision_id,
-                    expected_body_sha256=admission.body_sha256, expected_parent_revision_id=context["revision_id"],
-                    expected_source_authority_epoch=context["source_epoch"], created_at=datetime.now(UTC), spans=list(spans),
-                ),
-            )
         context, access = native.access_context(repository, space)
-        if (receipt.space_id, receipt.original_admission_id, receipt.source_artifact_id, receipt.source_revision_id) != (
-            space, admission.admission_id, admission.source_artifact_id, admission.source_revision_id,
-        ):
-            raise ValueError("Publication support receipt differs from the admitted source")
-        bindings = {item.client_ref: item.evidence_ref_id for item in receipt.bindings}
-        if set(bindings) != {span.client_ref for span in spans}:
-            raise ValueError("Publication support receipt differs from the candidate spans")
+        roles = {
+            evidence.evidence_ref_id: evidence.evidence_role
+            for evidence in access.parsed.evidence_by_id.values()
+            if (evidence.source_artifact_id, evidence.source_revision_id) == source_identity[:2]
+        }
+        existing = {}
+        occupied = set()
+        for evidence_id, opened in zip(roles, open_admitted_native_text_batch(access, list(roles)), strict=True):
+            if opened.status != "available":
+                continue
+            if (opened.source_artifact_id, opened.source_revision_id, opened.body_sha256) != source_identity:
+                continue
+            interval = opened.span_start_byte, opened.span_end_byte
+            occupied.add(interval)
+            if roles[evidence_id] == "support":
+                existing[(*interval, opened.span_sha256)] = evidence_id
+        bindings = {}
+        missing = []
         for span in spans:
-            opened = open_admitted_native_text(access, bindings[span.client_ref])
-            if opened.status != "available" or (
-                opened.source_artifact_id, opened.source_revision_id, opened.body_sha256,
-                opened.span_start_byte, opened.span_end_byte,
-            ) != (
-                admission.source_artifact_id, admission.source_revision_id, admission.body_sha256,
-                span.start_byte, span.end_byte,
-            ) or sha256(opened.body_text.encode("utf-8")[span.start_byte:span.end_byte]).hexdigest() != span.expected_slice_sha256:
+            evidence_id = existing.get((span.start_byte, span.end_byte, span.expected_slice_sha256))
+            if evidence_id is None:
+                if (span.start_byte, span.end_byte) in occupied:
+                    raise AutomaticSupportRoleConflict("Exact passage is registered with a different evidence role")
+                missing.append(span)
+            else:
+                bindings[span.client_ref] = evidence_id
+        if missing:
+            extension_key = [admission.admission_id, [span.model_dump(mode="json") for span in missing]]
+            extension_id = "automatic-markdown-support:" + sha256(transport.canonical(extension_key)).hexdigest()
+            domain, profile = native.descriptors(repository, space, context["revision_id"])
+            try:
+                receipt = publish_native_source_evidence_extension(
+                    repository=repository, domain_contract=domain, semantic_profile=profile,
+                    audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
+                    request=NativeSourceEvidenceExtensionV1(
+                        space_id=space, extension_id=extension_id, original_admission_id=admission.admission_id,
+                        source_artifact_id=admission.source_artifact_id, source_revision_id=admission.source_revision_id,
+                        expected_body_sha256=admission.body_sha256, expected_parent_revision_id=context["revision_id"],
+                        expected_source_authority_epoch=context["source_epoch"], created_at=datetime.now(UTC), spans=missing,
+                    ),
+                )
+            except NativeTextSourceAdmissionIntegrityError as exc:
+                if exc.reason != "extension_interval_already_registered":
+                    raise
+                current, _ = native.access_context(repository, space)
+                if current != context:
+                    raise
+                raise AutomaticSupportRoleConflict("Exact passage is reserved by native source storage") from exc
+            if (receipt.space_id, receipt.original_admission_id, receipt.source_artifact_id, receipt.source_revision_id) != (
+                space, admission.admission_id, admission.source_artifact_id, admission.source_revision_id,
+            ):
+                raise ValueError("Publication support receipt differs from the admitted source")
+            new_bindings = {item.client_ref: item.evidence_ref_id for item in receipt.bindings}
+            if set(new_bindings) != {span.client_ref for span in missing}:
+                raise ValueError("Publication support receipt differs from the candidate spans")
+            bindings.update(new_bindings)
+            context, access = native.access_context(repository, space)
+
+        opened_passages = open_admitted_native_text_batch(access, [bindings[span.client_ref] for span in spans])
+        for span, opened in zip(spans, opened_passages, strict=True):
+            if (
+                opened.status != "available"
+                or (opened.source_artifact_id, opened.source_revision_id, opened.body_sha256) != source_identity
+                or (opened.span_start_byte, opened.span_end_byte, opened.span_sha256)
+                != (span.start_byte, span.end_byte, span.expected_slice_sha256)
+            ):
                 raise ValueError("Publication support passage failed exact source readback")
         return context, frozenset(bindings.values())

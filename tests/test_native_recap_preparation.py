@@ -977,6 +977,18 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         row.update(label=label, description=label)
         row.pop("corpus_ref", None)
         row["evidence_refs"] = [{**row["evidence_refs"][0], "anchor_quotes": ["Pippa is inside the towér"]}]
+    if mode == "normal":
+        # Both nodes and the edge reuse one passage. Each node also cites its own interval.
+        lane.payload["nodes"][0]["evidence_refs"][0]["anchor_quotes"].append("A traveller met Pippa")
+        lane.payload["nodes"][1]["evidence_refs"][0]["anchor_quotes"].append("towér")
+        omitted = {**lane.payload["nodes"][0], "node_id": "omitted", "proposed_action": "ignore"}
+        lane.payload["nodes"].append(omitted)
+        lane.payload["version"] = "0.2"
+        lane.payload["source_observations"] = [{
+            "observation_id": "observation:omitted", "subject_candidate_node_id": "omitted",
+            "title": "Encounter", "description": "A traveller met Pippa", "confidence": "high",
+            "semantic_state": omitted["semantic_state"], "evidence_refs": omitted["evidence_refs"],
+        }]
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
@@ -1040,10 +1052,19 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         lane.bound.update(native_world_id=space, binding_version=4)
     assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
     records = read_publication_candidates(work.work_id)
-    assert {key: value.state for key, value in records.items()} == {
+    expected_states = {
         ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
         ("edge", "reversed"): "rejected", ("edge", "unentailed"): "rejected",
-    }, {key: value.payload.get("reason") for key, value in records.items()}
+    }
+    if mode == "normal":
+        expected_states.update({
+            ("node", "omitted"): "rejected", ("source_observation", "observation:omitted"): "rejected",
+        })
+    assert {key: value.state for key, value in records.items()} == expected_states, {
+        key: value.payload.get("reason") for key, value in records.items()
+    }
+    if mode == "normal":
+        assert records["source_observation", "observation:omitted"].payload["reason"] == "observation_subject_rejected"
     assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
     assert records["edge", "unentailed"].payload["reason"] == "relationship_not_entailed"
     assert {item["client_op_id"] for item in records["node", "new"].payload["result"]["assertion_results"]} == {
@@ -1052,6 +1073,38 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     assert records["edge", "edge"].payload["result"]["assertion_results"]
     edge_id = records["edge", "edge"].payload["result"]["assertion_results"][0]["durable_assertion_id"]
     _, access = publisher.native.access_context(lane.repo, space)
+    if mode == "normal":
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+
+        from dungeonmind.application.vnext import open_admitted_native_text
+
+        from apps.live_control_server.services.automatic_markdown_evidence import (
+            AutomaticSupportRoleConflict, NativeTextEvidenceSpanRequestV1, register_candidate_support,
+        )
+
+        assertion = access.parsed.get_assertion(edge_id)
+        support_id, = assertion.metadata.evidence_ref_ids
+        support = open_admitted_native_text(access, support_id)
+        source_ids = {
+            ref.evidence_ref_id for ref in access.parsed.evidence_by_id.values()
+            if ref.source_revision_id == support.source_revision_id and ref.evidence_role == "context"
+        }
+        context_id, = source_ids
+        root = open_admitted_native_text(access, context_id)
+        assert (root.span_start_byte, root.span_end_byte) == (0, len(lane.data.source_bytes))
+        source = SimpleNamespace(
+            space_id=space, source_artifact_id=root.source_artifact_id,
+            source_revision_id=root.source_revision_id, body_sha256=root.body_sha256,
+        )
+        span = NativeTextEvidenceSpanRequestV1(
+            client_ref="whole", evidence_role="support", start_byte=root.span_start_byte,
+            end_byte=root.span_end_byte, expected_slice_sha256=root.span_sha256,
+        )
+        before = lane.repo.get_head(space)
+        with pytest.raises(AutomaticSupportRoleConflict):
+            register_candidate_support(lane.repo, source, (span,), source_fence=nullcontext)
+        assert lane.repo.get_head(space) == before
     edge_scope = access.parsed.get_assertion(edge_id).metadata.scope
     expected_campaign = lane.record.campaign_id if lane.record.campaign_id != work.world_id else None
     assert [(part.axis, part.value) for part in edge_scope] == (
