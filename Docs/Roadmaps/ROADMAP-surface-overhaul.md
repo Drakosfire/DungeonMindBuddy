@@ -100,3 +100,9 @@ Enter opened the compass, and Escape from a route returned focus to it. A subseq
 ### Production Build toolbar density
 
 [Compact Build tools](https://github.com/Drakosfire/DungeonMindBuddy/pull/6429) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48692940805). At 390 × 844 with the compass closed, the toolbar shrank from 231 to 194 px and the same saved editor moved from y=559 to y=522, with no horizontal overflow. Rules Lookup, Statblocks, Link existing node, and Image Studio each opened by keyboard from the compact 32 px controls. Desktop retained all four visible labels. This comparison measures layout after the page settled.
+
+### Production Prep toolbar density
+
+[Compact Prep toolbar](https://github.com/Drakosfire/DungeonMindBuddy/pull/6432) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48693562158). For the same saved Elderwyld Plan, at 390 × 844 the settled toolbar fell from 121 to 84 px and from three rows to two. The authored heading moved from y=501 to y=464. Tab from the Plan picker reached New Plan immediately. Escape closed the card outline and returned focus to its button. Next and Previous moved between the same two saved scenes. At 320 px the three rows fit with no horizontal overflow and the heading began at y=539. Desktop retained the New Plan and Edit cards and choices labels. The layout checks used a ready saved Plan. Inventory failure and save execution were covered by their existing focused tests rather than induced in production.
+
+A direct signed-in desktop Run on the same production image reached its current card in 2.33, 2.85 and 2.76 s over three reloads. Browser inventory showed the exact Run, pinned Plan revision, reference manifest, and effective content reads, plus review and proposal reads after admission. Those observations identify the requests present but do not attribute their individual times or transfer bytes.
