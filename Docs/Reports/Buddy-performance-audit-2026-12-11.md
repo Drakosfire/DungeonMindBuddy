@@ -120,3 +120,9 @@ Local PostgreSQL 19, 15 warm reads per fixture. A World without a conversation w
 Use one connection to validate schema and read each library page. For the six transcript and history reads, set repeatable-read and read-only before checking the live migration revision. Preserve independent name edits and their revision checks. A concurrent change to the active conversation must leave the original page internally consistent.
 
 Using the same two local fixtures as the history check, a lightweight active-message refresh with retry lineage opened one connection instead of two. Median of 15 warm reads changed from 6.40 to 3.60 ms when absent and from 8.39 to 5.71 ms with one saved question. The refresh and the exact receipt are different requests.
+
+### Typing with saved history
+
+Reuse the transcript while its message page and full history are unchanged. Match receipts by ID and verify their contents once when merging. Bind saved metadata to the selected turn so a stale receipt cannot override a newer row.
+
+In a local 50-message Vitest fixture, 12 draft changes dropped from 12 projections, 15,300 saved-message comparisons and 28,800 recursive serialization calls to zero of each. The seventh fastest change of twelve went from 51.53 to 6.85 ms in this synthetic run. Browser checks retained 50 answers across Prep and Run and restored the Prep draft. Proposal endpoints were outside the fixture. Pagination must refresh the transcript, preserving scroll and unsent text.

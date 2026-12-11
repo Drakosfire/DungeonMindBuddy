@@ -2830,10 +2830,31 @@ export function WorldPlanAgentConversation({
   const history = sharedConversation?.worldId === worldId ? sharedConversation.history : localHistory;
   const [messagePage, setMessagePage] = useState<ActiveConversationMessages | null>(null);
   const messagePageRef = useRef<ActiveConversationMessages | null>(null);
-  const messageHistory = messagePage ? messagePresentation(messagePage) : null;
   const historyReadBusy = useRef<number | null>(null);
-  const displayHistory = messageHistory && history && sameHistoryPointer(messageHistory, history)
-    ? { ...messageHistory, turns: mergeHistoryTurns(messageHistory.turns.map(row => history.turns.find(full => sameSavedMessage(full, row)) ?? row), history.turns.filter(full => !messageHistory.turns.some(row => row.turn_id === full.turn_id))) as WorldAgentConversationHistoryResponseV3['turns'] } : history;
+  const messageHistory = useMemo(() => messagePage ? messagePresentation(messagePage) : null, [messagePage]);
+  const { displayHistory, savedMessages, fullTurns } = useMemo(() => {
+    const savedMessages = new Map<WorldAgentConversationHistoryTurn, ActiveConversationMessages["messages"][number]>();
+    const fullTurns = new Map<string, WorldAgentConversationHistoryTurn>();
+    for (const turn of history?.turns ?? []) fullTurns.set(turn.turn_id, turn);
+    if (!messagePage || !messageHistory || !history || !sameHistoryPointer(messageHistory, history)) {
+      return { displayHistory: history, savedMessages, fullTurns };
+    }
+
+    // A light row supersedes a stale receipt. Bind display metadata only to
+    // the exact turn object selected for this conversation and revision.
+    const turns = new Map(fullTurns);
+    messageHistory.turns.forEach((row, index) => {
+      const full = fullTurns.get(row.turn_id);
+      const selected = full && sameSavedMessage(full, row) ? full : row;
+      turns.set(row.turn_id, selected);
+      if (selected.provenance.world_id === messagePage.world_id) {
+        savedMessages.set(selected, messagePage.messages[index]!);
+      }
+    });
+    const ordered = [...turns.values()].sort((a, b) => a.sequence - b.sequence);
+    const displayHistory = { ...messageHistory, turns: ordered as WorldAgentConversationHistoryResponseV3["turns"] };
+    return { displayHistory, savedMessages, fullTurns };
+  }, [history, messageHistory, messagePage]);
 
   const setHistory = sharedConversation?.worldId === worldId ? sharedConversation.setHistory : setLocalHistory;
   const askSlot = useAskPluginSlotOptional();
@@ -7767,9 +7788,7 @@ export function WorldPlanAgentConversation({
     previousAttempts: WorldConversationDisplayEvent[] = [], historicalAttempt = false): React.ReactNode => {
     if (event.kind === "proposal") return renderProposalEvent(event.turn, event.position, false);
     const turn = event.turn;
-    const savedMessage=messagePage&&messageHistory&&messageHistory.world_id===turn.provenance.world_id
-      &&history&&sameHistoryPointer(messageHistory,history)&&messageHistory.turns.some(row=>sameSavedMessage(turn,row))
-      ?messagePage.messages.find(row=>row.turn_id===turn.turn_id):undefined;
+    const savedMessage = savedMessages.get(turn);
     const completion = graphContextForTurn(turn)?.completion;
     const descriptor = savedMessage?.reply_object;
     const collaboration = completion && 'collaboration' in completion ? completion.collaboration : undefined;
@@ -7923,7 +7942,7 @@ export function WorldPlanAgentConversation({
       </p>
     </> : null;
     const hasLightweightReply = Boolean(pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
-    if (!history?.turns.some(full => sameSavedMessage(full, turn))) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
+    if (!history || fullTurns.get(turn.turn_id) !== turn || !("idempotency_key" in turn)) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
       <article className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text ? 'complete' : turn.lifecycle_status}`} data-turn-id={turn.turn_id} data-sequence={turn.sequence} tabIndex={-1}>
         <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--user"><span className="world-plan-agent-conversation__speaker">You</span><p>{turn.user_text}</p>{turnReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={turnReferences.references} onChange={()=>{}}/>}</div>
         {renderTurnRetrieval(turn)}
@@ -8215,15 +8234,13 @@ export function WorldPlanAgentConversation({
       </BuddyTurnInspection>
     );
   };
-  const displayLineageRows = new Map(messagePage?.messages.map(row => [row.turn_id, row]) ?? []);
-  const displayLineageTurns = new Map(messageHistory?.turns.map(row => [row.turn_id, row]) ?? []);
   const displayedConversation = [
     ...groupConversationAttempts(conversationDisplay.events,
       event => event.kind === "world" ? event.turn : null,
       new Set(buildCompose.items.map(item=>item.afterSequence)), event => {
-        if (event.kind !== 'world' || !messagePage || !history || !messageHistory || !sameHistoryPointer(messageHistory, history)) return null;
-        const row = displayLineageRows.get(event.turn.turn_id), expected = displayLineageTurns.get(event.turn.turn_id);
-        if (!row?.retry_lineage || !expected || !sameSavedMessage(expected, event.turn)) return null;
+        if (event.kind !== 'world' || !messagePage) return null;
+        const row = savedMessages.get(event.turn);
+        if (!row?.retry_lineage) return null;
         return {...row.retry_lineage, world_id: messagePage.world_id, conversation_id: messagePage.conversation_id!};
       })
       .map(({item:event,previous,historical}, index) => ({
