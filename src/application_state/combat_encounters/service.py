@@ -17,6 +17,7 @@ from application_state.combat_encounters.manual_encounters import (
 from application_state.combat_encounters.manual_profiles import manual_profile_digest
 from application_state.combat_encounters.types import (
     CombatEncounterDraft,
+    CombatEncounterPickerRecord,
     CombatEncounterRecord,
     CombatWorldIdentity,
     CreateCombatEncounterRequest,
@@ -122,6 +123,14 @@ def list_encounters(*, world_id: str) -> list[AnyCombatRecord]:
         for record in records:
             _require_integrity(record)
         return records
+
+
+def list_encounter_picker(*, world_id: str) -> list[CombatEncounterPickerRecord]:
+    canonical_world_id = _world_id(world_id)
+    dsn = load_runtime_dsn()
+    assert_at_head(dsn=dsn)
+    with unit_of_work(dsn) as conn:
+        return repo.list_encounter_picker(conn, world_id=canonical_world_id)
 
 
 def save_encounter(

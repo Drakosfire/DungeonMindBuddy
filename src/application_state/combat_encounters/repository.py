@@ -11,12 +11,20 @@ from psycopg.types.json import Jsonb
 
 from application_state.combat_encounters.manual_encounters import AnyCombatRecord as CombatEncounterRecord, decode_combat_record
 from application_state.combat_encounters.manual_encounters import ManualEncounterRecord
+from application_state.combat_encounters.types import CombatEncounterPickerRecord
 from application_state.errors import ApplicationStateValidationError
 from application_state.errors import ApplicationStateIntegrityError
 
 _COLUMNS = """
     encounter_id, world_id, campaign_id, session_n, revision,
     ruleset_snapshot, ruleset_digest, draft, created_at, updated_at
+"""
+_WORLD_INVENTORY = """
+    FROM combat.encounter
+    WHERE world_id = %s
+      AND NOT EXISTS (SELECT 1 FROM combat.scene_template AS template WHERE template.encounter_id=combat.encounter.encounter_id)
+      AND NOT EXISTS (SELECT 1 FROM combat.run_scene_encounter AS instance WHERE instance.encounter_id=combat.encounter.encounter_id)
+    ORDER BY updated_at DESC, encounter_id ASC
 """
 
 
@@ -86,18 +94,20 @@ def get_encounter(
 def list_encounters(conn: psycopg.Connection, *, world_id: str) -> list[CombatEncounterRecord]:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            f"""
-            SELECT {_COLUMNS}
-            FROM combat.encounter
-            WHERE world_id = %s
-              AND NOT EXISTS (SELECT 1 FROM combat.scene_template AS template WHERE template.encounter_id=combat.encounter.encounter_id)
-              AND NOT EXISTS (SELECT 1 FROM combat.run_scene_encounter AS instance WHERE instance.encounter_id=combat.encounter.encounter_id)
-            ORDER BY updated_at DESC, encounter_id ASC
-            """,
+            f"SELECT {_COLUMNS} {_WORLD_INVENTORY}",
             (world_id,),
         )
         rows = cur.fetchall()
     return [_record(row) for row in rows]
+
+
+def list_encounter_picker(conn: psycopg.Connection, *, world_id: str) -> list[CombatEncounterPickerRecord]:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT encounter_id, world_id, revision, jsonb_build_object('title', draft->>'title') AS draft {_WORLD_INVENTORY}",
+            (world_id,),
+        )
+        return [CombatEncounterPickerRecord.model_validate(row) for row in cur.fetchall()]
 
 
 def lock_encounters_with_statblock(

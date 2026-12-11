@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Res
 from application_state.combat_encounters.types import (
     AddGeneratedStatblockRequest,
     AddGeneratedStatblockResponse,
+    CombatEncounterPickerRecord,
     CombatEncounterRecord,
     CombatMechanicsSelection, CombatMechanicsSnapshot,
     AcceptedCombatMechanicsSelection, AcceptedCombatMechanicsSnapshot,
@@ -60,6 +61,18 @@ def list_encounters(world_id: Annotated[str, Query(min_length=1, max_length=63)]
     owner = _verified_world(world_id)
     try:
         return [record.model_dump(mode="json") for record in combat_encounters.list_world_combat_encounters(world_id=owner)]
+    except ApplicationStateError as exc:
+        _raise_state_error(exc)
+
+
+@router.get("/picker", response_model=list[CombatEncounterPickerRecord])
+def list_encounter_picker(
+    world_id: Annotated[str, Query(min_length=1, max_length=63)], request: Request
+) -> list[CombatEncounterPickerRecord]:
+    require_combat_encounter_access(request, world_id)
+    owner = _verified_world(world_id)
+    try:
+        return combat_encounters.list_world_combat_encounter_picker(world_id=owner)
     except ApplicationStateError as exc:
         _raise_state_error(exc)
 

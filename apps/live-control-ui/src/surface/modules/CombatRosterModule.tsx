@@ -14,7 +14,9 @@ import {
   createWorldCombatEncounter,
   createManualCombatEncounter,
   getAnyWorldCombatEncounter,
-  listAnyWorldCombatEncounters,
+  listWorldCombatEncounterPicker,
+  combatEncounterPickerRecord,
+  type CombatEncounterPickerRecord,
   saveWorldCombatEncounter,
 } from "../../combat/combatApi";
 import {ManualCombatEditor} from "../../combat/ManualCombatEditor";
@@ -271,7 +273,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
   const pendingSave = useRef<CombatRecovery['pending']>(null);
   const [availableRecovery, setAvailableRecovery] = useState<CombatRecovery | null>(null);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
-  const [encounters, setEncounters] = useState<AnyCombatRecord[]>([]);
+  const [encounters, setEncounters] = useState<CombatEncounterPickerRecord[]>([]);
   const [loadedWorldId, setLoadedWorldId] = useState<string | null>(null);
   const [selectedEncounterId, setSelectedEncounterId] = useState("");
   const [record, setRecord] = useState<CombatEncounterRecord | null>(null);
@@ -326,7 +328,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
         .finally(()=>{if(alive && generation===worldRequestGeneration.current)setLoading(false);});
       return ()=>{alive=false;};
     }
-    void listAnyWorldCombatEncounters(worldId)
+    void listWorldCombatEncounterPicker(worldId)
       .then((items) => {
         if (alive && generation === worldRequestGeneration.current) {
           setEncounters(items);
@@ -441,7 +443,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       });
       if (generation !== worldRequestGeneration.current) return;
       if (sample) sampleTarget.current = created;
-      setEncounters((current) => [created, ...current.filter((item) => item.encounter_id !== created.encounter_id)]);
+      setEncounters((current) => [combatEncounterPickerRecord(created), ...current.filter((item) => item.encounter_id !== created.encounter_id)]);
       setSelectedEncounterId(created.encounter_id);
       if (!retainedTarget || recordRef.current?.encounter_id !== created.encounter_id) {
         await adoptRecord(created, requestedWorldId, null, generation);
@@ -505,7 +507,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       setRecord(saved); setDraft(nextDraft); setRecoveryMessage(null);
       if(tourEncounterAtDispatch&&!scope?.runScope)setPreparedAcknowledged({dispatchScope:tourDispatch,scope:tourEncounterAtDispatch,before:submittedRecord,saved});
       if(tourAtDispatch&&scope?.runScope)setTourAcknowledged({dispatchScope:tourDispatch,scope:tourAtDispatch,sceneId:scope.runScope.sceneId,before:submittedRecord,saved});
-      setEncounters((current) => [saved, ...current.filter((item) => item.encounter_id !== saved.encounter_id)]);
+      setEncounters((current) => [combatEncounterPickerRecord(saved), ...current.filter((item) => item.encounter_id !== saved.encounter_id)]);
     } catch (caught) {
       if (generation === worldRequestGeneration.current) setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -630,7 +632,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
     try {
       const created=await createManualCombatEncounter(worldId,title,profile);
       if(generation!==worldRequestGeneration.current)return;
-      setEncounters(items=>[created,...items]);setSelectedEncounterId(created.encounter_id);
+      setEncounters(items=>[combatEncounterPickerRecord(created),...items]);setSelectedEncounterId(created.encounter_id);
       await adoptRecord(created,worldId,created.encounter_id,generation);
     } finally {if(generation===worldRequestGeneration.current)setBusy(null);}
   }}/>;
@@ -662,7 +664,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
               throw new Error('Resolve the local Combat draft before reconciling adoption.');
             recoverySession.current.clear();recordRef.current=current;draftRef.current=cloneDraft(current.draft);
             setRecord(current);setDraft(draftRef.current);setAvailableRecovery(null);setRecoveryMessage(null);
-            setEncounters(items=>[current,...items.filter(item=>item.encounter_id!==current.encounter_id)]);
+            setEncounters(items=>[combatEncounterPickerRecord(current),...items.filter(item=>item.encounter_id!==current.encounter_id)]);
           }}/>
       </div>
     </details>
@@ -783,7 +785,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
               </aside>
             </section>
           ) : !running && customSetup)}
-          {manualRecord?.world_id===worldId&&<ManualCombatEditor key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?saved:item));}}/>}
+          {manualRecord?.world_id===worldId&&<ManualCombatEditor key={JSON.stringify([manualRecord.world_id,manualRecord.encounter_id,scope?.runScope])} record={manualRecord} externallyDisabled={busy==='open'||busy==='create'||busy==='reload'} scope={scope?.runScope} onBlocked={setManualBlocked} onSaved={saved=>{setManualRecord(saved);setEncounters(items=>items.map(item=>item.encounter_id===saved.encounter_id?combatEncounterPickerRecord(saved):item));}}/>}
           {availableRecovery && <section aria-label="Combat draft recovery">
             <p>Local Combat draft available from revision {availableRecovery.base.revision}. Current committed revision: {visibleRecord?.revision}. Recover explicitly; newer server state is never overwritten automatically.</p>
             <button type="button" disabled={busy !== null} onClick={recoverDraft}>Recover local Combat draft</button>

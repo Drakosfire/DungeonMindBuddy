@@ -64,6 +64,32 @@ export async function listAnyWorldCombatEncounters(worldId:string):Promise<AnyCo
   if(!Array.isArray(records))throw new Error('Combat inventory is invalid.');
   return records.map(record=>checkedRecord(record,worldId));
 }
+export type CombatEncounterPickerRecord = Pick<AnyCombatRecord, 'encounter_id' | 'world_id' | 'revision'> & {
+  draft: { title: string };
+};
+
+export function combatEncounterPickerRecord(record: AnyCombatRecord): CombatEncounterPickerRecord {
+  const { encounter_id, world_id, revision, draft: { title } } = record;
+  return { encounter_id, world_id, revision, draft: { title } };
+}
+
+export async function listWorldCombatEncounterPicker(worldId: string): Promise<CombatEncounterPickerRecord[]> {
+  const records = await readJson<unknown>(await fetchCombat(scopedPath(worldId, '/picker')));
+  if (!Array.isArray(records)) throw new Error('Combat inventory is invalid.');
+  return records.map((record: unknown) => {
+    const item = record as Partial<CombatEncounterPickerRecord> | null;
+    if (item?.world_id !== worldId || typeof item.encounter_id !== 'string' || !item.encounter_id ||
+        typeof item.revision !== 'number' || !Number.isSafeInteger(item.revision) || item.revision < 1 ||
+        typeof item.draft?.title !== 'string' || !item.draft.title.trim()) {
+      throw new Error('Combat inventory contains an invalid encounter for this World.');
+    }
+    return {
+      encounter_id: item.encounter_id, world_id: item.world_id, revision: item.revision,
+      draft: { title: item.draft.title },
+    };
+  });
+}
+
 export async function getAnyWorldCombatEncounter(worldId:string,encounterId:string,scope?:RunEncounterScope):Promise<AnyCombatRecord> {
   return checkedRecord(await readJson(await fetchCombat(scopedPath(worldId,`/${encodeURIComponent(encounterId)}`,scope))),worldId,encounterId);
 }

@@ -330,6 +330,17 @@ class CombatEncounterDraft(BaseModel):
         return self
 
 
+class CombatEncounterPickerTitle(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+
+
+class CombatEncounterPickerRecord(BaseModel):
+    encounter_id: UUID
+    world_id: str = Field(min_length=1, max_length=63)
+    revision: int = Field(ge=1)
+    draft: CombatEncounterPickerTitle
+
+
 class CombatEncounterRecord(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

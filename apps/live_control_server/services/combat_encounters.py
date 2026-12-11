@@ -12,6 +12,7 @@ from application_state.combat_encounters.types import (
     AddGeneratedStatblockResponse,
     CombatEncounterDraft,
     CombatEncounterProvenance,
+    CombatEncounterPickerRecord,
     CombatEncounterRecord,
     CombatEntity,
     CombatEntityProvenance,
@@ -40,6 +41,10 @@ from apps.live_control_server.services.statblock_view import (
 
 def list_world_combat_encounters(*, world_id: str) -> list[AnyCombatRecord]:
     return encounter_state.list_encounters(world_id=world_id)
+
+
+def list_world_combat_encounter_picker(*, world_id: str) -> list[CombatEncounterPickerRecord]:
+    return encounter_state.list_encounter_picker(world_id=world_id)
 
 
 def create_world_combat_encounter(
