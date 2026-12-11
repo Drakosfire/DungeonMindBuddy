@@ -142,7 +142,11 @@ def save_world_combat_encounter(
             from application_state.combat_encounters.types import CombatMechanicsSelection
             snapshot = entity.mechanics_snapshot
             if association_records is None:
-                association_records = combat_mechanics.associations.list_current(world_id=world_id)
+                node_ids = {
+                    actor.mechanics_snapshot.target.node_id for actor in request.draft.entities
+                    if actor.id not in prior_ids and isinstance(actor.mechanics_snapshot, CombatMechanicsSnapshot)
+                }
+                association_records = combat_mechanics.associations.list_current(world_id=world_id, node_ids=node_ids)
             key = snapshot.association_id
             if key not in snapshots:
                 snapshots[key] = combat_mechanics.preview(world_id=world_id,

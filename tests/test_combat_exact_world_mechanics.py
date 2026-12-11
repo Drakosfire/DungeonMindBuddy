@@ -45,6 +45,33 @@ def replace(p):
     return associations.append_verified(request=request,proof=p.record.proof,actor='gm')
 
 
+def test_preview_and_save_only_load_selected_creatures(combat, monkeypatch):
+    p = combat
+    other = {**p.body["target"], "node_id": "node:other"}
+    request = AssociateWorldMechanicsRequest.model_validate({
+        **p.body, "request_id": str(uuid4()), "target": other,
+    })
+    associations.append_verified(request=request, proof=p.record.proof, actor="gm")
+    loaded = []
+    load = associations._load
+
+    def track(row):
+        record = load(row)
+        loaded.append(record.request.target.node_id)
+        return record
+
+    monkeypatch.setattr(associations, "_load", track)
+    result = preview(p)
+    assert result.status_code == 200, result.text
+    selected = p.body["target"]["node_id"]
+    assert loaded == [selected]
+    loaded.clear()
+    saved = p.client.put(p.url, json=body(p, result.json()))
+    assert saved.status_code == 200, saved.text
+    # One independent external verification and one transactional recheck for both copies.
+    assert loaded == [selected, selected]
+
+
 def test_preview_save_copies_offline_reopen_and_independent_tracking(combat,monkeypatch):
     p=combat;r=preview(p);assert r.status_code==200,r.text
     assert associations.list_current(world_id='elderwyld')==[p.record]
@@ -112,7 +139,13 @@ def test_differing_snapshots_for_one_id_refuse_whole_save(combat):
     assert p.client.get(p.url).json()['draft']['entities']==[]
 
 
-def test_one_stale_slot_among_two_refuses_all_new_actors(combat):
+def test_preview_refuses_invalid_postgres_node_id(combat):
+    combat.selection["target"] = {**combat.selection["target"], "node_id": "bad\x00node"}
+    assert preview(combat).status_code == 409
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_two_current_creatures_save_together_unless_one_is_stale(combat, stale):
     p=combat;first=preview(p).json()
     target={**p.body['target'],'node_id':'node:other','label':'Other Keeper'}
     request=AssociateWorldMechanicsRequest.model_validate({**p.body,'request_id':str(uuid4()),'target':target})
@@ -121,6 +154,11 @@ def test_one_stale_slot_among_two_refuses_all_new_actors(combat):
     p.selection={'association_id':str(second_record.association_id),'association_version':1,'target':target}
     second=preview(p).json();request_body=body(p,first)
     request_body['draft']['entities'][1].update(world_identity=target,mechanics_snapshot=second)
+    if not stale:
+        saved = p.client.put(p.url, json=request_body)
+        assert saved.status_code == 200, saved.text
+        assert [e["mechanics_snapshot"] for e in saved.json()["draft"]["entities"]] == [first, second]
+        return
     replaced=AssociateWorldMechanicsRequest.model_validate({**request.model_dump(mode='json'),'request_id':str(uuid4()),'expected_version':1})
     associations.append_verified(request=replaced,proof=p.record.proof,actor='gm')
     refused=p.client.put(p.url,json=request_body);assert refused.status_code==409,refused.text
