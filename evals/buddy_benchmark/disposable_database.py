@@ -25,7 +25,7 @@ def _identity(connection, database):
 
 
 @contextmanager
-def disposable_benchmark_database(admin_dsn, template, *, recovery=None):
+def disposable_benchmark_database(admin_dsn, template, *, recovery=None, on_removed=None):
     """Own a newly cloned or explicitly recovered disposable database.
 
     The caller owns its workers and connections and must close them before
@@ -41,6 +41,8 @@ def disposable_benchmark_database(admin_dsn, template, *, recovery=None):
         raise ValueError("Benchmark clone requires the pinned local evaluator endpoint")
 
     if recovery is not None:
+        if on_removed is not None:
+            raise ValueError("Cleanup callback is only supported for new benchmark clones")
         with _recover_benchmark_database(admin_dsn, template, recovery) as clone:
             yield clone
         return
@@ -78,6 +80,14 @@ def disposable_benchmark_database(admin_dsn, template, *, recovery=None):
                 if failure is None:
                     raise RuntimeError(detail) from cleanup_error
                 failure.add_note(detail)
+            else:
+                if on_removed is not None:
+                    try:
+                        on_removed({**template, "database": name, "oid": identity[0]})
+                    except Exception as receipt_error:
+                        if failure is None:
+                            raise
+                        failure.add_note(f"Could not record verified clone cleanup: {type(receipt_error).__name__}")
 
 
 def _process_absent(pid, *, group=False):
