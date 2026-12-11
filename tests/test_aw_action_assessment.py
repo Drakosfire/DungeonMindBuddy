@@ -751,3 +751,104 @@ def test_clarification_start_binds_page_scope_and_core_without_clone_ids():
     clone["active_pages"].append("other-page")
     with pytest.raises(ValueError, match="starting state"):
         starting_binding(clone, "clone-conversation")
+
+
+def test_plan_scene_card_requires_buddy_playable_structure():
+    from evals.buddy_benchmark.plan_cards import _has_scene_card
+
+    prose = "## Ferry Bell\n\nMara guides the villagers into the boathouse.\n"
+    marker = "<!-- dmb-playable-element:v1 kind=scene id=scene:ferry-bell -->\n"
+    assert not _has_scene_card(prose, "Ferry Bell")
+    assert _has_scene_card(marker + prose, "Ferry Bell")
+    assert not _has_scene_card(marker + prose + marker.replace("ferry-bell", "other") + "## Other\n", "Ferry Bell")
+
+
+def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
+    import json
+    from hashlib import sha256
+    from uuid import NAMESPACE_URL, uuid5
+
+    from evals.buddy_benchmark.artifacts import immutable_save
+    from evals.buddy_benchmark.plan_cards import FIXTURE, assess_plan_cards
+    from evals.buddy_benchmark.right_action_comparison import compare_case
+
+    fixture_bytes = FIXTURE.read_bytes()
+    fixture = json.loads(fixture_bytes)
+    world, document, revision, conversation = "plan-world", "plan-doc", "revision", "conversation"
+    submitted, durable, action = "submitted-turn", "durable-turn", "action"
+    content = fixture["starting_markdown"]
+    digest = sha256(content.encode()).hexdigest()
+    work = {"object_id": document, "expected_revision": 2, "expected_revision_n": 1,
+            "expected_content_sha256": digest}
+    target = {"target_kind": "replace_selection", "selected_text": fixture["selection"],
+              "conversation_id": conversation, "world_id": world, "document_id": document}
+    request = {"message": fixture["question"], "surface": {"surface_id": "plan"},
+               "owner_scope": {"world_id": world}, "primary_work": work,
+               "plan_authoring_capture": target, "turn_id": submitted}
+    saved = {"world_id": world, "markdown": content, "has_divergent_working_copy": False,
+             "document_id": document, "object_revision": 2, "revision_n": 1, "content_sha256": digest,
+             "work_revision_id": revision, "title": "Ferry Crossing"}
+    proposal = {"origin": {"action_id": action, "turn_id": durable, "conversation_id": conversation},
+                "capture": target,
+                "replacement_markdown": ("<!-- dmb-playable-element:v1 kind=scene id=scene:ferry-bell -->\n"
+                                         "## Wrong title\n\nFerry Bell rings. Mara enters the boathouse.\n")}
+    turn = {"turn_id": durable, "user_text": fixture["question"], "lifecycle_status": "completed",
+            "idempotency_key": str(uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world}:{submitted}")),
+            "plan_proposal": proposal}
+    attempt = {"schema": "dmb_turn_context_trace_v1", "turn_id": durable, "world_id": world,
+               "conversation_id": conversation, "observations": []}
+    evidence = {
+        "request": request,
+        "answer-http": {"http_status": 200, "body": {"turn_id": submitted, "plan_proposal": proposal}},
+        "history-after": {"body": {"world_id": world, "conversation_id": conversation, "turns": [turn]}},
+        "committed-page-before": {"body": saved},
+        "committed-page-after": {"body": saved},
+        "browser-timing": {"request": request, "plan_keyboard_send": {"turn_posts": 1},
+                           "plan_review": {"action_id": action, "visible": True, "save_enabled": True,
+                                           "text": "Wrong title\nFerry Bell rings. Mara enters the boathouse."}},
+        "context-trace": {"http_status": 200,
+                          "body": {"turn_id": durable, "world_id": world, "attempts": [attempt]}},
+    }
+
+    def assess(name):
+        folder = tmp_path / name
+        observation = {"fixture_sha256": sha256(fixture_bytes).hexdigest()}
+        for key, item in evidence.items():
+            immutable_save(folder, key, item)
+            path = folder / f"{key}.json"
+            observation[key] = {"path": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
+        return assess_plan_cards(fixture["id"], observation, folder)
+
+    wrong = assess("wrong")
+    assert wrong["status"] == "fail"
+    assert wrong["checks"]["typed_playable_scene"] is False
+    assert wrong["checks"]["rendered_review"] is False
+    assert wrong["checks"]["selected_source_only"] is None
+    proposal["replacement_markdown"] = proposal["replacement_markdown"].replace("Wrong title", "Ferry Bell")
+    evidence["browser-timing"]["plan_review"]["text"] = "Ferry Bell\nMara enters the boathouse."
+    unproven = assess("unproven")
+    assert unproven["status"] == "unproven"
+    trace = evidence["context-trace"]
+    evidence["context-trace"] = {"http_status": 503, "body": {"detail": "Trace unavailable"}}
+    assert assess("trace_unavailable") == unproven
+    evidence["context-trace"] = trace
+
+    attempt["observations"] = [{"kind": "source_passage", "sequence": 0}]
+    read = assess("extra_read")
+    assert read["status"] == "fail"
+    assert read["checks"]["selected_source_only"] is False
+    assert read["checks"]["typed_playable_scene"] is True
+    assert read["fixture_binding"]["starting_plan"]["world_id"] == world
+    assert read["fixture_binding"]["starting_plan"]["object_revision"] == 2
+
+    saved["object_revision"] = work["expected_revision"] = 3
+    changed = assess("changed_owner_revision")
+
+    def coverage_row(result):
+        return {"id": fixture["id"], "tier": fixture["tier"], "surface": fixture["surface"],
+                "status": result["status"], "missing_variants": [],
+                "evidence": [dict(result, variant="primary", kind="plan_cards")]}
+
+    comparison = compare_case(coverage_row(read), coverage_row(changed))
+    assert comparison["disposition"] == "incomparable"
+    assert comparison["reason"] == "fixture_changed"

@@ -1945,6 +1945,10 @@ def action_report(manifest_path, *, expected_sha256=None):
                         for name in ("request", "initial", "confirmation")}
             assessment = assess_page_edit(case["id"], **evidence, fixture_sha256=observation["fixture_sha256"],
                                           stale_fixture_sha256=stale_fixture_sha256)
+        elif kind == "plan_cards":
+            from .plan_cards import assess_plan_cards
+
+            assessment = assess_plan_cards(case["id"], observation, path.parent)
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}

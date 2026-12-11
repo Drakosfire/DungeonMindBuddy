@@ -67,6 +67,7 @@ def preflight(jobs):
     from .build_page_edit import FIXTURE
     from .clarification_fixture import require_starting_manifest
     from .cohort_capture import APP_DSN, CORE_DSN, _endpoint, require_read_only_core
+    from .plan_cards import FIXTURE as PLAN_CARDS
     from .workflow import load_manifest, read_pin, validate_template, verify_runtime
 
     for name in (APP_DSN, CORE_DSN, "TYPESAFE_JEV_API_KEY", "OPENAI_API_KEY"):
@@ -75,6 +76,7 @@ def preflight(jobs):
     policy = request_budget()
     fixtures = json.loads(FIXTURE.with_name("clarification.json").read_bytes())["cases"]
     fixtures.append(json.loads(FIXTURE.read_bytes()))
+    fixtures.append(json.loads(PLAN_CARDS.read_bytes()))
     fixtures_by_id = {fixture["id"]: fixture for fixture in fixtures}
     require_read_only_core(os.environ[CORE_DSN])
     for case, variant, kind, manifest, digest in jobs:
@@ -85,19 +87,27 @@ def preflight(jobs):
             raise ValueError("Mounted capture provider policy differs from the configured routes")
         spec = member["browser_capture"]
         template = member["request_template"]
-        validate_template(template, member["world"], build_sequence=True)
+        plan = kind == "plan_cards"
+        validate_template(template, member["world"], build_sequence=not plan)
         if ("build_history" in member or "build_editor_snapshot" in member
                 or any("lore_confirmation" in row for row in member["cases"])):
-            raise ValueError("Right Action members require a fresh standalone Build capture")
+            raise ValueError("Right Action members require a fresh standalone capture")
         fixture = fixtures_by_id[case]
         if ([(row["id"], row["question"]) for row in member["cases"]] != [(case, fixture["question"])]
-                or member.get("conversation_mode") != "build_sequence"
-                or template["surface"]["surface_id"] != "build"):
+                or member.get("conversation_mode") != ("fresh_per_case" if plan else "build_sequence")
+                or template["surface"]["surface_id"] != fixture["surface"]):
             raise ValueError(f"Mounted capture member differs from {case}/{variant}")
         if kind == "clarification":
             if spec.get("clarification") is not True:
                 raise ValueError(f"Expected the mounted clarification driver for {case}")
             require_starting_manifest(member["world"], template["primary_work"])
+        elif plan:
+            if (set(spec) != {"bundle", "bundle_inventory", "selection_text"}
+                    or spec["selection_text"] != fixture["selection"]
+                    or template["client_work_state"] != "saved_clean"
+                    or template["primary_work"]["expected_content_sha256"]
+                        != sha256(fixture["starting_markdown"].encode()).hexdigest()):
+                raise ValueError("Expected the mounted Plan card review fixture")
         else:
             key = "stale_page_edit" if variant == "stale_target" else "lose_confirm_ack"
             if (spec.get("confirm_save") is not True or spec.get(key) is not True
@@ -113,7 +123,7 @@ def preflight(jobs):
         _endpoint(os.environ[CORE_DSN], core)
         read_pin(core["inventory"], base)
         verify_runtime(member["runtime"], base)
-        browser_inputs(member, base, build_fixture=True)
+        browser_inputs(member, base, build_fixture=not plan, live_plan=plan)
 
     return policy["providerRoles"]
 
@@ -205,10 +215,11 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
                 submitted = []
                 errors = []
                 for job, outcome, target in pending[start:start + workers]:
-                    case, variant, _, manifest, digest = job
+                    case, variant, kind, manifest, digest = job
                     try:
                         future = executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
-                                                 browser_case=case, context_only=False, driver="live_build",
+                                                 browser_case=case, context_only=False,
+                                                 driver="live_plan" if kind == "plan_cards" else "live_build",
                                                  dedicated_app=True, project_core_inventory=project_core_inventory)
                     except Exception as error:
                         outcome.update(status="submission_failed", error_type=type(error).__name__)
@@ -246,6 +257,18 @@ def retain_member_assessment(directory, case, kind, variant):
             "cases": [{"id": case, "kind": kind, "observation": pin(observation)}],
         })
         path = directory / "clarification-assessment.json"
+    elif kind == "plan_cards":
+        from .plan_cards import EVIDENCE, FIXTURE
+
+        immutable_save(directory, "plan-cards-observation", {
+            name: pin((directory.parent if name == "browser-timing" else directory) / f"{name}.json")
+            for name in EVIDENCE
+        } | {"fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest()})
+        immutable_save(directory, "plan-cards-assessment", {
+            "schema": "dmb_aw_assessment_v1",
+            "cases": [{"id": case, "kind": kind, "observation": pin(directory / "plan-cards-observation.json")}],
+        })
+        path = directory / "plan-cards-assessment.json"
     else:
         path = directory / "page-edit-assessment.json"
     assessment = pin(path)
