@@ -140,6 +140,11 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
                 if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES:
                     return False
             break
+        if run.status == ExtractionRunStatus.REVIEWABLE:
+            from apps.live_control_server.services.automatic_markdown_publication import publish_markdown_run
+
+            if not publish_markdown_run(root, work, run, saved.page.object_revision, is_current=lambda: _current(work)):
+                return False
         return complete_document_work(work, lambda *_: None)
 
 

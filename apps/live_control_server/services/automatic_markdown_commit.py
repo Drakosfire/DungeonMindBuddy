@@ -19,7 +19,7 @@ class AutomaticPublicationPinChanged(ValueError):
     """A first commit must be replanned at a fresh authority pin."""
 
 
-def prepare_automatic_candidate(repository, context, candidate, operations, support_refs):
+def prepare_automatic_candidate(repository, context, candidate, operations, support_refs, *, entity_id=None):
     """Save the complete packet before allowing any Graph mutation."""
     if candidate.state != "deferred":
         raise ValueError("Only an unpublished candidate can be prepared")
@@ -35,7 +35,7 @@ def prepare_automatic_candidate(repository, context, candidate, operations, supp
     if prepared.prepared_operations != intent.operations:
         raise ValueError("Automatic Graph preparation changed candidate operations")
     return save_publication_candidate(replace(candidate, state="prepared", payload={
-        "parent": context, "prepared": transport.encode_prepared(prepared),
+        "parent": context, "prepared": transport.encode_prepared(prepared), "entity_id": entity_id,
     }))
 
 
@@ -64,5 +64,5 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, s
         repository, prepared, confirmed_by=PRODUCER, commit_fence=fence_first_commit,
     )
     return save_publication_candidate(replace(candidate, state="published", payload={
-        "parent": parent, "result": jsonable_encoder(result),
+        "parent": parent, "result": jsonable_encoder(result), "entity_id": candidate.payload.get("entity_id"),
     }))

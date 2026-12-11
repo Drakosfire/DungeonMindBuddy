@@ -14,7 +14,9 @@ from apps.live_control_server.services.automatic_markdown_evidence import (
 from apps.live_control_server.services.automatic_markdown_identity import (
     IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
 )
-from apps.live_control_server.services.automatic_markdown_relationships import automatic_relationship_operation
+from apps.live_control_server.services.automatic_markdown_relationships import (
+    automatic_relationship_operation, contradicts_admitted_relationship,
+)
 from apps.live_control_server.services import automatic_markdown_commit as publication
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, EvidenceRef, SemanticState
@@ -104,6 +106,20 @@ def test_relationship_uses_qualified_durable_endpoints(predicate, subject, objec
     else:
         with pytest.raises(ValueError, match=error):
             automatic_relationship_operation(edge, endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET)
+
+
+def test_containment_conflict_uses_the_canonical_direction():
+    operation = wk.CreateRelationship(
+        "edge", wk.DurableObjectRef("tower"), "dnd5e:part_of", wk.DurableObjectRef("city"), None,
+    )
+    def contains(container, part):
+        return SimpleNamespace(
+            predicate="dnd5e:contains", subject_entity_id=container,
+            value=SimpleNamespace(kind="entity_ref", entity_id=part),
+        )
+
+    assert contradicts_admitted_relationship(operation, [contains("tower", "city")])
+    assert not contradicts_admitted_relationship(operation, [contains("city", "tower")])
 
 
 @pytest.mark.parametrize(("explicit_id", "corroborated", "expected"), [

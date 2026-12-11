@@ -948,6 +948,62 @@ def world_lane(lane, application_state_dsn, monkeypatch):
     return lane
 
 
+@pytest.mark.parametrize("edit_before_commit", [False, True])
+def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, edit_before_commit):
+    from application_state.ingest.document_work import pending_document_work
+    from application_state.ingest.document_publication import read_publication_candidates
+    from apps.live_control_server.services import automatic_markdown_publication as publisher
+
+    lane = world_lane
+    work, = [item for item in pending_document_work() if str(item.source_id) == lane.record.document_id]
+    monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: lane.data)
+    monkeypatch.setattr(publisher, "initialize_empty_world_graph", lambda world, *, authorize_world: authorize_world(world))
+    for row, label, quote in zip(lane.payload["nodes"], ("Pippa", "towér"), ("Pippa", "towér"), strict=True):
+        row.update(label=label, description=quote)
+        row.pop("corpus_ref", None)
+        row["evidence_refs"] = [{**row["evidence_refs"][0], "anchor_quotes": [quote]}]
+    lane.payload["edges"][0]["relationship_type"] = "located_in"
+    edge = lane.payload["edges"][0]
+    edge["evidence_refs"] = [{**edge["evidence_refs"][0], "anchor_quotes": ["Pippa near the towér"]}]
+    lane.payload["edges"].insert(0, {**edge, "edge_id": "reversed", "from_node_id": "existing", "to_node_id": "new"})
+    lane.payload["beats"] = []
+    lane.refresh()
+    if edit_before_commit:
+        from application_state.content import pages
+
+        native_commit = publisher.commit_automatic_candidate
+
+        def edit_then_commit(repository, candidate, *, source_fence):
+            document = lane.record.document_id
+            snapshot = pages.snapshot_page(document, world_id=work.world_id)
+            pages.commit_page(
+                document, "This new revision replaces the lighthouse.\n", world_id=work.world_id,
+                expected_revision=lane.record.revision, expected_working_copy_revision=snapshot.working_copy_revision,
+            )
+            return native_commit(repository, candidate, source_fence=source_fence)
+
+        monkeypatch.setattr(publisher, "commit_automatic_candidate", edit_then_commit)
+        with pytest.raises(publisher.sources.NativeWorldSourceAdmissionError, match="saved source changed"):
+            publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+        candidate, = read_publication_candidates(work.work_id).values()
+        assert candidate.state == "prepared"
+        prepared = transport.decode_prepared(candidate.payload["prepared"])
+        assert lane.repo.get_publication_receipt(SPACE_ID, prepared.dungeonmind_publication_id) is None
+        return
+    assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+    records = read_publication_candidates(work.work_id)
+    assert {key: value.state for key, value in records.items()} == {
+        ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
+        ("edge", "reversed"): "rejected",
+    }
+    assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
+    assert records["edge", "edge"].payload["result"]["assertion_results"]
+    head = lane.repo.get_head(SPACE_ID)
+    assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+    assert lane.repo.get_head(SPACE_ID) == head
+    assert read_publication_candidates(work.work_id) == records
+
+
 def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(world_lane):
     from apps.live_control_server.services.native_graph_reads import prepare_query, read_selected
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal

@@ -515,6 +515,17 @@ def saved_source_write_fence(root, snapshot, binding, authorize_write):
         yield
 
 
+def bind_native_source_write(root, document_id, *, expected_revision, expected_body_sha256, authorize_world):
+    """Resolve the exact source once and return its context manager factory."""
+    snapshot, _, _, _, binding = _load_exact_snapshot(root, document_id, expected_revision, expected_body_sha256)
+
+    def authorize_write():
+        authorize_world(snapshot.record.world_id, binding.native_world_id)
+
+    authorize_write()
+    return lambda: saved_source_write_fence(root, snapshot, binding, authorize_write)
+
+
 def admit_native_world_source(
     root, document_id: str, *, expected_revision: int, expected_body_sha256: str,
     authorize_world: Callable[[str], None] | None = None,

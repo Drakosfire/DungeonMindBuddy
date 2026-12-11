@@ -1,9 +1,13 @@
 """Convert a checked reader witness into exact native source intervals."""
 
+from datetime import UTC, datetime
 from hashlib import sha256
 
-from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
+from dungeonmind.application.vnext import open_admitted_native_text, publish_native_source_evidence_extension
+from dungeonmind.contracts.vnext.native_source import NativeSourceEvidenceExtensionV1, NativeTextEvidenceSpanRequestV1
 
+from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
 from apps.live_control_server.models.extract_promote import ExactRunReviewAssertion
 from apps.live_control_server.services.extract_promote import project_candidate_record_evidence
 from graph_memory.anchor_quotes import find_anchor_quote_matches
@@ -63,3 +67,44 @@ def exact_candidate_support(
         )
         for start, end in sorted(intervals)
     )
+
+
+def register_candidate_support(repository, admission, spans, *, source_fence):
+    """Reuse a native evidence receipt only after checking its current exact passages."""
+    space = admission.space_id
+    extension_key = [admission.admission_id, [span.model_dump(mode="json") for span in spans]]
+    extension_id = "automatic-markdown-support:" + sha256(transport.canonical(extension_key)).hexdigest()
+    with source_fence():
+        context, _ = native.access_context(repository, space)
+        receipt = repository.get_native_source_evidence_extension_receipt(space, extension_id)
+        if receipt is None:
+            domain, profile = native.descriptors(repository, space, context["revision_id"])
+            receipt = publish_native_source_evidence_extension(
+                repository=repository, domain_contract=domain, semantic_profile=profile,
+                audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
+                request=NativeSourceEvidenceExtensionV1(
+                    space_id=space, extension_id=extension_id, original_admission_id=admission.admission_id,
+                    source_artifact_id=admission.source_artifact_id, source_revision_id=admission.source_revision_id,
+                    expected_body_sha256=admission.body_sha256, expected_parent_revision_id=context["revision_id"],
+                    expected_source_authority_epoch=context["source_epoch"], created_at=datetime.now(UTC), spans=list(spans),
+                ),
+            )
+        context, access = native.access_context(repository, space)
+        if (receipt.space_id, receipt.original_admission_id, receipt.source_artifact_id, receipt.source_revision_id) != (
+            space, admission.admission_id, admission.source_artifact_id, admission.source_revision_id,
+        ):
+            raise ValueError("Publication support receipt differs from the admitted source")
+        bindings = {item.client_ref: item.evidence_ref_id for item in receipt.bindings}
+        if set(bindings) != {span.client_ref for span in spans}:
+            raise ValueError("Publication support receipt differs from the candidate spans")
+        for span in spans:
+            opened = open_admitted_native_text(access, bindings[span.client_ref])
+            if opened.status != "available" or (
+                opened.source_artifact_id, opened.source_revision_id, opened.body_sha256,
+                opened.span_start_byte, opened.span_end_byte,
+            ) != (
+                admission.source_artifact_id, admission.source_revision_id, admission.body_sha256,
+                span.start_byte, span.end_byte,
+            ) or sha256(opened.body_text.encode("utf-8")[span.start_byte:span.end_byte]).hexdigest() != span.expected_slice_sha256:
+                raise ValueError("Publication support passage failed exact source readback")
+        return context, frozenset(bindings.values())

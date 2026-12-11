@@ -11,6 +11,32 @@ from graph_memory.candidate_graph_preview import CandidateEdge
 from graph_memory.candidate_graph_to_contribution import kernel_kind_for_node_type
 
 
+_HIERARCHIES = {
+    "dnd5e:located_in": ("location", False),
+    "dnd5e:part_of": ("part", False),
+    "dnd5e:contains": ("part", True),
+    "dnd5e:parent_of": ("parent", False),
+}
+
+
+def contradicts_admitted_relationship(operation: wk.CreateRelationship, assertions) -> bool:
+    """Detect an opposed directed hierarchy at the current scoped read pin."""
+    mapping = _HIERARCHIES.get(operation.predicate)
+    if mapping is None:
+        return False
+    family, reverse = mapping
+    endpoints = (operation.source.durable_object_id, operation.target.durable_object_id)
+    ordered = endpoints[::-1] if reverse else endpoints
+    for assertion in assertions:
+        other = _HIERARCHIES.get(assertion.predicate)
+        if other is None or other[0] != family or assertion.value.kind != "entity_ref":
+            continue
+        pair = (assertion.subject_entity_id, assertion.value.entity_id)
+        if (pair[::-1] if other[1] else pair) == ordered[::-1]:
+            return True
+    return False
+
+
 def automatic_relationship_operation(
     edge: CandidateEdge,
     endpoints: dict[str, tuple[str, str]],
