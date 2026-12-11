@@ -70,7 +70,7 @@ class _ConditionalGraph:
     def matches(self, basis, reader):
         with self._lock:
             previous = self._proofs.get((self.scope, self.validator))
-        self.matched = bool(previous and previous[0] == basis and previous[1].matches(reader))
+        self.matched = bool(previous and previous[0] == basis and reader.matches_graph_proof(previous[1]))
         return self.matched
 
     def capture(self, basis, provenance):

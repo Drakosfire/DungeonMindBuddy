@@ -1334,6 +1334,19 @@ def test_graph_return_can_recheck_provenance_without_listing_entities(explorer):
             revision_ids=snapshot.requested_revision_ids,
         ).fingerprint
 
+    from dataclasses import replace
+    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+
+    proof = service.native.GraphProvenanceProof(
+        snapshot.requested_artifact_ids, snapshot.requested_revision_ids, snapshot.fingerprint,
+    )
+    malformed_reader = Mock()
+    malformed_reader.get_provenance_snapshot.return_value = replace(
+        snapshot, requested_artifact_ids=("unexpected-artifact",),
+    )
+    with pytest.raises(KnowledgeReadContextIntegrityError, match="requested_artifact_ids"):
+        proof.matches(malformed_reader)
+
     assert read_fingerprint() == snapshot.fingerprint
     source = explorer.lane.receipt
     explorer.lane.repo.withdraw_native_source(
@@ -1395,6 +1408,10 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
     )
     assert after != before
     assert refreshed.headers["X-Buddy-Graph-Projection"] != validator
+    next_headers = {**headers, "X-Buddy-Graph-Projection": refreshed.headers["X-Buddy-Graph-Projection"]}
+    next_return = explorer.client.post(path, json=request, headers=next_headers)
+    assert next_return.status_code == 204
+    assert "verified_projection_reuse;" in next_return.headers["server-timing"]
     explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: NativeGraphPrincipal(
         "local_operator", "player", "local_operator"
     )

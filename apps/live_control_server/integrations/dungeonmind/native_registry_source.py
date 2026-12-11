@@ -10,6 +10,7 @@ from time import perf_counter
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.encoders import jsonable_encoder
 from pydantic_core import to_jsonable_python
+from dungeonmind.application.vnext.provenance import validate_provenance_snapshot_integrity
 from dungeonmind.contracts.vnext.domain import Assertion
 
 from dungeonmind.application.vnext import (
@@ -150,6 +151,9 @@ class GraphProvenanceProof:
         snapshot = reader.get_provenance_snapshot(
             artifact_ids=self.artifact_ids, revision_ids=self.revision_ids,
         )
+        validate_provenance_snapshot_integrity(
+            snapshot, expected_artifact_ids=self.artifact_ids, expected_revision_ids=self.revision_ids,
+        )
         return snapshot.fingerprint == self.fingerprint
 
 
@@ -163,6 +167,9 @@ class _GraphSourceView:
 
     def __getattr__(self, name):
         return getattr(self._view, name)
+
+    def matches_graph_proof(self, proof):
+        return proof.matches(self._view)
 
     def get_provenance_snapshot(self, *, artifact_ids, revision_ids):
         snapshot = self._view.get_provenance_snapshot(
