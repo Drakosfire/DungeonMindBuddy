@@ -1101,22 +1101,30 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive, composing]);
 
   useEffect(() => {
+    const controller = new AbortController();
     let cancelled = false;
     const destination=initialDocumentId?tourNavigation?.claimDestination('plan',worldId,initialDocumentId):null;
     const assertDestinationCurrent=()=>{if(destination&&!destination.isCurrent())throw new Error("Guided navigation canceled. Choose a Plan explicitly or retry to open it normally.");};
     void (async () => {
       try {
-        const context = await getManagedWorldPlanContext(worldId);
+        const contextRead = getManagedWorldPlanContext(worldId, controller.signal);
+        const snapshotRead = initialDocumentId
+          ? initialLoadAttempt === 0 && initialSnapshot
+            ? Promise.resolve(initialSnapshot)
+            : getWorldOwnedPlanSnapshot(initialDocumentId, controller.signal)
+          : null;
+        // Preserve context error precedence if the parallel snapshot fails first.
+        void snapshotRead?.catch(() => undefined);
+        const context = await contextRead;
         if (context.schema_version !== "dmb_managed_world_plan_context_v2"
           || context.scope_mode !== "world" || context.world_id !== worldId
           || context.campaign_id !== null || context.session !== null) {
           throw new Error("Managed Plan context does not match the selected World.");
         }
         if (cancelled) return;
-        if (initialDocumentId) {
-          const snapshot = initialLoadAttempt === 0 && initialSnapshot
-            ? initialSnapshot
-            : await getWorldOwnedPlanSnapshot(initialDocumentId);
+        if (initialDocumentId && snapshotRead) {
+          const snapshot = await snapshotRead;
+          if (cancelled) return;
           if (snapshot.record.world_id !== worldId || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan") {
             throw new Error("This Plan does not belong to the selected World.");
           }
@@ -1207,6 +1215,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           setStatus("ready");
         }
       } catch (reason) {
+        controller.abort();
         if (!cancelled) {
           setError(reason instanceof Error ? reason.message : "World Plan could not be loaded.");
           setRetryTarget({ kind: "initial" });
@@ -1214,7 +1223,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         }
       }
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [initialDocumentId, initialLoadAttempt, initialSnapshot, localDraft, worldId]);
 
   useEffect(() => {

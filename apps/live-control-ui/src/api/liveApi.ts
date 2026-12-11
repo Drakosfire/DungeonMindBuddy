@@ -2450,9 +2450,9 @@ export async function getPlanView(worldId?: string | null, signal?: AbortSignal)
   );
 }
 
-export async function getManagedWorldPlanContext(worldId: string): Promise<ManagedWorldPlanContextV2> {
+export async function getManagedWorldPlanContext(worldId: string, signal?: AbortSignal): Promise<ManagedWorldPlanContextV2> {
   const query = new URLSearchParams({ scope_mode: "world", world_id: worldId });
-  return apiFetch<ManagedWorldPlanContextV2>(`/api/live/plan-view?${query.toString()}`);
+  return apiFetch<ManagedWorldPlanContextV2>(`/api/live/plan-view?${query.toString()}`, { signal });
 }
 
 export async function getPartyRegistry(
@@ -3683,9 +3683,10 @@ export async function createWorldOwnedPlan(request: {
   });
 }
 
-export async function getWorldOwnedPlanSnapshot(documentId: string): Promise<WorldOwnedPlanSnapshotV2> {
+export async function getWorldOwnedPlanSnapshot(documentId: string, signal?: AbortSignal): Promise<WorldOwnedPlanSnapshotV2> {
   return apiFetch<WorldOwnedPlanSnapshotV2>(
     `/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot`,
+    { signal },
   );
 }
 
