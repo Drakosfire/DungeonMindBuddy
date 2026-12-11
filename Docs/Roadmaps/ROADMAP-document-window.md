@@ -27,8 +27,30 @@ Before implementing a shared control, settle placement and focus behavior with t
   to the same scene.
 - An edit to that disposable Build page committed from Adventure at registry
   revision 3 and was visible when reopened independently in Build.
-- The Plan live save, statblock rehearsal, route-by-route round trips and
-  controlled timing samples remain open.
+- The disposable Session 31 Plan saved from the Adventure window at content
+  revision 23. A fresh preparation tab independently opened the new text.
+  Closing the window returned to the same live scene.
+- A second tab saved the mapped Build page while Adventure held a local
+  draft. The modal rejected its stale save. The recovery comparison showed
+  the saved change at revision 5 and the browser draft based on revision 4.
+  Keep draft and return preserved the browser copy.
+- The mapped page opened the exact saved Meat Mind statblock inline. Closing
+  restored the live scene. The standalone statblock view also opened and
+  closed the mapped page without changing its pinned revision.
+- Signed-in title-search round trips passed from Home, Build, Adventure
+  preparation and live play, Graph, Ingest, Combat and the full statblock
+  view. A signed-in Build check confirmed the separately labeled Switch Build
+  document and Open document controls on the combined release.
+- On deployed revision `13495303b172cb117da7568b6179919eabe36ef1`,
+  three fresh signed-in desktop tabs opened the illustrated 517-character
+  fixture, then immediately reopened it in the same tab. Passage times in
+  milliseconds were 811.5, 885.7 and 1,157.8 on first open (median 885.7),
+  and 169.9, 162.6 and 177.0 on reopen (median 169.9). One first open exceeded
+  one second. Prior browser HTTP cache was not cleared or measured. Search
+  took 1,073.7, 1,280.8 and 1,171.7 ms on the first query, and 361.8, 410.0
+  and 366.2 ms on immediate repeat.
+- Isolating the first-open outlier, guest or local surface rehearsal, and
+  the remaining interrupted-write and media edge cases are still open.
 
 ## Delivery order and acceptance
 
