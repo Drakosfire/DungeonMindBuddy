@@ -2,7 +2,10 @@ from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 import psycopg
 import pytest
-from alembic import command
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine
 from application_state.cli import alembic_config
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError, ApplicationStateValidationError
 from application_state.play.prepared_table_service import TableRollCommand, inventory, record_roll, receipts
@@ -46,8 +49,31 @@ def test_atomic_receipt_replay_independent_progress_and_append_only(application_
     with psycopg.connect(application_state_dsn,autocommit=True) as conn:
         for sql in ('UPDATE play.prepared_table_receipt SET payload=payload','DELETE FROM play.prepared_table_receipt','TRUNCATE play.prepared_table_receipt'):
             with pytest.raises(psycopg.errors.RaiseException):conn.execute(sql)
-    with pytest.raises(Exception,match='refusing to discard'):
-        command.downgrade(alembic_config(),'20261022_0043')
+
+
+@pytest.mark.parametrize("populated", [False, True])
+def test_receipt_downgrade_preserves_recorded_rolls(application_state_dsn, populated):
+    if populated:
+        _, _, aggregate = setup()
+        run_id = str(aggregate.run.run_id)
+        accepted = roll(run_id)
+
+    # Exercise only the owning revision. Later migrations are forward-only.
+    migration = ScriptDirectory.from_config(alembic_config()).get_revision("20261022_0044").module
+    engine = create_engine(application_state_dsn.replace("postgresql://", "postgresql+psycopg://"))
+    try:
+        with engine.connect() as conn, Operations.context(MigrationContext.configure(conn)):
+            if populated:
+                with pytest.raises(RuntimeError, match="refusing to discard recorded table receipts"):
+                    migration.downgrade()
+            else:
+                migration.downgrade()
+                assert conn.exec_driver_sql("SELECT to_regclass('play.prepared_table_receipt')").scalar_one() is None
+            # Closing the connection rolls back even the successful DDL.
+    finally:
+        engine.dispose()
+    if populated:
+        assert receipts(world_id=WORLD, run_id=run_id)["receipts"] == [accepted["receipt"]]
 
 
 def test_stale_invalid_and_concurrent_leave_no_partial_receipt(application_state_dsn):
@@ -79,7 +105,7 @@ def test_source_advance_pins_existing_run_and_replay_after_ended_trash(applicati
     with pytest.raises(ApplicationStateConflictError):roll(run_id,body(run_id))
 
 
-def test_history_pages_and_empty_downgrade(application_state_dsn):
+def test_history_pages(application_state_dsn):
     _,_,aggregate=setup();run_id=str(aggregate.run.run_id)
     for _ in range(3):roll(run_id)
     first=receipts(world_id=WORLD,run_id=run_id,limit=2)
