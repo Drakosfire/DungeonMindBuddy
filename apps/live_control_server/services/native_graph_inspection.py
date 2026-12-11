@@ -40,7 +40,7 @@ class InspectionUnavailable(ValueError):
 
 def _pinned(
     scope, principal, *, parsed_cache=None, verification_cache=None,
-    reuse_graph_proof=False, mark=None,
+    reuse_graph_proof=False, mark=None, measure=None,
 ):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
@@ -76,6 +76,7 @@ def _pinned(
         scope_mode=scope.scope_mode,
         parsed_cache=parsed_cache,
         prefer_verified_source_rows=verification_cache is not None,
+        **({"measure": measure} if measure is not None else {}),
     )
     if mark:
         mark("core_context")
@@ -113,10 +114,11 @@ def catalog(scope, principal):
 
 def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
+    measure: Callable[[str, float], None] | None = None,
 ):
     bound, read, access, pin, profile = _pinned(
         scope, principal, parsed_cache=_shared_parsed_cache,
-        reuse_graph_proof=reuse_graph_proof, mark=mark,
+        reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
     listing = EntityReadService().list_entities(read)
     if mark:

@@ -1206,23 +1206,32 @@ def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypat
     assert _snapshot(x.lane.repo) == before
 
 
-def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer):
+def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer, monkeypatch):
     _seed_objects(explorer)
-    normal = _read(explorer)
-    timed = explorer.client.post(
-        "/api/live/native-graph-explorer/graph",
+    monkeypatch.setattr(service.native_graph_inspection, "_shared_parsed_cache",
+                        service.native_graph_inspection._ParsedRevisionPool())
+    timing_request = dict(
         json={"managed_world_id": "managed"},
         headers={"X-Buddy-Graph-Timing": "1"},
     )
-    assert normal.status_code == timed.status_code == 200
-    assert normal.json() == timed.json()
+    cold = explorer.client.post(
+        "/api/live/native-graph-explorer/graph",
+        **timing_request,
+    )
+    warm = explorer.client.post("/api/live/native-graph-explorer/graph", **timing_request)
+    normal = _read(explorer)
+    assert normal.status_code == cold.status_code == warm.status_code == 200
+    assert normal.content == cold.content == warm.content
     assert "server-timing" not in normal.headers
-    metrics = [metric.split(";dur=") for metric in timed.headers["server-timing"].split(", ")]
-    assert [name for name, _ in metrics] == [
+    cold_metrics = dict(metric.split(";dur=") for metric in cold.headers["server-timing"].split(", "))
+    warm_metrics = dict(metric.split(";dur=") for metric in warm.headers["server-timing"].split(", "))
+    assert list(cold_metrics) == [
         "route_admission", "graph_head", "core_context", "entity_listing",
         "projection_binding", "projection", "response_guard", "route_total",
+        "core_revision", "core_materialize", "core_source_epoch", "core_provenance",
     ]
-    assert all(float(duration) >= 0 for _, duration in metrics)
+    assert warm_metrics.keys() == cold_metrics.keys() - {"core_materialize"}
+    assert all(float(duration) >= 0 for duration in cold_metrics.values())
 
 
 def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):

@@ -1570,7 +1570,8 @@ def test_compact_graph_checks_authority_after_packing(hosted, monkeypatch, chang
     assert "graph" not in response.json()
 
 
-def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(hosted, monkeypatch):
+@pytest.mark.parametrize("timing", [False, True])
+def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(hosted, monkeypatch, timing):
     x = hosted
     binding = explorer_service.native.binding
     pack = explorer_service._compact_graph_envelope
@@ -1586,9 +1587,13 @@ def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(
         return pack(envelope)
 
     monkeypatch.setattr(explorer_service, "_compact_graph_envelope", pack_and_schedule_revocation)
-    response = x.client.post("graph", json={**_payload(x, "graph"), "compact": True})
+    response = x.client.post(
+        "graph", json={**_payload(x, "graph"), "compact": True},
+        headers={"X-Buddy-Graph-Timing": "1"} if timing else None,
+    )
     assert response.status_code == 403, response.text
     assert "graph" not in response.json()
+    assert "server-timing" not in response.headers
 
 
 def test_graph_result_is_withheld_when_owner_changes_during_native_read(

@@ -482,6 +482,7 @@ def _graph_envelope(
     reuse_graph_proof: bool = False,
     compact: bool = False,
     mark: Callable[[str], None] | None = None,
+    measure: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
     try:
         scope = (
@@ -495,7 +496,7 @@ def _graph_envelope(
             )
         )
         admitted_bound, pin, listing, parsed, profile = native_graph_inspection.presentation_records(
-            scope, principal, reuse_graph_proof=reuse_graph_proof, mark=mark,
+            scope, principal, reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
         )
         if native.binding(pin.managed_world_id) != admitted_bound:
             raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
@@ -529,6 +530,7 @@ def _graph_envelope(
 def graph(
     request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal,
     *, mark: Callable[[str], None] | None = None,
+    measure: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -536,7 +538,7 @@ def graph(
     if mark:
         mark("route_admission")
     envelope = _graph_envelope(
-        bound, principal, reuse_graph_proof=True, compact=request.compact, mark=mark,
+        bound, principal, reuse_graph_proof=True, compact=request.compact, mark=mark, measure=measure,
     )
     # Close the gap where permission can change during the final binding read.
     _require_access(principal, request.managed_world_id)
