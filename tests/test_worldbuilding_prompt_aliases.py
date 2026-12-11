@@ -47,8 +47,12 @@ def test_unrecognized_source_handles_fail_closed(handle):
         aliases.resolve_output({"evidence_refs": [{"source_span_ref_id": handle}]})
 
 
-def test_cross_link_model_quotes_are_restored_without_disclosing_the_destination():
-    original = "The [keeper](#dmb-ref:graph-node:secret-entity) opens the gate."
+@pytest.mark.parametrize("destination", [
+    "(#dmb-ref:graph-node:secret-entity)", "(<#dmb-ref:graph-node:secret-entity>)",
+    "( #dmb-ref:graph-node:secret-entity )", "(\n#dmb-ref:graph-node:secret-entity\n)",
+])
+def test_cross_link_model_quotes_are_restored_without_disclosing_the_destination(destination):
+    original = f"The [keeper]{destination} opens the gate."
     aliases = WorldbuildingPromptAliases([{**rows()[0], "text": original}], nonce="fixture")
     visible = aliases.source_rows()[0]
     assert visible["text"] == "The [keeper] opens the gate."
@@ -56,9 +60,16 @@ def test_cross_link_model_quotes_are_restored_without_disclosing_the_destination
         "source_span_ref_id": visible["source_span_ref_id"], "anchor_quotes": ["[keeper] opens the gate"],
     }]})
     reference = output["evidence_refs"][0]
-    assert reference["anchor_quotes"] == ["[keeper](#dmb-ref:graph-node:secret-entity) opens the gate"]
+    assert reference["anchor_quotes"] == [f"[keeper]{destination} opens the gate"]
     projected = aliases.nodes([{"node_id": "keeper", "evidence_refs": [reference]}])
     assert projected[0]["evidence_refs"][0]["anchor_quotes"] == ["[keeper] opens the gate"]
+
+
+def test_masked_quote_does_not_select_a_different_unlinked_occurrence():
+    text = "[Tideglass](#dmb-ref:graph-node:one) fell. An old legend says [Tideglass] fell."
+    aliases = WorldbuildingPromptAliases([{**rows()[0], "text": text}], nonce="fixture")
+    evidence = {"source_span_ref_id": "Sfixture_1", "anchor_quotes": ["[Tideglass] fell"]}
+    assert aliases.resolve_output(evidence)["anchor_quotes"] == []
 
 
 def test_review_handles_are_request_local_and_duplicates_fail_closed():

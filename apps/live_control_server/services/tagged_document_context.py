@@ -37,22 +37,24 @@ def graph_reference_hrefs(markdown: str):
 
 def has_authored_prose(markdown: str) -> bool:
     """Recognize body prose while leaving typed references to their deterministic path."""
-    cues = {"related", "context", "tag", "tags", "reference", "references", "see", "also"}
+    cues = {"related", "context", "tag", "tags", "reference", "references", "see", "also", "links", "link", "source", "sources"}
     blocks = _MARKDOWN.parse(_strip_frontmatter(markdown))
     for before, inline in zip(blocks, blocks[1:]):
         if before.type != "paragraph_open" or inline.type != "inline":
             continue
         text = []
         graph_link = False
+        linked_subject = False
         for token in inline.children or ():
             if token.type == "link_open":
                 graph_link = (token.attrGet("href") or "").startswith(("#dmb-ref:graph-node:", "dmb-node:"))
+                linked_subject |= graph_link
             elif token.type == "link_close":
                 graph_link = False
             elif token.type == "text" and not graph_link:
                 text.append(token.content)
         words = re.findall(r"[^\W_]+", " ".join(text).casefold())
-        if len([word for word in words if word not in cues]) >= 2:
+        if len([word for word in words if word not in cues]) >= (1 if linked_subject else 2):
             return True
     return False
 

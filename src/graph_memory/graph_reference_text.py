@@ -4,21 +4,26 @@ import re
 
 from graph_memory.anchor_quotes import find_anchor_quote_matches
 
-_TYPED_DESTINATION = re.compile(r"(?<=\])\((?:#dmb-ref:graph-node:|dmb-node:)[^\s)]+\)")
+_TYPED_DESTINATION = re.compile(
+    r"(?<=\])\(\s*(?:"
+    r"<(?:#dmb-ref:graph-node:|dmb-node:)[^\s>]+>"
+    r"|(?:#dmb-ref:graph-node:|dmb-node:)[^\s)]+"
+    r")\s*\)"
+)
 
 
 def mask_graph_reference_destinations(text: str) -> str:
     return _TYPED_DESTINATION.sub("", text)
 
 
-def restore_graph_reference_quote(source: str, quote: str) -> str:
+def restore_graph_reference_quote(source: str, quote: str) -> str | None:
     """Translate a uniquely matched projected quote back to exact original source."""
     destinations = tuple(_TYPED_DESTINATION.finditer(source))
-    if not destinations or find_anchor_quote_matches(source, [quote]):
+    if not destinations:
         return quote
     matches = find_anchor_quote_matches(mask_graph_reference_destinations(source), [quote])
     if len(matches) != 1:
-        return quote
+        return None
     start, end = matches[0].char_start, matches[0].char_end
     removed = 0
     raw_start, raw_end = start, end

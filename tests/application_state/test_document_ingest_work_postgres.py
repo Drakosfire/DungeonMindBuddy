@@ -132,7 +132,7 @@ def test_authored_saves_use_reader_queue_and_leave_tag_only_pages_deterministic(
     assert reader.read_markdown_import(tmp_path, tags_only)
     assert read_tagged_document_context(world, "tower") == [{"document_id": str(tags_only.source_id), "title": "Corpus notes"}]
 
-    saved, revision = _save(world, saved, "[Tideglass](#dmb-ref:graph-node:tower) is a lighthouse.\n")
+    saved, revision = _save(world, saved, "[Tideglass](#dmb-ref:graph-node:tower) fell.\n")
     prose, = pending_document_work(automatic_reader_only=True)
     assert prose.revision_id == revision.work_revision_id
     assert prose.authored_markdown and not prose.markdown_import
@@ -145,7 +145,7 @@ def test_authored_saves_use_reader_queue_and_leave_tag_only_pages_deterministic(
     with pytest.raises(RuntimeError) as caught:
         reader.read_markdown_import(tmp_path, prose)
     assert caught.value.args == (marker,)
-    _, replay = _save(world, saved, "[Tideglass](#dmb-ref:graph-node:tower) is a lighthouse.\n")
+    _, replay = _save(world, saved, "[Tideglass](#dmb-ref:graph-node:tower) fell.\n")
     assert replay == revision and pending_document_work(automatic_reader_only=True) == [prose]
 
 def test_markdown_import_is_marked_on_exact_revision_and_replay(application_state_dsn, tmp_path):

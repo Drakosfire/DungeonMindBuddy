@@ -122,10 +122,11 @@ class WorldbuildingPromptAliases:
                         raise ValueError("unknown source evidence handle")
                     item["source_span_ref_id"] = self._handle_to_span[handle]
                     if isinstance(item.get("anchor_quotes"), list):
-                        item["anchor_quotes"] = [
+                        restored = (
                             restore_graph_reference_quote(self._handle_to_source_text[handle], quote)
-                            if isinstance(quote, str) else quote for quote in item["anchor_quotes"]
-                        ]
+                            for quote in item["anchor_quotes"] if isinstance(quote, str)
+                        )
+                        item["anchor_quotes"] = [quote for quote in restored if quote is not None]
                 if endpoints:
                     for key in ("from_node_id", "to_node_id"):
                         if key in item:
