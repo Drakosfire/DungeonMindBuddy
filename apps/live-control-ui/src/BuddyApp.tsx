@@ -248,11 +248,13 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
       <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (hostedLiveControl) return <IsolatedEntry>
-    <AppChrome activeRoute="surface" workspaceLayout="bounded">
+    <AppChrome activeRoute="surface">
       <main className="workspace-start" aria-labelledby="live-control-unavailable-title">
         <h1 id="live-control-unavailable-title">Live Control is available in local operator mode</h1>
         <p>Use Adventure to run your session or Combat Tracker to open an encounter.</p>
-        <a href="/" onClick={interceptPrimaryNavigationClick}>Return to Home</a>
+        <div className="workspace-start__actions">
+          <a href="/" onClick={interceptPrimaryNavigationClick}>Return to Home</a>
+        </div>
       </main>
     </AppChrome>
   </IsolatedEntry>;
