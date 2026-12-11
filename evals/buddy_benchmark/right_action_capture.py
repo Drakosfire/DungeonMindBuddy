@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import multiprocessing
 import os
+from time import monotonic
 from pathlib import Path
 
 from .artifacts import immutable_save
@@ -120,6 +121,7 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
     from .cohort_capture import APP_DSN, _capture_member
     from .right_action_smoke import classify_smoke, provider_receipt
 
+    admitted_at = monotonic()
     if type(workers) is not int or workers not in {1, 2}:
         raise ValueError("Mounted Right Action supports one or two workers")
     output = Path(output).resolve()
@@ -139,14 +141,14 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
         outcome["status"] = "interrupted"
         try:
             if future is not None:
-                future.result()
+                outcome["worker_seconds"] = future.result()
             routes, _, _ = provider_receipt(capture_path / case, roles)
             outcome["routes"] = routes
             if any(row["status"] in {"provider_failure", "invalid_output", "route_denied"}
                    for row in routes.values()):
                 raise RuntimeError("Mounted member provider route failed")
             assessment = retain_member_assessment(capture_path / case, case, kind, variant)
-            outcome.update(status="captured", assessment=assessment)
+            outcome.update(status="captured", assessment=assessment, collected_offset_seconds=monotonic() - admitted_at)
         except Exception as error:
             if "routes" not in outcome:
                 try:
@@ -164,8 +166,9 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
             smoke_path = output / "smoke-capture"
             smoke_case, _, _, smoke_manifest, smoke_digest = smoke_job
             capture_error = None
+            smoke_seconds = None
             try:
-                executor.submit(_capture_member, smoke_manifest, smoke_path, os.environ[APP_DSN], smoke_digest,
+                smoke_seconds = executor.submit(_capture_member, smoke_manifest, smoke_path, os.environ[APP_DSN], smoke_digest,
                                 browser_case=smoke_case, context_only=False, driver="live_build",
                                 dedicated_app=True, project_core_inventory=project_core_inventory).result()
             except Exception as error:
@@ -178,6 +181,8 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
                 if receipt["status"] not in {"provider_failure", "invalid_output", "route_denied"}:
                     receipt["status"] = "capture_failed"
                 receipt["error_type"] = type(capture_error).__name__
+            if smoke_seconds is not None:
+                receipt["worker_seconds"] = smoke_seconds
             immutable_save(output, "smoke", receipt)
             if capture_error is not None:
                 raise RuntimeError(f"Mounted provider smoke failed: {receipt['status']}") from capture_error
@@ -189,7 +194,7 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
                 case, variant, _, _, _ = job
                 target = output / "members" / f"{case}-{variant}"
                 if job == smoke_job:
-                    outcome["reused_smoke"] = True
+                    outcome.update(reused_smoke=True, worker_seconds=smoke_seconds)
                     collect(job, outcome, target, smoke_path)
                 else:
                     pending.append((job, outcome, target))
