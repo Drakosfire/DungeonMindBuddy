@@ -1210,10 +1210,6 @@ def _committed_response(
     receipt = _verify_committed_record(record, bound, aggregate)
     current = _graph_envelope(bound, principal)
     response = _status_response(record, "committed", graph_value=current)
-    if record["request"]["kind"] == "create_and_connect":
-        response["created_node_id"] = receipt["created_node_id"]
-        response["assertion_id"] = receipt["assertion_id"]
-        return response
     if record["request"]["kind"] == "connect":
         return response
     created_node_id = (record.get("committed") or {}).get("created_node_id")
@@ -1234,15 +1230,23 @@ def _committed_response(
     )
     current_ids = {node["id"] for node in current["graph"]["nodes"]}
     exact_ids = {node["id"] for node in exact["nodes"]}
+    assertion_id = receipt.get("assertion_id")
+    edge_visible = record["request"]["kind"] != "create_and_connect" or (
+        any(edge["id"] == assertion_id for edge in exact["edges"])
+        and any(edge["id"] == assertion_id for edge in current["graph"]["edges"])
+    )
     if (
         exact_complete
+        and edge_visible
         and created_node_id in exact_ids
         and created_node_id in current_ids
     ):
         response["created_node_id"] = created_node_id
+        if assertion_id is not None:
+            response["assertion_id"] = assertion_id
     else:
         response["message"] = (
-            "The object is committed, but the current native graph readback cannot safely identify it for canvas placement."
+            "The change is committed, but the graph readback cannot safely identify its results for canvas placement."
         )
     return response
 

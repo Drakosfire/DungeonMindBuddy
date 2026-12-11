@@ -1431,7 +1431,7 @@ def _combined_request(x, existing_id, new_end, revision_id):
 
 
 @pytest.mark.parametrize("new_end", ["source", "target"])
-def test_create_and_connect_commits_both_and_replays(explorer, new_end):
+def test_create_and_connect_commits_both_and_replays(explorer, new_end, monkeypatch):
     x = explorer
     ids = _seed_objects(x)
     graph = _read(x).json()["graph"]
@@ -1468,6 +1468,20 @@ def test_create_and_connect_commits_both_and_replays(explorer, new_end):
     )
     assert changed.status_code == 409, changed.text
     assert _read(x).json()["graph"]["revision_id"] == after["revision_id"]
+
+    graph_envelope = service._graph_envelope
+
+    def hide_edge(bound, principal, **kwargs):
+        envelope = graph_envelope(bound, principal, **kwargs)
+        if kwargs.get("revision_id") is None:
+            envelope["graph"]["edges"] = []
+        return envelope
+
+    monkeypatch.setattr(service, "_graph_envelope", hide_edge)
+    limited = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
+    assert limited.status_code == 200 and limited.json()["status"] == "committed"
+    assert "created_node_id" not in limited.json()
+    assert "assertion_id" not in limited.json()
 
 
 
