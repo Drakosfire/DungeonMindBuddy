@@ -31,6 +31,20 @@ it("defers the measured projection until Graph opens when the comparison is enab
   expect(readGraph).toHaveBeenCalledTimes(1);
 });
 
+it("stays idle in Combat and shares the first read across Graph visits", async () => {
+  readGraph.mockResolvedValue("requested graph");
+  const graph = <ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" />;
+  const view = render(<WarmWorldGraphProvider worldId="world" warmOnEntry={false}><span>Combat</span></WarmWorldGraphProvider>);
+  expect(readGraph).not.toHaveBeenCalled();
+  view.rerender(<WarmWorldGraphProvider worldId="world">{graph}</WarmWorldGraphProvider>);
+  expect(await screen.findByText("requested graph")).toBeInTheDocument();
+  expect(readGraph).toHaveBeenCalledTimes(1);
+  view.rerender(<WarmWorldGraphProvider worldId="world" warmOnEntry={false}><span>Combat</span></WarmWorldGraphProvider>);
+  view.rerender(<WarmWorldGraphProvider worldId="world">{graph}</WarmWorldGraphProvider>);
+  expect(await screen.findByText("requested graph")).toBeInTheDocument();
+  expect(readGraph).toHaveBeenCalledTimes(1);
+});
+
 it("reads the activated Graph without reusing a delayed pre-activation failure", async () => {
   let rejectOld!: (reason: Error) => void;
   readGraph.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject; }))

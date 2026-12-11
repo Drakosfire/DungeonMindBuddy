@@ -16,8 +16,9 @@ export const NativeGraphDemo = deferredComponent(
 type GraphClient = ReturnType<typeof createManagedNativeGraphApi>["api"];
 const WarmWorldGraph = createContext<GraphClient | null>(null);
 
-export function WarmWorldGraphProvider({ worldId, children }: {
+export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, children }: {
   worldId: string | null;
+  warmOnEntry?: boolean;
   children: ReactNode;
 }) {
   const [current, setCurrent] = useState<{ worldId: string; api: GraphClient } | null>(null);
@@ -42,7 +43,6 @@ export function WarmWorldGraphProvider({ worldId, children }: {
     const rememberGraph = (graph: Awaited<GraphRead>) => {
       if (!lifetime.signal.aborted) warmRead = { result: Promise.resolve(graph) };
     };
-    if (!deferGraphWarmupForTiming) readInitialGraph();
     setCurrent({ worldId, api: {
       ...owned.api, readGraph, readInitialGraph,
       async prepare(input) {
@@ -66,6 +66,12 @@ export function WarmWorldGraphProvider({ worldId, children }: {
       owned.invalidate();
     };
   }, [worldId]);
+
+  useEffect(() => {
+    if (warmOnEntry && !deferGraphWarmupForTiming && current?.worldId === worldId) {
+      void current.api.readInitialGraph?.();
+    }
+  }, [current, worldId, warmOnEntry]);
 
   return <WarmWorldGraph.Provider value={current?.worldId === worldId ? current.api : null}>
     {children}
