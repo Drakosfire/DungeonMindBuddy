@@ -34,9 +34,15 @@
   .app-chrome-header .surface-context-host :where(.build-document-selector--context, #world-plan-document-select) { max-width:15rem; }
   .app-chrome-header .surface-context-host :where(.build-surface-context__save-status, .world-plan-context-toolbar__save) { max-width:11rem; }
 }
+.app-chrome-header .surface-context-host button.build-navbar-tool > svg { display:none; }
 @media (max-width:600px) {
   .app-chrome-header .surface-context-host :where(.build-document-selector--context, #world-plan-document-select) { max-width:none; flex-basis:calc(100% - 3rem); }
   .app-chrome-header .surface-context-host:has(.adventure-transport-controls:not(:empty)) #world-plan-document-select { flex-basis:8rem; }
+  .app-chrome-header .surface-context-host button.surface-navbar-icon--labeled.build-navbar-tool {
+    flex:0 0 2rem; width:2rem; gap:0; padding:0;
+  }
+  .app-chrome-header .surface-context-host button.build-navbar-tool > svg { display:block; }
+  .app-chrome-header .surface-context-host button.build-navbar-tool > span { display:none; }
   .surface-navbar-recovery__panel { position:fixed; top:auto; right:1rem; left:1rem; width:auto; }
 }
 
