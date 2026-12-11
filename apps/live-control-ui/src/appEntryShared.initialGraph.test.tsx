@@ -5,6 +5,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ManagedWorldGraph, WarmWorldGraphProvider } from "./appEntryShared";
 
 const { readGraph } = vi.hoisted(() => ({ readGraph: vi.fn() }));
+const timing = vi.hoisted(() => ({ defer: false }));
+vi.mock("./nativeGraphDemo/graphStartupTiming", () => ({
+  get deferGraphWarmupForTiming() { return timing.defer; },
+}));
 vi.mock("./nativeGraphDemo/managedNativeGraphApi", () => ({
   createManagedNativeGraphApi: () => ({ api: { readGraph }, invalidate: vi.fn() }),
 }));
@@ -15,7 +19,17 @@ vi.mock("./ui/deferredComponent", () => ({ deferredComponent: () => ({ api, read
   return <div data-testid="graph-readonly" data-readonly={String(Boolean(readOnly))}>{state}</div>;
 } }));
 
-afterEach(() => { cleanup(); vi.resetAllMocks(); });
+afterEach(() => { cleanup(); vi.resetAllMocks(); timing.defer = false; });
+
+it("defers the measured projection until Graph opens when the comparison is enabled", async () => {
+  timing.defer = true;
+  readGraph.mockResolvedValue("requested graph");
+  const view = render(<WarmWorldGraphProvider worldId="world"><span>Build</span></WarmWorldGraphProvider>);
+  expect(readGraph).not.toHaveBeenCalled();
+  view.rerender(<WarmWorldGraphProvider worldId="world"><ManagedWorldGraph worldTitle="World" stateScopeId="world" openBuildHref="/build" /></WarmWorldGraphProvider>);
+  expect(await screen.findByText("requested graph")).toBeInTheDocument();
+  expect(readGraph).toHaveBeenCalledTimes(1);
+});
 
 it("reads the activated Graph without reusing a delayed pre-activation failure", async () => {
   let rejectOld!: (reason: Error) => void;

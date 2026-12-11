@@ -5,6 +5,7 @@ import { createManagedNativeGraphApi } from "./nativeGraphDemo/managedNativeGrap
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
 import { deferredComponent } from "./ui/deferredComponent";
+import { deferGraphWarmupForTiming } from "./nativeGraphDemo/graphStartupTiming";
 
 export const NativeGraphDemo = deferredComponent(
   () => import("./nativeGraphDemo/NativeGraphDemo").then(module => ({ default: module.NativeGraphDemo })),
@@ -40,7 +41,7 @@ export function WarmWorldGraphProvider({ worldId, children }: {
     const rememberGraph = (graph: Awaited<GraphRead>) => {
       if (!lifetime.signal.aborted) warmRead = { result: Promise.resolve(graph) };
     };
-    readInitialGraph();
+    if (!deferGraphWarmupForTiming) readInitialGraph();
     setCurrent({ worldId, api: {
       ...owned.api, readGraph, readInitialGraph,
       async prepare(input) {

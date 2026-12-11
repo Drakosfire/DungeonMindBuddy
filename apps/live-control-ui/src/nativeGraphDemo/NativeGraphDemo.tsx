@@ -1,6 +1,7 @@
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { downloadBlob } from "../shared/downloadBlob";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
 import type {
   LocalObjectId,
   LocalRelationshipId,
@@ -1403,6 +1404,19 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     () => graph && displayedSnapshot ? toCanvasRecord(graph, displayedSnapshot, layout) : null,
     [graph, displayedSnapshot, layout],
   );
+  const overviewReady = mode === "managed" && Boolean(record) && !loading;
+  useEffect(() => {
+    if (!graphStartupTimingEnabled || !overviewReady) return;
+    // The second frame callback follows a paint opportunity for the committed overview.
+    let afterFrame = 0;
+    const frame = requestAnimationFrame(() => {
+      afterFrame = requestAnimationFrame(() => markGraphStartup("overview paint opportunity"));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(afterFrame);
+    };
+  }, [graph, overviewReady]);
   const connectionOptions = useMemo(() => graph?.nodes.map((node) => {
     const { displayName, displayKind } = nativeGraphPresentation(node);
     return { id: node.id, label: `${displayName} · ${displayKind}` };

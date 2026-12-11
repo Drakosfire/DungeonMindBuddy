@@ -1,0 +1,15 @@
+// Read once per document so navigation can exercise a consistent warming policy.
+const mode = typeof window === "undefined" ? null
+  : new URLSearchParams(window.location.search).get("graphTiming");
+
+export const graphStartupTimingEnabled = mode === "warm" || mode === "deferred";
+export const deferGraphWarmupForTiming = mode === "deferred";
+
+type GraphStartupPoint = "projection request started" | "projection headers received"
+  | "projection body decoded" | "snapshot validated" | "overview paint opportunity";
+
+export function markGraphStartup(point: GraphStartupPoint): void {
+  if (graphStartupTimingEnabled) {
+    console.info("Graph startup timing", point, Math.round(performance.now()));
+  }
+}
