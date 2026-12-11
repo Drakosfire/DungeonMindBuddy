@@ -69,6 +69,8 @@ def reserve_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchReques
     record = get_workspace_document(root, str(body.document_id))
     if record.world_id != body.managed_world_id:
         raise GraphRunRegistryError('Build source belongs to another World', status_code=409)
+    if record.revision != body.expected_revision:
+        raise GraphRunRegistryError('Build document revision changed', status_code=409)
     if record.recap_session is not None:
         raise GraphRunRegistryError('Saved recaps use the recap reader', status_code=409)
     if authorize is not None:

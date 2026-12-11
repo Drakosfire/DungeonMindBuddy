@@ -2765,7 +2765,18 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
         return binding
 
     monkeypatch.setattr(recap_ingest_context, "read_recap_ingest_context", verified_recap_context)
-    monkeypatch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", lambda _: binding)
+    def resolve_locked_binding(world):
+        import psycopg
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                conn.execute(
+                    "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR UPDATE NOWAIT",
+                    (world,),
+                )
+        return binding
+
+    monkeypatch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", resolve_locked_binding)
     assert hosted.client.request(
         "PATCH", document, json={**recap, "recap_campaign_id": "another-world-campaign"},
     ).status_code == 404
