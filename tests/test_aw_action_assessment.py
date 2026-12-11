@@ -720,3 +720,34 @@ def test_right_action_two_workers_retain_active_peer_and_stop_later_batch(monkey
     assert manifest["assessments"] == [{"path": "CLARIFY-1"}, {"path": "PAGE-EDIT-3"}]
     members = json.loads((output / "members.json").read_bytes())
     assert [row["status"] for row in members["cases"]] == ["captured", "capture_failed", "captured", "not_started"]
+
+
+def test_clarification_start_binds_page_scope_and_core_without_clone_ids():
+    from copy import deepcopy
+    from hashlib import sha256
+    import pytest
+    from evals.buddy_benchmark.clarification_fixture import TITLE, WORLD, starting_binding, starting_markdown
+
+    markdown = starting_markdown()
+    start = {
+        "page": {
+            "record": {"document_id": "page", "world_id": WORLD, "title": TITLE, "revision": 2,
+                       "kind": "worldbuilding_source", "visibility_state": "internal"},
+            "committed_markdown": markdown, "committed_content_sha256": sha256(markdown.encode()).hexdigest(),
+        },
+        "active_pages": ["page"], "conversation_id": "conversation", "prior_turns": [],
+        "core_inventory_sha256": "a" * 64, "provider_roles": {"writer": {"model": "writer"}},
+    }
+    first = starting_binding(start, "conversation")
+    clone = deepcopy(start)
+    clone["page"]["record"]["document_id"] = "clone-page"
+    clone["active_pages"] = ["clone-page"]
+    clone["conversation_id"] = "clone-conversation"
+    assert starting_binding(clone, "clone-conversation") == first
+    clone["core_inventory_sha256"] = "b" * 64
+    assert starting_binding(clone, "clone-conversation") != first
+    with pytest.raises(ValueError, match="starting state"):
+        starting_binding(clone, "different conversation")
+    clone["active_pages"].append("other-page")
+    with pytest.raises(ValueError, match="starting state"):
+        starting_binding(clone, "clone-conversation")

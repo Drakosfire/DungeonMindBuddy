@@ -65,6 +65,7 @@ def preflight(jobs):
 
     from .browser_capture import browser_inputs
     from .build_page_edit import FIXTURE
+    from .clarification_fixture import require_starting_manifest
     from .cohort_capture import APP_DSN, CORE_DSN, _endpoint, require_read_only_core
     from .workflow import load_manifest, read_pin, validate_template, verify_runtime
 
@@ -96,6 +97,7 @@ def preflight(jobs):
         if kind == "clarification":
             if spec.get("clarification") is not True:
                 raise ValueError(f"Expected the mounted clarification driver for {case}")
+            require_starting_manifest(member["world"], template["primary_work"])
         else:
             key = "stale_page_edit" if variant == "stale_target" else "lose_confirm_ack"
             if (spec.get("confirm_save") is not True or spec.get(key) is not True

@@ -920,6 +920,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                             raise ValueError("Play Choice or option is absent from the pinned scene")
                         artifacts.immutable_save(directory, "play-choice-reference", reference)
                         env["DMB_BENCHMARK_PLAY_CHOICE"] = json.dumps(play_choice)
+                    clarification_start_pin = None
                     if live or unsent_draft:
                         page_route = "/api/live/workspace-documents/" + work["object_id"]
                         page_route += "/committed-revision" if live_plan else "/snapshot"
@@ -927,6 +928,30 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         page_before = workflow.response_envelope(
                             client.get(page_route, params=page_params).raise_for_status())
                         artifacts.immutable_save(directory, "committed-page-before", page_before)
+                        if clarification:
+                            from .clarification_fixture import require_starting_manifest, starting_binding
+
+                            require_starting_manifest(world, work)
+                            if page_before["body"]["record"]["document_id"] != work["object_id"]:
+                                raise ValueError("Clarification starter page differs from the pinned target")
+                            inventory = client.get("/api/live/workspace-documents", params={
+                                "world_id": world, "kind": "worldbuilding_source",
+                            })
+                            records = inventory.raise_for_status().json()["records"]
+                            starting = {
+                                "page": page_before["body"],
+                                "active_pages": [record["document_id"] for record in records],
+                                "conversation_id": fresh["active_conversation_id"], "prior_turns": fresh["turns"],
+                                "core_inventory_sha256": manifest["isolation"]["native"]["inventory"]["sha256"],
+                                "provider_roles": manifest["provider_policy"]["providerRoles"],
+                            }
+                            starting_binding(starting, fresh["active_conversation_id"])
+                            artifacts.immutable_save(directory, "clarification-start", starting)
+                            starting_path = directory / "clarification-start.json"
+                            clarification_start_pin = {
+                                "path": str(starting_path),
+                                "sha256": sha256(starting_path.read_bytes()).hexdigest(),
+                            }
                         if image_flow and page_before["body"]["committed_markdown"] != image_fixture["page"]:
                             raise ValueError("Saved page differs from the registered image fixture")
                         if lore_page is not None and any(
@@ -1311,6 +1336,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                                 "schema": "dmb_clarification_observation_v1",
                                 "fixture_sha256": sha256(clarification_fixture).hexdigest(),
                                 "case_id": case["id"], "turn_id": durable_id, "mounted": mounted,
+                                "starting_evidence": clarification_start_pin,
+                                "conversation_id": after["body"]["conversation_id"],
                                 "turn_posts": turn_posts, "lifecycle_status": lifecycle,
                                 "page_unchanged": page_before["body"] == page_after["body"],
                                 "acquisition": [observed_acquisitions(attempt) for attempt in bound],
