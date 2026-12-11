@@ -109,3 +109,13 @@ or members that did not start. Regrade the emitted `coverage-manifest.json`
 with `right-action-coverage`. This uses automatically observed clarification
 evidence. Relevance and other judgments that require review remain unproven
 until the assessment includes that review.
+
+
+Every execution manifest must include `CLARIFY-1/primary` for the provider
+smoke, including when selectors exclude that case. Before the cohort starts,
+Buddy sends that one turn in a disposable App clone and checks the configured
+controller and Writer against their validated receipts for the same turn.
+Inspect `smoke.json` for configuration, provider, output validation, and
+evidence failures. A failed smoke exits nonzero with no cohort member
+dispatched. When `CLARIFY-1` is selected and the smoke passes, its capture
+also supplies that case's assessment. Delivery is graded independently.

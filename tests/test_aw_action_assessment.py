@@ -437,7 +437,7 @@ def test_mounted_preflight_rejects_bad_later_member_before_any_worker(monkeypatc
     bad_capture["request_template"]["owner_scope"]["world_id"] = "other"
     jobs = [(case, variant, "build_page_edit", path, "pin")
             for variant, path in [("primary", primary), ("stale_target", stale)]]
-    monkeypatch.setattr(right_action_capture, "selected_members", lambda *_, **__: ({}, jobs, []))
+    monkeypatch.setattr(right_action_capture, "selected_members", lambda *_, **__: ({}, jobs, [], jobs[0]))
     monkeypatch.setattr(workflow, "load_manifest",
                         lambda path, **_: (capture if path == primary else bad_capture, tmp_path))
     monkeypatch.setattr(plan_jev_dispatch, "request_budget", lambda: capture["provider_policy"])
@@ -450,3 +450,78 @@ def test_mounted_preflight_rejects_bad_later_member_before_any_worker(monkeypatc
                         lambda **_: pytest.fail("A worker was created before all members were validated"))
     with pytest.raises(ValueError, match="pinned saved page and ordinary World scope"):
         right_action_capture.capture_right_action(tmp_path / "execution.json", tmp_path / "out")
+
+
+def test_mounted_smoke_classifies_provider_outcomes_independently(tmp_path):
+    import json
+    from evals.buddy_benchmark.right_action_smoke import classify_smoke
+
+    roles = {"controller": {"provider": "typesafe", "model": "jev"},
+             "writer": {"provider": "openai", "model": "writer"}}
+    events = [
+        {"kind": "provider_call", **route, "provider_attempt_id": role, "outcome": state}
+        for role, route in roles.items()
+        for state in ("authorized", "response_received")
+    ]
+    actions = [{"provider_attempt_id": role, "action": action}
+               for role, action in [("controller", "work_validated"), ("writer", "reply_completed")]]
+    context = {"turn_id": "turn", "world_id": "world", "attempts": [{
+        "turn_id": "turn", "conversation_id": "conversation", "capture_status": "complete", "terminal_status": "completed",
+        "observations": events, "decision_actions": actions,
+    }]}
+    observation = {"case_id": "CLARIFY-1", "turn_id": "turn", "turn_posts": 1,
+                   "lifecycle_status": "completed", "mounted": {"no_answer_message": True}}
+    terminal = {"http_status": 200, "body": {"turn_id": "client-turn", "answer": {"status": "ok", "code": None},
+                                             "conversation": {"conversation_id": "conversation"}}}
+    request = {"turn_id": "client-turn", "owner_scope": {"world_id": "world"}}
+
+    def classify():
+        for name, data in (("context-trace", {"http_status": 200, "body": context}),
+                           ("answer-http", terminal), ("clarification-observation", observation),
+                           ("request", request)):
+            (tmp_path / f"{name}.json").write_text(json.dumps(data))
+        return classify_smoke(tmp_path, roles)
+
+    assert classify()["status"] == "passed"
+    terminal["body"]["answer"]["code"] = "plan_writer_response_incomplete"
+    assert classify()["status"] == "invalid_output"
+    terminal["body"]["answer"]["code"] = None
+    events[-1]["outcome"] = "failed"
+    receipt = classify()
+    assert receipt["status"] == "provider_failure"
+    assert receipt["routes"]["controller"]["status"] == "valid_decision"
+    events[-1]["outcome"] = "response_received"
+    actions[-1]["provider_attempt_id"] = "unrelated"
+    assert classify()["status"] == "unverified"
+
+
+def test_mounted_smoke_failure_starts_no_cohort_members(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    import json
+    import pytest
+    from evals.buddy_benchmark import cohort_capture, right_action_capture, right_action_smoke
+
+    smoke = ("CLARIFY-1", "primary", "clarification", tmp_path / "smoke.json", "pin")
+    selected = ("PAGE-EDIT-3", "primary", "build_page_edit", tmp_path / "member.json", "pin")
+    monkeypatch.setattr(right_action_capture, "selected_members", lambda *_, **__: ({}, [selected], [], smoke))
+    monkeypatch.setattr(right_action_capture, "preflight", lambda _: {})
+    monkeypatch.setattr(right_action_smoke, "classify_smoke",
+                        lambda *_: {"status": "provider_failure", "routes": {}, "evidence": {}})
+    monkeypatch.setenv(cohort_capture.APP_DSN, "fixture")
+    submitted = []
+
+    class Executor:
+        def submit(self, _worker, manifest, *_args, **_kwargs):
+            submitted.append(manifest)
+            return self
+
+        def result(self):
+            return None
+
+    monkeypatch.setattr(right_action_capture, "ProcessPoolExecutor", lambda **_: nullcontext(Executor()))
+    output = tmp_path / "output"
+    with pytest.raises(RuntimeError, match="provider smoke failed: provider_failure"):
+        right_action_capture.capture_right_action(tmp_path / "execution.json", output)
+    assert submitted == [smoke[3]]
+    assert json.loads((output / "smoke.json").read_bytes())["status"] == "provider_failure"
+    assert json.loads((output / "members.json").read_bytes())["cases"][0]["status"] == "not_started"

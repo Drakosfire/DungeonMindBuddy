@@ -52,18 +52,21 @@ def selected_members(path, *, case_id=None, tier=None, surface=None):
                 raise ValueError(f"Missing required mounted member {case}/{variant}")
             pin = members[case, variant]
             jobs.append((case, variant, kind, (path.parent / pin["path"]).resolve(), pin["sha256"]))
-    return config["matrix"] | {"path": str((path.parent / config["matrix"]["path"]).resolve())}, jobs, registrations
+    smoke = members.get(("CLARIFY-1", "primary"))
+    if smoke is None:
+        raise ValueError("Mounted execution requires a pinned CLARIFY-1 provider smoke member")
+    smoke_job = ("CLARIFY-1", "primary", "clarification", (path.parent / smoke["path"]).resolve(), smoke["sha256"])
+    return config["matrix"] | {"path": str((path.parent / config["matrix"]["path"]).resolve())}, jobs, registrations, smoke_job
 
 
-def capture_right_action(path, output, *, case_id=None, tier=None, surface=None):
+def preflight(jobs):
     from apps.live_control_server.services.plan_jev_dispatch import request_budget
 
     from .browser_capture import browser_inputs
     from .build_page_edit import FIXTURE
-    from .cohort_capture import APP_DSN, CORE_DSN, _capture_member, _endpoint, require_read_only_core
+    from .cohort_capture import APP_DSN, CORE_DSN, _endpoint, require_read_only_core
     from .workflow import load_manifest, read_pin, validate_template, verify_runtime
 
-    matrix, jobs, registrations = selected_members(path, case_id=case_id, tier=tier, surface=surface)
     for name in (APP_DSN, CORE_DSN, "TYPESAFE_JEV_API_KEY", "OPENAI_API_KEY"):
         if not os.environ.get(name, "").strip():
             raise ValueError(f"Missing configured input {name}")
@@ -109,8 +112,22 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None)
         verify_runtime(member["runtime"], base)
         browser_inputs(member, base, build_fixture=True)
 
+    return policy["providerRoles"]
+
+
+def capture_right_action(path, output, *, case_id=None, tier=None, surface=None):
+    from .cohort_capture import APP_DSN, _capture_member
+    from .right_action_smoke import classify_smoke, provider_receipt
+
     output = Path(output).resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    try:
+        matrix, jobs, registrations, smoke_job = selected_members(path, case_id=case_id, tier=tier, surface=surface)
+        roles = preflight(dict.fromkeys((smoke_job, *jobs)))
+    except Exception as error:
+        immutable_save(output, "smoke", {"status": "configuration_error", "error_type": type(error).__name__})
+        raise
+
     outcomes = [{"id": case, "variant": variant, "status": "not_started",
                  "capture_manifest": {"path": str(manifest), "sha256": digest}}
                 for case, variant, _, manifest, digest in jobs]
@@ -118,19 +135,51 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None)
     try:
         with ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1,
                                  mp_context=multiprocessing.get_context("spawn")) as executor:
+            smoke_path = output / "smoke-capture"
+            smoke_case, _, _, smoke_manifest, smoke_digest = smoke_job
+            try:
+                executor.submit(_capture_member, smoke_manifest, smoke_path, os.environ[APP_DSN], smoke_digest,
+                                browser_case=smoke_case, context_only=False, driver="live_build",
+                                dedicated_app=True).result()
+            except Exception as error:
+                receipt = classify_smoke(smoke_path / smoke_case, roles)
+                if receipt["status"] not in {"provider_failure", "invalid_output", "route_denied"}:
+                    receipt["status"] = "capture_failed"
+                immutable_save(output, "smoke", {**receipt, "error_type": type(error).__name__})
+                raise
+            receipt = classify_smoke(smoke_path / smoke_case, roles)
+            immutable_save(output, "smoke", receipt)
+            if receipt["status"] != "passed":
+                raise RuntimeError(f"Mounted provider smoke failed: {receipt['status']}")
+
             for job, outcome in zip(jobs, outcomes, strict=True):
                 case, variant, kind, manifest, digest = job
                 target = output / "members" / f"{case}-{variant}"
                 outcome["status"] = "interrupted"
+                capture_path = target
                 try:
-                    executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
-                                    browser_case=case, context_only=False, driver="live_build",
-                                    dedicated_app=True).result()
-                    assessment = retain_member_assessment(target / case, case, kind, variant)
+                    if job == smoke_job:
+                        capture_path = smoke_path
+                        outcome["reused_smoke"] = True
+                    else:
+                        executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
+                                        browser_case=case, context_only=False, driver="live_build",
+                                        dedicated_app=True).result()
+                    routes, _, _ = provider_receipt(capture_path / case, roles)
+                    outcome["routes"] = routes
+                    if any(row["status"] in {"provider_failure", "invalid_output", "route_denied"}
+                           for row in routes.values()):
+                        raise RuntimeError("Mounted member provider route failed")
+                    assessment = retain_member_assessment(capture_path / case, case, kind, variant)
                     assessments.append(assessment)
                     outcome["status"] = "captured"
                     outcome["assessment"] = assessment
                 except Exception as error:
+                    if "routes" not in outcome:
+                        try:
+                            outcome["routes"], _, _ = provider_receipt(capture_path / case, roles)
+                        except (OSError, ValueError, KeyError, TypeError):
+                            outcome["route_evidence"] = "unverified"
                     outcome.update(status="capture_failed", error_type=type(error).__name__)
                     raise RuntimeError(f"Mounted member {case}/{variant} did not yield complete capture evidence") from error
                 finally:
