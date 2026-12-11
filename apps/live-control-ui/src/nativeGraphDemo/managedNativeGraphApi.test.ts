@@ -80,6 +80,21 @@ describe("managed native graph API", () => {
       .rejects.toMatchObject({ code: "invalid_managed_world_response" });
   });
 
+  it("does not use a matching confirmation after its admitted response becomes stale", async () => {
+    const validator = "a".repeat(64);
+    const full = response(envelope());
+    full.headers.set("X-Buddy-Graph-Projection", validator);
+    const stale = new Response(null, { status: 204, headers: { "X-Buddy-Graph-Projection": validator } });
+    const consume = vi.spyOn(stale, "arrayBuffer").mockRejectedValueOnce(new Error("Session changed during this read."));
+    const fetcher = vi.fn().mockResolvedValueOnce(full).mockResolvedValueOnce(stale);
+    const projectionReuse = {};
+    await createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse }).api.readGraph();
+
+    await expect(createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse }).api.readGraph())
+      .rejects.toThrow("Session changed during this read.");
+    expect(consume).toHaveBeenCalledOnce();
+  });
+
   it("reuses only equivalent snapshots from the same managed client", async () => {
     const changed = { ...nativeGraph, limitations: ["partial coverage"] };
     const fetcher = vi.fn()

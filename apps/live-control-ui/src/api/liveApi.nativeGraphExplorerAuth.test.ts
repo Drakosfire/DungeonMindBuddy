@@ -177,6 +177,25 @@ it("forwards the Graph timing sentinel only to the exact hosted projection route
   expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("X-Buddy-Graph-Timing"))).toEqual(["1", null, null]);
 });
 
+it("scopes the hosted Graph validator and fences confirmation consumption after account change", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.invalidateHostedGraphAccess("owner-a");
+  const validator = "a".repeat(64);
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(null, { status: 204 }))
+    .mockResolvedValueOnce(Response.json({}));
+  const headers = { "X-Buddy-Graph-Projection": validator, "X-DMS-Subject": "forged" };
+  const { response } = await api.authenticatedApiFetch("/api/live/native-graph-explorer/graph", {
+    method: "POST", body: JSON.stringify({ managed_world_id: "managed-a", compact: true }), headers,
+  });
+  expect(Object.fromEntries(new Headers(fetch.mock.calls[0]?.[1]?.headers)))
+    .toEqual({ "content-type": "application/json", "x-buddy-graph-projection": validator });
+  api.invalidateHostedGraphAccess("owner-b");
+  await expect(response.arrayBuffer()).rejects.toMatchObject({ code: "local_graph_session_changed" });
+  await api.authenticatedApiFetch("/api/live/world-containers", { headers });
+  expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has("X-Buddy-Graph-Projection")).toBe(false);
+});
+
 it("sends native first-Graph preparation and retained signed confirmation through the hosted client", async () => {
   await setup();
   hostedOrigin();

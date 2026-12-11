@@ -359,7 +359,13 @@ export function createManagedNativeGraphApi(
           if (timing) console.info("Graph server timing", timing);
         }
       }
-      const body = response.status === 204 ? null : await responseBody(response);
+      let body: unknown = null;
+      if (path === GRAPH_PATH && response.status === 204) {
+        // The admitted response checks the session again during consumption.
+        await response.arrayBuffer();
+      } else {
+        body = await responseBody(response);
+      }
       if (path === GRAPH_PATH) markGraphStartup("projection body decoded");
       if (invalidated || startedGeneration !== generation) {
         const stale = invalidResponse("The selected World changed before this managed graph response was applied.");
