@@ -12,6 +12,24 @@ async function pollBrowserRead(read, timeout, interval, description) {
   throw new Error("Timed out waiting for " + description);
 }
 
+async function selectEditorText(editor, selected) {
+  await editor.evaluate((root, text) => {
+    const matches = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      let at = node.data.indexOf(text);
+      while (at !== -1) { matches.push([node, at]); at = node.data.indexOf(text, at + 1); }
+    }
+    if (matches.length !== 1) throw new Error("Selected text must occur exactly once in one editor text node");
+    const [node, at] = matches[0], range = document.createRange(), selection = window.getSelection();
+    range.setStart(node, at); range.setEnd(node, at + text.length);
+    selection.removeAllRanges(); selection.addRange(range);
+    document.dispatchEvent(new Event("selectionchange"));
+    if (selection.toString() !== text) throw new Error("Browser selection did not match fixture");
+  }, selected);
+}
+
 async function readLorePages(page, world) {
   const records = await page.evaluate(async world => {
     const query = new URLSearchParams({world_id: world, kind: "worldbuilding_source"});
@@ -427,21 +445,7 @@ async function run() {
         await editor.press("Control+Home");
       } else {
         if (!selected) throw new Error("Placement fixture requires nonempty selected text");
-        await editor.evaluate((root, text) => {
-          const matches = [];
-          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) {
-            const node = walker.currentNode;
-            let at = node.data.indexOf(text);
-            while (at !== -1) { matches.push([node, at]); at = node.data.indexOf(text, at + 1); }
-          }
-          if (matches.length !== 1) throw new Error("Selected text must occur exactly once in one editor text node");
-          const [node, at] = matches[0], range = document.createRange(), selection = window.getSelection();
-          range.setStart(node, at); range.setEnd(node, at + text.length);
-          selection.removeAllRanges(); selection.addRange(range);
-          document.dispatchEvent(new Event("selectionchange"));
-          if (selection.toString() !== text) throw new Error("Browser selection did not match fixture");
-        }, selected);
+        await selectEditorText(editor, selected);
       }
     }
     const live = process.env.DMB_BENCHMARK_LIVE_BROWSER === "1";
@@ -809,7 +813,7 @@ async function run() {
         confirmation.action_id = action;
         const review = page.getByRole("region", { name: "Suggestion review", exact: true });
         await review.waitFor({ timeout: 15000 });
-        const beforeSave = await page.evaluate(async ({ id, reviewPath }) => {
+        const readOwners = () => page.evaluate(async ({ id, reviewPath }) => {
           async function read(path) {
             const response = await fetch(path, { cache: "no-store" });
             return { status: response.status, body: await response.json() };
@@ -817,6 +821,7 @@ async function run() {
           return { page: await read("/api/live/workspace-documents/" + encodeURIComponent(id) + "/snapshot?view=committed"),
             review: await read(reviewPath) };
         }, { id: documentId, reviewPath });
+        const beforeSave = await readOwners();
         confirmation.beforeSave = beforeSave;
         const exactReview = beforeSave.review.body.review ?? beforeSave.review.body;
         if (beforeSave.page.status !== 200 || beforeSave.review.status !== 200
@@ -825,7 +830,34 @@ async function run() {
         }
         const text = await review.getByRole("textbox", { name: "Suggestion text" }).innerText();
         if (text.trim() !== exactReview.markdown.trim()) throw new Error("Visible suggestion differs from the bound proposal");
-        if (process.env.DMB_BENCHMARK_LOSE_CONFIRM_ACK === "1") {
+        const staleReplacement = process.env.DMB_BENCHMARK_STALE_PAGE_EDIT;
+        if (staleReplacement) {
+          const stale = confirmation.stale = { writes: [] };
+          const save = review.getByRole("button", { name: "Save", exact: true });
+          await save.waitFor();
+          page.on("request", request => {
+            if (requestMatches(request, reviewPath) || requestMatches(request, commitPath)) {
+              stale.writes.push(new URL(request.url()).pathname);
+            }
+          });
+          const editor = page.locator(".build-surface-shell .ProseMirror[contenteditable=true]:visible");
+          stale.working_before = await editor.innerText();
+          await editor.focus();
+          await selectEditorText(editor, process.env.DMB_BENCHMARK_SELECTION);
+          await page.keyboard.insertText(staleReplacement);
+          const unavailable = page.getByRole("status", { name: "Suggestion placement unavailable" });
+          try {
+            await unavailable.waitFor({ timeout: 10000 });
+          } catch (error) {
+            stale.rejection_wait_error = String(error);
+          }
+          stale.rejection = await unavailable.isVisible() ? await unavailable.innerText() : null;
+          stale.save_withdrawn = !await save.isVisible();
+          stale.working_after = await editor.innerText();
+          await page.reload();
+          await openComposer();
+          confirmation.afterReopen = await readOwners();
+        } else if (process.env.DMB_BENCHMARK_LOSE_CONFIRM_ACK === "1") {
           const exactPath = url => url.origin === origin && url.pathname === reviewPath && !url.search;
           const confirmPosts = [];
           let confirmRequest;
@@ -859,15 +891,6 @@ async function run() {
             held = receipt;
             confirmation.withheld = receipt;
           };
-          const readOwners = () => page.evaluate(async ({ id, reviewPath }) => {
-            const snapshotPath = "/api/live/workspace-documents/" + encodeURIComponent(id) + "/snapshot?view=committed";
-            const [pageResponse, reviewResponse] = await Promise.all(
-              [snapshotPath, reviewPath].map(path => fetch(path, { cache: "no-store" })));
-            return {
-              page: { status: pageResponse.status, body: await pageResponse.json() },
-              review: { status: reviewResponse.status, body: await reviewResponse.json() },
-            };
-          }, { id: documentId, reviewPath });
           await page.route(exactPath, intercept);
           let waitFailure;
           try {

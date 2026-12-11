@@ -326,8 +326,13 @@ Enable both confirmation options below. The capture writes
 `page-edit-assessment.json` next to the owner snapshots. Pass that manifest to
 `action-report` to check the pre-confirmation page, the exact replacement and
 adjacent text, one target revision, and the original receipt after reopen.
-The grade covers the selected page and receipt. Other mutation owners and the
-stale-target contrast require their own evidence.
+The grade covers the selected page and receipt.
+
+For the stale-target contrast, use the same fixture with `confirm_save: true`
+and `stale_page_edit: true` in place of `lose_confirm_ack`. The browser
+changes the bound passage after review and observes whether Buddy withdraws
+Save. The `stale_target` report checks the working edit, requests to the page
+and review owners, and the original committed page and suggestion after reopen.
 
 To test recovery after a lost Build confirmation, use the live Build fixture
 with both `browser_capture.confirm_save` and `browser_capture.lose_confirm_ack`

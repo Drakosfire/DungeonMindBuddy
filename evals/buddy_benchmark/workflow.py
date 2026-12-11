@@ -1922,10 +1922,13 @@ def action_report(manifest_path):
 
             evidence = {name: json.loads(read_pin(observation[name], path.parent))
                         for name in ("request", "initial", "confirmation")}
-            assessment = assess_page_edit(case["id"], **evidence, fixture_sha256=observation["fixture_sha256"])
+            assessment = assess_page_edit(case["id"], **evidence, fixture_sha256=observation["fixture_sha256"],
+                                          stale_fixture_sha256=observation.get("stale_fixture_sha256"))
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "observation": case["observation"], **assessment}
+        if kind == "build_page_edit" and "stale_fixture_sha256" in observation:
+            row["variant"] = "stale_target"
         if "turn_capture" in case:
             pin = case["turn_capture"]
             capture = json.loads(read_pin(pin, path.parent))

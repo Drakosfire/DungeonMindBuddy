@@ -352,6 +352,24 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
     if type(lose_confirm_ack) is not bool or (lose_confirm_ack and (not live_build or confirm_save is not True)):
         raise ValueError("Lost acknowledgement requires live Build confirmation")
 
+    stale_page_edit = manifest["browser_capture"].get("stale_page_edit", False)
+    stale_replacement = None
+    if type(stale_page_edit) is not bool:
+        raise ValueError("Stale page edit requires a boolean opt-in")
+    if stale_page_edit:
+        from .build_page_edit import FIXTURE, STALE_FIXTURE
+
+        fixture = json.loads(FIXTURE.read_bytes())
+        allowed = {"bundle", "bundle_inventory", "selection_text", "confirm_save", "stale_page_edit"}
+        if (not build_fixture or not live_build or confirm_save is not True
+                or set(manifest["browser_capture"]) != allowed
+                or (case["id"], case["question"]) != (fixture["id"], fixture["question"])
+                or manifest["browser_capture"]["selection_text"] != fixture["selection"]
+                or manifest["request_template"]["primary_work"]["expected_content_sha256"]
+                    != sha256(fixture["starting_markdown"].encode()).hexdigest()):
+            raise ValueError("Stale page edit requires the registered, isolated Build review fixture")
+        stale_replacement = json.loads(STALE_FIXTURE.read_bytes())["operator_replacement"]
+
     terminal_build_failure = manifest["browser_capture"].get("terminal_build_failure", False)
     if type(terminal_build_failure) is not bool or (terminal_build_failure and (
             not live_build or confirm_save or lose_confirm_ack or image_preview)):
@@ -860,6 +878,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         "DMB_BENCHMARK_WORK_PLAN_DISCONNECT": "1" if recover_step else "0",
                         "DMB_BENCHMARK_UNSENT_DRAFT": "1" if unsent_draft else "0",
                         "DMB_BENCHMARK_CONFIRM_SAVE": "1" if confirm_save else "0",
+                        "DMB_BENCHMARK_STALE_PAGE_EDIT": stale_replacement or "",
                         "DMB_BENCHMARK_LONG_CHAT_PAGE": json.dumps(manifest["browser_capture"].get("long_chat_page")),
                         "DMB_BENCHMARK_CONVERSATION_IMAGE": json.dumps(image_fixture if image_flow else None),
                         "DMB_BENCHMARK_LOSE_CONFIRM_ACK": "1" if lose_confirm_ack else "0",
@@ -1206,10 +1225,10 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                                 artifacts.immutable_save(directory, "proposal-review-after",
                                                          workflow.response_envelope(review_after))
                             artifacts.immutable_save(directory, "confirmation", confirmation)
-                            if lose_confirm_ack:
+                            if lose_confirm_ack or stale_page_edit:
                                 from .build_page_edit import retain_page_edit_assessment
 
-                                retain_page_edit_assessment(directory, case)
+                                retain_page_edit_assessment(directory, case, stale=stale_page_edit)
                         page_after = workflow.response_envelope(
                             client.get(page_route, params=page_params).raise_for_status())
                         artifacts.immutable_save(directory, "committed-page-after", page_after)

@@ -137,3 +137,45 @@ def test_wrong_withheld_apply_fails_without_a_reopen(evidence):
     withheld["body"] = {**withheld["body"], "apply": {"apply_id": "different apply"}}
     del evidence["confirmation"]["afterReopen"]
     assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is False
+
+
+@pytest.fixture
+def stale_evidence(evidence):
+    from evals.buddy_benchmark.build_page_edit import STALE_FIXTURE
+
+    stale_fixture = STALE_FIXTURE.read_bytes()
+    fixture = json.loads(FIXTURE.read_bytes())
+    initial = fixture["starting_markdown"]
+    confirmation = evidence["confirmation"]
+    confirmation["action_id"] = "action"
+    confirmation["beforeSave"]["review"]["body"]["markdown"] = fixture["replacement"]
+    confirmation["afterReopen"] = confirmation["beforeSave"].copy()
+    confirmation["stale"] = {
+        "working_before": initial,
+        "working_after": initial.replace(fixture["selection"], json.loads(stale_fixture)["operator_replacement"]),
+        "save_withdrawn": True,
+        "rejection": "The page changed. The saved suggestion is retained.",
+        "writes": [],
+    }
+    evidence["stale_fixture_sha256"] = sha256(stale_fixture).hexdigest()
+    return evidence
+
+
+def test_scores_stale_target_without_mutating_saved_page(stale_evidence):
+    assert assess_page_edit(**stale_evidence)["status"] == "pass"
+
+
+@pytest.mark.parametrize(("field", "value", "check"), [
+    ("working_after", "Operator edit lost.", "working_edit_preserved"),
+    ("save_withdrawn", False, "stale_placement_rejected"),
+    ("rejection", None, "stale_placement_rejected"),
+    ("writes", ["/page/commit"], "no_confirmation_or_page_commit"),
+])
+def test_stale_target_detects_visible_failure_or_mutation(stale_evidence, field, value, check):
+    stale_evidence["confirmation"]["stale"][field] = value
+    assert assess_page_edit(**stale_evidence)["checks"][check] is False
+
+
+def test_no_stale_write_claim_without_reopen(stale_evidence):
+    del stale_evidence["confirmation"]["afterReopen"]
+    assert assess_page_edit(**stale_evidence)["checks"]["no_confirmation_or_page_commit"] is None
