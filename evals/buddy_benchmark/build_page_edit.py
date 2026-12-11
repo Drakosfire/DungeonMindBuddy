@@ -8,9 +8,10 @@ from .action_assessment import _assessment
 
 
 FIXTURE = Path(__file__).with_name("fixtures") / "build_page_edit.json"
+STALE_FIXTURE = FIXTURE.with_name("build_page_edit_stale.json")
 
 
-def assess_page_edit(case_id, request, initial, confirmation, fixture_sha256):
+def assess_page_edit(case_id, request, initial, confirmation, fixture_sha256, stale_fixture_sha256=None):
     fixture_bytes = FIXTURE.read_bytes()
     if fixture_sha256 != sha256(fixture_bytes).hexdigest():
         raise ValueError("Build page edit fixture digest differs from the capture")
@@ -51,12 +52,67 @@ def assess_page_edit(case_id, request, initial, confirmation, fixture_sha256):
     before = snapshot((confirmation.get("beforeSave") or {}).get("page"), "status")
     saved = snapshot((confirmation.get("afterSave") or {}).get("page"), "status")
     reopened = snapshot((confirmation.get("afterReopen") or {}).get("page"), "status")
+    if stale_fixture_sha256 is not None:
+        return assess_stale_page_edit(confirmation, fixture["selection"], expected_page=(revision, starting),
+                                      before=before, reopened=reopened, world=world,
+                                      fixture_sha256=stale_fixture_sha256)
     return _assessment({
         "review_preserved_page": None if before is None else before == (revision, starting),
         "expected_target_content": None if saved is None else saved[1] == expected,
         "target_revision_advanced_once": None if saved is None else saved[0] == revision + 1,
         "reopened_exact_page": None if reopened is None or saved is None else reopened == saved,
         "original_receipt_recovered": receipt_recovered(confirmation, world),
+    })
+
+
+
+def assess_stale_page_edit(confirmation, selection, *, expected_page, before, reopened, world, fixture_sha256):
+    fixture_bytes = STALE_FIXTURE.read_bytes()
+    if fixture_sha256 != sha256(fixture_bytes).hexdigest():
+        raise ValueError("Stale page edit fixture digest differs from the capture")
+    replacement = json.loads(fixture_bytes)["operator_replacement"]
+    stale = confirmation.get("stale") or {}
+    working_before, working_after = stale.get("working_before"), stale.get("working_after")
+    before_review = (confirmation.get("beforeSave") or {}).get("review")
+    after_review = (confirmation.get("afterReopen") or {}).get("review")
+    retained = None
+    if before_review and after_review:
+        body = before_review.get("body") or {}
+        staged = body.get("review", body)
+        reopened_body = after_review.get("body") or {}
+        retained = (
+            before_review.get("status") == after_review.get("status") == 200
+            and staged.get("world_id") == world
+            and bool(confirmation.get("action_id"))
+            and staged.get("action_id") == confirmation["action_id"]
+            and staged.get("state") == "editing"
+            and bool(staged.get("markdown"))
+            and reopened_body.get("review", reopened_body) == staged
+        )
+    commands = stale.get("owner_commands")
+    write_check = None
+    if commands is not None:
+        if any(command != {"owner": "review", "operation": "open"} for command in commands):
+            write_check = False
+        elif reopened is not None:
+            # Opening the exact, already-existing suggestion returns the retained row.
+            write_check = retained if commands else True
+    save_withdrawn = stale.get("save_withdrawn")
+    return _assessment({
+        "review_preserved_page": None if before is None else before == expected_page,
+        "working_edit_preserved": (
+            None if working_before is None or working_after is None
+            else working_before.count(selection) == 1
+            and working_after == working_before.replace(selection, replacement, 1)
+        ),
+        "save_enabled_before_edit": stale.get("save_enabled_before"),
+        "stale_placement_rejected": (
+            None if save_withdrawn is None
+            else save_withdrawn is True and "The page changed." in (stale.get("rejection") or "")
+        ),
+        "no_confirmation_or_page_commit": write_check,
+        "reopened_committed_page_unchanged": None if reopened is None else reopened == expected_page,
+        "original_suggestion_retained": retained,
     })
 
 
@@ -112,7 +168,7 @@ def receipt_recovered(confirmation, world):
     return True if confirmation.get("fault_injected") is True else None
 
 
-def retain_page_edit_assessment(directory, case):
+def retain_page_edit_assessment(directory, case, *, stale=False):
     """Bind the report to the browser request and owner snapshots on disk."""
     from .artifacts import immutable_save
 
@@ -126,6 +182,7 @@ def retain_page_edit_assessment(directory, case):
 
     immutable_save(directory, "page-edit-observation", {
         "fixture_sha256": sha256(fixture_bytes).hexdigest(),
+        **({"stale_fixture_sha256": sha256(STALE_FIXTURE.read_bytes()).hexdigest()} if stale else {}),
         "request": pin("request.json"),
         "initial": pin("committed-page-before.json"),
         "confirmation": pin("confirmation.json"),

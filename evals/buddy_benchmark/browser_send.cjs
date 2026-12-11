@@ -809,7 +809,7 @@ async function run() {
         confirmation.action_id = action;
         const review = page.getByRole("region", { name: "Suggestion review", exact: true });
         await review.waitFor({ timeout: 15000 });
-        const beforeSave = await page.evaluate(async ({ id, reviewPath }) => {
+        const readOwners = () => page.evaluate(async ({ id, reviewPath }) => {
           async function read(path) {
             const response = await fetch(path, { cache: "no-store" });
             return { status: response.status, body: await response.json() };
@@ -817,6 +817,7 @@ async function run() {
           return { page: await read("/api/live/workspace-documents/" + encodeURIComponent(id) + "/snapshot?view=committed"),
             review: await read(reviewPath) };
         }, { id: documentId, reviewPath });
+        const beforeSave = await readOwners();
         confirmation.beforeSave = beforeSave;
         const exactReview = beforeSave.review.body.review ?? beforeSave.review.body;
         if (beforeSave.page.status !== 200 || beforeSave.review.status !== 200
@@ -825,7 +826,54 @@ async function run() {
         }
         const text = await review.getByRole("textbox", { name: "Suggestion text" }).innerText();
         if (text.trim() !== exactReview.markdown.trim()) throw new Error("Visible suggestion differs from the bound proposal");
-        if (process.env.DMB_BENCHMARK_LOSE_CONFIRM_ACK === "1") {
+        const staleReplacement = process.env.DMB_BENCHMARK_STALE_PAGE_EDIT;
+        if (staleReplacement) {
+          const stale = confirmation.stale = { owner_commands: [] };
+          const save = review.getByRole("button", { name: "Save", exact: true });
+          await save.waitFor();
+          stale.save_enabled_before = await save.isEnabled();
+          if (!stale.save_enabled_before) throw new Error("The staged suggestion did not offer an actionable Save");
+          page.on("request", request => {
+            if (requestMatches(request, reviewPath)) {
+              stale.owner_commands.push({ owner: "review", operation: request.postDataJSON()?.operation ?? null });
+            } else if (requestMatches(request, commitPath)) {
+              stale.owner_commands.push({ owner: "page", operation: "commit" });
+            }
+          });
+          const readWorkingText = () => imageFlowEditor.evaluate(element => {
+            const document = element.editor.state.doc;
+            return document.textBetween(0, document.content.size, "\n\n");
+          });
+          stale.working_before = await readWorkingText();
+          await imageFlowEditor.focus();
+          await imageFlowEditor.evaluate((element, selection) => {
+            const editor = element.editor;
+            const matches = [];
+            editor.state.doc.descendants((node, position) => {
+              if (!node.isText) return;
+              for (let index = node.text.indexOf(selection); index !== -1;
+                   index = node.text.indexOf(selection, index + 1)) {
+                matches.push(position + index);
+              }
+            });
+            if (matches.length !== 1) throw new Error("Expected one exact selected passage in the working page");
+            const from = matches[0];
+            editor.commands.setTextSelection({from, to: from + selection.length});
+          }, process.env.DMB_BENCHMARK_SELECTION);
+          await page.keyboard.insertText(staleReplacement);
+          const unavailable = page.getByRole("status", { name: "Suggestion placement unavailable" });
+          try {
+            await unavailable.waitFor({ timeout: 10000 });
+          } catch (error) {
+            stale.rejection_wait_error = String(error);
+          }
+          stale.rejection = await unavailable.isVisible() ? await unavailable.innerText() : null;
+          stale.save_withdrawn = !await save.isVisible();
+          stale.working_after = await readWorkingText();
+          await page.reload();
+          await openComposer();
+          confirmation.afterReopen = await readOwners();
+        } else if (process.env.DMB_BENCHMARK_LOSE_CONFIRM_ACK === "1") {
           const exactPath = url => url.origin === origin && url.pathname === reviewPath && !url.search;
           const confirmPosts = [];
           let confirmRequest;
@@ -859,15 +907,6 @@ async function run() {
             held = receipt;
             confirmation.withheld = receipt;
           };
-          const readOwners = () => page.evaluate(async ({ id, reviewPath }) => {
-            const snapshotPath = "/api/live/workspace-documents/" + encodeURIComponent(id) + "/snapshot?view=committed";
-            const [pageResponse, reviewResponse] = await Promise.all(
-              [snapshotPath, reviewPath].map(path => fetch(path, { cache: "no-store" })));
-            return {
-              page: { status: pageResponse.status, body: await pageResponse.json() },
-              review: { status: reviewResponse.status, body: await reviewResponse.json() },
-            };
-          }, { id: documentId, reviewPath });
           await page.route(exactPath, intercept);
           let waitFailure;
           try {
