@@ -1011,6 +1011,30 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
+  it("starts the pinned revision read while the World Run manifest is pending", async () => {
+    const data = effectiveFixture();
+    const manifest = deferred<typeof data.manifest>();
+    vi.mocked(getWorldPlayRunReferenceManifest).mockReturnValueOnce(manifest.promise);
+
+    render(<PlaySurfacePage />);
+    await waitFor(() => expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId, 1));
+    expect(getWorldPlayRunReferenceManifest).toHaveBeenCalledWith(runId, "world-b");
+    expect(getWorldPlayRunContent).not.toHaveBeenCalled();
+    expect(screen.queryByText("Session prose.")).not.toBeInTheDocument();
+
+    await act(async () => { manifest.resolve(data.manifest); });
+    expect(await screen.findByText("Session prose.")).toBeInTheDocument();
+  });
+  it("reports the manifest failure when both admission reads fail", async () => {
+    vi.mocked(getWorldPlayRunReferenceManifest).mockRejectedValueOnce(new LiveApiError("Missing manifest", 404));
+    vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Revision conflict", 409));
+
+    render(<PlaySurfacePage />);
+    expect(await screen.findByText(/sealed Playable reference manifest is missing/)).toBeInTheDocument();
+    expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId, 1);
+    expect(getWorldPlayRunContent).not.toHaveBeenCalled();
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
+  });
   it.each(["Plan", "Scene"] as const)("saves %s context in the active Run and shows it after reopening", async scope => {
     const data = effectiveFixture();
     const planWrite = vi.spyOn(await import("../api/liveApi"), "prepareTiptapMarkdownWrite");
