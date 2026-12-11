@@ -44,10 +44,14 @@ def parse_command(message: str) -> CreateAndConnectCommand | str | None:
         if _INCOMPLETE.fullmatch(text):
             return "Which relationship should I use? For example, say “connect it to Mirathorn as located in.”"
         return None
+    name = match["name"].strip('" ').strip()
+    existing = match["existing"].strip('" ').strip()
+    if not name or not existing:
+        return "What should I name the new object, and which existing object should I connect?"
     return CreateAndConnectCommand(
         kind=match["kind"].lower(),
-        name=match["name"].strip('" ').strip(),
-        existing=match["existing"].strip('" ').strip(),
+        name=name,
+        existing=existing,
         new_object_end="source" if match["source"] is not None else "target",
         predicate="_".join(match["predicate"].lower().split()),
     )

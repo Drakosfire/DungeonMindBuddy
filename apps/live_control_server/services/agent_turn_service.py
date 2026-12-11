@@ -7702,6 +7702,8 @@ def execute_agent_turn(
             status_code=503,
         )
 
+    original_graph_turn = None
+    graph_write_root_turn_id = None
     durable_turn: Turn | MixedCompletedTurnV1 | None = None
     submitted_intent: SubmittedTurnIntentV1 | SubmittedTurnIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1 | None = None
     canonical_world_id: str | None = None
@@ -7733,6 +7735,27 @@ def execute_agent_turn(
             submitted_intent = _submitted_turn_intent(
                 request, world_id=canonical_world_id, local_lore=local_lore,
             )
+            if graph_command is not None and request.retry_of is not None:
+                try:
+                    original_graph_turn = conversation_service.inspect_turn(
+                        world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
+                    )
+                    if (not isinstance(original_graph_turn, Turn)
+                            or original_graph_turn.user_text != request.message
+                            or original_graph_turn.revision != request.retry_of.revision):
+                        raise ApplicationStateConflictError("The retry does not match the original Graph command")
+                    graph_write_root_turn_id = (
+                        original_graph_turn.provenance.graph_write_root_turn_id
+                        or original_graph_turn.turn_id
+                    )
+                except ApplicationStateError as exc:
+                    raise AgentTurnServiceError(
+                        str(exc), code="conversation_graph_write_retry_invalid",
+                        status_code=exc.status_code, provider_dispatched=False,
+                    ) from exc
+                submitted_intent = submitted_intent.model_copy(
+                    update={"graph_write_root_turn_id": graph_write_root_turn_id},
+                )
             with trace.phase("durable_turn_reconciliation"):
                 try:
                     durable_turn = conversation_service.reconcile_turn(
@@ -7804,20 +7827,18 @@ def execute_agent_turn(
         try:
             local_turn = durable_turn or _accept_world_turn(
                 conversation_service, request, world_id=canonical_world_id,
-                provenance=_conversation_provenance(request, world_id=canonical_world_id, work=None),
+                provenance=_conversation_provenance(
+                    request, world_id=canonical_world_id, work=None,
+                ).model_copy(update={"graph_write_root_turn_id": graph_write_root_turn_id}),
                 submitted_intent=submitted_intent,
+                expected_conversation_id=(
+                    original_graph_turn.conversation_id if original_graph_turn is not None else None
+                ),
             )
-            graph_action_turn_id = local_turn.turn_id
-            if request.retry_of is not None:
-                original = conversation_service.inspect_turn(
-                    world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
-                )
-                if (not isinstance(original, Turn)
-                        or original.conversation_id != local_turn.conversation_id
-                        or original.user_text != request.message
-                        or original.revision != request.retry_of.revision):
-                    raise ApplicationStateConflictError("The retry does not match the original Graph command")
-                graph_action_turn_id = original.turn_id
+            if (original_graph_turn is not None
+                    and original_graph_turn.conversation_id != local_turn.conversation_id):
+                raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
+            graph_action_turn_id = graph_write_root_turn_id or local_turn.turn_id
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
                 expected_revision=local_turn.revision, lease_seconds=120,

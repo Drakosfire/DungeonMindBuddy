@@ -1641,3 +1641,9 @@ def test_conversation_graph_write_holds_ambiguous_existing_name(explorer, monkey
     assert "Which existing object" in reply
     monkeypatch.setattr(service, "graph", get_graph)
     assert _read(x).json()["graph"] == before
+
+
+def test_conversation_graph_command_asks_for_a_nonblank_name():
+    from apps.live_control_server.services import conversation_graph_write as chat
+
+    assert isinstance(chat.parse_command('Create a person named "   " and connect it to Tower as located in.'), str)

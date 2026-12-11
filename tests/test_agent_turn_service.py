@@ -7163,3 +7163,63 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
             native_principal=SimpleNamespace(role=role, auth_method=auth_method),
         )
     assert denied.value.code == "conversation_graph_write_denied"
+
+
+def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from apps.live_control_server.services import agent_turn_service as service
+    from apps.live_control_server.services import conversation_graph_write
+
+    root_id, previous_id, new_id, conversation_id = (uuid4() for _ in range(4))
+    message = "Create a person named Witness and connect it to Tower as located in."
+    request = _request(
+        message=message, owner_scope={"kind": "world", "world_id": "test-world"},
+        surface={"surface_id": "build", "instance_id": "build-main"},
+        graph_request={"mode": "world", "world_id": "test-world", "campaign_id": None,
+                       "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        primary_work={"kind": "build", "object_id": "test-doc", "expected_revision": 1, "expected_content_sha256": "0" * 64},
+        client_work_state="saved_clean",
+        build_draft_context={"conversation_id": conversation_id, "expected_pointer_revision": 0,
+            "snapshot": {"world_id": "test-world", "document_id": "test-doc", "registry_revision": 1,
+                         "content_sha256": "0" * 64, "visibility": "internal", "draft_markdown": "",
+                         "draft_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+                         "editor_sha256": "0" * 64, "draft_generation": 0}},
+        retry_of={"turn_id": str(previous_id), "revision": 2},
+    )
+    previous = service.Turn.model_construct(
+        turn_id=previous_id, conversation_id=conversation_id, revision=2,
+        user_text=message, provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
+    )
+    current = SimpleNamespace(
+        turn_id=new_id, conversation_id=conversation_id, world_id="test-world", revision=1,
+    )
+    durable = SimpleNamespace(
+        reconcile_turn=lambda *_args, **_kwargs: None,
+        inspect_turn=lambda **kwargs: previous,
+        claim_turn=lambda *_args, **_kwargs: SimpleNamespace(disposition="accepted", turn=current),
+        complete_turn=lambda result: "completed",
+    )
+
+    def accept(*_args, **kwargs):
+        assert kwargs["provenance"].graph_write_root_turn_id == root_id
+        assert kwargs["submitted_intent"].graph_write_root_turn_id == root_id
+        assert kwargs["expected_conversation_id"] == conversation_id
+        return current
+
+    def write(_command, **kwargs):
+        assert kwargs["turn_id"] == str(root_id)
+        return "Recovered original result."
+
+    monkeypatch.setattr(service, "_accept_world_turn", accept)
+    monkeypatch.setattr(service, "_completed_turn_replay", lambda _request, **kwargs: kwargs["turn"])
+    monkeypatch.setattr(conversation_graph_write, "execute", write)
+    assert service.execute_agent_turn(
+        request, root=tmp_path, pointer_store=None,
+        owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+        work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+        graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
+        conversation_service=durable,
+        native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner"),
+    ) == "completed"
