@@ -388,6 +388,21 @@ The measured Plan view read gates the ordinary Ingest entry even though the rout
 
 The totals combine corresponding phases because the new diagnostic reports binding separately and counts head selection in the Core revision read. One connection setup was removed. These samples do not establish a production latency improvement. The phone rendered the overview, switching to Sizzek displayed its Graph, Back restored Elderwyld, and Home → Graph returned to the same World. A disposable loopback PostgreSQL probe on a 3.2 MB synthetic revision measured 8.6 ms for fetching text, 15.9 ms for decoding, 7.3 ms for the existing depth walk, and 15.3 ms for computing the canonical payload digest. These are phase medians from the synthetic probe and cannot apportion production wait. A server-side raw-text digest took about 8.1 ms on that fixture, close to fetching the full text locally. Keep the existing full-row proof until a production-shaped measurement demonstrates a benefit worth changing that mechanism.
 
+### Production Prep to Graph warming
+
+Used the two shipped Graph timing modes on the same exact, signed-in Elderwyld Plan. Each sample used a fresh document in a browser with assets cached. Prep readiness means the authored Plan heading was visible and the Plan document picker accepted the timing shortcut. Graph readiness means Compact overview was visible after activating Graph. The phone measurement includes opening the collapsed navigation. There were two observations per arm at each reported width.
+
+| Viewport and startup mode | Prep ready (ms) | Graph navigation (ms) |
+| --- | ---: | ---: |
+| 1280 px, warm | 2,769 / 2,428 | 2,256 / 2,241 |
+| 1280 px, deferred | 1,084 / 3,190 | 2,037 / 3,989 |
+| 390 px, warm | 1,025 / 2,847 | 1,538 / 2,321 |
+| 390 px, deferred | 2,475 / 2,739 | 4,364 / 4,176 |
+
+Desktop readiness snapshots showed 25,612–29,855 transferred resource bytes in both arms. At 390 px all four snapshots showed 29,855 bytes and 89 completed resource entries, including the exact Plan and picker reads. All measured desktop warm opens dispatched the native projection before Graph navigation. Deferred desktop opens dispatched it on navigation. A separate signed-in 390 px warm open had 29,855 B and 89 entries at Prep readiness, rising to 758,140 B and 90 entries after idle. The extra 728,285 B was the projection, which started before readiness and finished afterward.
+
+Keep Prep warming under the current policy. It helped both observed phone transitions into Graph, with no consistent advantage for deferring it at Prep readiness. Desktop results varied. The cost of the background transfer remains material for a visit that stays in Prep. Revisit if usage or a controlled constrained-network comparison shows that cost outweighs the Graph navigation benefit.
+
 ### Production ordinary Ingest startup
 
 [Removal of the ordinary Plan view read](https://github.com/Drakosfire/DungeonMindBuddy/pull/6485) shipped in the same [production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48719172330/attempts/2). Signed-in cached reloads through the visible Elderwyld recap field observed 528 ms on desktop and 495 and 671 ms at 390 × 844. The previous observations were 1,121 ms and 1,029 ms respectively. Each new trace completed two API reads and 936 B of resource transfer through the shortcut, down from three reads and 1,480 B. The 544 B Plan view response was absent. Keyboard activation of Paste recap focused the field.
