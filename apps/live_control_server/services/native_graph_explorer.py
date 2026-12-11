@@ -509,14 +509,13 @@ def _graph_envelope(
                 revision_id=revision_id,
             )
         )
-        admitted_bound, pin, listing, parsed, profile = native_graph_inspection.presentation_records(
+        admitted_bound, pin, listing, assertions, profile = native_graph_inspection.presentation_records(
             scope, principal, reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
         )
         if native.binding(pin.managed_world_id) != admitted_bound:
             raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
         if mark:
             mark("projection_binding")
-        assertions = (parsed.get_assertion(identity) for identity in listing.admitted_assertion_ids)
         graph = _project_graph(bound, pin, listing, assertions, profile)
         if mark:
             mark("projection")

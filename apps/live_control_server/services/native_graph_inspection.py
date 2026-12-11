@@ -105,17 +105,13 @@ def _response(bound, pin, **payload):
 
 
 def catalog(scope, principal):
-    bound, pin, listing, parsed, _ = presentation_records(scope, principal)
-    assertions = [
-        _wire_assertion(parsed.get_assertion(identity))
-        for identity in listing.admitted_assertion_ids
-    ]
+    bound, pin, listing, assertions, _ = presentation_records(scope, principal)
     return _response(
         bound,
         pin,
         schema="dmb_native_graph_catalog_v1",
         catalogue=jsonable_encoder(listing),
-        assertions=assertions,
+        assertions=[_wire_assertion(assertion) for assertion in assertions],
     )
 
 
@@ -123,15 +119,15 @@ def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None,
 ):
-    bound, read, access, pin, profile = _pinned(
+    bound, read, _, pin, profile = _pinned(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
-    listing = EntityReadService().list_entities(read)
+    listing, assertions = EntityReadService().list_entities_with_assertions(read)
     if mark:
         mark("entity_listing")
-    return bound, pin, listing, access.parsed, profile
+    return bound, pin, listing, assertions, profile
 
 
 def _wire_assertion(record):
@@ -256,11 +252,7 @@ def inspect(
             relationships_truncated=bounded.relationships_truncated,
         )
     if selection.kind == "chronology":
-        listing = EntityReadService().list_entities(read)
-        admitted = [
-            access.parsed.get_assertion(identity)
-            for identity in listing.admitted_assertion_ids
-        ]
+        listing, admitted = EntityReadService().list_entities_with_assertions(read)
         event_ids = set()
         for parsed in admitted:
             if parsed.predicate != "dnd5e:classification":
