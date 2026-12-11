@@ -126,6 +126,26 @@ def get_build_worldbuilding_launch(request: Request, request_id: UUID, document_
     return context
 
 
+@router.get("/automatic-markdown-reader")
+def get_automatic_markdown_reader(request: Request, document_id: UUID, managed_world_id: str):
+    from apps.live_control_server.services import hosted_auth
+    from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
+    from apps.live_control_server.services.automatic_markdown_reader import current_markdown_reader_status
+    from apps.live_control_server.services.hosted_native_graph_access import require_hosted_build_native_source
+
+    hosted = hosted_auth.deployment_environment() not in hosted_auth.LOCAL_ENVIRONMENTS
+    if len(request.query_params.multi_items()) != 2 or set(request.query_params) != {"document_id", "managed_world_id"}:
+        raise HTTPException(status_code=400, detail="Expected one document and World")
+    if hosted:
+        require_hosted_build_native_source(request, managed_world_id)
+    else:
+        enforce_native_graph_gm(request)
+    result = current_markdown_reader_status(managed_world_id, document_id)
+    if hosted:
+        require_hosted_build_native_source(request, managed_world_id)
+    return result
+
+
 @router.get("/extraction-runs/{run_id}")
 def get_extraction_run_by_id(run_id: str, request: Request = None) -> dict[str, Any]:
     """Exact ExtractionRun reload. Source-domain neutral; never substitutes latest.

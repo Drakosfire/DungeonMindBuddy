@@ -328,6 +328,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/source-statements/{world_id}/subjects/{entity_id}"): resolve_hosted_source_statement_subject,
     ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/automatic-markdown-reader"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/media/images/preparations/list"): resolve_hosted_image_history,
     ("GET", "/api/live/rules/catalog"): resolve_hosted_rules_lookup,
     ("GET", "/api/live/rules/query"): resolve_hosted_rules_lookup,

@@ -10,6 +10,7 @@ from application_state.ingest.document_work import (
     DocumentRevisionWork,
     claim_markdown_import_work,
     complete_document_work,
+    current_markdown_import_work,
     pending_document_work,
 )
 from apps.live_control_server.models.build_worldbuilding_launch import BuildWorldbuildingLaunchRequest
@@ -42,6 +43,49 @@ def markdown_reader_request_id(work: DocumentRevisionWork, attempt: int) -> UUID
     return uuid5(NAMESPACE_URL, f"dungeonbuddy:markdown-reader:{work.revision_id}:{work.work_id}:{attempt}")
 
 
+def _recover(work: DocumentRevisionWork, attempt: int):
+    try:
+        return recover_build_worldbuilding_launch(
+            request_id=markdown_reader_request_id(work, attempt), document_id=work.source_id,
+            managed_world_id=work.world_id, automatic=True,
+        )
+    except GraphRunRegistryError as exc:
+        if exc.status_code != 404:
+            raise
+        return None
+
+
+def current_markdown_reader_status(world_id: str, document_id: UUID):
+    """Describe the reader only while its saved revision owns the document."""
+    work = current_markdown_import_work(world_id, document_id)
+    if work is None:
+        return {"state": "none"}
+    saved = committed_page(str(document_id), world_id=world_id)
+    revision = saved.revision
+    if revision is None or revision.work_revision_id != work.revision_id:
+        return {"state": "none"}
+    if next(graph_reference_hrefs(revision.markdown), None):
+        return {"state": "none"}
+    state = "failed"
+    run_id = None
+    for attempt in range(1, MAX_READER_ATTEMPTS + 1):
+        run = _recover(work, attempt)
+        if run is None or run.status in {*_INTERRUPTED_STAGES, ExtractionRunStatus.DRAFT}:
+            state = "pending"
+            break
+        if run.status == ExtractionRunStatus.REVIEWABLE:
+            state, run_id = "complete", run.run_id
+            break
+        if run.status != ExtractionRunStatus.FAILED or run.lineage.get("failure_kind") not in _RETRYABLE_FAILURES:
+            break
+    if current_markdown_import_work(world_id, document_id) != work:
+        return {"state": "none"}
+    return {
+        "state": state, "run_id": run_id,
+        "document_revision": saved.page.object_revision, "source_content_sha256": work.content_sha256,
+    }
+
+
 def _current(work: DocumentRevisionWork) -> bool:
     return pending_document_work(
         markdown_import_only=True, after_work_id=work.work_id - 1, through_work_id=work.work_id,
@@ -69,15 +113,12 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
                 expected_content_sha256=work.content_sha256,
                 profile_id=WORLDBUILDING_PROFILE_ID, profile_version=WORLDBUILDING_PROFILE_VERSION,
             )
-            try:
-                run = recover_build_worldbuilding_launch(
-                    request_id=body.request_id, document_id=body.document_id,
-                    managed_world_id=body.managed_world_id,
-                )
-            except GraphRunRegistryError as exc:
-                if exc.status_code != 404:
-                    raise
-                run, _ = reserve_build_worldbuilding(root, body)
+            run = _recover(work, attempt)
+            if run is None:
+                run, _ = reserve_build_worldbuilding(root, body, automatic=True)
+            stored = BuildWorldbuildingLaunchRequest.model_validate(run.lineage["build_launch"]["request"])
+            if stored.model_copy(update={"expected_revision": body.expected_revision}) != body:
+                raise GraphRunRegistryError("Automatic reader reservation changed job identity", status_code=409)
             if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES:
                 continue
             if run.status in _INTERRUPTED_STAGES:
@@ -93,8 +134,7 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
                     return False
                 # Reopen the exact persisted launch if title metadata changed
                 # while this same immutable content revision remained current.
-                body = BuildWorldbuildingLaunchRequest.model_validate(run.lineage["build_launch"]["request"])
-                run = execute_reserved_build_worldbuilding(root, body, run)
+                run = execute_reserved_build_worldbuilding(root, stored, run)
                 if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES:
                     return False
             break

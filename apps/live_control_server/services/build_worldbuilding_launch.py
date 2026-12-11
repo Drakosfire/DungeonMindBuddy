@@ -15,28 +15,37 @@ from graph_memory.extraction.worldbuilding_profile_catalog import PUBLISHABLE_WO
 from graph_memory.extraction.worldbuilding_plumbing_profile import WORLDBUILDING_PLUMBING_PROFILE_ID, WORLDBUILDING_PLUMBING_PROFILE_VERSION
 
 _NAMESPACE = UUID('d0813ec5-2f21-4c44-9e6c-0d0fb781f0ec')
+_AUTOMATIC_NAMESPACE = UUID('653d2448-a8fa-4d66-8283-da3d1afee71d')
 _SCHEMA = 'dmb_build_worldbuilding_launch_v1'
 
 
-def _identity(request_id: UUID) -> str:
-    return str(uuid5(_NAMESPACE, str(request_id)))
+def _identity(request_id: UUID, *, automatic: bool = False) -> str:
+    return str(uuid5(_AUTOMATIC_NAMESPACE if automatic else _NAMESPACE, str(request_id)))
 
 
-def recover_build_worldbuilding_launch(*, request_id: UUID, document_id: UUID, managed_world_id: str):
-    run = get_extraction_run(_identity(request_id))
+def _request_digest(request: dict) -> str:
+    encoded = json.dumps(request, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def recover_build_worldbuilding_launch(
+    *, request_id: UUID, document_id: UUID, managed_world_id: str, automatic: bool = False,
+):
+    run = get_extraction_run(_identity(request_id, automatic=automatic))
     launch = run.lineage.get('build_launch', {})
     request = launch.get('request', {})
     if (launch.get('schema') != _SCHEMA or request.get('request_id') != str(request_id)
-        or request.get('document_id') != str(document_id) or request.get('managed_world_id') != managed_world_id):
+        or request.get('document_id') != str(document_id) or request.get('managed_world_id') != managed_world_id
+        or launch.get('request_sha256') != _request_digest(request)):
         raise GraphRunRegistryError('Build launch does not match this document and World', status_code=409)
     return run
 
 
 def reserve_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest, *,
-                                authorize: Callable[[], None] | None = None):
+                                authorize: Callable[[], None] | None = None, automatic: bool = False):
     """Return the exact retained run and whether this call allocated it."""
     request = body.model_dump(mode='json')
-    fingerprint = hashlib.sha256(json.dumps(request, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+    fingerprint = _request_digest(request)
     allowed = {*(tuple(key.split('@')) for key in PUBLISHABLE_WORLDBUILDING_PROFILES),
                (WORLDBUILDING_PLUMBING_PROFILE_ID, WORLDBUILDING_PLUMBING_PROFILE_VERSION)}
     if (body.profile_id, body.profile_version) not in allowed:
@@ -45,7 +54,7 @@ def reserve_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchReques
     def existing():
         try:
             run = recover_build_worldbuilding_launch(request_id=body.request_id, document_id=body.document_id,
-                                                     managed_world_id=body.managed_world_id)
+                                                     managed_world_id=body.managed_world_id, automatic=automatic)
         except GraphRunRegistryError as exc:
             if exc.status_code == 404:
                 return None
@@ -76,7 +85,7 @@ def reserve_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchReques
     if authorize is not None:
         authorize()
     try:
-        reserved = create_extraction_run(root, run_id=_identity(body.request_id), source_artifact_id=artifact.source_artifact_id,
+        reserved = create_extraction_run(root, run_id=_identity(body.request_id, automatic=automatic), source_artifact_id=artifact.source_artifact_id,
             source_domain='worldbuilding', campaign_id=artifact.campaign_id, session_id=artifact.session_id,
             profile_id=f'{body.profile_id}@{body.profile_version}', lineage=lineage)
     except GraphRunRegistryError as exc:

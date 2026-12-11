@@ -112,6 +112,15 @@ def test_automatic_reader_recovers_interrupted_attempt_without_duplicate_allocat
             (record.document_id,),
         )
     work, = pending_document_work(markdown_import_only=True)
+    assert reader.current_markdown_reader_status(work.world_id, work.source_id)["state"] == "pending"
+    manual, _ = service.reserve_build_worldbuilding(
+        tmp_path, BuildWorldbuildingLaunchRequest(
+            request_id=reader.markdown_reader_request_id(work, 1), document_id=work.source_id,
+            managed_world_id=work.world_id, expected_revision=record.revision,
+            expected_content_sha256=work.content_sha256,
+            profile_id="worldbuilding_gazetteer_v1", profile_version="1.10",
+        ),
+    )
     dispatched = []
 
     def interrupted(root, body, reserved):
@@ -128,9 +137,11 @@ def test_automatic_reader_recovers_interrupted_attempt_without_duplicate_allocat
     assert not reader.read_markdown_import(tmp_path, work)
     original = service.recover_build_worldbuilding_launch(
         request_id=reader.markdown_reader_request_id(work, 1), document_id=work.source_id,
-        managed_world_id=work.world_id,
+        managed_world_id=work.world_id, automatic=True,
     )
     assert original.run_id == dispatched[0] and original.status == Status.FAILED
+    assert original.run_id != manual.run_id
+    assert reader.current_markdown_reader_status(work.world_id, work.source_id)["state"] == "pending"
     assert original.lineage["failure_kind"] == "interrupted_reader"
 
     def failed_provider(root, body, reserved):
@@ -147,3 +158,91 @@ def test_automatic_reader_recovers_interrupted_attempt_without_duplicate_allocat
     assert not reader.read_markdown_import(tmp_path, work)
     assert len(set(dispatched)) == len(dispatched) == reader.MAX_READER_ATTEMPTS
     assert pending_document_work(markdown_import_only=True) == []
+    assert reader.current_markdown_reader_status(work.world_id, work.source_id)["state"] == "failed"
+
+
+def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage(tmp_path, source, monkeypatch):
+    import json
+    import re
+
+    from application_state.ingest.components import get_component_bytes
+    from application_state.ingest.document_work import pending_document_work
+    from application_state.unit_of_work import unit_of_work
+    from apps.live_control_server.services import automatic_markdown_reader as reader, graph_preview_runner
+    from apps.live_control_server.services.graph_run_registry import get_extraction_run
+
+    class Provider:
+        def run_pass(self, pass_name, **request):
+            parsed = {"observation_edges": []} if pass_name == "edge_pass" else {"observation_nodes": []}
+            if pass_name == "location_pass":
+                handle = re.search(r"\bS[0-9a-f]+_1\b", request["user_content"]).group()
+                parsed["observation_nodes"] = [{
+                    "node_id": "place-1", "label": "Mirathorn", "node_type": "location",
+                    "description": "Mirathorn appears in the source.", "importance": "medium",
+                    "evidence_refs": [{"source_span_ref_id": handle, "anchor_quotes": ["Mirathorn"]}],
+                }]
+            return {
+                "parsed": parsed, "cost_usd": 0.002, "usage": {"input_tokens": 19, "output_tokens": 5},
+                "elapsed_ms": 1, "response_id": pass_name, "returned_model_id": "fixture-reader",
+            }
+
+    run_reader = graph_preview_runner.run_worldbuilding_production_extraction
+    monkeypatch.setattr(
+        graph_preview_runner, "run_worldbuilding_production_extraction",
+        lambda **options: run_reader(**options, category_client=Provider()),
+    )
+    record, _, _, digest = source
+    with unit_of_work() as conn:
+        conn.execute(
+            "UPDATE ingest.document_revision_work SET markdown_import = true WHERE source_id = %s",
+            (record.document_id,),
+        )
+    work, = pending_document_work(markdown_import_only=True)
+    assert reader.read_markdown_import(tmp_path, work)
+    status = reader.current_markdown_reader_status(work.world_id, work.source_id)
+    assert status["state"] == "complete"
+    automatic = get_extraction_run(status["run_id"])
+    manual = service.launch_build_worldbuilding(tmp_path, BuildWorldbuildingLaunchRequest(
+        request_id=uuid4(), document_id=work.source_id, managed_world_id=work.world_id,
+        expected_revision=record.revision, expected_content_sha256=digest,
+        profile_id=reader.WORLDBUILDING_PROFILE_ID, profile_version=reader.WORLDBUILDING_PROFILE_VERSION,
+    ))
+    assert automatic.status == manual.status == "reviewable"
+    assert automatic.run_id != manual.run_id and automatic.source_artifact_id == manual.source_artifact_id
+    assert not reader.read_markdown_import(tmp_path, work)
+
+    def payload(run, key):
+        ref = run.components[key]
+        return json.loads(get_component_bytes(run_id=run.run_id, kind=ref.kind, content_sha256=ref.sha256))
+
+    assert payload(automatic, "source_span_index") == payload(manual, "source_span_index")
+    nodes = payload(automatic, "candidate_graph")["nodes"]
+    assert nodes == payload(manual, "candidate_graph")["nodes"]
+    assert any(node["label"] == "Mirathorn" and node["evidence_refs"] for node in nodes)
+    telemetry = payload(automatic, "pass_telemetry")
+    assert telemetry == payload(manual, "pass_telemetry")
+    assert telemetry["requested_model_id"] == automatic.lineage["model_id"]
+    assert telemetry["total_cost_usd"] > 0
+    assert telemetry["passes"]["location_pass"]["usage"]["input_tokens"] == 19
+    assert telemetry["passes"]["location_pass"]["returned_model_id"] == "fixture-reader"
+
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", "test-build-reader-local-operator-token")
+    client = TestClient(
+        create_app(), client=("127.0.0.1", 50000),
+        headers={"Authorization": "Bearer test-build-reader-local-operator-token"},
+    )
+    path = "/api/live/graph-preview/automatic-markdown-reader"
+    params = {"document_id": str(work.source_id), "managed_world_id": work.world_id}
+    response = client.get(path, params=params)
+    assert response.status_code == 200, response.text
+    assert response.json() == status
+    assert client.get(path, params={**params, "unexpected": "other"}).status_code == 400
+
+    from tests.page_fixtures import save_page
+
+    save_page(tmp_path, record.document_id, "The imported lore was revised.\n")
+    assert client.get(path, params=params).json() == {"state": "none"}

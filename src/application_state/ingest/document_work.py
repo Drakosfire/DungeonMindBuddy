@@ -134,7 +134,10 @@ def complete_document_work(
     The consumer may write through this transaction only. A remote publisher
     needs its own revision gate and cannot use this callback for external writes.
     """
-    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
+    dsn = make_conninfo(load_runtime_dsn(), connect_timeout=5)
+    with unit_of_work(dsn) as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET LOCAL statement_timeout = '15s'")
+        cur.execute("SET LOCAL lock_timeout = '3s'")
         assert_connection_at_head(conn)
         owner = conn.execute(
             """SELECT 1 FROM content.work_object

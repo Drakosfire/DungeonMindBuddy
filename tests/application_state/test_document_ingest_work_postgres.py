@@ -131,6 +131,21 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     assert all(not row.markdown_import for row in pending_document_work())
 
 
+def test_locked_document_completion_defers_without_consuming_work(application_state_dsn):
+    world, page = _page()
+    _save(world, page, "Current lore.")
+    work, = pending_document_work()
+    with psycopg.connect(application_state_dsn) as locker:
+        locker.execute(
+            "SELECT 1 FROM content.work_object WHERE work_object_id = %s FOR UPDATE",
+            (work.source_id,),
+        )
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            complete_document_work(work, lambda *_: pytest.fail("locked revision applied"))
+    assert pending_document_work() == [work]
+    assert complete_document_work(work, lambda *_: None)
+
+
 def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
     world, page = _page()
     document_id = str(page.page.work_object_id)
