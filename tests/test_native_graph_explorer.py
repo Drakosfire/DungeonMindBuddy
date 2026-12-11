@@ -1323,7 +1323,36 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
             request, evidence_id, case.space, case.profile, audience_schema=migrated,
             principal_subject="editor",
         )
-        prepared = runtime.prepare_change(intent)
+        # Prepare the stored packet independently of the compiler under test.
+        metadata_fields = dict(
+            scope=(), visibility=wk.Visibility("labels_any", (GM_LABEL,)),
+            epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:fact",
+            temporal_scope=wk.TemporalScope(kind="unknown"),
+            evidence_ref_ids=(evidence_id,),
+        )
+        metadata = (
+            wk.AudienceAssertionMetadata(**metadata_fields, lifecycle="active")
+            if migrated else wk.AssertionMetadata(**metadata_fields, standing="established")
+        )
+        if request["kind"] == "create_object":
+            kind = {"person": "dnd5e:npc", "location": "dnd5e:location"}[request["object_kind"]]
+            operation = wk.CreateObject("new-object", (
+                wk.CreateFact("new-object-name", "dnd5e:name",
+                              wk.LiteralFactValue.from_json(request["name"]), metadata),
+                wk.CreateFact("new-object-classification", "dnd5e:classification",
+                              wk.TermRefFactValue(kind), metadata),
+            ))
+        else:
+            operation = wk.CreateRelationship(
+                "new-relationship", wk.DurableObjectRef(request["source_id"]),
+                "dungeonbuddy.custom:visited", wk.DurableObjectRef(request["target_id"]), metadata,
+            )
+        legacy_intent = wk.WorldChangeIntent(
+            space_id=case.space, producer="dungeonbuddy:native-graph-explorer-v1",
+            operations=(operation,),
+        )
+        assert intent == legacy_intent
+        prepared = runtime.prepare_change(legacy_intent)
         packet = service.transport.encode_prepared(prepared)
         recovered = service._decode_prepared({
             **bound, "principal_subject": "editor", "operation_id": operation_id,
