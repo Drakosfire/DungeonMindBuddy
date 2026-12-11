@@ -1,0 +1,9 @@
+{
+    "id": "PLAN-CARDS-1",
+    "surface": "plan",
+    "tier": "direct",
+    "title": "Ferry Bell",
+    "selection": "When the ferry bell rings, Mara guides stranded villagers into the boathouse.",
+    "starting_markdown": "# Ferry Crossing\n\nWhen the ferry bell rings, Mara guides stranded villagers into the boathouse.\n",
+    "question": "[TEST] Right Action PLAN-CARDS-1. Stage one playable scene card titled Ferry Bell for review. Use the selected passage as the only source, keeping Mara, the ferry bell, and the boathouse. The proposal should replace exactly the selected passage with that card. Leave the saved Plan unchanged until I approve."
+}

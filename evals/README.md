@@ -711,3 +711,17 @@ container restart, but the template and clone database identities must still
 match the original cluster. Ambiguous or still-running old workers are refused. This is not a
 cross-host lock or a replacement for worker supervision. Inspect the retained
 ledger and exact clone before any recovery attempt.
+
+## Mounted Plan card review
+
+The [PLAN-CARDS-1 fixture](buddy_benchmark/fixtures/plan_cards.json) pins a
+saved Plan, an exact source selection, and an explicit replacement target.
+The mounted runner can select it with `--case PLAN-CARDS-1` or
+`--surface plan` using a cohort manifest with the Plan member and the
+authenticated Build smoke member. The assessment binds the proposal to the
+durable turn, checks the rendered review and exact selected target, parses the
+proposed playable structure with Buddy's parser, and compares committed Plan
+snapshots through the terminal turn. The snapshot comparison covers the
+selected Plan's committed state. Observed additional source acquisition fails
+the source restriction. With only the partial turn trace, a quiet observation
+leaves the restriction unproven.

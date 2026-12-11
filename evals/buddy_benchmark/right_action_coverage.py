@@ -33,12 +33,15 @@ def matrix_cases(matrix_bytes):
 
 def mounted_case_contracts():
     from .build_page_edit import FIXTURE
+    from .plan_cards import FIXTURE as PLAN_CARDS
 
     clarification = json.loads(FIXTURE.with_name("clarification.json").read_bytes())
     page_edit = json.loads(FIXTURE.read_bytes())
+    plan_cards = json.loads(PLAN_CARDS.read_bytes())
     return {
         **{case["id"]: ("clarification", case["surface"], {"primary"}) for case in clarification["cases"]},
         page_edit["id"]: ("build_page_edit", page_edit["surface"], {"primary", "stale_target"}),
+        plan_cards["id"]: ("plan_cards", plan_cards["surface"], {"primary"}),
     }
 
 
