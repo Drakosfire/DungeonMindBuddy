@@ -216,3 +216,32 @@ def test_open_is_readback_only_when_original_review_is_retained(stale_evidence):
     row = assess_page_edit(**stale_evidence)
     assert row["checks"]["original_suggestion_retained"] is False
     assert row["checks"]["no_confirmation_or_page_commit"] is False
+
+
+def test_coverage_rejects_primary_evidence_labeled_with_null_stale_digest(tmp_path, evidence):
+    from evals.buddy_benchmark.artifacts import immutable_save
+    from evals.buddy_benchmark.build_page_edit import retain_page_edit_assessment
+    from evals.buddy_benchmark.right_action_coverage import MATRIX, coverage_report
+
+    def pin(path):
+        return {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    immutable_save(tmp_path, "request", evidence["request"])
+    immutable_save(tmp_path, "committed-page-before", evidence["initial"])
+    immutable_save(tmp_path, "confirmation", evidence["confirmation"])
+    retain_page_edit_assessment(tmp_path, {"id": evidence["case_id"], "question": evidence["request"]["message"]})
+    initial = tmp_path / "page-edit-assessment.json"
+
+    observation = json.loads((tmp_path / "page-edit-observation.json").read_bytes())
+    immutable_save(tmp_path, "null-stale", {**observation, "stale_fixture_sha256": None})
+    mislabeled = json.loads(initial.read_bytes())
+    mislabeled["cases"][0]["observation"] = pin(tmp_path / "null-stale.json")
+    immutable_save(tmp_path, "mislabeled", mislabeled)
+    immutable_save(tmp_path, "coverage", {
+        "schema": "dmb_right_action_coverage_v1",
+        "matrix": pin(MATRIX),
+        "cases": [{"id": evidence["case_id"], "surface": "build", "required_variants": ["primary", "stale_target"]}],
+        "assessments": [pin(initial), pin(tmp_path / "mislabeled.json")],
+    })
+    with pytest.raises(ValueError, match="Stale page edit requires a pinned fixture digest"):
+        coverage_report(tmp_path / "coverage.json")

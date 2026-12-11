@@ -1923,17 +1923,22 @@ def action_report(manifest_path, *, expected_sha256=None):
         kind = case.get("kind", "conversation_only")
         if kind == "clarification":
             observation = _clarification_assessment_input(case, observation)
+        stale_fixture_sha256 = None
         if kind == "build_page_edit":
             from .build_page_edit import assess_page_edit
 
+            if "stale_fixture_sha256" in observation:
+                stale_fixture_sha256 = observation["stale_fixture_sha256"]
+                if not isinstance(stale_fixture_sha256, str):
+                    raise ValueError("Stale page edit requires a pinned fixture digest")
             evidence = {name: json.loads(read_pin(observation[name], path.parent))
                         for name in ("request", "initial", "confirmation")}
             assessment = assess_page_edit(case["id"], **evidence, fixture_sha256=observation["fixture_sha256"],
-                                          stale_fixture_sha256=observation.get("stale_fixture_sha256"))
+                                          stale_fixture_sha256=stale_fixture_sha256)
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}
-        if kind == "build_page_edit" and "stale_fixture_sha256" in observation:
+        if stale_fixture_sha256 is not None:
             row["variant"] = "stale_target"
         if "turn_capture" in case:
             pin = case["turn_capture"]
