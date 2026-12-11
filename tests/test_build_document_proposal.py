@@ -243,9 +243,13 @@ def test_exact_page_proposal_availability_uses_active_pointer_and_latest_result(
     route = f"/api/live/agent/worlds/{world}/build-proposals"
     params = {"document_id": document}
     store = BuildProposalService()
+
+    def compose(body):
+        return asyncio.run(owner.compose(body, transport=Wire(body)))
+
     with TestClient(app) as client:
         assert client.get(route, params=params).json()["available"] is False
-        first = asyncio.run(owner.compose(request, transport=Wire(request)))
+        first = compose(request)
         # A newer unresolved reservation does not hide the reviewable proposal.
         newer = request.model_copy(update={"idempotency_key": uuid4()})
         store.reserve(newer.reservation_only())
@@ -259,11 +263,11 @@ def test_exact_page_proposal_availability_uses_active_pointer_and_latest_result(
         assert client.get(route, params={"document_id": "other-page"}).json()["available"] is False
         assert client.get(route, params=[("document_id", document), ("document_id", "other-page")]).status_code == 422
         assert client.get(route, params={**params, "conversation_id": str(request.conversation_id)}).status_code == 422
-        latest = asyncio.run(owner.compose(request.model_copy(update={"idempotency_key": uuid4()}), transport=Wire(request)))
+        latest = compose(request.model_copy(update={"idempotency_key": uuid4()}))
         store.report_inserted(world, latest.action_id, expected_revision=latest.revision)
         assert client.get(route, params=params).json()["available"] is False
         assert store.get(world, first.action_id).inserted_in_draft is False
-        asyncio.run(owner.compose(request.model_copy(update={"idempotency_key": uuid4()}), transport=Wire(request)))
+        compose(request.model_copy(update={"idempotency_key": uuid4()}))
         assert client.get(route, params=params).json()["available"] is True
         AgentConversationService().new_conversation(ConversationCommand(
             world_id=world, command_id=uuid4(), expected_pointer_revision=request.expected_pointer_revision,

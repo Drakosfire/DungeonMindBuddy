@@ -104,6 +104,30 @@ it.each(buildPaths)('refuses remote credential dispatch for %s', async path => {
   await expect(api.authenticatedApiFetch(path)).rejects.toMatchObject({ status: 0 })
   expect(fetch).not.toHaveBeenCalled()
 })
+it.each(['world-one', `guest-${'a'.repeat(32)}`])('fetches one bounded proposal availability selector on hosted %s', async world => {
+  vi.stubGlobal('window', { location: { href: 'https://buddy.example/build' }, dispatchEvent: vi.fn(),
+    addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  try {
+    const api = await setup();
+    const { hasActiveBuildPageProposal } = await import('./buildDocumentProposalApi');
+    const documentId = '12345678-1234-1234-1234-123456789012';
+    const path = `/api/live/agent/worlds/${world}/build-proposals?document_id=${documentId}`;
+    const payload = { schema: 'dmb_build_page_proposal_availability_v1', world_id: world, document_id: documentId, available: true };
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json(payload));
+    api.setNativeGraphAccessToken('synthetic-local-only-token');
+    await expect(hasActiveBuildPageProposal(world, documentId)).resolves.toBe(true);
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(path, expect.objectContaining({
+      credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    }));
+    expect(new Headers(fetch.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
+    await expect(api.authenticatedApiFetch(`${path}&document_id=${documentId}`)).rejects.toMatchObject({ status: 0 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockResolvedValueOnce(Response.json({ ...payload, world_id: 'other-world' }));
+    await expect(hasActiveBuildPageProposal(world, documentId)).rejects.toThrow('availability scope changed');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 it('recovers a trusted pre-dispatch session rejection with identical Compose bytes', async () => {
   const api = await setup(); let calls = 0
   const body = JSON.stringify({ idempotency_key: 'same-action', conversation_id: 'conversation', expected_pointer_revision: 1 })
