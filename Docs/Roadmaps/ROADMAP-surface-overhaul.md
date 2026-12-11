@@ -18,7 +18,7 @@ The Build change and roadmap are independently reviewable. Run and Graph investi
 For Graph startup, open the initial Buddy URL with `graphTiming=warm` or
 `graphTiming=deferred` and keep the tab visible while timing. The deferred
 comparison postpones the background projection until the Graph surface
-requests it. Both modes log relative milliseconds for request dispatch,
+requests it. Both modes log relative milliseconds for authenticated request start,
 response headers, body decoding, snapshot validation and the first overview
 frame opportunity. Compare signed-in Build and Run readiness under both
 modes, then enter Graph in the same World. Use a fresh document for each

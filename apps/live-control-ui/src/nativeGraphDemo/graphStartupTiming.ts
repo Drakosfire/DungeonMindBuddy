@@ -5,8 +5,8 @@ const mode = typeof window === "undefined" ? null
 export const graphStartupTimingEnabled = mode === "warm" || mode === "deferred";
 export const deferGraphWarmupForTiming = mode === "deferred";
 
-type GraphStartupPoint = "projection dispatched" | "projection headers received"
-  | "projection body decoded" | "snapshot validated" | "overview frame committed";
+type GraphStartupPoint = "projection request started" | "projection headers received"
+  | "projection body decoded" | "snapshot validated" | "overview paint opportunity";
 
 export function markGraphStartup(point: GraphStartupPoint): void {
   if (graphStartupTimingEnabled) {

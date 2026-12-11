@@ -1410,7 +1410,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     // The second frame callback follows a paint opportunity for the committed overview.
     let afterFrame = 0;
     const frame = requestAnimationFrame(() => {
-      afterFrame = requestAnimationFrame(() => markGraphStartup("overview frame committed"));
+      afterFrame = requestAnimationFrame(() => markGraphStartup("overview paint opportunity"));
     });
     return () => {
       cancelAnimationFrame(frame);

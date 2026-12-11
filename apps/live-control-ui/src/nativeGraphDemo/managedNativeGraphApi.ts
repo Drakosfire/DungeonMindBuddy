@@ -316,7 +316,7 @@ export function createManagedNativeGraphApi(
     else externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
     activeControllers.add(controller);
     try {
-      if (path === GRAPH_PATH) markGraphStartup("projection dispatched");
+      if (path === GRAPH_PATH) markGraphStartup("projection request started");
       const response = await fetcher(path, {
         ...init,
         signal: controller.signal,
