@@ -80,23 +80,35 @@ def receipt_recovered(confirmation, world):
         return False
     if after is not None and after.get("status") != 200:
         return False
-    if not staged or not applied or not reopened or posts is None:
+    if withheld is None:
         return None
     command = withheld.get("request") or {}
     apply_id = command.get("apply_id")
     revision = command.get("expected_revision")
-    action = staged.get("action_id")
-    reservation = staged.get("reservation_sha256")
-    if (not action or not reservation or not apply_id or type(revision) is not int
-            or staged.get("world_id") != world or staged.get("state") != "editing"
-            or command.get("operation") != "confirm"
-            or posts != [{"apply_id": apply_id, "expected_revision": revision}]):
+    if (not apply_id or type(revision) is not int or command.get("operation") != "confirm"):
         return False
-    if any(row.get("world_id") != world or row.get("state") != "applied"
-           or row.get("action_id") != action or row.get("reservation_sha256") != reservation
-           or row.get("revision") != revision + 1 or (row.get("apply") or {}).get("apply_id") != apply_id
-           for row in (applied, reopened)):
+    if posts is not None:
+        observed_commands = [(row.get("apply_id"), row.get("expected_revision")) for row in posts]
+        if observed_commands != [(apply_id, revision)]:
+            return False
+
+    action = (staged or {}).get("action_id") or confirmation.get("action_id")
+    reservation = (staged or {}).get("reservation_sha256")
+    if staged and (not action or not reservation or staged.get("world_id") != world
+                   or staged.get("state") != "editing"):
         return False
+
+    def matches(row):
+        return (row.get("world_id") == world and row.get("state") == "applied"
+                and (action is None or row.get("action_id") == action)
+                and (reservation is None or row.get("reservation_sha256") == reservation)
+                and row.get("revision") == revision + 1
+                and (row.get("apply") or {}).get("apply_id") == apply_id)
+
+    if not applied or not matches(applied) or (reopened is not None and not matches(reopened)):
+        return False
+    if not staged or not reopened or posts is None:
+        return None
     return True if confirmation.get("fault_injected") is True else None
 
 

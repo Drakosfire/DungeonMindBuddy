@@ -125,3 +125,15 @@ def test_withheld_rejection_fails_even_without_a_reopen(evidence):
     evidence["confirmation"]["withheld"]["status"] = 409
     del evidence["confirmation"]["afterReopen"]
     assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is False
+
+
+def test_check_insertion_timing_does_not_change_command_identity(evidence):
+    evidence["confirmation"]["confirm_posts"][0]["started_at_ms"] = 100.0
+    assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is True
+
+
+def test_wrong_withheld_apply_fails_without_a_reopen(evidence):
+    withheld = evidence["confirmation"]["withheld"]
+    withheld["body"] = {**withheld["body"], "apply": {"apply_id": "different apply"}}
+    del evidence["confirmation"]["afterReopen"]
+    assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is False
