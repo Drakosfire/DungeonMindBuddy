@@ -36,3 +36,16 @@ Unreviewed areas include editor keystroke rendering, media delivery, guest entry
 Prep and Run share AdventureWorkspace and load separate editors. The redundant work occurred inside Run. For a linked Plan without a previous session, StartRunPanel now supplies the heading after checking the snapshot's identity, World and active status. Resume and recovery retain their title lookup when the list lacks a title. The committed revision and encounter preview still determine whether starting is safe.
 
 The PlaySurfacePage test with a pinned Adventure and an enabled Start button counted two snapshot client calls on the baseline and one with the change. The unavailable Plan case stops before committed revision lookup. This measures request initiation, not elapsed time.
+
+### Adventure session listing
+
+For N active World runs with K distinct exact source pins, a successful nonempty listing now issues 3 + 2K statements inside the transaction instead of 2 + 3N. Empty Worlds still issue one. The manifest lookup uses only the selected run IDs. Identity and progress checks still run on each result. Verification reuse lasts only while the existing object and revision locks are held and requires identical World, campaign, object, revision number, revision ID and digest. The active session pointer and campaign listing are unchanged.
+
+Local PostgreSQL 19, baseline e6be26c81b2, 50 historical runs in a disposable World. Each arm used V2_SOURCE_MARKDOWN and the historical_world_run fixture, one warmup then 20 timed list_world_play_run_aggregates calls including connection setup. Values are median and nearest-rank p95 in milliseconds.
+
+| Distinct pins | Statements before → after | Baseline median / p95 | Candidate median / p95 |
+| --- | --- | --- | --- |
+| 1 | 152 → 5 | 14.40 / 15.36 | 9.19 / 11.46 |
+| 50 | 152 → 103 | 14.35 / 15.87 | 12.40 / 13.07 |
+
+These small synthetic documents isolate repeated SQL. The results do not estimate hosted navigation time. The three-run regression checks ordering and counts for two pins, rejection of a changed digest on an otherwise identical pin and rejection of a missing manifest.

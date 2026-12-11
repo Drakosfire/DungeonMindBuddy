@@ -519,21 +519,28 @@ def list_world_play_run_aggregates(
             "AND campaign_id IS NULL AND status = 'active' AND kind IN ('plan', 'runbook')",
             (source_ids, canonical_world_id),
         ).fetchall()) if source_ids else {}
-        aggregates: list[WorldPlayRunAggregate] = []
+        # The object and retained revision stay locked for this transaction.
+        # Only identical owner and pin fields can share their verification.
+        verified = set()
         for run in runs:
-            resolved_world_id = _resolve_world_run_owner(
-                conn, run, world_id=canonical_world_id
+            pin = (
+                run.world_id, run.campaign_id, run.playable_work_object_id,
+                run.playable_revision_n, run.playable_work_revision_id, run.playable_content_sha256,
             )
-            aggregate = _readable_aggregate(run, repo.get_manifest(conn, run.run_id))
-            aggregates.append(
-                WorldPlayRunAggregate(
-                    run=aggregate.run,
-                    manifest=aggregate.manifest,
-                    world_id=resolved_world_id,
-                    active_source_title=titles.get(run.playable_work_object_id),
-                )
+            if pin not in verified:
+                _resolve_world_run_owner(conn, run, world_id=canonical_world_id)
+                verified.add(pin)
+
+        manifests = repo.list_manifests(conn, [run.run_id for run in runs])
+        return [
+            WorldPlayRunAggregate(
+                run=run,
+                manifest=require_persisted_aggregate_integrity(run, manifests.get(run.run_id)),
+                world_id=canonical_world_id,
+                active_source_title=titles.get(run.playable_work_object_id),
             )
-        return aggregates
+            for run in runs
+        ]
 
 
 def replace_play_run_progress(

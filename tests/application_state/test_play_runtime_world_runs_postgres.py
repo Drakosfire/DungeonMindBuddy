@@ -76,6 +76,48 @@ def _create_world_run(*, world_id: str = "demo-world-a", run_id: str = RUN_ID_A,
     return work_object, revision, run
 
 
+def test_world_list_batches_manifests_and_checks_each_distinct_pin(
+    application_state_dsn: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+
+    world = "demo-world-a"
+    source, revision, first = _create_world_run(historical=True)
+    second = historical_world_run(
+        world_id=world, run_id=RUN_ID_B, playable_artifact_id=source.work_object_id,
+        expected_playable_revision=revision.revision_n,
+        expected_playable_content_sha256=revision.content_sha256,
+    )
+    _, _, third = _create_world_run(run_id=str(uuid4()), historical=True)
+    reads = []
+    execute = psycopg.Cursor.execute
+
+    def count(cursor, query, *args, **kwargs):
+        if str(query).lstrip().startswith("SELECT"):
+            reads.append(str(query))
+        return execute(cursor, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Cursor, "execute", count)
+        listed = list_world_play_run_aggregates(world_id=world)
+    assert [item.manifest for item in listed] == [third.manifest, second.manifest, first.manifest]
+    assert sum("FROM play.run_manifest" in sql for sql in reads) == 1
+    assert sum("FROM content.work_revision" in sql for sql in reads) == 2
+    assert sum("FOR UPDATE" in sql for sql in reads) == 2
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        # The older run shares an object and revision with the already checked second run.
+        conn.execute("UPDATE play.run SET playable_content_sha256 = %s WHERE run_id = %s",
+                     ("f" * 64, RUN_ID_A))
+        with pytest.raises(ApplicationStateConflictError, match="SHA mismatch"):
+            list_world_play_run_aggregates(world_id=world)
+        conn.execute("UPDATE play.run SET playable_content_sha256 = %s WHERE run_id = %s",
+                     (revision.content_sha256, RUN_ID_A))
+        conn.execute("DELETE FROM play.run_manifest WHERE run_id = %s", (RUN_ID_A,))
+        with pytest.raises(ApplicationStateIntegrityError, match="missing its required sealed manifest"):
+            list_world_play_run_aggregates(world_id=world)
+
+
 def test_create_replay_list_and_campaign_inventory_are_owner_fenced(
     application_state_dsn: str, tmp_path: Path
 ) -> None:
