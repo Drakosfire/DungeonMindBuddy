@@ -590,6 +590,8 @@ def test_authored_page_inventory_route_continues_within_world(world):
 
 
 def test_committed_lore_page_joins_the_owner_transaction(world, application_state_dsn):
+    from application_state.ingest.document_work import pending_document_work
+
     class RollbackProbe(Exception):
         pass
 
@@ -600,6 +602,7 @@ def test_committed_lore_page_joins_the_owner_transaction(world, application_stat
         raise RollbackProbe
     with pytest.raises(ApplicationStateNotFoundError):
         pages.get_page(ident(rolled_back), world_id=world)
+    assert not pending_document_work(automatic_reader_only=True)
 
     with psycopg.connect(application_state_dsn) as conn:
         saved, revision = pages.create_committed_lore_page(
@@ -610,6 +613,8 @@ def test_committed_lore_page_joins_the_owner_transaction(world, application_stat
     assert reopened.metadata.authority_state == "reviewed"
     assert reopened.revision == revision
     assert reopened.revision.markdown == "Approved body"
+    queued, = pending_document_work(automatic_reader_only=True)
+    assert queued.authored_markdown and queued.revision_id == revision.work_revision_id
 
 
 PLAN_PRESENTATION_WORLD = "world:plan-presentation"

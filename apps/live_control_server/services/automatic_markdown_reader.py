@@ -10,7 +10,7 @@ from application_state.ingest.document_work import (
     DocumentRevisionWork,
     claim_markdown_import_work,
     complete_document_work,
-    current_markdown_import_work,
+    current_markdown_reader_work,
     pending_document_work,
 )
 from apps.live_control_server.models.build_worldbuilding_launch import BuildWorldbuildingLaunchRequest
@@ -23,7 +23,7 @@ from apps.live_control_server.services.graph_run_registry import (
     GraphRunRegistryError,
     update_extraction_run_status,
 )
-from apps.live_control_server.services.tagged_document_context import graph_reference_hrefs
+from apps.live_control_server.services.tagged_document_context import graph_reference_hrefs, has_authored_prose
 from graph_memory.extraction.worldbuilding_extraction_profile import (
     WORLDBUILDING_PROFILE_ID,
     WORLDBUILDING_PROFILE_VERSION,
@@ -55,16 +55,22 @@ def _recover(work: DocumentRevisionWork, attempt: int):
         return None
 
 
+def _eligible(work: DocumentRevisionWork, markdown: str) -> bool:
+    if work.markdown_import:
+        return next(graph_reference_hrefs(markdown), None) is None
+    return work.authored_markdown and has_authored_prose(markdown)
+
+
 def current_markdown_reader_status(world_id: str, document_id: UUID):
     """Describe the reader only while its saved revision owns the document."""
-    work = current_markdown_import_work(world_id, document_id)
+    work = current_markdown_reader_work(world_id, document_id)
     if work is None:
         return {"state": "none"}
     saved = committed_page(str(document_id), world_id=world_id)
     revision = saved.revision
     if revision is None or revision.work_revision_id != work.revision_id:
         return {"state": "none"}
-    if next(graph_reference_hrefs(revision.markdown), None):
+    if not _eligible(work, revision.markdown):
         return {"state": "none"}
     state = "failed"
     run_id = None
@@ -80,7 +86,7 @@ def current_markdown_reader_status(world_id: str, document_id: UUID):
             break
         if run.status != ExtractionRunStatus.FAILED or run.lineage.get("failure_kind") not in _RETRYABLE_FAILURES:
             break
-    if current_markdown_import_work(world_id, document_id) != work:
+    if current_markdown_reader_work(world_id, document_id) != work:
         return {"state": "none"}
     return {
         "state": state, "run_id": run_id, "run_document_revision": run_document_revision,
@@ -90,7 +96,7 @@ def current_markdown_reader_status(world_id: str, document_id: UUID):
 
 def _current(work: DocumentRevisionWork) -> bool:
     return pending_document_work(
-        markdown_import_only=True, after_work_id=work.work_id - 1, through_work_id=work.work_id,
+        automatic_reader_only=True, after_work_id=work.work_id - 1, through_work_id=work.work_id,
     ) == [work]
 
 
@@ -105,7 +111,7 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
                 or revision.work_revision_id != work.revision_id
                 or revision.content_sha256 != work.content_sha256):
             return False
-        if next(graph_reference_hrefs(revision.markdown), None):
+        if not _eligible(work, revision.markdown):
             return complete_document_work(work, lambda *_: None)
 
         for attempt in range(1, MAX_READER_ATTEMPTS + 1):
@@ -154,12 +160,12 @@ async def run_markdown_import_reader(root: Path, stop: asyncio.Event, *, poll_se
         cursor = 0
         try:
             tail = await asyncio.to_thread(
-                pending_document_work, markdown_import_only=True, newest_first=True, limit=1,
+                pending_document_work, automatic_reader_only=True, newest_first=True, limit=1,
             )
             through = tail[0].work_id if tail else 0
             while cursor < through and not stop.is_set():
                 batch = await asyncio.to_thread(
-                    pending_document_work, markdown_import_only=True,
+                    pending_document_work, automatic_reader_only=True,
                     after_work_id=cursor, through_work_id=through,
                 )
                 if not batch:

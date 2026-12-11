@@ -2,7 +2,6 @@
 
 from hashlib import sha256
 import json
-import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -10,14 +9,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from application_state.ingest.document_publication import read_publication_assessment, save_publication_assessment
 from apps.live_control_server.services.build_jev_source_assessment import RULES
 from apps.live_control_server.models.extract_promote import ExactRunReviewAssertion
+from graph_memory.graph_reference_text import mask_graph_reference_destinations as model_visible_passage
 
 _MAX_ASSESSMENT_BYTES = 48_000
-_GRAPH_REFERENCE_DESTINATION = re.compile(r"\]\((?:#dmb-ref:graph-node:|dmb-node:)[^\s)]+\)")
-
-
-def model_visible_passage(text: str) -> str:
-    """Keep the text of a typed link and resolve its graph identity on the host."""
-    return _GRAPH_REFERENCE_DESTINATION.sub("]", text)
 
 
 class _Judgment(BaseModel):

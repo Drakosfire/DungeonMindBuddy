@@ -954,7 +954,7 @@ def world_lane(lane, application_state_dsn, monkeypatch, request):
 @pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
 @pytest.mark.parametrize(("world_lane", "mode"), [
     (None, "normal"), ("fixture-campaign", "normal"), (None, "edit"), ("fixture-campaign", "edit"),
-    (None, "rebind_prepared"), (None, "rebind_partial"),
+    (None, "rebind_prepared"), (None, "rebind_partial"), (None, "tagged_enrichment"),
 ], indirect=["world_lane"])
 def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, mode):
     from application_state.ingest.document_work import pending_document_work
@@ -1064,6 +1064,54 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     if mode.startswith("rebind"):
         assert lane.repo.get_head(SPACE_ID) == old_head
         assert read_publication_candidates(work.work_id, binding_version=3) == old_records
+    if mode == "tagged_enrichment":
+        from application_state.content import pages
+        from apps.live_control_server.services.source_artifact_registry import create_source_artifact_from_workspace_document
+        from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
+
+        pippa = records["node", "new"].payload["result"]["object_results"][0]["durable_object_id"]
+        page = pages.create_page(
+            world_id=work.world_id, title="Keeper history", campaign_id=work.world_id,
+            metadata=pages.PageMetadata(document_class="lore"),
+        )
+        document = str(page.page.work_object_id)
+        quote = f"[Pippa](#dmb-ref:graph-node:{pippa}) keeps a ledger."
+        initial = pages.snapshot_page(document, world_id=work.world_id)
+        saved, revision = pages.commit_page(
+            document, quote + "\n", world_id=work.world_id,
+            expected_revision=page.page.object_revision, expected_working_copy_revision=initial.working_copy_revision,
+        )
+        next_work, = [item for item in pending_document_work(automatic_reader_only=True) if str(item.source_id) == document]
+        assert next_work.authored_markdown and next_work.revision_id == revision.work_revision_id
+        artifact = create_source_artifact_from_workspace_document(
+            lane.tmp_path, document_id=document, expected_revision=saved.page.object_revision,
+        )
+        data = copy.copy(lane.data)
+        data.run = copy.copy(lane.run)
+        data.run.run_id = "authored-enrichment"
+        data.source_artifact = artifact
+        data.source_bytes = revision.markdown.encode()
+        data.span_index = build_source_span_index_for_text(
+            source_artifact_id=artifact.source_artifact_id, content_sha256=revision.content_sha256, text=revision.markdown,
+        )
+        payload = copy.deepcopy(lane.payload)
+        payload.update(source_artifact_ids=[artifact.source_artifact_id], nodes=[payload["nodes"][0]],
+                       edges=[], beats=[], ignored_items=[], deferred_items=[])
+        payload["nodes"][0].update(description="Pippa keeps a ledger.", evidence_refs=[{
+            **payload["nodes"][0]["evidence_refs"][0], "source_artifact_id": artifact.source_artifact_id,
+            "source_span_ref_id": data.span_index.spans[0].source_span_id, "anchor_quotes": [quote],
+        }])
+        data.candidate_bytes = json.dumps(payload).encode()
+        monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: data)
+        assert publisher.publish_markdown_run(lane.tmp_path, next_work, data.run, saved.page.object_revision, is_current=lambda: True)
+        enrichment = read_publication_candidates(next_work.work_id)["node", "new"]
+        assert enrichment.payload["entity_id"] == pippa and enrichment.payload["result"]["object_results"] == []
+        claim_id = enrichment.payload["result"]["assertion_results"][0]["durable_assertion_id"]
+        _, access = publisher.native.access_context(lane.repo, space)
+        assertion = access.parsed.get_assertion(claim_id)
+        assert assertion.subject_entity_id == pippa and assertion.value.value == "Pippa keeps a ledger."
+        assert assertion.metadata.evidence_ref_ids
+        assert read_tagged_document_context(work.world_id, pippa) == [{"document_id": document, "title": "Keeper history"}]
 
 
 def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(world_lane):

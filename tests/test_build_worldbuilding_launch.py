@@ -275,4 +275,7 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     from tests.page_fixtures import save_page
 
     save_page(tmp_path, record.document_id, "The imported lore was revised.\n")
-    assert client.get(path, params=params).json() == {"state": "none"}
+    edited_status = client.get(path, params=params).json()
+    assert edited_status["state"] == "pending" and edited_status["run_id"] is None
+    assert edited_status["document_revision"] > status["document_revision"]
+    assert edited_status["source_content_sha256"] != status["source_content_sha256"]

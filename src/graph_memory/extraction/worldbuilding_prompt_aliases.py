@@ -6,6 +6,8 @@ from copy import deepcopy
 import secrets
 from typing import Any, Mapping, Sequence
 
+from graph_memory.graph_reference_text import mask_graph_reference_destinations, restore_graph_reference_quote
+
 
 def validate_worldbuilding_vocabulary(packet: Any) -> None:
     """Do not render a vocabulary identity when its semantic label is missing."""
@@ -27,6 +29,7 @@ class WorldbuildingPromptAliases:
             raise ValueError("invalid request-local alias namespace")
         self._span_to_handle: dict[str, str] = {}
         self._handle_to_span: dict[str, str] = {}
+        self._handle_to_source_text: dict[str, str] = {}
         self._rows: list[dict[str, Any]] = []
         self._node_to_handle: dict[str, str] = {}
         self._handle_to_node: dict[str, str] = {}
@@ -39,8 +42,9 @@ class WorldbuildingPromptAliases:
             handle = f"S{self._nonce}_{len(self._rows) + 1}"
             self._span_to_handle[span] = handle
             self._handle_to_span[handle] = span
+            self._handle_to_source_text[handle] = row["text"]
             self._rows.append({"source_span_ref_id": handle, "line_start": row["line_start"],
-                               "line_end": row["line_end"], "text": row["text"]})
+                               "line_end": row["line_end"], "text": mask_graph_reference_destinations(row["text"])})
         if not self._rows:
             raise ValueError("Worldbuilding extraction requires source spans")
 
@@ -54,7 +58,8 @@ class WorldbuildingPromptAliases:
                 raise ValueError("source evidence is not in the request")
             item: dict[str, Any] = {"source_span_ref_id": self._span_to_handle[ref["source_span_ref_id"]]}
             if "anchor_quotes" in ref:
-                item["anchor_quotes"] = deepcopy(ref["anchor_quotes"])
+                quotes = ref["anchor_quotes"]
+                item["anchor_quotes"] = [mask_graph_reference_destinations(quote) for quote in quotes]
             projected.append(item)
         return projected
 
@@ -116,6 +121,12 @@ class WorldbuildingPromptAliases:
                     if not isinstance(handle, str) or handle not in self._handle_to_span:
                         raise ValueError("unknown source evidence handle")
                     item["source_span_ref_id"] = self._handle_to_span[handle]
+                    if isinstance(item.get("anchor_quotes"), list):
+                        restored = (
+                            restore_graph_reference_quote(self._handle_to_source_text[handle], quote)
+                            for quote in item["anchor_quotes"] if isinstance(quote, str)
+                        )
+                        item["anchor_quotes"] = [quote for quote in restored if quote is not None]
                 if endpoints:
                     for key in ("from_node_id", "to_node_id"):
                         if key in item:

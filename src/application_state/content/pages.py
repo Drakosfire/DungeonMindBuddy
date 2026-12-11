@@ -181,6 +181,14 @@ def _insert_page(conn, ident, world_id, title, campaign_id, metadata):
     )
 
 
+def _mark_authored_markdown(conn, world_id, document_id, revision_id):
+    conn.execute(
+        """UPDATE ingest.document_revision_work SET authored_markdown = true
+           WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
+        (world_id, document_id, revision_id),
+    )
+
+
 def create_committed_lore_page(conn, *, world_id: str, title: str, markdown: str):
     """Create a reviewed page and its first revision inside the caller transaction."""
     ident = uuid4()
@@ -189,6 +197,7 @@ def create_committed_lore_page(conn, *, world_id: str, title: str, markdown: str
     _page, revision = content._commit_in_connection(
         conn, str(ident), markdown, kind="worldbuilding_source", expected_revision=1,
     )
+    _mark_authored_markdown(conn, world_id, ident, revision.work_revision_id)
     return _state(conn, str(ident), world_id), revision
 
 
@@ -389,6 +398,8 @@ def commit_page(
             current_revision is None
             or current_revision.work_revision_id != revision.work_revision_id
         ):
+            if not markdown_import and state.metadata.connected_page_operation_id is None and layout_writer_profile is None:
+                _mark_authored_markdown(conn, world_id, state.page.work_object_id, revision.work_revision_id)
             presentation.insert(conn, revision, proposed)
         copy = repo.get_working_copy(conn, state.page.work_object_id)
         if copy is not None and copy.content_sha256 != revision.content_sha256:
