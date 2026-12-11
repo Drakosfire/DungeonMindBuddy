@@ -432,6 +432,14 @@ def update_page(
     recap_campaign_id: str | None = None,
 ) -> PageState:
     with unit_of_work(_dsn()) as conn:
+        is_recap_update = recap_session is not None or recap_campaign_id is not None
+        if is_recap_update:
+            # Match the native source writer's World-before-page lock order.
+            if conn.execute(
+                "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
+                (world_id,),
+            ).fetchone() is None:
+                raise ApplicationStateNotFoundError("Recap World no longer exists")
         state = _state(conn, document_id, world_id, lock=True)
         if (
             type(expected_revision) is not int
@@ -445,7 +453,7 @@ def update_page(
             if metadata is None
             else PageMetadata.model_validate(metadata.model_dump())
         )
-        if recap_session is not None or recap_campaign_id is not None:
+        if is_recap_update:
             if recap_session is None or not recap_campaign_id:
                 raise ApplicationStateValidationError("Recap requires both a campaign and session")
             if state.page.status != "active":
