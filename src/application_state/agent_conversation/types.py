@@ -640,6 +640,7 @@ class PlanAskContextBasis(StrictModel):
 
 
 class TurnProvenance(StrictModel):
+    graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str
     surface_resolution: Resolution
     surface_id: str | None = None
@@ -787,6 +788,7 @@ class SubmittedTurnIntentV1(StrictModel):
     schema_: Literal["dmb_agent_submitted_turn_intent_v1"] = Field(
         default="dmb_agent_submitted_turn_intent_v1", alias="schema"
     )
+    graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str = Field(min_length=1, max_length=128)
     client_thread_id: str = Field(min_length=1, max_length=128)
     message: str = Field(min_length=1)

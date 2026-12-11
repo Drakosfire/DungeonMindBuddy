@@ -176,6 +176,16 @@ recovers the receipt before showing success. Older prepared reviews require
 a deliberate action to resume because opening the page grants no authority
 to publish them.
 
+## Explicit create and connect commands in chat
+
+A signed-in World owner can ask Build chat to “Create a location named the
+Lantern Vault and connect it to Mirathorn as located in.” The current message
+authorizes the named object and one directed edge in the active World. Buddy
+uses the shared Graph writer and reports success after verifying the commit.
+When names are ambiguous, use an unambiguous existing name in a new command.
+Quoted examples and hypotheticals remain conversation. A retry keeps the
+original operation identity.
+
 ## Prepare, confirm, and result
 
 1. Buddy selects product source context and constructs one complete
