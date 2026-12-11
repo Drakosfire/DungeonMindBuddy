@@ -13,6 +13,10 @@ from psycopg.conninfo import make_conninfo
 from application_state.content import pages, service
 from application_state.ingest import document_work
 from application_state.ingest.document_work import complete_document_work, pending_document_work
+from application_state.ingest.document_support_work import (
+    complete_document_support_work,
+    pending_document_support_work,
+)
 from application_state.world_catalog.service import create_world
 
 
@@ -57,6 +61,66 @@ def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(appli
     assert not complete_document_work(new, lambda *_: pytest.fail("duplicate result applied"))
     assert applied == [second.work_revision_id]
     assert pending_document_work() == []
+
+
+def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
+    world, page = _page()
+    document_id = str(page.page.work_object_id)
+    assert pending_document_support_work() == []
+
+    saved, revision = _save(world, page, "The lantern is in the north tower.\n")
+    initial, = pending_document_support_work()
+    assert (initial.world_id, initial.source_id, initial.revision_id, initial.status, initial.visibility) == (
+        world, page.page.work_object_id, revision.work_revision_id, "active", "internal",
+    )
+    saved, replay = _save(world, saved, revision.markdown)
+    assert replay == revision
+    assert pending_document_support_work() == [initial]
+
+    def update(state, **patch):
+        return pages.update_page(
+            document_id, world_id=world, expected_revision=state.page.object_revision, **patch,
+        )
+
+    saved = update(saved, metadata=saved.metadata.model_copy(update={"visibility_state": "player_safe"}))
+    visible, = pending_document_support_work()
+    assert (visible.revision_id, visible.visibility) == (initial.revision_id, "player_safe")
+    assert visible.generation > initial.generation
+    saved = update(saved, metadata=saved.metadata.model_copy(update={"visibility_state": "internal"}))
+    restricted, = pending_document_support_work()
+    assert restricted.generation > visible.generation
+    assert restricted.visibility == "internal"
+    assert not complete_document_support_work(visible, lambda *_: pytest.fail("old visibility applied"))
+    assert not complete_document_support_work(initial, lambda *_: pytest.fail("initial generation replayed"))
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        def interrupt(conn, work):
+            raise RuntimeError("interrupted")
+        complete_document_support_work(restricted, interrupt)
+    assert pending_document_support_work() == [restricted]
+    assert complete_document_support_work(restricted, lambda *_: None)
+    assert not complete_document_support_work(restricted, lambda *_: pytest.fail("duplicate completion"))
+
+    saved, newer = _save(world, saved, "The lantern has moved to the west tower.\n")
+    changed, = pending_document_support_work()
+    assert changed.revision_id == newer.work_revision_id
+    archived = update(saved, status="discarded")
+    discarded, = pending_document_support_work()
+    assert discarded.status == "discarded"
+    assert not complete_document_support_work(changed, lambda *_: pytest.fail("archived source reapplied"))
+
+    restored = update(archived, status="active")
+    revived, = pending_document_support_work()
+    assert revived.generation > discarded.generation
+    assert revived.status == "active"
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            "UPDATE content.work_object SET current_revision_id = NULL WHERE work_object_id = %s",
+            (restored.page.work_object_id,),
+        )
+    removed, = pending_document_support_work()
+    assert (removed.status, removed.revision_id, removed.visibility) == ("deleted", None, None)
+    assert not complete_document_support_work(revived, lambda *_: pytest.fail("deleted support reapplied"))
 
 
 def test_document_work_reconciles_missing_save_after_restart_and_retries_failed_completion(application_state_dsn):
