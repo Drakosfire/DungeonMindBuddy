@@ -64,11 +64,15 @@ Before implementing a shared control, settle placement and focus behavior with t
 - At 390 px, an anonymous Build guest saved a page in its disposable World,
   found it by title, read it with the guest's existing read-only document
   access, and restored focus to Open document with Escape.
-- A focused browser test rejected saved-page readback after a confirmed
-  write and exposed recovery in the same window. It also retired the
-  inspected image when World access changed. Independent live GM rehearsal,
-  browser-cache-controlled timing, and delayed or missing media evidence
-  are still open.
+- A focused component test rejected saved-page readback after a confirmed
+  write and exposed recovery in the same window. The test also keeps the
+  draft intact while Save is pending, restores the passage and focus after
+  an image error, and retires the inspected image when World access changes.
+- Three fresh anonymous Chromium contexts with HTTP caching disabled
+  opened the 934-character guest Build fixture in 317.0, 299.2 and 264.3 ms
+  (median 299.2). Escape restored focus in each. The signed-in illustrated
+  page still needs equivalent cache-controlled timing and an independent
+  GM rehearsal. Delayed asset layout still needs live evidence.
 
 ## Delivery order and acceptance
 
