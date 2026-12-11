@@ -441,6 +441,7 @@ async function run() {
           selection.removeAllRanges(); selection.addRange(range);
           document.dispatchEvent(new Event("selectionchange"));
           if (selection.toString() !== text) throw new Error("Browser selection did not match fixture");
+        }, selected);
       }
     }
     const live = process.env.DMB_BENCHMARK_LIVE_BROWSER === "1";
