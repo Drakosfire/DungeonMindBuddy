@@ -314,7 +314,11 @@ def test_native_first_world_stages_real_source_only_parent_exact_bindings_and_re
     case = _native_stage_case(monkeypatch, tmp_path, native_first_world_core_dsn,
                               admitted=admitted, one_paragraph=one_paragraph)
     catalog = world_snapshot()
+    from unittest.mock import Mock
+    rebuild = Mock(wraps=case.native._intent)
+    monkeypatch.setattr(case.native, "_intent", rebuild)
     parent, bindings = case.native.resolve_native_first_world_stages(case.repository, case.plan)
+    initial_rebuilds = rebuild.call_count
     assert not parent.entities_by_id and not parent.assertions_by_id and not parent.aliases_by_id
     assert parent.semantic_profile_ref.profile_revision == case.plan.target_profile_ref.profile_revision
     required = case.native._intent(case.plan).audit["source_requirements"]
@@ -339,7 +343,9 @@ def test_native_first_world_stages_real_source_only_parent_exact_bindings_and_re
     monkeypatch.setattr(case.native, "_reservation", forbidden)
     monkeypatch.setattr(case.native.source_owner, "_load_exact_snapshot", forbidden)
     monkeypatch.setattr(case.repository, "publish_revision", forbidden)
+    rebuild.reset_mock()
     recovered, recovered_bindings = case.native.resolve_native_first_world_stages(case.repository, case.plan, recovery_only=True)
+    assert (initial_rebuilds, rebuild.call_count) == (1, 1)
     assert recovered == parent and recovered_bindings == bindings
     assert _native_core_counts(native_first_world_core_dsn) == before
     assert case.repository.head_events(parent.space_id) == events
@@ -526,7 +532,7 @@ def test_native_first_world_reuse_rejects_role_changed_after_real_introduction(
     root = case.repository.get_native_source_admission_receipt(stored.revision.space_id, case.plan.source_stage.admission_id)
     before = _native_core_counts(native_first_world_core_dsn)
     with pytest.raises(PersistenceIntegrityError, match="original evidence role or metadata changed"):
-        case.native._existing_bindings(case.repository, parsed, root, case.native._intent(case.plan),
+        case.native._existing_bindings(case.repository, parsed, root, case.native._intent(case.plan).audit,
                                       case.repository.open_native_source_view(stored.revision.space_id))
     assert _native_core_counts(native_first_world_core_dsn) == before
 

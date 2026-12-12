@@ -1162,7 +1162,7 @@ def test_world_genesis_uses_audience_schema_and_preserves_retained_roots(entry, 
             repository=repo, space_id=space, initialization_id=operation,
             created_at=created, domain_contract=domain, semantic_profile=profile,
         )
-        assert service._stage_genesis(repo, plan, recovery_only=True) == receipt.published_revision_id
+        assert service._stage_genesis(repo, plan, {}, recovery_only=True) == receipt.published_revision_id
         expected = NATIVE_VNEXT_GRAPH_SCHEMA
     else:
         expected = NATIVE_AUDIENCE_GRAPH_SCHEMA
@@ -1171,8 +1171,8 @@ def test_world_genesis_uses_audience_schema_and_preserves_retained_roots(entry, 
             source._ensure_native_source_space(repo, "test-world", space)
         else:
             monkeypatch.setattr(service, "_stage_fresh", lambda *_: None)
-            service._stage_genesis(repo, plan, recovery_only=False)
+            service._stage_genesis(repo, plan, {}, recovery_only=False)
     head = repo.get_head(space)
     assert repo.get_revision(space, head.head_revision_id).revision.graph_schema == expected
-    assert service._stage_genesis(repo, plan, recovery_only=True) == head.head_revision_id
+    assert service._stage_genesis(repo, plan, {}, recovery_only=True) == head.head_revision_id
     assert len(repo.head_events(space)) == 1
