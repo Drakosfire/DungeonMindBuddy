@@ -10,6 +10,21 @@ from application_state.combat_encounters.scene_template_types import CreateScene
 from application_state.errors import ApplicationStateConflictError
 
 
+def test_template_view_holds_head_stable_while_reading_history(scene_case):
+    from psycopg.errors import LockNotAvailable
+
+    created = service.create(
+        world_id="elderwyld", request=CreateSceneTemplateRequest.model_validate(scene_case.body)
+    )
+    with service.unit_of_work(scene_case.dsn) as reader:
+        assert service._view(reader, created.binding).encounter == created.encounter
+        with pytest.raises(LockNotAvailable), service.unit_of_work(scene_case.dsn) as writer:
+            writer.execute(
+                "SELECT encounter_id FROM combat.encounter WHERE encounter_id=%s FOR NO KEY UPDATE NOWAIT",
+                (created.encounter.encounter_id,),
+            )
+
+
 def test_cancel_before_create_fences_late_request_and_changed_body(scene_case):
     p=scene_case;request=CreateSceneTemplateRequest.model_validate(p.body)
     canceled=service.cancel(world_id='elderwyld',request=request);assert canceled['state']=='canceled'

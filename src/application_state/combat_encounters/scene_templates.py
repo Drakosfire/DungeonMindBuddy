@@ -107,8 +107,9 @@ def _present(conn,binding):
 
 
 def _view(conn,binding):
-    conn.execute("SELECT encounter_id FROM combat.encounter WHERE encounter_id=%s AND world_id=%s FOR SHARE",(binding.encounter_id,binding.world_id))
-    encounter=repo.get_encounter(conn,world_id=binding.world_id,encounter_id=binding.encounter_id)
+    encounter = repo.get_encounter(
+        conn, world_id=binding.world_id, encounter_id=binding.encounter_id, for_share=True
+    )
     if encounter is None:
         raise ApplicationStateIntegrityError("Scene template encounter is missing")
     _require_integrity(encounter)
