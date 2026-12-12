@@ -1330,9 +1330,12 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
         lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body='direct_support', direct_source='mixed', capture_pending=True, dispatch=send)
+        # Graph matches keep lexical search on the ballot instead of running it before selection.
+        native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
+        capture_pending=True, dispatch=send)
     execution=case.turn.graph_context_execution
     reads=acquired_body_reads(execution)
+    assert len(co_grants) == 1
     assert [e.event_id for e in execution.events if isinstance(e, NativeBodySearchAuthorizedV1)] == co_grants
     assert reads and all(isinstance(e,NativeDirectSourceObservedV1) for e in reads)
     pairs=[(r.catalog.source.artifact.source_artifact_id,r.catalog.source.revision.source_revision_id) for r in reads]
