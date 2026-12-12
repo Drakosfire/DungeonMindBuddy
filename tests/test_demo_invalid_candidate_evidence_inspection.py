@@ -148,3 +148,34 @@ def test_unknown_span_remains_hard_failure(
         extract_promote.get_exact_run_review_package("run-demo")
     assert exc_info.value.code == "run_not_promotable"
     assert exc_info.value.inspection_status == "blocked"
+
+
+def test_review_indexes_one_frozen_source_per_operation(monkeypatch):
+    scans = []
+
+    class Spans(list):
+        def __iter__(self):
+            scans.append("spans")
+            return super().__iter__()
+
+    class Source(str):
+        def splitlines(self):
+            scans.append("lines")
+            return super().splitlines()
+
+    refs = [SimpleNamespace(source_artifact_id="artifact", source_span_ref_id="roof", anchor_quotes=["roof"])]
+    typed = SimpleNamespace(
+        nodes=[SimpleNamespace(node_id=name, node_type="npc", label=name, evidence_refs=refs)
+               for name in ("Torbin", "Fern")],
+        edges=[SimpleNamespace(edge_id="pair", from_node_id="Torbin", to_node_id="Fern",
+                               relationship_type="knows", evidence_refs=refs)],
+    )
+    monkeypatch.setattr(candidate_graph_admission, "validate_candidate_document_integrity", lambda _: typed)
+    for line in ("Torbin and Fern repair the roof.", "Fern and Torbin inspect the roof."):
+        scans.clear()
+        assertions = extract_promote._assert_and_project_candidate_evidence(
+            candidate_payload={}, source_prose=Source("Title\r\n" + line), source_artifact_id="artifact",
+            span_index=SimpleNamespace(spans=Spans([SimpleNamespace(source_span_id="roof", start_line=2, end_line=2)])),
+        )
+        assert sorted(scans) == ["lines", "spans"]
+        assert [a.evidence[0].paragraph_text for a in assertions] == [line] * 3
