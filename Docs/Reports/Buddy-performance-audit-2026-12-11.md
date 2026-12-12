@@ -186,3 +186,18 @@ one for references on the first page and two for references spanning pages
 one and two. A missing revision still takes three reads and is excluded.
 Review reads, listing and saves now check the APP schema on the operation's
 own connection instead of opening a second connection for that check.
+
+### Statblock listing path resolution
+
+The store holds an exclusive lock while validating each indexed nonarchived
+draft. Resolve its directory once per list request. Draft names are validated
+UUIDs. Still resolve symbolic links and reject targets outside the directory.
+Continue checking embedded identity and parsing the complete record. No cache
+survives the lock.
+
+In a disposable directory with 101 World drafts and 50 drafts in a different
+World, listing offsets 0 and 100 with limit 100 took a median 13.27 ms on
+f6b11231b7b7 versus 7.02 ms after the change (nine local repetitions).
+Path resolutions fell from 604 to two for regular files. Each page still
+reads all 151 draft files. A future index would need atomic updates across
+all writers, including recovery and archival.
