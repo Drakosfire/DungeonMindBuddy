@@ -42,7 +42,7 @@ function MountedPlanDock({reader,contextLabel,children,slot,surface="plan"}:Adap
   const composer=useCallback((node:HTMLDivElement|null)=>{bind("composer",node);setHostElement(node);},[bind,setHostElement]);
   useLayoutEffect(()=>{setLayoutOwner("plan-workspace");return()=>{setLayoutOwner("chrome");setHostElement(null);setLauncherHost(null);};},[setLayoutOwner,setHostElement,setLauncherHost]);
   return <>
-    <ConversationDock className="plan-conversation-dock" reader={reader} readerLabel={`${surface === "build" ? "Build" : "Plan"} workspace`}
+    <ConversationDock className={surface === "plan" ? "plan-conversation-dock adventure-prep-dock" : "plan-conversation-dock"} reader={reader} readerLabel={`${surface === "build" ? "Build" : "Plan"} workspace`}
       conversationLabel="World conversation"
       title="Conversation" showTitle={false} contextLabel="context" collapseMode="launcher" fullscreenEnabled expanded={paneState.isOpen} onExpandedChange={setPaneOpen}
       minHeight={280} minimumReaderHeight={0}

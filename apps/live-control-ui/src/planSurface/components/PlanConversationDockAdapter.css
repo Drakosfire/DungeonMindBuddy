@@ -4,3 +4,24 @@
   margin-block: 0.75rem;
   padding-inline: 0.5rem;
 }
+
+/* Keep a readable strip of transcript when a short Prep dock has context open. */
+.adventure-prep-dock .conversation-dock__context {
+  flex-shrink: 1;
+}
+
+.adventure-prep-dock .conversation-dock__messages {
+  flex-basis: 3rem;
+}
+
+.adventure-prep-dock .conversation-dock__composer {
+  flex-shrink: 1;
+  min-block-size: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+/* An upward popover would be clipped by the scrolling composer. */
+.adventure-prep-dock .world-plan-agent-conversation__route-correction > div {
+  position: static;
+}
