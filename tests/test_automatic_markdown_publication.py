@@ -322,3 +322,27 @@ def test_source_assessment_rejects_an_incomplete_response_before_saving(monkeypa
     monkeypatch.setattr(grounding, "save_publication_assessment", lambda *_: pytest.fail("Incomplete judgment persisted"))
     with pytest.raises(ValueError, match="account for every claim"):
         grounding.assess_markdown_claims(1, "assessor", [{"assertion": {"description": "A note"}}])
+
+
+def test_recap_chronology_uses_explicit_played_endpoints_and_rejects_cycle():
+    from apps.live_control_server.services.automatic_markdown_relationships import recap_precedence_operation
+
+    edge = SimpleNamespace(edge_id="order", from_node_id="early", to_node_id="late")
+    endpoints = {"early": ("arrived", "event"), "late": ("departed", "event")}
+    operation = recap_precedence_operation(edge, endpoints, None, ())
+    assert operation.predicate == "dungeonbuddy.custom:precedes"
+    assert operation.source.durable_object_id == "arrived"
+    assert operation.target.durable_object_id == "departed"
+
+    def precedence(source, target):
+        return SimpleNamespace(
+            predicate=operation.predicate, subject_entity_id=source,
+            value=SimpleNamespace(kind="entity_ref", entity_id=target),
+        )
+
+    with pytest.raises(ValueError, match="precedence_would_create_cycle"):
+        recap_precedence_operation(
+            edge, endpoints, None, [precedence("departed", "reported"), precedence("reported", "arrived")],
+        )
+    with pytest.raises(ValueError, match="precedence_requires_event_occurrences"):
+        recap_precedence_operation(edge, endpoints | {"late": ("town", "location")}, None, ())

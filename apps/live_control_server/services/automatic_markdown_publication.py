@@ -29,7 +29,8 @@ from apps.live_control_server.services.automatic_markdown_identity import (
     IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
 )
 from apps.live_control_server.services.automatic_markdown_relationships import (
-    automatic_relationship_operation, contradicts_admitted_relationship, relationship_predicate_is_declared,
+    automatic_relationship_operation, contradicts_admitted_relationship, recap_precedence_operation,
+    relationship_predicate_is_declared,
 )
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
@@ -39,6 +40,7 @@ from apps.live_control_server.services.native_recap_preparation import (
 from apps.live_control_server.services.tagged_document_context import graph_references
 from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
 from graph_memory.anchor_quotes import find_anchor_quote_matches, normalize_for_match
+from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS
 
 
@@ -471,20 +473,25 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 kinds = visible_kinds.get(entity, set())
                 if len(kinds) == 1:
                     verified_endpoints[key] = (entity, next(iter(kinds)))
+            assertions = tuple(read_access.parsed.get_assertion(i) for i in admitted_ids)
             try:
-                operations = (automatic_relationship_operation(
-                    record, verified_endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET,
-                ),)
+                if recap_session is not None and record.relationship_type == SOURCE_PRECEDENCE_PREDICATE:
+                    operation = recap_precedence_operation(record, verified_endpoints, metadata, assertions)
+                else:
+                    operation = automatic_relationship_operation(
+                        record, verified_endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET,
+                    )
             except ValueError as exc:
                 _mark(candidate, "rejected", str(exc))
                 continue
             _, profile = native.descriptors(repository, space, current["revision_id"])
-            if not relationship_predicate_is_declared(profile, operations[0].predicate):
+            if not relationship_predicate_is_declared(profile, operation.predicate):
                 _mark(candidate, "rejected", "relationship_predicate_not_admitted_by_world")
                 continue
-            if contradicts_admitted_relationship(operations[0], (read_access.parsed.get_assertion(i) for i in admitted_ids)):
+            if contradicts_admitted_relationship(operation, assertions):
                 _mark(candidate, "rejected", "contradicts_admitted_relationship")
                 continue
+            operations = (operation,)
         else:
             operations = (wk.UseExisting(object_id, (wk.CreateFact(
                 identifier, "dnd5e:summary", wk.LiteralFactValue.from_json(record.description), metadata,

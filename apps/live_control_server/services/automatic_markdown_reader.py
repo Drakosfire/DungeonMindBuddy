@@ -77,7 +77,10 @@ def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Pa
         if root is None:
             from apps.live_control_server.config import repo_root
             root = repo_root()
-        recover = lambda attempt: recover_recap_reader_run(root, work, attempt)
+        from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+
+        binding_version = resolve_managed_world_binding(world_id).binding_version
+        recover = lambda attempt: recover_recap_reader_run(root, work, binding_version, attempt)
         attempts = MAX_RECAP_READER_ATTEMPTS
     else:
         if saved.metadata.recap_session is not None or not _eligible(work, revision.markdown):

@@ -18,14 +18,17 @@ _INTERRUPTED_RECAP_STAGES = {
 }
 
 
-def recap_reader_request_id(work, attempt):
-    return uuid5(NAMESPACE_URL, f"dungeonbuddy:recap-reader:{work.work_id}:{work.context_sha256}:{attempt}")
+def recap_reader_request_id(work, binding_version, attempt):
+    return uuid5(
+        NAMESPACE_URL,
+        f"dungeonbuddy:recap-reader:{work.work_id}:{work.context_sha256}:{binding_version}:{attempt}",
+    )
 
 
-def recover_recap_reader_run(root, work, attempt):
+def recover_recap_reader_run(root, work, binding_version, attempt):
     try:
         return recover_build_recap_launch(
-            root, request_id=recap_reader_request_id(work, attempt),
+            root, request_id=recap_reader_request_id(work, binding_version, attempt),
             document_id=work.source_id, managed_world_id=work.world_id,
         )
     except GraphRunRegistryError as exc:
@@ -47,8 +50,10 @@ def read_saved_recap_run(root: Path, work, saved, *, is_current):
     ):
         return None
 
+    context = resolve_verified_recap_campaign(managed_world_id=work.world_id, campaign_id=campaign)
+    binding_version = context.binding_version
     for attempt in range(1, MAX_RECAP_READER_ATTEMPTS + 1):
-        run = recover_recap_reader_run(root, work, attempt)
+        run = recover_recap_reader_run(root, work, binding_version, attempt)
         if run is not None:
             if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") == "interrupted_reader":
                 continue
@@ -62,8 +67,6 @@ def read_saved_recap_run(root: Path, work, saved, *, is_current):
             )
             return None
 
-        context = resolve_verified_recap_campaign(managed_world_id=work.world_id, campaign_id=campaign)
-
         def authorize():
             binding = resolve_managed_world_binding(work.world_id)
             if not is_current() or (binding.native_world_id, binding.binding_version) != (
@@ -73,7 +76,7 @@ def read_saved_recap_run(root: Path, work, saved, *, is_current):
 
         authorize()
         return launch_build_recap(root, BuildRecapLaunchRequest(
-            request_id=recap_reader_request_id(work, attempt), document_id=work.source_id,
+            request_id=recap_reader_request_id(work, binding_version, attempt), document_id=work.source_id,
             managed_world_id=work.world_id, campaign_id=campaign, session=session,
             expected_revision=saved.page.object_revision, expected_content_sha256=work.content_sha256,
         ), authorize=authorize)

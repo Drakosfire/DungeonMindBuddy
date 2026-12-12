@@ -9,6 +9,7 @@ from apps.live_control_server.integrations.dungeonmind.assertion_qualification i
 )
 from graph_memory.candidate_graph_preview import CandidateEdge
 from graph_memory.candidate_graph_to_contribution import kernel_kind_for_node_type
+from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE, source_precedence_endpoints_admitted
 
 
 _HIERARCHIES = {
@@ -64,6 +65,32 @@ def automatic_relationship_operation(
     subject, obj = (destination, source) if reverse else (source, destination)
     return wk.CreateRelationship(
         edge.edge_id, wk.DurableObjectRef(subject[0]), predicate, wk.DurableObjectRef(obj[0]), metadata,
+    )
+
+
+def recap_precedence_operation(edge, endpoints, metadata, assertions):
+    """Add only a cited, direct ordering between admitted played occurrences."""
+    source = endpoints.get(edge.from_node_id)
+    destination = endpoints.get(edge.to_node_id)
+    if source is None or destination is None or source[0] == destination[0]:
+        raise ValueError("relationship_endpoint_unavailable")
+    if not source_precedence_endpoints_admitted(source[1], destination[1]):
+        raise ValueError("precedence_requires_event_occurrences")
+    predicate = f"dungeonbuddy.custom:{SOURCE_PRECEDENCE_PREDICATE}"
+    successors = {}
+    for assertion in assertions:
+        if assertion.predicate == predicate and assertion.value.kind == "entity_ref":
+            successors.setdefault(assertion.subject_entity_id, set()).add(assertion.value.entity_id)
+    pending, seen = [destination[0]], set()
+    while pending:
+        endpoint = pending.pop()
+        if endpoint == source[0]:
+            raise ValueError("precedence_would_create_cycle")
+        if endpoint not in seen:
+            seen.add(endpoint)
+            pending.extend(successors.get(endpoint, ()))
+    return wk.CreateRelationship(
+        edge.edge_id, wk.DurableObjectRef(source[0]), predicate, wk.DurableObjectRef(destination[0]), metadata,
     )
 
 
