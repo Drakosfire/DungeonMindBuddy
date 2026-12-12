@@ -70,6 +70,8 @@ describe("BuildDocumentSelector", () => {
         switching={false} onSelect={vi.fn()} />);
       expect(request).not.toHaveBeenCalled();
       const dialog = openCategory("All documents");
+      const reviews = () => request.mock.calls.filter(([url]) => String(url).includes("statblock-reviews"));
+      expect(reviews()).toHaveLength(0);
       expect(await screen.findByRole("button", { name: "PDF · 2026-11-11 · abcde123" }))
         .toHaveAttribute("data-document-id", "/build?world=elderwyld&pdf=remote");
       expect(screen.queryByRole("button", { name: "Sewer Meat Extraction" })).not.toBeInTheDocument();
@@ -87,7 +89,9 @@ describe("BuildDocumentSelector", () => {
       expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Sewer Meat Creature" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Sewer Meat Extraction" })).not.toBeInTheDocument();
+      expect(reviews()).toHaveLength(0);
       fireEvent.click(screen.getByRole("button", { name: "Statblock drafts", exact: true }));
+      expect(reviews()).toHaveLength(1);
       expect(await screen.findByRole("button", { name: "Sewer Meat Extraction" }))
         .toHaveAttribute("data-document-id", "/build?world=elderwyld&pdfReview=sewer-review");
       fireEvent.click(screen.getByRole("button", { name: "Sewer Meat Extraction" }));
@@ -148,6 +152,80 @@ describe("BuildDocumentSelector", () => {
       expect(screen.queryByRole("dialog", { name: "Delete statblock" })).not.toBeInTheDocument();
     } finally {
       window.history.replaceState({}, "", previousUrl);
+      request.mockRestore();
+      setNativeGraphAccessToken(null);
+    }
+  });
+
+  it("opens Recent and Pages without unrelated catalogs and only asks for PDFs once", async () => {
+    const key = "buddy:build:recent:picker";
+    localStorage.setItem(key, JSON.stringify([DOC_A, "/build?world=other&pdf=foreign"]));
+    setNativeGraphAccessToken("fixture");
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      next: null, documents: [{ source_revision_id: "remote", content_sha256: "abcde123", created_at: "2026-11-11" }],
+    })));
+    try {
+      render(<BuildDocumentSelector worldId="picker" documents={[record(DOC_A, "Alpha", "picker")]}
+        listStatus="ready" activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Recent"));
+      expect(dialog.getByRole("button", { name: "Alpha" })).toBeVisible();
+      const choose = (name: string) => fireEvent.click(dialog.getByRole("button", { name }));
+      choose("Pages");
+      expect(request).not.toHaveBeenCalled();
+      choose("PDFs");
+      expect(await dialog.findByRole("button", { name: /^(PDF ·)/ })).toBeVisible();
+      choose("Pages");
+      choose("PDFs");
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(String(request.mock.calls[0]![0])).toContain("build-pdf-sources");
+    } finally {
+      request.mockRestore();
+      localStorage.removeItem(key);
+      setNativeGraphAccessToken(null);
+    }
+  });
+
+  it("resolves recent PDF links and keeps catalog errors scoped to their category", async () => {
+    const key = "buddy:build:recent:picker";
+    localStorage.setItem(key, JSON.stringify(["/build?world=picker&pdf=remote"]));
+    setNativeGraphAccessToken("fixture");
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 503 }));
+    try {
+      render(<BuildDocumentSelector worldId="picker" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Recent"));
+      await dialog.findByText("PDF documents unavailable");
+      expect(request).toHaveBeenCalledTimes(1);
+      fireEvent.click(dialog.getByRole("button", { name: "Pages" }));
+      expect(dialog.queryByText("PDF documents unavailable")).toBeNull();
+      expect(dialog.getByText("No documents in this category.")).toBeVisible();
+    } finally {
+      request.mockRestore();
+      localStorage.removeItem(key);
+      setNativeGraphAccessToken(null);
+    }
+  });
+
+  it("searches all published categories from Pages without requesting extraction drafts", async () => {
+    setNativeGraphAccessToken("fixture");
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("{}", { status: 503 }));
+    try {
+      render(<BuildDocumentSelector worldId="search-world" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Pages"));
+      expect(request).not.toHaveBeenCalled();
+      fireEvent.change(dialog.getByRole("searchbox"), { target: { value: "lantern" } });
+      await dialog.findByText("Ingested text documents unavailable");
+      const urls = request.mock.calls.map(([url]) => String(url));
+      expect(urls).toHaveLength(4);
+      for (const path of ["world-mechanics/associations", "threat-drafts", "build-pdf-sources", "native-source-inspection/catalog"]) {
+        expect(urls.some(url => url.includes(path))).toBe(true);
+      }
+      expect(urls.some(url => url.includes("statblock-reviews"))).toBe(false);
+    } finally {
       request.mockRestore();
       setNativeGraphAccessToken(null);
     }

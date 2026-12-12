@@ -154,6 +154,12 @@ resolve it before implementing the shared interaction.
   dialog. Keep the underlying workspace mounted when opening results and
   restore the query and result focus with Back.
   Use Switch Build document for the picker that replaces the active Build page.
+  Recent loads only the source catalogs needed for this World's recent links
+  and active source. Pages uses the existing page list. Search and All documents
+  omit extraction drafts. Load those only under Statblock drafts and verify
+  publication before showing them. Scope loading and errors to the selected
+  category. Reuse completed requests within the World and check the latest
+  version again when deleting an open statblock.
   Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.
