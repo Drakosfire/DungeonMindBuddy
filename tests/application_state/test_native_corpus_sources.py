@@ -1256,17 +1256,21 @@ def test_native_navigator_uses_ordinary_app_controls_without_classic_registry(
         raise AssertionError("Native source navigation dispatched the obsolete classic registry")
     monkeypatch.setattr(corpus_source_inventory, "collect_source_view", obsolete)
     monkeypatch.setattr(world_graph_reads, "direct_services_from_config", obsolete)
-    opened = []
-    original_open = owner.open_admitted_native_text
-    def tracked_open(*args, **kwargs):
-        opened.append("Core body open")
-        return original_open(*args, **kwargs)
-    monkeypatch.setattr(owner, "open_admitted_native_text", tracked_open)
+    from unittest.mock import Mock
+
+    batches = Mock(wraps=owner.open_admitted_native_text_batch)
+    opened = Mock(wraps=owner.open_admitted_native_text)
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", batches)
+    monkeypatch.setattr(owner, "open_admitted_native_text", opened)
     nav = navigator(adapter)
     initial = nav.offered()
-    assert len(initial) == 1 and not opened
+    assert len(initial) == 1
+    batches.assert_not_called()
+    opened.assert_not_called()
     result = nav.select([initial[0].handle])
-    assert result["body_text_exposed"] is False and opened
+    assert result["body_text_exposed"] is False
+    batches.assert_called_once()
+    opened.assert_not_called()
     assert not transport_events
     offers = nav.offered()
     assert (not any(row.kind == "Exact source section" for row in offers)) == whole_document
@@ -1277,7 +1281,6 @@ def test_native_navigator_uses_ordinary_app_controls_without_classic_registry(
     original_read = next(e for e in fixture.ledger.events if isinstance(e, NativeBodyReadAuthorizedV1))
     renewer._turn = fixture.seed([*adapter.fence.turn.graph_context_execution.events,
         *fixture.ledger.events[original_search.sequence+1:original_read.sequence]])
-    before = len(opened)
     if read_failure:
         def fail_read(**_kwargs):
             assert transport_events == ["opened"]
@@ -1288,11 +1291,14 @@ def test_native_navigator_uses_ordinary_app_controls_without_classic_registry(
             nav.select([selected.handle])
         assert transport_events == ["opened", "closed"]
         assert isinstance(adapter.fence.turn.graph_context_execution.events[-1], NativeBodyReadAuthorizedV1)
-        assert len(opened) == before
+        opened.assert_not_called()
+        batches.assert_called_once()
         return
     result = nav.select([selected.handle])
     assert transport_events == ["opened", "closed"]
-    assert len(opened) == before + 1 and result["body_text_exposed"] is False
+    batches.assert_called_once()
+    opened.assert_called_once()
+    assert result["body_text_exposed"] is False
     read = adapter.fence.turn.graph_context_execution.events[-1]
     assert read.excerpt.text == (body if whole_document else BODY + "\n")
     assert selected.handle not in {row.handle for row in nav.offered()}
