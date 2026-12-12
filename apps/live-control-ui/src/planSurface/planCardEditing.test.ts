@@ -88,6 +88,25 @@ it("edits the current scene body while rejecting prefix/suffix, select-all, dupl
   ed.view.dispatch(ed.state.tr.insertText("safe",a.from+1).insertText("unsafe",1)); expect(ed.getJSON()).toEqual(safe);
   setPlanCardScope(ed,{active:true,sceneId:"missing"});ed.commands.insertContent("blocked");expect(ed.getJSON()).toEqual(safe);
 });
+it("allows longer option text but blocks changing its nested identity at the scene boundary", () => {
+  const ed = setup();
+  const end = planCardRange(ed.state.doc, "scene:a")!.to;
+  ed.commands.insertContentAt(end, markdownToTiptapDoc(
+    "<!-- dmb-playable-element:v2 kind=choice id=choice:path -->\n### Path\n\n" +
+    "<!-- dmb-playable-element:v2 kind=option id=option:left -->\n- Left\n",
+  ).doc.content!);
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  let option = -1;
+  ed.state.doc.descendants((node, pos) => {
+    if (node.attrs.playableElementId === "option:left") option = pos;
+  });
+  expect(option).toBeGreaterThan(end);
+  ed.view.dispatch(ed.state.tr.insertText("Turn ", option + 2));
+  expect(ed.state.doc.nodeAt(option)?.textContent).toBe("Turn Left");
+  const saved = ed.state.doc;
+  ed.view.dispatch(ed.state.tr.setNodeAttribute(option, "playableElementId", "option:right"));
+  expect(ed.state.doc).toBe(saved);
+});
 it("keeps scene/view history groups distinct and rejected undo/redo leaves stacks usable", () => {
   const ed=setup();setPlanCardScope(ed,{active:true,sceneId:"scene:a"});
   ed.commands.insertContentAt(planCardRange(ed.state.doc,"scene:a")!.from+1,"A edit ");
