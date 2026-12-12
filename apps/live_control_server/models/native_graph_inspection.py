@@ -36,6 +36,7 @@ class EntitySelection(Closed):
     kind: Literal["entity"]
     entity_id: Text
     include_tagged_documents: bool = False
+    include_depictions: bool = False
 
 
 class SourceSelection(Closed):

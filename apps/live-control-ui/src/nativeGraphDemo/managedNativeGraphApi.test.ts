@@ -214,7 +214,7 @@ describe("managed native graph API", () => {
         campaign_id: null,
         revision_id: "revision-1",
       },
-      selection: { kind: "entity", entity_id: "entity:lina", include_tagged_documents: true },
+      selection: { kind: "entity", entity_id: "entity:lina", include_tagged_documents: true, include_depictions: true },
     });
   });
 

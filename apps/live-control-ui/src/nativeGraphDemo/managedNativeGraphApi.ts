@@ -134,6 +134,10 @@ function isNativeGraphEntityForPin(value: unknown, pin: InspectionPin): value is
     || (value.tagged_documents !== undefined && (!Array.isArray(value.tagged_documents)
       || !value.tagged_documents.every(item => isRecord(item)
         && nonEmptyString(item.document_id) && nonEmptyString(item.title))))
+    || (value.depictions !== undefined && (!Array.isArray(value.depictions)
+      || !value.depictions.every(item => isRecord(item) && nonEmptyString(item.asset_id)
+        && nonEmptyString(item.content_sha256) && nonEmptyString(item.media_type)
+        && typeof item.width === "number" && typeof item.height === "number")))
     || !Array.isArray(value.entity.assertions) || !value.entity.assertions.every(isNativeAssertion)
     || !Array.isArray(value.entity.evidence)
     || !value.entity.evidence.every((item) => isRecord(item)
@@ -582,7 +586,7 @@ export function createManagedNativeGraphApi(
         result = await send(INSPECTION_READ_PATH, {
           method: "POST",
           headers: { Accept: "application/json", "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: pin, selection: { kind: "entity", entity_id: nodeId, include_tagged_documents: true } }),
+          body: JSON.stringify({ scope: pin, selection: { kind: "entity", entity_id: nodeId, include_tagged_documents: true, include_depictions: true } }),
           signal,
         }, startedGeneration);
       } catch (error) {

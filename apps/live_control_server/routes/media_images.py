@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 from contextlib import nullcontext
 from typing import Literal
 from datetime import datetime
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from generationengine import FailureCode, GenerationClient, GenerationEngineError, ImageOptions, ImageRequest
 from generationengine.providers.fal_provider import FalProvider
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
@@ -284,6 +286,43 @@ def _public_record(row: dict) -> dict:
     return {key: row[key] for key in ['asset_id', 'created_at', 'mime_type', 'width', 'height', 'byte_length', 'content_sha256', 'provenance', 'state']} | {
         'delivery_url': row['receipt']['delivery_url'] if row['state'] == 'ready' else None,
     }
+
+
+@router.post("/worlds/{world_id}/import")
+async def import_original_image(world_id: str, request: Request, response: Response):
+    """Retain an immutable, owner-only image without generation or delivery."""
+    from apps.live_control_server.services.hosted_native_graph_access import (
+        conversation_graph_principal, hosted_world_media_owner,
+    )
+
+    def authorize():
+        principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+        if principal.auth_method == "hosted_guest":
+            raise HTTPException(403, detail="Only the World owner can import images.")
+        return hosted_world_media_owner(world_id) if principal.auth_method == "hosted_owner" else principal.subject
+
+    owner = await run_in_threadpool(authorize)
+    content = bytearray()
+    async for chunk in request.stream():
+        if len(content) + len(chunk) > media.MAX_IMAGE_BYTES:
+            raise HTTPException(413, detail="Choose an image up to 10 MB.")
+        content.extend(chunk)
+
+    def retain():
+        digest = hashlib.sha256(content).hexdigest()
+        asset_id = uuid5(NAMESPACE_URL, f"buddy:imported-image:{owner}:{digest}")
+        return media.stage_image(
+            bytes(content), owner, {"origin": "import"}, asset_id=asset_id,
+            authorize_stage=lambda *_: authorize(),
+        )
+
+    try:
+        result = await run_in_threadpool(retain)
+    except ApplicationStateError as error:
+        raise HTTPException(error.status_code, detail=str(error)) from error
+    await run_in_threadpool(authorize)
+    response.headers["Cache-Control"] = "no-store"
+    return _public_record(result)
 
 
 @router.get('/library')

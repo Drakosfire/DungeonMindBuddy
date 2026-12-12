@@ -545,6 +545,8 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/world-play-runs/v2/{run_id}/creation:cancel"): access.resolve_hosted_play_creation,
             ("GET", "/api/live/media/images/preparations/list"): access.resolve_hosted_image_history,
             ("GET", "/api/live/media/images/catalog"): access.resolve_hosted_image_catalog,
+            ("POST", "/api/live/graph-authoring/worlds/{world_id}/graph-depictions"): access.resolve_hosted_conversation_world,
+            ("POST", "/api/live/media/images/worlds/{world_id}/import"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/media/images/library"): access.resolve_hosted_media_library,
             ("GET", "/api/live/media/images/{asset_id}"): access.resolve_hosted_saved_artwork,
             ("GET", "/api/live/media/images/capabilities"): access.resolve_hosted_image_world,
@@ -2905,6 +2907,68 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
     assert read.status_code == 409, read.text
     assert reviewed_runs == [run_id]
     assert read.headers["cache-control"] == "no-store"
+
+
+def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkeypatch):
+    from uuid import uuid4
+
+    from application_state import graph_depictions
+
+    entity = _create_entity(hosted)
+    body = _inspection_payload(hosted, entity)
+    asset = uuid4()
+    path = "/api/live/graph-authoring/worlds/managed/graph-depictions"
+    update = {"asset_id": str(asset), "entity_id": entity, "expected_revision_id": body["scope"]["revision_id"]}
+    saved = []
+
+    def save(target, *, media_owner, asset_id, previous_asset_id, authorize):
+        authorize(None)
+        saved.append((target, media_owner, asset_id, previous_asset_id))
+
+    def links(target, *, media_owner):
+        assert (target, media_owner) == saved[0][:2]
+        return (graph_depictions.GraphDepiction(asset, "a" * 64, "image/png", 3, 3),)
+
+    monkeypatch.setattr(graph_depictions, "save_graph_depiction", save)
+    monkeypatch.setattr(graph_depictions, "list_graph_depictions", links)
+    assert hosted.client.request("POST", path, json=update, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path, json=update, origin=None).status_code == 403
+    assert hosted.client.request("POST", path, json={**update, "expected_revision_id": "stale"}).status_code == 409
+    assert hosted.client.request("POST", path, json={**update, "entity_id": "ent:unknown"}).status_code == 404
+    assert saved == []
+    result = hosted.client.request("POST", path, json=update)
+    assert result.status_code == 200, result.text
+    assert saved[0][1:] == ("hosted_world:managed", asset, None)
+    assert result.json()["depictions"][0]["asset_id"] == str(asset)
+    body["selection"]["include_depictions"] = True
+    inspection = hosted.client.request("POST", INSPECTION, json=body)
+    assert inspection.status_code == 200, inspection.text
+    assert inspection.json()["depictions"] == result.json()["depictions"]
+
+
+def test_hosted_image_import_is_private_and_idempotent(hosted, application_state_dsn):
+    from io import BytesIO
+
+    from PIL import Image
+
+    world_id = next(iter(access.hosted_auth.hosted_world_access()))
+    buffer = BytesIO()
+    Image.new("RGB", (3, 3), "orange").save(buffer, format="PNG")
+    payload = buffer.getvalue()
+    path = f"/api/live/media/images/worlds/{world_id}/import"
+
+    assert hosted.client.request("POST", path, content=payload, origin=None).status_code == 403
+    assert hosted.client.request("POST", path, content=payload, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path, content=b"invalid").status_code == 422
+    imported = hosted.client.request("POST", path, content=payload)
+    assert imported.status_code == 200, imported.text
+    record = imported.json()
+    assert record["state"] == "staged"
+    assert record["delivery_url"] is None
+    assert hosted.client.request("POST", path, content=payload).json()["asset_id"] == record["asset_id"]
+    original = f"/api/live/media/images/{record['asset_id']}/original"
+    assert hosted.client.request("GET", original).content == payload
+    assert hosted.client.request("GET", original, session="other-session").status_code == 403
 
 
 def test_hosted_saved_artwork_owner_and_original(hosted, application_state_dsn, monkeypatch):

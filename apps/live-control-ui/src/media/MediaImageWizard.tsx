@@ -12,7 +12,7 @@ import { getNativeGraphAccessGeneration } from '../api/liveApi';
 
 type Model = { id: string; label: string; formats: string[]; controls: string[]; description?: string };
 export type GeneratedMediaImage = { data_url: string; media_type: string; asset_id: string; state: string; delivery_url?: string | null };
-export type MediaRecord = { asset_id: string; state: string; mime_type: string; data_url?: string; delivery_url?: string | null; created_at: string; provenance: { prompt?: string; authored_prompt?: string; model?: string; settings?: Record<string, unknown> } };
+export type MediaRecord = { asset_id: string; state: string; mime_type: string; data_url?: string; delivery_url?: string | null; created_at: string; provenance: { origin?: string; prompt?: string; authored_prompt?: string; model?: string; settings?: Record<string, unknown> } };
 export type ImageGenerationResult = { images: GeneratedMediaImage[]; model: string; prompt: string; observation?: { latency_ms?: number; cost_usd?: number | null } };
 export type ImageGenerationInput = { prompt: string; model: string; width: number; height: number; options: Record<string, string | number>; purpose?: 'illustration' | 'map'; preparation_id?: string };
 type CatalogModel = { endpoint_id: string; metadata: Record<string, unknown>; executable_model: string | null; selectable: boolean };

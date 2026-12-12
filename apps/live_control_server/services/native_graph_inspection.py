@@ -290,16 +290,24 @@ def inspect(
         if not result.assertions:
             raise InspectionUnavailable("native_inspection_entity_unavailable")
         related_context = {}
-        if selection.include_tagged_documents and result.found and principal.auth_method != "hosted_guest":
+        if (selection.include_tagged_documents or selection.include_depictions) and result.found and principal.auth_method != "hosted_guest":
             # Historical Graph evidence remains inspectable. Current documents
             # only belong on the current Graph, where this object is admitted.
             head = native.read_repository().get_head(pin.native_world_id)
             if head is not None and head.head_revision_id == pin.revision_id:
-                from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
+                if selection.include_tagged_documents:
+                    from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
 
-                related_context["tagged_documents"] = read_tagged_document_context(
-                    pin.managed_world_id, selection.entity_id,
-                )
+                    related_context["tagged_documents"] = read_tagged_document_context(
+                        pin.managed_world_id, selection.entity_id,
+                    )
+                if selection.include_depictions:
+                    from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions
+                    from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
+
+                    target = GraphDepictionTarget(pin.managed_world_id, pin.native_world_id, pin.binding_version, selection.entity_id)
+                    owner = hosted_world_media_owner(pin.managed_world_id) if principal.auth_method == "hosted_owner" else principal.subject
+                    related_context["depictions"] = jsonable_encoder(list_graph_depictions(target, media_owner=owner))
         entity = jsonable_encoder(result, sqlalchemy_safe=False)
         for assertion in entity["assertions"]:
             assertion["metadata"].pop("evidence_groups", None)
