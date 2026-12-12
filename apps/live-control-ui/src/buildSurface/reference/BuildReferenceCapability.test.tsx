@@ -1,5 +1,6 @@
 import { PAGE_COMPOSER_EXTENSIONS } from '../../tiptap/pageComposer/PageRow';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from "@testing-library/user-event";
 import { Editor } from '@tiptap/core';
 import { EditorContent } from '@tiptap/react';
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../../tiptap/MarkdownEditorCore';
@@ -81,7 +82,10 @@ it("removes a composed row when its last block is a removed Document Context ref
     ] }));
     render(<Harness />);
     const context = within(screen.getByRole("complementary", { name: "Document context" }));
-    fireEvent.click(context.getByRole("button", { name: "Remove Edge from location" }));
+    const remove = context.getByRole("button", { name: "Remove Edge from location" });
+    await userEvent.setup().click(remove);
+    expect(context.queryByRole("button", { name: "Remove Edge from location" })).not.toBeInTheDocument();
+    expect(screen.getByText("Keep this paragraph.")).toBeVisible();
     expect(context.queryByRole("alert")).not.toBeInTheDocument();
     expect(current.editor!.getJSON().content?.map(node => node.type)).toEqual(["paragraph"]);
     expect(exportMarkdownWithAdapter(current.editor!.getJSON()).trim()).toBe("Keep this paragraph.");
