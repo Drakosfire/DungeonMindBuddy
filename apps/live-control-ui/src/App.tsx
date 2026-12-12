@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from "react";
 import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
-import { adventureHref, appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
+import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_ANCHOR } from "./selectedWorld/worldSelectionNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
-import { isWorkspaceStartRoute } from "./ui/WorkspaceStart";
+import { isWorkspaceStartRoute, workspaceStartHref } from "./ui/WorkspaceStart";
 
 const SharedBuddyApp = deferredComponent(
   () => import("./BuddyApp").then(module => ({ default: module.BuddyApp })),
@@ -73,9 +73,10 @@ function isCanonicalLocalGuestEntry(locationSnapshot: string): boolean {
 
 function signedOutWorkspaceStart(locationSnapshot: string) {
   const route = appRouteFromLocationSnapshot(locationSnapshot);
-  const entry = route === "plan" ? adventureHref("prep") : route === "play" ? adventureHref("run") : `/${route}`;
+  if (!isWorkspaceStartRoute(route)) return undefined;
+  const entry = workspaceStartHref(route);
   const isBareEntry = locationSnapshot === entry || locationSnapshot === `/${route}`;
-  return isWorkspaceStartRoute(route) && isBareEntry && !isCanonicalLocalGuestEntry(locationSnapshot) ? route : undefined;
+  return isBareEntry && !isCanonicalLocalGuestEntry(locationSnapshot) ? route : undefined;
 }
 
 function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {

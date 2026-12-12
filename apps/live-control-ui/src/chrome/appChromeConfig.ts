@@ -57,17 +57,5 @@ export function matchesAppNavRoute(item: AppNavItem, route: AppRouteKey) {
   return item.route === route || (item.route === "plan" && isAdventureRoute(route));
 }
 
-export const APP_ROUTE_LABELS: Record<AppRouteKey, string> = {
-  index: "Home",
-  graph: "Graph",
-  surface: "Live Control",
-  plan: "Plan",
-  play: "Play",
-  ingest: "Memory Ingest",
-  build: "Build",
-  combat: "Combat",
-  statblock: "Statblock",
-};
-
 /** Default campaign for shared World Graph lens when URL has no campaigns yet. */
 export const WORLD_GRAPH_LENS_DEFAULT_CAMPAIGN_ID = "longmont-c2" as const;

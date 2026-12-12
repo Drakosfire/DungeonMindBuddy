@@ -16,7 +16,7 @@ import {
 } from "./chrome/appNavigation";
 import { BuildOpening } from "./buildSurface/BuildOpening";
 import { deferredComponent } from "./ui/deferredComponent";
-import { isWorkspaceStartRoute, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
+import { isWorkspaceStartRoute, workspaceStartHref, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "./auth/HostedAuthGate";
 
 import {
@@ -83,7 +83,7 @@ function GuestWorkspaceStart({ route, retry, pending = false, exactEntry = false
     ? "This guest item couldn’t open. You can open the workspace from the beginning."
     : "The example couldn’t open right now."}>
     {exactEntry
-      ? <a href={`/${route}`}>Open workspace</a>
+      ? <a href={workspaceStartHref(route)}>Open workspace</a>
       : <button type="button" disabled={pending} onClick={retry}>{pending ? "Opening example…" : "Open the example"}</button>}
     <a href={dungeonMindLoginHref(CREATE_WORLD_HOME)}>Sign in to create a World</a>
   </WorkspaceStart>;

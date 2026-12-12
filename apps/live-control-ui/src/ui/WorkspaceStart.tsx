@@ -1,16 +1,21 @@
 import { useId, type ReactNode } from "react";
+import { adventureHref } from "../chrome/appNavigation";
 import "./WorkspaceStart.css";
 
 const starts = {
   build: ["Build", "Start with a page", "Write the moment the party arrives. What do they notice, and what can they do?"],
-  plan: ["Plan", "Prepare an opening scene", "Decide where the adventure begins and give the party a choice to make."],
-  play: ["Play", "Start at the table", "Open a prepared Plan when you’re ready to run its first scene."],
+  plan: ["Adventure · Prep", "Prepare an opening scene", "Decide where the adventure begins and give the party a choice to make."],
+  play: ["Adventure · Run", "Start at the table", "Choose a prepared adventure to run its first scene."],
   graph: ["Graph", "Start with a connection", "Think of a person and a place they care about. Connect them as your World takes shape."],
   ingest: ["Ingest", "Start with your notes", "Bring in a page of adventure notes to review the people, places and connections it describes."],
   combat: ["Combat Tracker", "Prepare an encounter", "Start with the characters and creatures that will take part in the encounter."],
 } as const;
 
 export type WorkspaceStartRoute = keyof typeof starts;
+
+export function workspaceStartHref(route: WorkspaceStartRoute): string {
+  return route === "plan" ? adventureHref("prep") : route === "play" ? adventureHref("run") : `/${route}`;
+}
 
 export function isWorkspaceStartRoute(route: string): route is WorkspaceStartRoute {
   return Object.prototype.hasOwnProperty.call(starts, route);
