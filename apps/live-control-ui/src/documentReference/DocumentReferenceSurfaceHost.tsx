@@ -10,7 +10,7 @@ export function DocumentReferenceSurfaceHost({ children, worldId, worldName, sur
   load?: typeof resolveDocumentReference;
 }) {
   const { surfaceInteractionPublication: publication } = useAgentInteraction();
-  const toolbar = useWorkspacePrimaryNavigation()?.toolbarHost;
+  const toolbar = useWorkspacePrimaryNavigation()?.documentHost;
   const enabled = surface !== 'pending';
   const current = publication?.identity.surfaceId === surface ? publication : null;
   // Identity only: content, selection, view and callback changes do not retire inspection.

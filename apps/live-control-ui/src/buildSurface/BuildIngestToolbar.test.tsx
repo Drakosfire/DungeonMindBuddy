@@ -146,7 +146,7 @@ describe("BuildIngestToolbar", () => {
     expect(screen.getByLabelText("Recap source session")).toHaveValue(8);
     expect(screen.getByRole("button", { name: "Save recap session" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Extract", exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByText("Review extracted knowledge")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review extracted knowledge" })).not.toBeInTheDocument();
   });
 
   it("creates a campaign only after the explicit action for a missing campaign", async () => {
@@ -407,6 +407,7 @@ describe("BuildIngestToolbar", () => {
     const link = await screen.findByTestId("build-open-graph-review");
     expect(link.tagName).toBe("BUTTON");
     expect(link).toHaveTextContent("Review extracted knowledge");
+    expect(link).toHaveAccessibleName("Review extracted knowledge");
     expect(link).not.toHaveAttribute("href");
   });
 

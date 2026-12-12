@@ -233,7 +233,7 @@ it("offers hosted creation only when advertised and reuses the retry key", async
     .mockResolvedValueOnce({ schema_version: "dmb_world_container_record_v1", world_id: "carnival", name: "Carnival", source_root_relpath: "corpus/carnival", created_at: "2026-01-01T00:00:00Z" });
   const user = userEvent.setup();
   render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider></HostedAuthGate>);
-  await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+  await user.click(await screen.findByRole("button", { name: "Choose World" }));
   await user.type(await screen.findByLabelText("New World name"), "Carnival");
   await user.click(screen.getByRole("button", { name: /Create World/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
@@ -290,17 +290,18 @@ it("discards an old owner's pending World list after the account changes", async
   expect(screen.queryByText("Owner A secret")).not.toBeInTheDocument();
 });
 
-it("offers a direct creation entry and returns focus on Escape", async () => {
+it("offers creation inside the switcher and returns focus on Escape", async () => {
   vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
   const user = userEvent.setup();
   render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact creationPath="/" /></SelectedWorldProvider>);
-  const entry = screen.getByRole("button", {name: "Start creating a World"});
-  expect(entry).toHaveTextContent("Create World");
+  const entry = screen.getByRole("button", {name: "Choose World"});
+  expect(screen.queryByRole("button", { name: "Start creating a World" })).not.toBeInTheDocument();
   expect(listWorldContainers).not.toHaveBeenCalled();
   await user.click(entry);
   const name = await screen.findByLabelText("New World name");
   expect(screen.queryByRole("link", { name: "New World in Build" })).not.toBeInTheDocument();
-  await waitFor(() => expect(name).toHaveFocus());
+  await user.tab();
+  expect(name).toHaveFocus();
   expect(entry).toHaveAttribute("aria-expanded", "true");
   await user.keyboard("{Escape}");
   expect(entry).toHaveFocus();
@@ -313,7 +314,7 @@ it("names Graph as the destination when creating from Graph", async () => {
   vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
   const user = userEvent.setup();
   render(<SelectedWorldProvider locationSnapshot="/graph"><WorldSelector compact creationPath="/graph" /></SelectedWorldProvider>);
-  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await user.click(screen.getByRole("button", { name: "Choose World" }));
   await screen.findByLabelText("New World name");
   expect(screen.getByRole("button", { name: "Create World and open Graph" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /open Plan/ })).not.toBeInTheDocument();
@@ -324,7 +325,7 @@ it("does not steal focus when the World list finishes after the user moves on", 
   vi.mocked(listWorldContainers).mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
   const user = userEvent.setup();
   render(<><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider><button>Another action</button></>);
-  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await user.click(screen.getByRole("button", { name: "Choose World" }));
   await user.click(screen.getByRole("button", { name: "Another action" }));
   await act(async () => resolveList({ schema_version: "dmb_world_container_registry_v1", records: [] }));
   expect(screen.getByLabelText("New World name")).toBeInTheDocument();
@@ -337,7 +338,7 @@ it("waits for the hosted registry before explaining creation availability", asyn
   vi.mocked(listWorldContainers).mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
   const user = userEvent.setup();
   render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider></HostedAuthGate>);
-  await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+  await user.click(await screen.findByRole("button", { name: "Choose World" }));
   expect(screen.getByText("Loading Worlds…")).toBeInTheDocument();
   expect(screen.queryByText(/World creation is not available/i)).not.toBeInTheDocument();
   await act(async () => resolveList({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: false }));
@@ -349,31 +350,12 @@ it("explains unavailable hosted creation without offering a mutation", async () 
   vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: false });
   const user = userEvent.setup();
   render(<HostedAuthGate enabled><SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider></HostedAuthGate>);
-  await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+  await user.click(await screen.findByRole("button", { name: "Choose World" }));
   expect(await screen.findByText("World creation is not available for this account on this deployment.")).toBeInTheDocument();
   expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
   expect(createWorldContainer).not.toHaveBeenCalled();
 });
 
-
-it("switches between creation and World selection without another list request", async () => {
-  vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [] });
-  const user = userEvent.setup();
-  render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
-  const create = screen.getByRole("button", {name: "Start creating a World"});
-  const select = screen.getByRole("button", {name: "Choose World"});
-  await user.click(create);
-  await screen.findByLabelText("New World name");
-  await user.click(select);
-  expect(select).toHaveAttribute("aria-expanded", "true");
-  expect(create).toHaveAttribute("aria-expanded", "false");
-  await user.click(create);
-  expect(create).toHaveAttribute("aria-expanded", "true");
-  expect(listWorldContainers).toHaveBeenCalledTimes(1);
-  await user.click(create);
-  expect(create).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
-});
 
 it("keeps visual and keyboard order aligned for creation and selection", async () => {
   vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [{
@@ -382,17 +364,12 @@ it("keeps visual and keyboard order aligned for creation and selection", async (
   }] });
   const user = userEvent.setup();
   render(<SelectedWorldProvider locationSnapshot="/"><WorldSelector compact /></SelectedWorldProvider>);
-  const create = screen.getByRole("button", { name: "Start creating a World" });
   const select = screen.getByRole("button", { name: "Choose World" });
-  await user.click(create);
-  const name = await screen.findByLabelText("New World name");
-  const world = screen.getByRole("button", { name: "World A" });
-  await waitFor(() => expect(name).toHaveFocus());
-  await user.tab();
-  expect(world).toHaveFocus();
   await user.click(select);
+  const name = await screen.findByLabelText("New World name");
+  await user.tab();
+  expect(name).toHaveFocus();
   await user.tab();
   expect(screen.getByRole("button", { name: "World A" })).toHaveFocus();
-  await user.tab();
-  expect(screen.getByLabelText("New World name")).toHaveFocus();
+  expect(listWorldContainers).toHaveBeenCalledTimes(1);
 });

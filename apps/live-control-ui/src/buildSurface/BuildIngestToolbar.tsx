@@ -112,7 +112,9 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
         }
         setReviewMounted(true);
         setReviewOpen(true);
-      }}>Review extracted knowledge</button>
+      }} aria-label="Review extracted knowledge" title="Review extracted knowledge">
+        <span>Review<span className="build-review-detail"> extracted knowledge</span></span>
+      </button>
   ) : null;
 
   const automaticText = !routineLaunchAllowed && mode === "worldbuilding";

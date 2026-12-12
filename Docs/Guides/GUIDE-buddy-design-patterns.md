@@ -13,6 +13,12 @@ locates its entry points.
   and keep navigation visible by default. The compass collapses it. Carry the
   selected World through navigation and preserve ordinary link behavior,
   including opening another tab and browser Back.
+- Keep desktop destinations and utilities in one navigation row. Put creation
+  inside the World switcher above its list. Escape returns to the switcher.
+  Keep graph browsing and Open document as icon buttons beside the World
+  controls, before Appearance and account. Only context actions use the
+  separate workspace toolbar. Use the existing Build tool icons without
+  labels when their text would push Save to another line.
 - When a signed-in destination requires a World and none is selected, place
   Home’s illustrated welcome inside the workspace. Keep the route heading and
   show one New / Load World control group there. Omit the duplicate header

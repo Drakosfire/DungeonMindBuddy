@@ -972,7 +972,7 @@ describe("canonical local guest entry", () => {
     }));
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+    await user.click(await screen.findByRole("button", { name: "Choose World" }));
     const menu = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     await user.type(await menu.findByLabelText("New World name"), "World A");
     await user.click(menu.getByRole("button", { name: "Create World and open Build" }));
@@ -1011,7 +1011,7 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", managedServerFetch());
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole("button", { name: "Start creating a World" }));
+    await user.click(await screen.findByRole("button", { name: "Choose World" }));
     await screen.findByLabelText("New World name");
     expect(screen.getByRole("button", { name: "Create World and open Graph" })).toBeInTheDocument();
   });
@@ -1030,7 +1030,7 @@ describe("canonical local guest entry", () => {
     const user = userEvent.setup();
     render(<App />);
     await screen.findByRole("button", { name: "Switch World: World A" });
-    await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+    await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
     await user.type(await screen.findByLabelText("New World name"), "World B");
     await user.click(screen.getByRole("button", { name: "Create World and open Build" }));
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-b"));
@@ -1397,6 +1397,7 @@ describe("canonical local guest entry", () => {
       expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Choose World" })).not.toBeInTheDocument();
       expect(screen.getAllByTestId("world-selector")).toHaveLength(1);
+      expect(within(screen.getByRole("navigation", { name: "Command board navigation" })).getByRole("button", { name: "Open document" })).toBeVisible();
       expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session"]);
       const main = within(screen.getByRole("main"));
       const user = userEvent.setup();

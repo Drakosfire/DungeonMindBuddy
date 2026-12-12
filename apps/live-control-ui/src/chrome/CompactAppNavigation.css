@@ -3,7 +3,7 @@
 .app-site-nav--compact .app-nav-compass:hover, .app-site-nav--compact .app-nav-compass[aria-expanded="true"] { background: #252b32; border-color: #53636e; }
 .app-site-nav--compact .app-nav-compass:focus-visible { outline: 2px solid #d9a840; outline-offset: 2px; }
 .app-nav-current { flex: 0 0 auto; font-size: .85rem; color: #cbd3dc; white-space: nowrap; }
-.app-site-nav--compact .app-site-nav__routes { flex: 1 1 32rem; min-width: min(32rem, calc(100% - 44px)); flex-wrap: wrap; overflow: visible; gap: 6px; }
+.app-site-nav--compact .app-site-nav__routes { flex: 1 1 0; min-width: 0; flex-wrap: nowrap; overflow-x: auto; padding: 3px; gap: 6px; }
 .app-site-nav--compact .app-site-nav__routes[hidden] { display: none; }
 .app-site-nav--compact .app-site-nav__routes a { flex: 0 0 auto; white-space: nowrap; }
 .app-site-nav--compact .app-site-nav__routes a {
@@ -40,7 +40,7 @@
 .app-world-graph-status__notice { flex: 1 0 100%; color: var(--ui-text-secondary); font-size: .8rem; line-height: 1.4; }
 @media (max-width: 900px) {
   .app-site-nav.app-site-nav--compact[data-expanded="true"] { flex-wrap: wrap; }
-  .app-site-nav--compact[data-expanded="true"] .app-site-nav__routes { flex: 1 0 calc(100% - 44px); flex-wrap: wrap; overflow: visible; }
+  .app-site-nav--compact[data-expanded="true"] .app-site-nav__routes { flex: 1 0 calc(100% - 44px); box-sizing: border-box; flex-wrap: wrap; overflow: visible; }
 }
 @media (max-width: 600px) {
   .app-site-nav.app-site-nav--compact { gap: 6px; padding: 6px; }
@@ -55,6 +55,7 @@
   .app-nav-world-context .app-world-graph-status__prefix { display: none; }
 }
 
+.app-nav-document:empty,
 .app-nav-primary-actions:empty { display: none; }
 .app-nav-primary-actions { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap: 6px; }
 .app-site-nav--compact :is(.app-nav-tour, .app-nav-primary-actions [aria-haspopup="dialog"], .app-nav-world-context > button, .app-world-selector > button, .app-world-graph-status__trigger) {
@@ -157,9 +158,6 @@
 .app-site-nav:has(.app-nav-account[open]) { position: relative; z-index: 31; }
 
 .app-nav-world-context .app-world-selector { display: flex; align-items: center; gap: 6px; }
-.app-nav-world-context .app-world-selector > .app-world-selector__create {
-  flex: 0 0 auto; color: var(--ui-text-primary); border-color: var(--ui-accent-action);
-}
 .app-nav-world-context .app-world-selector > button:focus-visible {
   outline: 2px solid var(--ui-accent-action); outline-offset: 2px;
 }
@@ -182,4 +180,32 @@
     position: fixed; top: 0.5rem; bottom: 0.5rem; left: 16px; right: 16px;
     width: auto; max-width: none; max-height: none;
   }
+}
+
+.app-nav-document { flex: none; display: flex; }
+.app-nav-document .document-window-open {
+  width: 32px;
+  height: 32px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 0;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-background-chrome);
+  color: var(--ui-text-primary);
+  cursor: pointer;
+}
+.app-nav-document .document-window-open:focus-visible { outline: 2px solid var(--ui-accent-action); }
+.app-nav-world-context .app-world-graph-status__trigger > span { display: none; }
+.app-nav-world-context .app-world-graph-status__trigger { justify-content: center; width: 32px; padding: 0; }
+.app-nav-world-context .app-world-selector__menu form {
+  padding-bottom: .65rem;
+  border-bottom: 1px solid var(--ui-border-subtle);
+}
+.app-nav-world-context .app-world-selector__menu input { min-height: 2rem; }
+@media (min-width: 901px) and (max-width: 1180px) {
+  .app-site-nav--compact .app-site-nav__routes a { padding-inline: .42rem; }
+  .app-nav-world-context .app-world-selector > button { max-width: 16vw; }
+  .app-nav-world-context .app-world-selector__prefix { display: none; }
+  .app-nav-world-context, .app-nav-utilities { gap: 5px; }
 }
