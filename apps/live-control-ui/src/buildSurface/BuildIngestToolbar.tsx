@@ -47,7 +47,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const profile = selection.documentId === documentId ? selection.profile : "pilot";
   const [menuOpen, setMenuOpen] = useState(false);
   const {
-    automaticComplete, automaticOwnsRevision, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
+    automaticComplete, routineLaunchAllowed, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
     statusLabel,
     error,
     canLaunch,
@@ -114,7 +114,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
       }}>Review extracted knowledge</button>
   ) : null;
 
-  const automaticText = automaticOwnsRevision && mode === "worldbuilding";
+  const automaticText = !routineLaunchAllowed && mode === "worldbuilding";
   const content = (
     <section className="build-ingest-toolbar" data-testid="build-ingest-toolbar" aria-label="Build source processing">
       <label>Run mode<select aria-label="Run mode" value={mode} disabled={launching||reviewBusy}

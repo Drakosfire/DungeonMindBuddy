@@ -8,7 +8,7 @@ vi.mock("../markdownCanvas/MarkdownCanvasSession", () => ({
   useMarkdownCanvasSession: () => ({ updateDocumentMetadata: vi.fn() }),
 }));
 vi.mock("./useBuildExtraction", () => ({ useBuildExtraction: vi.fn(() => ({
-  statusLabel: "No extraction run", error: null, canLaunch: true, canRefresh: false,
+  routineLaunchAllowed: true, statusLabel: "No extraction run", error: null, canLaunch: true, canRefresh: false,
   canOpenGraphReview: false, launching: state.launching, handoff: null, run: null,
   launch: vi.fn(), refresh: vi.fn(), savedWorldbuildingRequests: [], savedRecapRequests: [],
 })) }));

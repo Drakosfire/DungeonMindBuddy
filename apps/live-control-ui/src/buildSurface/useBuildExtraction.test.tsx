@@ -313,7 +313,7 @@ describe("useBuildExtraction", () => {
       {wrapper:extractionWrapper(DOC_A)},
     );
 
-    await waitFor(() => expect(result.current.automaticOwnsRevision).toBe(true));
+    await waitFor(() => expect(result.current.statusLabel).toBe("Automatic extraction in progress…"));
     await act(async () => result.current.launch());
     expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
     await act(async () => result.current.launch("gazetteer"));
@@ -323,6 +323,32 @@ describe("useBuildExtraction", () => {
       profile_id:expect.stringMatching(/gazetteer/),
     }));
     expect(result.current.pendingWorldbuilding).toBe(true);
+  });
+
+  it("keeps routine Extract unavailable while eligibility and an exact completed run are loading", async () => {
+    const sha = "a".repeat(64);
+    writeCleanLocal(DOC_A, 2, sha);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshotFor(DOC_A, 2, sha));
+    let reportStatus!: (status: Awaited<ReturnType<typeof worldApi.readAutomaticMarkdownStatus>>) => void;
+    vi.mocked(worldApi.readAutomaticMarkdownStatus).mockImplementation(() => new Promise(resolve => { reportStatus = resolve; }));
+    vi.mocked(liveApi.getExtractionRunStatus).mockImplementation(() => new Promise(() => {}));
+    const {result} = renderHook(
+      () => useBuildExtraction({documentId:DOC_A, worldId:"managed-a"}),
+      {wrapper:extractionWrapper(DOC_A)},
+    );
+
+    await waitFor(() => expect(reportStatus).toBeDefined());
+    expect(result.current.routineLaunchAllowed).toBe(false);
+    await act(async () => result.current.launch());
+    expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
+
+    await act(async () => reportStatus({
+      state:"complete", run_id:RUN_A, document_revision:2, run_document_revision:2, source_content_sha256:sha,
+    }));
+    expect(result.current.routineLaunchAllowed).toBe(false);
+    expect(result.current.run).toBeNull();
+    await act(async () => result.current.launch());
+    expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
   });
 
   it("surfaces the exact automatic result without manually launching and clears it on a document switch", async () => {

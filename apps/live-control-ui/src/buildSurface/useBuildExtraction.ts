@@ -206,7 +206,7 @@ export interface UseBuildExtractionArgs {
 
 export interface BuildExtractionState {
   automaticComplete: boolean;
-  automaticOwnsRevision: boolean;
+  routineLaunchAllowed: boolean;
   document: WorkspaceDocumentRecord | null;
   snapshot: WorkspaceDocumentSnapshot | null;
   run: ExtractionRunRecord | null;
@@ -285,11 +285,12 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const automaticKey = JSON.stringify([worldId, documentId, documentRevision]);
   const [automatic, setAutomatic] = useState<{
     key: string;
-    phase: "pending" | "failed" | "complete" | "held";
+    phase: "none" | "pending" | "failed" | "complete" | "held";
     result?: ExtractionRunStatusResponse;
     handoff?: GraphReviewHandoffPayload;
   } | null>(null);
   const currentAutomatic = automatic?.key === automaticKey ? automatic : null;
+  const routineLaunchAllowed = !worldId || guestBuildActive() || currentAutomatic?.phase === "none";
   const run = manualRun ?? currentAutomatic?.result?.run ?? null;
   const handoff = manualRun ? manualHandoff : currentAutomatic?.handoff ?? null;
   const sourceContentSha256 = manualRun ? manualSourceContentSha256 : currentAutomatic?.result?.source_content_sha256 ?? null;
@@ -317,8 +318,14 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     async function poll() {
       try {
         const status = await readAutomaticMarkdownStatus(documentId, worldId!, controller.signal);
-        if (controller.signal.aborted || status.state === "none" || status.document_revision !== documentRevision) return;
+        if (controller.signal.aborted) return;
+        if (status.state === "none") {
+          setAutomatic({key:automaticKey, phase:"none"});
+          return;
+        }
+        if (status.document_revision !== documentRevision) return;
         if (status.state === "complete" && status.run_id && status.run_document_revision != null) {
+          setAutomatic({key:automaticKey, phase:"complete"});
           const result = await getExtractionRunStatus(status.run_id);
           if (controller.signal.aborted) return;
           const validation = validateExactRunIdentity({
@@ -434,7 +441,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const launch = useCallback(async (profileOverride?: "gazetteer") => {
     const selectedDocumentId = documentId;
     const launchProfile = profileOverride ?? profile;
-    if (!recap && currentAutomatic && launchProfile === "pilot") return;
+    if (!recap && !routineLaunchAllowed && launchProfile === "pilot") return;
     // Reject synchronous re-entry before React re-renders the disabled button.
     if (launchingRef.current || pending !== null || worldPending !== null) return;
 
@@ -557,7 +564,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
         setLaunching(false);
       }
     }
-  }, [currentAutomatic, canvas, documentId, profile, recap, worldId, pending, pendingKey, worldPending, worldPendingKey, operationScope]);
+  }, [routineLaunchAllowed, canvas, documentId, profile, recap, worldId, pending, pendingKey, worldPending, worldPendingKey, operationScope]);
 
   const recoverWorldbuilding = useCallback(async(retry=false)=>{
     if(launchingRef.current)return;
@@ -732,6 +739,9 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
 
   let statusLabel = "No extraction run";
   if (launching) statusLabel = "Launching extraction…";
+  else if (!manualRun && !routineLaunchAllowed && !currentAutomatic && documentRevision != null) {
+    statusLabel = "Checking automatic processing…";
+  }
   else if (!manualRun && currentAutomatic?.phase === "pending") {
     statusLabel = document?.recap_session == null ? "Automatic extraction in progress…" : "Processing recap…";
   } else if (!manualRun && currentAutomatic?.phase === "held") {
@@ -747,8 +757,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   else if (document?.content_status !== "committed") statusLabel = "Commit source to enable extraction";
 
   return {
-    automaticComplete: currentAutomatic?.phase === "complete",
-    automaticOwnsRevision: currentAutomatic !== null,
+    automaticComplete: currentAutomatic?.phase === "complete" && currentAutomatic.result !== undefined,
+    routineLaunchAllowed,
     document,
     snapshot,
     run,
