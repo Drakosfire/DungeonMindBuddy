@@ -5,6 +5,7 @@ caller must have resolved the session credential at the HTTP boundary first.
 """
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID
 
 import psycopg
@@ -16,6 +17,31 @@ from application_state.index_graph.guest_documents import seed_guest_documents
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog import service as catalog
 from application_state.world_catalog.types import NativeGraphBindingRecord, WorldContainerRecord
+
+
+def expected_guest_world(conn, session_id: str, created: datetime) -> WorldContainerRecord:
+    """Derive the exact managed record from the admitted session and its copy receipt."""
+    world_id = f"guest-{UUID(session_id).hex}"
+    values = dict(conn.execute(
+        "SELECT key, value FROM application_state.index_graph_bindings "
+        "WHERE session_id = %s::uuid AND key IN ('space_id', 'genesis_revision_id')",
+        (session_id,),
+    ).fetchall())
+    native_id, revision = values.get("space_id"), values.get("genesis_revision_id")
+    if not native_id or not revision:
+        raise ApplicationStateConflictError("Guest Graph copy is not initialized")
+    created_at = created.isoformat()
+    return catalog._validated_record(WorldContainerRecord(
+        world_id=world_id,
+        name="Sizzek World",
+        source_root_relpath=catalog.world_source_root_relpath(world_id),
+        created_at=created_at,
+        owner_subject=f"guest-session:{session_id}",
+        native_graph_binding=NativeGraphBindingRecord(
+            native_world_id=native_id, status="active", binding_version=1,
+            validated_at=created_at, validated_head_revision_id=revision,
+        ),
+    ))
 
 
 def bind_initialized_guest_world(session: IndexGraphSession) -> catalog.StoredWorld:
@@ -31,8 +57,6 @@ def bind_initialized_guest_world(session: IndexGraphSession) -> catalog.StoredWo
         raise ApplicationStateConflictError("Invalid guest session") from exc
     if canonical != session.session_id:
         raise ApplicationStateConflictError("Invalid guest session")
-    world_id = f"guest-{UUID(canonical).hex}"
-    subject = f"guest-session:{canonical}"
     try:
         with unit_of_work(load_runtime_dsn()) as conn:
             row = conn.execute(
@@ -42,26 +66,8 @@ def bind_initialized_guest_world(session: IndexGraphSession) -> catalog.StoredWo
             ).fetchone()
             if row is None or row[0] != session.allocation_id:
                 raise ApplicationStateConflictError("Guest session is no longer active")
-            values = dict(conn.execute(
-                "SELECT key, value FROM application_state.index_graph_bindings "
-                "WHERE session_id = %s::uuid AND key IN ('space_id', 'genesis_revision_id')",
-                (canonical,),
-            ).fetchall())
-            native_id, revision = values.get("space_id"), values.get("genesis_revision_id")
-            if not native_id or not revision:
-                raise ApplicationStateConflictError("Guest Graph copy is not initialized")
-            created_at = row[1].isoformat()
-            expected = catalog._validated_record(WorldContainerRecord(
-                world_id=world_id,
-                name="Sizzek World",
-                source_root_relpath=catalog.world_source_root_relpath(world_id),
-                created_at=created_at,
-                owner_subject=subject,
-                native_graph_binding=NativeGraphBindingRecord(
-                    native_world_id=native_id, status="active", binding_version=1,
-                    validated_at=created_at, validated_head_revision_id=revision,
-                ),
-            ))
+            expected = expected_guest_world(conn, canonical, row[1])
+            world_id = expected.world_id
             catalog._lock_world_revision(conn, world_id)
             records = catalog._records(conn, world_id=world_id)
             if records:

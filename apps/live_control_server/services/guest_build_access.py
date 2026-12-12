@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import os
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException, Request
@@ -375,7 +376,7 @@ async def admit_guest_build_request(request: Request) -> str:
     return world_id
 
 
-def _check_guest_session(request: Request, conn, world_id: str, *, lock: bool) -> None:
+def _check_guest_session(request: Request, conn, world_id: str, *, lock: bool) -> datetime:
     """Check the session on the transaction connection; lock for writes."""
     from application_state.errors import ApplicationStateConflictError
 
@@ -388,13 +389,14 @@ def _check_guest_session(request: Request, conn, world_id: str, *, lock: bool) -
         raise ApplicationStateConflictError("Guest session is no longer active") from None
     if world_id != expected_world:
         raise ApplicationStateConflictError("Guest session is no longer active")
-    sql = ("SELECT 1 FROM application_state.index_graph_sessions "
+    sql = ("SELECT created_at FROM application_state.index_graph_sessions "
            "WHERE session_id = %s::uuid AND expires_at > clock_timestamp()")
     if lock:
         sql += " FOR UPDATE"
     row = conn.execute(sql, (session_id,)).fetchone()
     if row is None:
         raise ApplicationStateConflictError("Guest session is no longer active")
+    return row[0]
 
 
 def _lock_guest_session(request: Request, conn, world_id: str) -> None:
