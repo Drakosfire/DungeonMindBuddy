@@ -88,7 +88,7 @@ def save_world_combat_encounter(
         AcceptedCombatMechanicsSelection, AcceptedCombatMechanicsSnapshot, CombatMechanicsSnapshot,
         ConversationVariantCombatSelection, ConversationVariantCombatSnapshot,
     )
-    from apps.live_control_server.services import combat_mechanics
+    from apps.live_control_server.services import combat_mechanics, world_creature_selection as creatures
     # Read each distinct exact source once, before the final store lock. The
     # owning draft lock covers the store, so never nest it across selections.
     direct_selections = {(str(e.mechanics_snapshot.draft_id), e.mechanics_snapshot.draft_version)
@@ -127,18 +127,16 @@ def save_world_combat_encounter(
         if identity.managed_world_id != world_id:
             raise ApplicationStateValidationError("Combatant belongs to a different World")
         key = (identity.graph_revision_id, identity.native_world_id, identity.binding_version)
-        from apps.live_control_server.services import world_creature_selection as creatures
         if key not in creature_views:
             creature_views[key] = creatures.catalog(world_id, revision_id=identity.graph_revision_id)
         projected = creature_views[key]
         try:
-            target = creatures.require_target(identity, projected)
+            target = creatures.match_target(identity, projected)
         except ApplicationStateConflictError as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         expected = CombatWorldIdentity(**target.model_dump(mode='json'))
         verified[entity.id] = expected
         if isinstance(entity.mechanics_snapshot, CombatMechanicsSnapshot):
-            from apps.live_control_server.services import combat_mechanics
             from application_state.combat_encounters.types import CombatMechanicsSelection
             snapshot = entity.mechanics_snapshot
             if association_records is None:
@@ -155,6 +153,12 @@ def save_world_combat_encounter(
             if snapshot != snapshots[key]:
                 raise ApplicationStateValidationError("Combat mechanics snapshot differs from verified exact resource")
             verified_snapshots[entity.id] = snapshots[key]
+    # Recheck each catalog after the external reads, including the last actor.
+    for view in creature_views.values():
+        try:
+            creatures.require_binding(view)
+        except ApplicationStateConflictError as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
     # Persist only the independently built server snapshots.
     verified_draft = request.draft.model_copy(update={"entities": [
         entity.model_copy(update={"mechanics_snapshot": verified_snapshots[entity.id]})
