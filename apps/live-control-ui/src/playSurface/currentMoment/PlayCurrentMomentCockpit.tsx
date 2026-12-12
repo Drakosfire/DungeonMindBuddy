@@ -17,7 +17,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, type Ref, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   LiveApiError,
@@ -61,6 +61,7 @@ export interface PlayCurrentMomentCockpitProps {
   externalMutationBlocked?: boolean;
   onMutationStatus: (status: RunbookMutationStatus) => void;
   onAuthoritativeRun: (run: AnyPlayRunRecord, tourDispatch?:TourDispatchScope|null) => void;
+  collapseNotes?: Ref<() => void>;
   onNoteUnsubmittedChange?: (hasUnsubmitted: boolean) => void;
   onSceneContextTarget?: (target: HTMLDivElement | null) => void;
   onPlanContextTarget?: (target: HTMLDivElement | null) => void;
@@ -466,6 +467,7 @@ export function PlayCurrentMomentCockpit({
   externalMutationBlocked = false,
   onMutationStatus,
   onAuthoritativeRun,
+  collapseNotes,
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
   initialInspectedSceneId,
@@ -504,6 +506,7 @@ export function PlayCurrentMomentCockpit({
   const [partyOpen, setPartyOpen] = useState(false);
   const partyTrigger = useRef<HTMLButtonElement>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  useImperativeHandle(collapseNotes, () => () => setNotesOpen(false), []);
   const [progressRejection, setProgressRejection] = useState<string | null>(null);
   const [exactRereadSucceeded, setExactRereadSucceeded] = useState(false);
   const [hydratedNoteScope, setHydratedNoteScope] = useState<string | null>(null);
