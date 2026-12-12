@@ -59,8 +59,6 @@ export interface WorldGraphLensProjectionValue {
   projectionState: WorldGraphLensProjectionState;
   projectionError: string | null;
   nodeCount: number;
-  lastProjectionLoadMs: number | null;
-  lastProjectionLoadOutcome: GraphReferenceProjectionState | null;
 }
 
 type StoredProjectionLoad = {
@@ -68,12 +66,9 @@ type StoredProjectionLoad = {
   scope: ProjectionDemandScope;
   requestKey: string;
   refreshKey: string;
-  request: WorldGraphProjectionRequest;
   projection: WorldGraphProjection | null;
   projectionState: GraphReferenceProjectionState;
   projectionError: string | null;
-  lastProjectionLoadMs: number | null;
-  lastProjectionLoadOutcome: GraphReferenceProjectionState | null;
 };
 
 const WorldGraphLensProjectionContext = createContext<WorldGraphLensProjectionValue | null>(null);
@@ -111,54 +106,6 @@ export function useWorldGraphLensProjectionDemand(enabled: boolean): (() => void
     return owner.acquire(owner.scope);
   }, [enabled, owner]);
   return owner?.retry;
-}
-
-let projectionLoadGeneration = 0;
-
-function markProjectionLoadStart(): string {
-  projectionLoadGeneration += 1;
-  const markName = `dmb:wg-projection:start:${projectionLoadGeneration}`;
-  if (typeof performance !== "undefined" && typeof performance.mark === "function") {
-    performance.mark(markName);
-  }
-  return markName;
-}
-
-function measureProjectionLoad(
-  startMark: string,
-  outcome: GraphReferenceProjectionState,
-  meta: {
-    campaignId: string;
-    scopeMode: string;
-    focusSessionId: string | null;
-  },
-): number | null {
-  const endMark = `dmb:wg-projection:end:${projectionLoadGeneration}`;
-  const measureName = `dmb:wg-projection:load:${projectionLoadGeneration}`;
-  let durationMs: number | null = null;
-  if (typeof performance !== "undefined" && typeof performance.mark === "function") {
-    performance.mark(endMark);
-    try {
-      if (typeof performance.measure === "function") {
-        performance.measure(measureName, startMark, endMark);
-        const entries = performance.getEntriesByName(measureName);
-        const last = entries[entries.length - 1];
-        if (last) {
-          durationMs = Math.round(last.duration);
-        }
-      }
-    } catch {
-      durationMs = null;
-    }
-  }
-  console.debug("[dmb] world-graph projection", {
-    campaignId: meta.campaignId,
-    scopeMode: meta.scopeMode,
-    focusSessionId: meta.focusSessionId,
-    outcome,
-    durationMs,
-  });
-  return durationMs;
 }
 
 function isWorldGraphUnavailable(error: unknown): boolean {
@@ -326,7 +273,7 @@ export function WorldGraphLensProjectionProvider({
         return;
       }
 
-      if (!context || !desiredRequest || !desiredRequestKey) {
+      if (!desiredRequest || !desiredRequestKey) {
         setStored(null);
         return;
       }
@@ -343,17 +290,6 @@ export function WorldGraphLensProjectionProvider({
       if (!ticket) {
         return;
       }
-      const startMark = markProjectionLoadStart();
-      const focusSessionId =
-        context.focus.kind === "session" ? context.focus.sessionId : null;
-
-      const finish = (outcome: GraphReferenceProjectionState): number | null =>
-        measureProjectionLoad(startMark, outcome, {
-          campaignId: context.campaignId,
-          scopeMode: context.scopeMode,
-          focusSessionId,
-        });
-
       try {
         if (!managedWorldId) throw new Error("Graph Lens requires a managed World.");
         const managedResponse = await postManagedWorldGraphProjection({
@@ -372,12 +308,9 @@ export function WorldGraphLensProjectionProvider({
             scope: loadScope,
             requestKey: loadRequestKey,
             refreshKey: loadRefreshKey,
-            request: loadRequest,
             projection: null, managedBinding: null,
             projectionState: "error",
             projectionError: observation.reason,
-            lastProjectionLoadMs: finish("error"),
-            lastProjectionLoadOutcome: "error",
           });
           return;
         }
@@ -385,7 +318,6 @@ export function WorldGraphLensProjectionProvider({
           scope: loadScope,
           requestKey: loadRequestKey,
           refreshKey: loadRefreshKey,
-          request: loadRequest,
           projection: managedResponse.projection,
           managedBinding: {
             managedWorldId: managedResponse.managedWorldId,
@@ -394,8 +326,6 @@ export function WorldGraphLensProjectionProvider({
           },
           projectionState: "ready",
           projectionError: null,
-          lastProjectionLoadMs: finish("ready"),
-          lastProjectionLoadOutcome: "ready",
         });
       } catch (error) {
         // Recovery may advance the transport epoch and then fail before emitting
@@ -409,12 +339,9 @@ export function WorldGraphLensProjectionProvider({
             scope: loadScope,
             requestKey: loadRequestKey,
             refreshKey: loadRefreshKey,
-            request: loadRequest,
             projection: null, managedBinding: null,
             projectionState: "unavailable",
             projectionError: null,
-            lastProjectionLoadMs: finish("unavailable"),
-            lastProjectionLoadOutcome: "unavailable",
           });
           return;
         }
@@ -422,12 +349,9 @@ export function WorldGraphLensProjectionProvider({
           scope: loadScope,
           requestKey: loadRequestKey,
           refreshKey: loadRefreshKey,
-          request: loadRequest,
           projection: null, managedBinding: null,
           projectionState: "error",
           projectionError: formatProjectionLoadError(error),
-          lastProjectionLoadMs: finish("error"),
-          lastProjectionLoadOutcome: "error",
         });
       }
     }
@@ -441,7 +365,6 @@ export function WorldGraphLensProjectionProvider({
   }, [
     active,
     demandScope,
-    context,
     desiredRequest,
     desiredRequestKey,
     focusValidationPending,
@@ -469,15 +392,13 @@ export function WorldGraphLensProjectionProvider({
         projectionState: "unavailable",
         projectionError: null,
         nodeCount: 0,
-        lastProjectionLoadMs: null,
-        lastProjectionLoadOutcome: "unavailable",
       };
     }
 
     if (!active) {
       return { request: desiredRequest, requestKey: desiredRequestKey, projection: null, managedBinding: null,
         projectionState: "idle", projectionError: null, nodeCount: 0,
-        lastProjectionLoadMs: null, lastProjectionLoadOutcome: null };
+      };
     }
 
     if (!coherent) {
@@ -488,8 +409,6 @@ export function WorldGraphLensProjectionProvider({
         projectionState: "loading",
         projectionError: null,
         nodeCount: 0,
-        lastProjectionLoadMs: null,
-        lastProjectionLoadOutcome: null,
       };
     }
 
@@ -501,8 +420,6 @@ export function WorldGraphLensProjectionProvider({
       projectionState: stored.projectionState,
       projectionError: stored.projectionError,
       nodeCount: stored.projection?.nodes.length ?? 0,
-      lastProjectionLoadMs: stored.lastProjectionLoadMs,
-      lastProjectionLoadOutcome: stored.lastProjectionLoadOutcome,
     };
   }, [
     active,
