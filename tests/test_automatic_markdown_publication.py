@@ -9,9 +9,7 @@ from worldkeeper.application import contracts as wk
 from application_state.ingest.document_publication import PublicationCandidate
 from apps.live_control_server.integrations.dungeonmind.assertion_qualification import CURRENT_WORLD_BUILDING_V6_TARGET
 from apps.live_control_server.models.extract_promote import ExactRunReviewAssertion, ExactRunReviewEvidence
-from apps.live_control_server.services.automatic_markdown_evidence import (
-    exact_candidate_support, project_automatic_candidate_support,
-)
+from apps.live_control_server.services.automatic_markdown_evidence import AutomaticEvidence
 from apps.live_control_server.services.automatic_markdown_identity import (
     IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
 )
@@ -30,6 +28,13 @@ _DRAFT = SemanticState("worldbuilding_draft", "candidate", "source_evidence", "s
 _BINDING = {"native_world_id": "world", "binding_version": 3}
 
 
+def _source(raw):
+    return AutomaticEvidence(SimpleNamespace(
+        source_bytes=raw, source_artifact=SimpleNamespace(source_artifact_id="artifact"),
+        span_index=SimpleNamespace(spans=[]),
+    ))
+
+
 def _assertion(quote, *, first=2, last=2):
     return ExactRunReviewAssertion(
         assertion_id="location", kind="object", label="Tideglass", summary="",
@@ -45,7 +50,8 @@ def test_support_binds_the_raw_utf8_bytes_in_the_cited_block():
     raw_quote = "Élodie guards Tideglass".encode()
     source = (first_line + "  Élodie guards Tideglass.\r\n").encode()
 
-    span, = exact_candidate_support(source, _assertion("élodie guards tideglass"))
+    (span,), blocks = _source(source).exact_support(_assertion("élodie guards tideglass"))
+    assert blocks == ["  Élodie guards Tideglass.\r\n"]
 
     assert span.start_byte == len(first_line.encode()) + 2
     assert source[span.start_byte:span.end_byte] == raw_quote
@@ -55,7 +61,7 @@ def test_support_binds_the_raw_utf8_bytes_in_the_cited_block():
 @pytest.mark.parametrize("quote", ["Tideglass", "another place"])
 def test_support_rejects_repeated_or_absent_quotes_within_a_block(quote):
     with pytest.raises(ValueError, match="one passage"):
-        exact_candidate_support(b"Heading\nTideglass faces Tideglass.\n", _assertion(quote))
+        _source(b"Heading\nTideglass faces Tideglass.\n").exact_support(_assertion(quote))
 
 
 @pytest.mark.parametrize("evidence_artifact", ["artifact", "substituted-artifact"])
@@ -77,11 +83,44 @@ def test_automatic_publication_verifies_reader_evidence_against_the_retained_art
     )
 
     if evidence_artifact == "artifact":
-        span, = project_automatic_candidate_support(data, candidate)
+        (span,), _ = AutomaticEvidence(data).support(candidate)
         assert source_bytes[span.start_byte:span.end_byte] == b"Tideglass is a lighthouse"
     else:
         with pytest.raises(ExtractPromoteError, match="does not match"):
-            project_automatic_candidate_support(data, candidate)
+            AutomaticEvidence(data).support(candidate)
+
+
+def test_grounding_prepares_one_source_and_preserves_each_context(monkeypatch):
+    decodes = []
+
+    class Document(bytes):
+        def decode(self, encoding):
+            decodes.append(encoding)
+            return super().decode(encoding)
+
+    blocks = ["Élodie does not live at Tideglass.\r\n", "Fern lives at Tideglass."]
+    text = "\r\n".join(blocks)
+    raw = Document(text.encode())
+    index = build_source_span_index_for_text(
+        source_artifact_id="artifact", content_sha256=sha256(raw).hexdigest(), text=text,
+    )
+    data = SimpleNamespace(source_bytes=raw, source_artifact=SimpleNamespace(source_artifact_id="artifact"),
+                           span_index=index)
+    records = []
+    for label, span in zip(("Élodie", "Fern"), index.spans, strict=True):
+        ref = EvidenceRef("source", "artifact", source_span_ref_id=span.source_span_id, anchor_quotes=(label,))
+        node = CandidateNode(label, label, "npc", None, "major", _DRAFT, (ref,), "create", "high")
+        records.append(("node", label, label, node))
+
+    def assess(work, model, claims):
+        assert [row["surrounding_blocks"] for row in claims] == [[block] for block in blocks]
+        assert [row["excerpts"] for row in claims] == [["Élodie"], ["Fern"]]
+        return ["supported", "supported"]
+
+    monkeypatch.setattr(automatic, "assess_markdown_claims", assess)
+    support, _ = automatic._ground_candidates(data, records, "work", assessment_model="synthetic")
+    assert len(support) == 2
+    assert decodes == ["utf-8"]
 
 
 @pytest.mark.parametrize(("predicate", "subject", "object_", "error"), [
@@ -293,7 +332,7 @@ def test_world_edge_checks_exclude_admitted_claims_from_unrelated_campaigns(monk
 def test_source_assessment_retains_negation_and_reuses_only_the_exact_request(monkeypatch):
     source = b"Heading\nElodie does not live at Tideglass.\n"
     witness = _assertion("live at Tideglass")
-    blocks = grounding.assessment_passages(source, witness)
+    _, blocks = _source(source).exact_support(witness)
     assert blocks == ["Elodie does not live at Tideglass.\n"]
     claims = [{
         "assertion": {"source": "Elodie", "predicate": "located_in", "target": "Tideglass"},

@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from application_state.ingest.document_publication import read_publication_assessment, save_publication_assessment
 from apps.live_control_server.services.build_jev_source_assessment import RULES
-from apps.live_control_server.models.extract_promote import ExactRunReviewAssertion
 from graph_memory.graph_reference_text import mask_graph_reference_destinations as model_visible_passage
 
 _MAX_ASSESSMENT_BYTES = 48_000
@@ -35,16 +34,6 @@ _INSTRUCTIONS = (
     " In particular, 'near' does not mean 'located in'. Do not promote speculation, plans, conditions,"
     " negated claims or reports of belief into positive facts. Use only the four verdicts in the schema."
 )
-
-
-def assessment_passages(source_bytes: bytes, assertion: ExactRunReviewAssertion) -> list[str]:
-    """Use whole verified source blocks so an anchor cannot clip a negation or qualification."""
-    lines = source_bytes.decode("utf-8").splitlines(keepends=True)
-    return list(dict.fromkeys(
-        "".join(lines[item.start_line - 1:item.end_line]) for item in assertion.evidence
-        if item.start_line is not None and item.end_line is not None
-        and 1 <= item.start_line <= item.end_line <= len(lines)
-    ))
 
 
 def _instructions_for_claims(body: str) -> str:
