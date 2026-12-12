@@ -905,17 +905,14 @@ class NativeBodyNavigation:
         a.turn = result[0]
         if method in {'authorize_native_direct_sources', 'authorize_native_body_reads',
                       'observe_native_body_reads', 'observe_native_direct_sources'}:
-            events = result[0].graph_context_execution.events
-            by_id = {event.event_id: event for event in events}
+            from application_state.agent_conversation.native_reads import committed_source_events, following_lexical_grant_id
             ids = tuple(row['event_id'] for row in fields.get('reads', fields.get('grants', ())))
             if fields.get('authorize_following_search') is True:
-                from application_state.agent_conversation.native_reads import following_lexical_grant_id
                 ids += (following_lexical_grant_id(ids[-1]),)
-            exported = tuple(by_id[event_id] for event_id in ids)
-            if fields.get('following_passage_handles'):
-                from application_state.agent_conversation.native_reads import following_passage_grants
-                exported += following_passage_grants(events, exported[-1])
-            return exported
+            return committed_source_events(
+                result[0].graph_context_execution.events, ids,
+                include_passages=bool(fields.get('following_passage_handles')),
+            )
         if pending:
             return next(e for e in result[0].graph_context_execution.events if e.event_id == fields['event_id'])
         return result[0].graph_context_execution.events[-1]
