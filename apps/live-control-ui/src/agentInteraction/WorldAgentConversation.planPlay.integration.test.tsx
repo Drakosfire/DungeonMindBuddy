@@ -55,7 +55,7 @@ import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
+import { getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import type { SavedWorldBuildConversationContext } from "./WorldAgentConversation";
@@ -4947,6 +4947,22 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(within(trail).getByRole("region", { name: "Authored Play context" })).toBeInTheDocument();
     expect(within(trail).getByRole("button", { name: "Open pinned Runbook" })).toBeInTheDocument();
     expect(within(trail).queryByText("No Graph citations were saved with this answer.")).not.toBeInTheDocument();
+  });
+
+  it.each(["plan", "play", "build"] as const)("defers %s readiness until Conversation options opens", async initial => {
+    render(<Harness initial={initial} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
+    expect(getBuddyReadiness).not.toHaveBeenCalled();
+    const options = openConversationOptions();
+    expect(await within(options).findByText("Buddy · configured")).toBeVisible();
+    expect(getBuddyReadiness).toHaveBeenCalledTimes(1);
+    expect(getBuddyReadiness).toHaveBeenCalledWith(initial, expect.any(Boolean), WORLD);
+    fireEvent.click(screen.getByTitle("Conversation options"));
+    openConversationOptions();
+    fireEvent.click(within(options).getByText("Buddy · configured"));
+    fireEvent.click(within(options).getByRole("button", { name: "Check readiness" }));
+    await waitFor(() => expect(getBuddyReadiness).toHaveBeenCalledTimes(2));
   });
 
   it.each(["plan", "play", "build"] as const)("keeps %s draft editable while a prior request blocks sending", async initial => {
