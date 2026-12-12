@@ -24,6 +24,12 @@ from apps.live_control_server.services.threat_draft_store import (
     read_committed_draft_version,
     remove_purged_threat_draft,
 )
+from application_state.errors import ApplicationStateIntegrityError
+from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+from application_state.pdf_statblock_review import (
+    lock_review_inventory, require_writable_reviews, review_source_ids,
+)
+from application_state.unit_of_work import checked_unit_of_work
 from live_store import load_json, write_json
 
 DEFAULT_ACCEPTANCE_REL = "out/statblock_acceptance_operations"
@@ -214,6 +220,62 @@ def _has_active_slot(records: list[AcceptanceOperationV1]) -> bool:
     return any(r.authority_state in _ACTIVE_AUTHORITY for r in records)
 
 
+def _pdf_reference(body):
+    through = body.get("accepted_through")
+    if through is None:
+        return None
+    if not isinstance(through, dict):
+        raise ApplicationStateIntegrityError("Invalid acceptance provenance")
+    if PDF_REVIEW_PROVENANCE not in through:
+        return None
+    review = through[PDF_REVIEW_PROVENANCE]
+    if not isinstance(review, dict):
+        raise ApplicationStateIntegrityError("Invalid PDF acceptance")
+    world = review.get("world_id")
+    if not isinstance(world, str) or not world or world.strip() != world or not review.get("regions"):
+        raise ApplicationStateIntegrityError("Unresolved PDF acceptance")
+    return world, review["regions"]
+
+
+def locked_pdf_acceptances(conn, root: Path, *, world_id, source_revision_id=None):
+    """Check all retained claims, including archived drafts and lost replies."""
+    lock_review_inventory(conn, world_id, source_revision_id)
+    store = acceptance_root(root)
+    if store.is_symlink():
+        raise _storage_unavailable()
+    try:
+        directories = sorted(store.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError:
+        raise _storage_unavailable() from None
+    matches = []
+    for directory in directories:
+        draft = directory.name
+        if (directory.is_symlink() or not directory.is_dir() or require_draft_id(draft) != draft
+                or (directory / LOCK_NAME).is_symlink()):
+            raise _storage_unavailable()
+        # A writer creates and locks its directory before it checks the APP
+        # claim. Wait for any file replacement even if its APP session died.
+        with _draft_acceptance_lock(root, draft):
+            for path in sorted(directory.iterdir()):
+                if path.name == LOCK_NAME:
+                    continue
+                if (path.is_symlink() or not path.is_file() or path.suffix != ".json"
+                        or validate_operation_id(path.stem) != path.stem):
+                    raise _storage_unavailable()
+                record = _read_operation_unlocked(root, draft_id=draft, operation_id=path.stem)
+                if record is None:
+                    raise _storage_unavailable()
+                reference = _pdf_reference(record.request_body)
+                if reference is None or reference[0] != world_id:
+                    continue
+                ids = review_source_ids(reference[1])
+                if source_revision_id is None or source_revision_id in ids:
+                    matches.append((draft, record.operation_id, record.create_request_digest))
+    return matches
+
+
 def claim_acceptance_operation(
     root: Path,
     *,
@@ -282,7 +344,13 @@ def claim_acceptance_operation(
             created_at=now,
             updated_at=now,
         )
-        _write_operation_unlocked(root, record)
+        reference = _pdf_reference(record.request_body)
+        if reference is None:
+            _write_operation_unlocked(root, record)
+        else:
+            with checked_unit_of_work() as conn:
+                require_writable_reviews(conn, *reference)
+                _write_operation_unlocked(root, record)
         return "claimed", record
 
 
