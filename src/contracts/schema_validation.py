@@ -36,15 +36,20 @@ def load_schema(schema_filename: str) -> dict[str, Any]:
     return json.loads(schema_path.read_text(encoding="utf-8"))
 
 
+def _validator(schema_filename: str) -> Draft202012Validator:
+    return Draft202012Validator(schema=load_schema(schema_filename), registry=_schema_registry())
+
+
 def validate_instance(instance: dict[str, Any], schema_filename: str) -> None:
-    schema = load_schema(schema_filename)
-    validator = Draft202012Validator(schema=schema, registry=_schema_registry())
-    validator.validate(instance)
+    _validator(schema_filename).validate(instance)
 
 
 def validate_many(instances: list[dict[str, Any]], schema_filename: str) -> None:
+    if not instances:
+        return
+    validator = _validator(schema_filename)
     for instance in instances:
-        validate_instance(instance, schema_filename)
+        validator.validate(instance)
 
 
 def format_validation_error(exc: ValidationError) -> str:
@@ -64,10 +69,13 @@ def list_validation_failures(
     schema_filename: str,
 ) -> list[tuple[int, dict[str, Any], str]]:
     """Return (index, instance, formatted_error) for each instance that fails validation."""
+    if not instances:
+        return []
+    validator = _validator(schema_filename)
     bad: list[tuple[int, dict[str, Any], str]] = []
     for i, instance in enumerate(instances):
         try:
-            validate_instance(instance, schema_filename)
+            validator.validate(instance)
         except ValidationError as e:
             bad.append((i, instance, format_validation_error(e)))
     return bad
