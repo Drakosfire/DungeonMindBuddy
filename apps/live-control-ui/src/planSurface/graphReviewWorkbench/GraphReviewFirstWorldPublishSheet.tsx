@@ -111,7 +111,7 @@ function ReceiptSummary({receipt}: {receipt: FirstWorldPublicationReceipt}) {
   </div>;
   return <div className="graph-review-extract-promote-receipt" data-testid="graph-review-first-world-receipt" data-outcome={receipt.outcome}>
     <p>{receipt.activationStatus==='pending'?'Native graph committed; World activation pending':receipt.outcome==='already_initialized'?'World Graph already exists':'World Graph created'}</p>
-    <p>{receipt.appliedAssertionCount} source-backed changes committed.</p>
+    <p>{receipt.appliedAssertionCount} source-backed {receipt.appliedAssertionCount===1?'change':'changes'} committed.</p>
     <p>Committed revision <code>{receipt.committedRevisionId}</code></p>
     {receipt.sourceStatus!=='available'&&<p role="status">{receipt.sourceStatus==='unavailable'?'Source evidence is unavailable. Citation access remains denied.':'Current source availability is unknown.'} The graph commit is retained.</p>}
     {receipt.warnings.map((warning,i)=><p key={i}>{warning}</p>)}
@@ -131,6 +131,9 @@ function SavedCreationEntry({worldId,runId,isCurrent,onConfirmInFlightChange}:Fi
 }){
   const [initial]=useState(()=>{try{return {saved:readFirstWorldRecovery({worldId,runId}),error:null};}
     catch(error){return {saved:null,error:publishErrorMessage(error)};}});
+  const [needsConfirmation,setNeedsConfirmation]=useState(
+    initial.saved?.schema==='dmb_native_first_world_recovery_v1'&&!initial.saved.submitted,
+  );
   const [receipt,setReceipt]=useState<FirstWorldPublicationReceipt|null>(null),[error,setError]=useState<string|null>(initial.error);
   const [busy,setBusy]=useState(false);const alive=useRef(true),lock=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
@@ -143,6 +146,7 @@ function SavedCreationEntry({worldId,runId,isCurrent,onConfirmInFlightChange}:Fi
     try{
       const request=await retainFirstWorldRetry({worldId,runId},initial.saved.plan,current);
       if(!current())return;
+      setNeedsConfirmation(false);
       const result=await confirmNativeFirstWorld(request);
       if(!current())return;
       assertNativeFirstWorldReceipt(result,initial.saved.plan);setReceipt(result);
@@ -151,9 +155,13 @@ function SavedCreationEntry({worldId,runId,isCurrent,onConfirmInFlightChange}:Fi
   };
   if(!initial.saved&&!error)return null;
   return <section aria-label="Saved first-World creation recovery">
-    <p>The exact saved request is retained. Recovery does not prepare new changes or refresh its source.</p>
+    {needsConfirmation&&initial.saved
+      ? <p>Confirm to publish the saved plan with {initial.saved.plan.acceptedAssertionIds.length} reviewed {initial.saved.plan.acceptedAssertionIds.length===1?'change':'changes'}. This uses the original source.</p>
+      : <p>The exact saved request is retained. Recovery does not prepare new changes or refresh its source.</p>}
     {receipt&&<ReceiptSummary receipt={receipt}/>}{error&&<p role="alert">{error}</p>}
-    {initial.saved&&!terminal&&<button type="button" data-testid="graph-review-first-world-retry-exact-confirm" disabled={busy} onClick={()=>void retry()}>Recover saved creation result</button>}
+    {initial.saved&&!terminal&&<button type="button" data-testid="graph-review-first-world-retry-exact-confirm" disabled={busy} onClick={()=>void retry()}>
+      {needsConfirmation?'Confirm saved World creation':'Recover saved creation result'}
+    </button>}
   </section>;
 }
 
@@ -265,9 +273,11 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
     });
   };
 
+  const [submissionStarted,setSubmissionStarted]=useState(false);
   async function confirmRetained(plan:NativeFirstWorldPlan){
     const request=await retainFirstWorldRetry(review,plan,current);
     if(!current())return;
+    setSubmissionStarted(true);
     const nextReceipt=await confirmNativeFirstWorld(request);
     if(!current())return;
     assertNativeFirstWorldReceipt(nextReceipt,plan);
@@ -466,7 +476,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
             disabled={publishing || !sealedPlan}
             onClick={onRetryExactConfirm}
           >
-            Recover saved creation result
+            {submissionStarted?'Recover saved creation result':'Confirm saved World creation'}
           </button>
         ) : null}
       </footer>

@@ -399,7 +399,7 @@ describe("GraphReviewFirstWorldPublishSheet", () => {
     fireEvent.click(await screen.findByRole("button",{name:"Confirm native World creation"}));
     await screen.findByTestId('graph-review-first-world-retry-exact-confirm');
     expect(extractPromoteApi.confirmNativeFirstWorld).not.toHaveBeenCalled();expect(readFirstWorldRecovery(baseReview)).toMatchObject({plan,submitted:false});
-    write.mockRestore();fireEvent.click(screen.getByTestId('graph-review-first-world-retry-exact-confirm'));
+    write.mockRestore();fireEvent.click(screen.getByRole('button',{name:'Confirm saved World creation'}));
     await screen.findByTestId('graph-review-first-world-receipt');expect(extractPromoteApi.prepareNativeFirstWorld).toHaveBeenCalledTimes(1);
     expect(extractPromoteApi.confirmNativeFirstWorld).toHaveBeenCalledExactlyOnceWith({schema:'dmb_native_first_world_confirm_request_v1',plan});
   });
