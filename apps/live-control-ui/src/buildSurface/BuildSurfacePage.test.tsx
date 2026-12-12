@@ -1761,4 +1761,41 @@ describe("BuildSurfacePage", () => {
     await user.click(screen.getByRole("button", { name: "ent:glowkindle", exact:true }));
     expect(await screen.findByRole("article",{name:"Reviewed object details"})).toHaveTextContent("ent:glowkindle");
   });
+
+  it("keeps the same local page ID separate across Worlds, accounts and unassigned storage", async () => {
+    const auth = await import("../auth/HostedAuthGate");
+    const {buildDraftKey,buildUnsavedStarterPrefix,retainBuildDraft} = await import("./buildStudioActions");
+    const user = vi.spyOn(auth,"useHostedAuthStatus");
+    const id = "shared-local-id";
+    const key = (account:string, world:string|null) => buildUnsavedStarterPrefix + buildDraftKey("authenticated",account,world,id);
+    const legacy = key("first",null);
+    retainBuildDraft({storageKey:legacy,title:"Unassigned",content:{type:"doc",content:[]}});
+    const original = sessionStorage.getItem(legacy);
+    async function open(account:string, world:string) {
+      user.mockReturnValue({status:"authenticated",subject:account,displayName:null});
+      vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
+        world_id:world,name:world,source_root_relpath:"",created_at:""});
+      window.history.replaceState({}, "", "/build?world="+world+"&localDraft="+id);
+      const view = renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      return {view, title:await screen.findByRole("textbox",{name:"Page title"})};
+    }
+    try {
+      const first = await open("first","elderwyld");
+      expect(first.title).toHaveValue("");
+      expect(screen.getByRole("button",{name:"Download unassigned draft"})).toBeVisible();
+      fireEvent.change(first.title,{target:{value:"My notes"}});
+      expect(JSON.parse(sessionStorage.getItem(key("first","elderwyld"))!)).toMatchObject({generation:1,title:"My notes"});
+      first.view.unmount();
+      const other = await open("second","elderwyld");
+      expect(other.title).toHaveValue("");
+      expect(screen.queryByText("Download unassigned draft")).toBeNull();
+      other.view.unmount();
+      const elsewhere = await open("first","another");
+      expect(elsewhere.title).toHaveValue("");
+      elsewhere.view.unmount();
+      expect((await open("first","elderwyld")).title).toHaveValue("My notes");
+      expect(sessionStorage.getItem(legacy)).toBe(original);
+    } finally { user.mockRestore(); }
+  });
 });

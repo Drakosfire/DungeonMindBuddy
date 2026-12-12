@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A1b live, A1c in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A1c live, A2a in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -279,8 +279,24 @@ Explicit commands on New Plan and New page respectively connected Sable
 and Edda Quillfield to Lantern County. All four links opened the correct
 records through reload. Totals reached 29 objects / 6 relationships.
 Same-key retry was exercised in focused tests. The wrapped Build edge link
-opened with Enter after a center click missed. Reuse the transcript’s
-wrapping action row to keep each link together and retest pointer access.
+opened with Enter after a center click missed. [#6863](https://github.com/Drakosfire/DungeonMindBuddy/pull/6863)
+shipped `486fe69360f` in [49038797096](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49038797096).
+The shared action row kept the links separate with visible focus. Desktop
+center click and keyboard activation at 390 px opened the correct edge.
+
+### A2a scoped targets
+
+Removed the Build local ID exception that discarded World identity and
+the Adventure fallback that admitted ownerless drafts across accounts.
+The editor registration exposes identity, generation and state without
+serializing content. Focused checks cover the same ID across scopes,
+unassigned recovery, changing accounts while mounted, guest boundaries,
+blocked browser storage, discard, saved editors and stale registrations.
+Verify on signed-in Build and Adventure before moving to first save.
+Before exposing draft text, isolate saved Build browser recovery by
+account as well. Its document-only key predates this work. The hosted
+snapshot checks current ownership, but that cannot identify the author
+of older local edits if ownership changes.
 
 ## Evidence and closeout
 
@@ -307,7 +323,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
 | 2026-12-12 | A1a.3 | [Live delivery and recovery](#a1a3-delivery-evidence). | A1b |
 | 2026-12-12 | A1b | [Composer verification](#a1b-first-message) including Adventure repair. | A1c |
-| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Live, pointer retest pending. | A2a after verification |
+| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Pointer retest passed. | A2a |
+| 2026-12-12 | A2a | [Scoped targets](#a2a-scoped-targets). Release pending. | A2b after verification |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

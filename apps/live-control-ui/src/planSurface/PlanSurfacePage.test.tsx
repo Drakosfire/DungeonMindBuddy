@@ -379,11 +379,13 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   if (explicitWorld) {
     fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
       target: { value: third.document_id },
     });
     await screen.findByText("The guard returns.");
+    await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(third.document_id));
     fireEvent.click(await screen.findByRole("button", { name: "Compose layout" }));
     const insertRow = await screen.findByRole("button", { name: "Two-column row" });
     await waitFor(() => expect(insertRow).toBeEnabled());
@@ -402,6 +404,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   act(() => window.history.go(explicitWorld ? 2 : 1));
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   expect(screen.queryByText("The keeper waits beneath the black arch.")).not.toBeInTheDocument();
   expect(read.mock.calls.map(([id]) => id)).toEqual([
     first.document_id, second.document_id, ...(explicitWorld ? [third.document_id] : []),
@@ -413,10 +416,14 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   const draftSurface = screen.getByTestId("world-owned-plan-markdown-editor");
   const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
   act(() => { draftEditor.commands.insertContent("Notes for the next game."); });
+  const readBlank = planImageHostCapture.props.readWorkingTarget;
+  expect(readBlank()).toMatchObject({documentId:null,state:"populated"});
   act(() => window.history.back());
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   expect(read).toHaveBeenLastCalledWith(second.document_id);
+  expect(readBlank()).toBeNull();
   act(() => window.history.forward());
   await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Unsaved history draft"));
   await screen.findByText("Notes for the next game.");
@@ -427,6 +434,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   const historyKey = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
   const displaced = { ...JSON.parse(readSelectedPlanDraft(historyKey)!), document_id: "pre-split",
     clean: false, pending_write: { phase: "prepare", base_revision: 1, base_markdown: "old", markdown: "keep", edit_generation: 1 } };
@@ -6076,4 +6084,27 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
     expect(scoped.getByRole("button", { name: "Edit Markdown source", exact: true })).toBeDisabled();
     expect(scoped.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
   }
+});
+
+it("never assigns an ownerless Plan to a signed-in account or keeps an editor through account changes", async () => {
+  mockSavedPlanForAgent();
+  const {records:[world]} = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue(world);
+  const auth = vi.spyOn(hostedAuth,"useHostedAuthStatus").mockReturnValue({
+    status:"authenticated",subject:"current-account",displayName:null,
+  });
+  const key = worldPlanLocalDraftKey(world.world_id);
+  const raw = JSON.stringify({schema_version:"dmb_plan_promotion_recovery_v2",scope_mode:"world",world_id:world.world_id,
+    document_id:null,title:"Unassigned",markdown:"Private notes",revision:null});
+  localStorage.setItem(key,raw);
+  window.history.replaceState({}, "", "/plan?world="+world.world_id);
+  const tree = () => <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
+  const view = render(tree());
+  await waitFor(()=>expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  fireEvent.change(screen.getByLabelText("Plan title"),{target:{value:"My notes"}});
+  expect(screen.getByLabelText("Plan title")).toHaveValue("My notes");
+  auth.mockReturnValue({status:"authenticated",subject:"other-account",displayName:null});
+  view.rerender(tree());
+  await waitFor(()=>expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  expect(localStorage.getItem(key)).toBe(raw);
 });

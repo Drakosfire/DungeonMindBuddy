@@ -1,7 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { graphTagFromFragment } from "../documentReference/documentReference";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
-import { buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
+import { belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -773,6 +773,15 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       importCommittedRef.current = false;
       let worldCreated = false;
       try {
+        if (starterDraft) {
+          const source = starterDraft.storageKey;
+          const unassigned = !guestBuildActive() && belongsToBuildScope(source, buildDraftScope(authStatus, subject, null));
+          if (!unassigned && (!selectedWorldId || destination.kind !== "world" || destination.worldId !== selectedWorldId
+            || !belongsToBuildScope(source, buildDraftScope(authStatus, subject, selectedWorldId)))) {
+            setCreateError("The draft belongs to another workspace. Reopen it before saving.");
+            return;
+          }
+        }
         if (starterDraft && pendingImportDocumentIdRef.current) createControllerRef.current.supersedePendingCreateIntent();
         persistPendingImportDocumentId(null);
         const scope = await resolveBuildDestinationScope(destination);
@@ -831,7 +840,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setCreating(false);
       }
     },
-    [activateCreatedRecord, authStatus, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, subject],
+    [activateCreatedRecord, authStatus, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, selectedWorldId, subject],
   );
 
   const importSourceDocument = useCallback(

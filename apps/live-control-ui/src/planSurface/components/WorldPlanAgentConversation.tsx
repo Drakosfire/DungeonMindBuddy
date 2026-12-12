@@ -1,3 +1,4 @@
+import {conversationAccount} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -158,6 +159,7 @@ const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "l
 const AgentTraceInspector = deferredComponent(() => import("../../agentInteraction/trace/AgentTraceInspector").then(module => ({ default: module.AgentTraceInspector })), "execution details");
 
 export interface WorldPlanAgentConversationProps {
+  readWorkingTarget?: import("../../agentInteraction/workingTarget").ReadWorkingTarget;
   /** The persistent App host stays mounted while Plan and Play routes change. */
   visible?: boolean;
   buildMode?: { savedSource: import("../../agentInteraction/WorldAgentConversation").SavedWorldBuildConversationContext | null; composeBridge?: import("../../buildSurface/buildComposeBridge").BuildComposeBridge | null } | null;
@@ -2811,6 +2813,7 @@ function isScopedPlanThread(
 
 export function WorldPlanAgentConversation({
   visible = true,
+  readWorkingTarget,
   playMode = null,
   buildMode = null,
   presentationHosts,
@@ -2845,7 +2848,7 @@ export function WorldPlanAgentConversation({
 }: WorldPlanAgentConversationProps) {
   const auth = useHostedAuthStatus();
   const localOperator = auth.status === "local_operator";
-  const account = localOperator ? "local" : auth.status === "authenticated" && auth.subject ? "user:" + auth.subject : null;
+  const account = conversationAccount(auth.status, auth.subject);
   const guidance=useGuidedTour();
   const selectedWorld = useSelectedWorld();
   const agent = useAgentInteraction();
@@ -8515,8 +8518,11 @@ export function WorldPlanAgentConversation({
       )}
     </>
   );
+  const working = worldOnly ? readWorkingTarget?.() : null;
+  const hasDraft = working && working.worldId === verifiedWorldId && working.account === account
+    && working.surface === (isBuild ? "build" : "plan") && working.state === "populated";
   const contextDetails = worldOnly ? <><LoadedWorldGraphExplorer />
-    <p>Buddy can use {worldName} lore and conversation history. Your unsaved text stays in the editor.</p></> : isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
+    <p>Buddy can use {worldName} lore and conversation history. {hasDraft || !readWorkingTarget ? "Your unsaved text stays in the editor." : "No page text is included."}</p></> : isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
     <div className="world-plan-agent-conversation__header-context" role="group" aria-label="What Buddy uses and where changes go">
           <section className="world-plan-agent-conversation__context-section" aria-label="Question sources">
             <LoadedWorldGraphExplorer />

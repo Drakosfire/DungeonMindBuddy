@@ -171,15 +171,19 @@ a second writer.
 ## First save and recovery
 
 Establish the identity contract in A2 before exposing draft text to Buddy.
-[Build entry](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx#L61)
-currently passes a null World for non-guest local draft IDs to both the
-[storage scope](../../apps/live-control-ui/src/buildSurface/buildStudioActions.ts)
-and the starter editor. This demonstrates missing scope, not a confirmed
-cross-World data leak. Use a verified World for World-bound work across
-creation, browser and volatile storage, restoration, transfer and cleanup.
-Keep genuinely unbound or ambiguous drafts recoverable by their owner outside
-World context. Never assign them by URL or current selection alone, feed them
-into chat or delete them during the transition. Leave guest boundaries intact.
+[Build](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx)
+keys each local page by account, verified World and local ID. Preserve
+unassigned drafts in their own slot. An owner opening the corresponding
+local ID can download an unassigned copy without putting it in the World.
+Save a World-bound page to its own World. An unbound page still needs an
+explicit destination. Adventure scopes the mounted editor by account and
+World, and checks ownership before recovering from older shared storage.
+
+Both workspaces publish [working target metadata](../../apps/live-control-ui/src/agentInteraction/workingTarget.ts)
+through the current conversation registration. Read it on demand. A stale
+registration returns no target. Guest, unavailable and unbound work stays
+outside this authoring capability. A target conveys neither editor text nor
+permission to save. A2b owns the transition from local to saved identity.
 
 ```mermaid
 flowchart LR

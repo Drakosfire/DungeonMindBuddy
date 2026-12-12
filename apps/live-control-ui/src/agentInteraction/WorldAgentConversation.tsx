@@ -1,3 +1,4 @@
+import type {ReadWorkingTarget} from "./workingTarget";
 import { useConversationRequestOwner } from './useConversationRequestOwner';
 import { useConversationComposerDrafts } from "./conversationComposerDrafts";
 import type { PlaySceneEditBridge } from "../playSurface/agentEdit/playSceneEditBridge";
@@ -37,7 +38,7 @@ export interface SavedWorldBuildConversationContext {
   surfaceInstanceId: string; title: string; dirty: boolean;
 }
 
-interface BuildConversationRegistration { savedSource: SavedWorldBuildConversationContext | null; composeBridge?: BuildComposeBridge | null; presentationHosts?: PlanConversationPresentationHosts }
+interface BuildConversationRegistration { readWorkingTarget?: ReadWorkingTarget; savedSource: SavedWorldBuildConversationContext | null; composeBridge?: BuildComposeBridge | null; presentationHosts?: PlanConversationPresentationHosts }
 
 interface Registration<T> { token: symbol; value: T; unavailableReason?: string | null }
 
@@ -137,14 +138,14 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
   }, [registry?.registerPlay, registry?.unregisterPlay, worldId, runId, parentPlanId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, beatId, sceneId, inspectedSceneId, unavailableReason]);
 }
 
-export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null) {
+export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null, readWorkingTarget?: ReadWorkingTarget) {
   const registry = useContext(Registry);
   const token = useRef(Symbol("world-build-conversation"));
   useLayoutEffect(() => {
     if (!registry) return;
-    registry.registerBuild(token.current, { savedSource: context, presentationHosts, composeBridge });
+    registry.registerBuild(token.current, { savedSource: context, presentationHosts, composeBridge, readWorkingTarget });
     return () => registry.unregisterBuild(token.current);
-  }, [registry?.registerBuild, registry?.unregisterBuild, context, presentationHosts, composeBridge]);
+  }, [registry?.registerBuild, registry?.unregisterBuild, context, presentationHosts, composeBridge, readWorkingTarget]);
 }
 
 export function usePublishPlaySceneEditBridge(bridge: PlaySceneEditBridge): void {
@@ -229,7 +230,10 @@ function ScopedWorldConversation({ surface, worldId, worldName, registry }: {
   const admittedRun = run && run.worldId === worldId && run.runId.trim()
     && Number.isSafeInteger(run.runRevision) && run.runRevision > 0 && run.surfaceInstanceId.trim()
     ? run : null;
-  return <WorldPlanAgentConversation {...props} editBridge={surface === "plan" ? props.editBridge : null}
+  return <WorldPlanAgentConversation {...props}
+    readWorkingTarget={surface === "build" ? build?.readWorkingTarget
+      : surface === "plan" ? registry.plan?.value.readWorkingTarget : undefined}
+    editBridge={surface === "plan" ? props.editBridge : null}
     onSavePlan={surface === "plan" ? props.onSavePlan : undefined}
     savePlanEnabled={surface === "plan" && props.savePlanEnabled}
     onClearPlayableTarget={surface === "plan" ? props.onClearPlayableTarget : undefined}

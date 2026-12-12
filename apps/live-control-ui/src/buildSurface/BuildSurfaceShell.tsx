@@ -1,3 +1,5 @@
+import {useWorkingTarget, type ReadWorkingTarget} from "../agentInteraction/workingTarget";
+import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import { BuildOpening } from "./BuildOpening";
 import {BuildTourObservations} from '../guidedTour/OwnerObservations';
 import {BuildWorkPlanHost} from "./BuildWorkPlanHost";
@@ -6,7 +8,7 @@ import { saveBuildProposal } from './saveBuildProposal';
 import { mediaMarkdown } from "../media/mediaReferences";
 import { DeferredMediaImageWizard } from "../media/DeferredMediaImageWizard";
 import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEditorState } from "./buildComposeBridge";
-import { BUILD_STUDIO_ACTION, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterTransferKey, deleteBuildDraft, isVolatileBuildDraft, readBuildDraft, readStoredBuildStarter, requestBuildStudioAction, retainBuildDraft } from "./buildStudioActions";
+import { BUILD_STUDIO_ACTION, belongsToBuildScope, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterTransferKey, deleteBuildDraft, isVolatileBuildDraft, readBuildDraft, readStoredBuildStarter, requestBuildStudioAction, retainBuildDraft } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type { JSONContent } from "@tiptap/core";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
@@ -83,7 +85,8 @@ function BuildPresentableSourceView({
       stored = sessionStorage.getItem(key);
     } catch { return; }
     const draft = readStoredBuildStarter(stored);
-    if (!draft) return;
+    if (!draft || (!belongsToBuildScope(draft.storageKey, buildDraftScope(authStatus, subject, record.world_id ?? null))
+        && (guestBuildActive() || !belongsToBuildScope(draft.storageKey, buildDraftScope(authStatus, subject, null))))) return;
     function clearDraftTransfer(loaded: BuildStarterDraft) {
       if (readBuildDraft(loaded.storageKey) === stored) deleteBuildDraft(loaded.storageKey);
       sessionStorage.removeItem(key);
@@ -181,18 +184,19 @@ function BuildPresentableSourceView({
   </div>;
 }
 
-function BuildConversationBinding({ source, hosts, composeBridge }: { source: SavedWorldBuildConversationContext | null; hosts: PlanConversationPresentationHosts; composeBridge?: BuildComposeBridge }) {
-  usePublishWorldBuildConversation(source, hosts, composeBridge);
+function BuildConversationBinding({ source, hosts, composeBridge, readWorkingTarget }: { readWorkingTarget: ReadWorkingTarget; source: SavedWorldBuildConversationContext | null; hosts: PlanConversationPresentationHosts; composeBridge?: BuildComposeBridge }) {
+  usePublishWorldBuildConversation(source, hosts, composeBridge, readWorkingTarget);
   const session=useOptionalMarkdownCanvasSession();
   return <BuildTourObservations source={source} session={session}/>;
 }
 
 /** An editable local draft until the creator chooses to save it in a World. */
-export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, focusTitle = false, actionsHost }: {
+export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, unassignedKey, focusTitle = false, actionsHost }: {
   loadStatus: "idle" | "loading" | "ready" | "empty" | "error";
   saving: boolean;
   worldId: string | null;
   draftScope: string;
+  unassignedKey?: string | null;
   focusTitle?: boolean;
   actionsHost: HTMLDivElement | null;
 }) {
@@ -209,6 +213,23 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
     return { title: "", content: buildStarterContent, storageKey };
   });
   const draftRef = useRef(draft);
+  const [editor, setEditor] = useState<import("@tiptap/core").Editor | null>(null);
+  const [unassigned] = useState(() => {
+    if (!unassignedKey) return null;
+    try {
+      const old = readStoredBuildStarter(readBuildDraft(unassignedKey));
+      return old?.storageKey === unassignedKey ? old : null;
+    } catch { return null; }
+  });
+  function downloadUnassigned() {
+    if (!unassigned) return;
+    const text = [unassigned.title, tiptapJsonToSemanticMarkdown(unassigned.content)].join("\n\n");
+    const link = document.createElement("a");
+    link.download = "Unassigned Build draft.md";
+    link.href = URL.createObjectURL(new Blob([text], {type: "text/markdown"}));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
   const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(() => isVolatileBuildDraft(storageKey));
   const [resetGeneration, setResetGeneration] = useState(0);
   const [discardError, setDiscardError] = useState(false);
@@ -216,8 +237,14 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
   const canSave = Boolean(hasBody || draft.title.trim());
   const changed = draft.content !== buildStarterContent || Boolean(draft.title.trim());
 
+  const readWorkingTarget = useWorkingTarget({
+    editor, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
+    editable: !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable,
+    populated: canSave, documentId: null, revision: null, dirty: changed,
+  });
+
   function updateDraft(change: Partial<Pick<BuildStarterDraft, "title" | "content">>) {
-    const next = { ...draftRef.current, ...change };
+    const next = { ...draftRef.current, ...change, generation: (draftRef.current.generation ?? 0) + 1 };
     draftRef.current = next;
     setDraft(next);
     setBrowserStorageUnavailable(!retainBuildDraft(next));
@@ -231,7 +258,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
       setDiscardError(true);
       return;
     }
-    const fresh = { title: "", content: buildStarterContent, storageKey };
+    const fresh = { title: "", content: buildStarterContent, storageKey, generation: (draftRef.current.generation ?? 0) + 1 };
     draftRef.current = fresh;
     setDraft(fresh);
     setDiscardError(false);
@@ -253,7 +280,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
             onChange={event => updateDraft({ title: event.target.value })} />
           <div className="build-starter-body" data-empty={!hasBody}>
             {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
-            <MarkdownEditorCore content={draft.content} documentKey={resetGeneration} editable={!saving}
+            <MarkdownEditorCore onEditorChange={setEditor} content={draft.content} documentKey={resetGeneration} editable={!saving}
               className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
               ariaLabel="Page text"
               onUpdate={(content: JSONContent, _editor, meta) => {
@@ -271,6 +298,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
         <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
           {saving ? "Creating page…" : "Save page"}
         </SurfaceContextAction>
+        {unassigned && <SurfaceContextAction onClick={downloadUnassigned}>Download unassigned draft</SurfaceContextAction>}
         {changed && <SurfaceContextAction disabled={isLoading || saving} onClick={discardDraft}>Delete draft</SurfaceContextAction>}
         {changed && <SurfaceContextStatus tone={browserStorageUnavailable ? "warning" : "neutral"}>
           <span role="status">{browserStorageUnavailable ? "Unsaved. Browser draft recovery is unavailable." : "Draft on this device"}</span>
@@ -278,7 +306,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
         {discardError && <SurfaceContextStatus tone="error"><span role="alert">The browser couldn’t delete this draft. Your text is still here.</span></SurfaceContextStatus>}
       </>, actionsHost)}
       <DocumentConversationDock surface="build" contextLabel="Worldbuilding source" reader={reader}>
-        {hosts => <BuildConversationBinding source={null} hosts={hosts} />}
+        {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} source={null} hosts={hosts} />}
       </DocumentConversationDock>
     </div>
   );
@@ -327,6 +355,13 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
     editor.on("update", draft); editor.on("selectionUpdate", selection);
     return () => { editor.off("update", draft); editor.off("selectionUpdate", selection); };
   }, [session.editor]);
+  const readWorkingTarget = useWorkingTarget({
+    editor: session.editor, surface: "build", worldId: conversationContext?.worldId ?? null,
+    localId: conversationContext?.surfaceInstanceId ?? "", generation: composeGeneration.current.draft,
+    editable: !!composeCurrent.current?.canEdit, populated: true,
+    documentId: conversationContext?.documentId ?? null, revision: conversationContext?.revision ?? null,
+    dirty: session.dirty,
+  });
   const composeBridge = useMemo(() => createBuildComposeBridge(() => composeCurrent.current,
     editor => composeChanged.current(editor.getJSON(), editor, { programmatic: false }),
     (basis,afterEditor,afterDraft,savedProjection,proseTarget)=>saveBuildProposal(
@@ -589,7 +624,7 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
   );
   return <div className="build-workspace-projection">
     <DocumentConversationDock surface="build" contextLabel={session.record?.title ?? "Worldbuilding source"} reader={projection}>
-      {hosts => <BuildConversationBinding source={conversationContext} hosts={hosts} composeBridge={composeBridge} />}
+      {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} source={conversationContext} hosts={hosts} composeBridge={composeBridge} />}
     </DocumentConversationDock>
   </div>;
 }
