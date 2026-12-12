@@ -138,3 +138,25 @@ it("retains reflections typed while reopening as a draft for the next finish", a
     .toEqual({ revision: 2, text: "Remember the gate" });
   expect(saveSessionReview).toHaveBeenCalledOnce();
 });
+
+it("carries another edit through a pending autosave at the new revision", async () => {
+  const key = "dmb.session-reflections.elderwyld.run-a";
+  vi.mocked(readSessionReview).mockResolvedValue({
+    world_id: "elderwyld", run_id: "run-a", review: ended, source_changed: false,
+  });
+  let acknowledge!: (review: SessionReview) => void;
+  const save = vi.mocked(saveSessionReview)
+    .mockReturnValueOnce(new Promise(resolve => { acknowledge = resolve; }))
+    .mockResolvedValueOnce({ ...ended, revision: 3, final_thoughts: "Third" });
+  mount();
+  const input = await screen.findByLabelText("Final thoughts and recollections");
+  fireEvent.change(input, { target: { value: "Second" } });
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 2000 });
+  fireEvent.change(input, { target: { value: "Third" } });
+  acknowledge({ ...ended, revision: 2, final_thoughts: "Second" });
+  await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ revision: 2, text: "Third" }));
+  expect(input).toHaveValue("Third");
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("run-a", "elderwyld", expect.any(String),
+    expect.objectContaining({ action: "save", expected_revision: 2, final_thoughts: "Third" })), { timeout: 2000 });
+  expect(localStorage.getItem(key)).toBeNull();
+});
