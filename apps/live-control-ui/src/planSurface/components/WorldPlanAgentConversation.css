@@ -733,7 +733,13 @@
 }
 
 .world-plan-agent-conversation__target-disclosure {
+  grid-column: 1 / -1;
   min-width: 0;
+  max-block-size: 6rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  font-size: 0.78rem;
 }
 
 .world-plan-agent-conversation__target-disclosure > summary {
@@ -757,10 +763,7 @@
 }
 
 .world-plan-agent-conversation__target-disclosure[open] > .world-plan-agent-conversation__target {
-  max-height: min(10vh, 3.5rem);
   margin-top: 0.2rem;
-  overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 .world-plan-agent-conversation__target-error {
@@ -772,6 +775,9 @@
 
 .world-plan-agent-conversation__target p {
   grid-column: 1 / -1;
+  margin: 0;
+  font-size: 0.74rem;
+  line-height: 1.25;
 }
 
 .world-plan-agent-conversation__target select,
@@ -787,11 +793,6 @@
 
 .world-plan-agent-conversation__target button {
   white-space: nowrap;
-}
-
-.world-plan-agent-conversation__target p {
-  font-size: 0.74rem;
-  line-height: 1.25;
 }
 
 .world-plan-agent-conversation__composer textarea {
@@ -1187,8 +1188,7 @@
   padding-inline: 0.75rem;
 }
 
-.plan-conversation-dock .world-plan-agent-conversation__composer > [role="alert"],
-.plan-conversation-dock .world-plan-agent-conversation__target-disclosure {
+.plan-conversation-dock .world-plan-agent-conversation__composer > [role="alert"] {
   grid-column: 1 / -1;
   max-block-size: 4rem;
   overflow: auto;
