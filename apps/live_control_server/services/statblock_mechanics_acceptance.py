@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from application_state.errors import ApplicationStateConflictError
 from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
 
 from apps.live_control_server.integrations.dungeonmind_statblocks.client import (
@@ -519,6 +520,10 @@ def begin_or_resume_acceptance(
             message=str(exc),
         )
 
+    if pdf_review is not None and pdf_review.get("world_id") != draft.world_id:
+        return _blocked(draft_id=draft_id, operation_id=request.operation_id,
+                        message="PDF review belongs to a different World")
+
     if request.source_candidate_id is not None:
         if not any(
             ref.candidate_id == request.source_candidate_id
@@ -530,16 +535,19 @@ def begin_or_resume_acceptance(
                 message="source_candidate_id not on draft",
             )
 
-    outcome, op = claim_acceptance_operation(
-        root,
-        draft_id=draft_id,
-        expected_draft_version=request.expected_draft_version,
-        operation_id=request.operation_id,
-        create_request_digest=digest,
-        request_body=request_body,
-        validation_receipt_digest=request.validation_definition_digest,
-        source_candidate_id=request.source_candidate_id,
-    )
+    try:
+        outcome, op = claim_acceptance_operation(
+            root,
+            draft_id=draft_id,
+            expected_draft_version=request.expected_draft_version,
+            operation_id=request.operation_id,
+            create_request_digest=digest,
+            request_body=request_body,
+            validation_receipt_digest=request.validation_definition_digest,
+            source_candidate_id=request.source_candidate_id,
+        )
+    except ApplicationStateConflictError as exc:
+        return _blocked(draft_id=draft_id, operation_id=request.operation_id, message=str(exc))
 
     if outcome == "acceptance_history_full":
         return AcceptThreatDraftMechanicsResponseV1(

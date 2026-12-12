@@ -133,3 +133,20 @@ For an append, retain the JPEG and request in one transaction after both
 statblock and PDF admission checks. A rejected append must leave neither
 record. Initial publication also checks the reviewed regions against the
 journal before retaining artwork.
+
+### Initial PDF acceptance
+
+Call `statblock_acceptance_reconciliation.locked_pdf_acceptances` with
+the verified statblock storage root in the same transaction as draft and
+append inventory. The file journal is keyed by draft, so check every
+retained claim, including archived drafts. Only matching World and source
+references contribute draft ID, operation ID and immutable request digest.
+A damaged journal or unexpected file must stop confirmation.
+
+A new PDF claim holds its draft file lock before checking the shared
+World review lock and writing the request. Inventory takes the exclusive
+World lock first and reads each directory under its file lock. The writer
+uses a nonblocking database lock, so a conflicting claim can return before
+dispatch. A directory created after enumeration cannot admit a new PDF
+claim until the transaction ends. Recovery uses the recorded request and
+must remain available. Do not dispatch external calls under these locks.
