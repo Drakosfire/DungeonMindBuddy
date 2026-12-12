@@ -311,15 +311,21 @@ describe("GraphReviewFirstWorldPublishSheet", () => {
       "initialized",
     );
     expect(screen.getByText(/World Graph created/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("graph-review-first-world-selection-status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/creation result recovered/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId("graph-review-first-world-create-cta")).not.toBeInTheDocument();
   });
 
-  it("unknown confirm error offers exact-plan retry without re-prepare", async () => {
+  it.each(["network error", "pending activation"])("%s offers exact-plan retry without re-prepare", async (state) => {
     const plan = sealedPlan();
     vi.mocked(extractPromoteApi.prepareNativeFirstWorld).mockResolvedValue(plan);
-    vi.mocked(extractPromoteApi.confirmNativeFirstWorld)
-      .mockRejectedValueOnce(new TypeError("network down"))
-      .mockResolvedValueOnce(confirmReceipt());
+    const confirm = vi.mocked(extractPromoteApi.confirmNativeFirstWorld);
+    if (state === "pending activation") {
+      confirm.mockResolvedValueOnce(confirmReceipt({outcome: "activation_pending", activationStatus: "pending"}));
+    } else {
+      confirm.mockRejectedValueOnce(new TypeError("network down"));
+    }
+    confirm.mockResolvedValueOnce(confirmReceipt());
 
     render(<GraphReviewFirstWorldPublishSheet review={baseReview} />);
 
@@ -331,7 +337,12 @@ describe("GraphReviewFirstWorldPublishSheet", () => {
     });
     expect(extractPromoteApi.prepareNativeFirstWorld).toHaveBeenCalledTimes(1);
 
+    if (state === "pending activation") {
+      expect(screen.getByText(/World activation pending/)).toBeInTheDocument();
+    }
     await userEvent.click(screen.getByTestId("graph-review-first-world-retry-exact-confirm"));
+    expect(await screen.findByText(/World Graph created/)).toBeInTheDocument();
+    expect(screen.queryByTestId("graph-review-first-world-retry-exact-confirm")).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(extractPromoteApi.confirmNativeFirstWorld).toHaveBeenCalledTimes(2);
