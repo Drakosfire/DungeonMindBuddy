@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
@@ -24,11 +24,13 @@ describe("compact command-board navigation", () => {
       surfaceIdentity: { surfaceId: "plan", instanceKey: "test-adventure" },
       content: <button>Toolbox</button>,
     };
+    let forgetRun: NonNullable<ReturnType<typeof useWorkspacePrimaryNavigation>>["forgetRun"];
     function Selection({ route, plan, run }: { route: "plan" | "play"; plan: string; run?: string }) {
       useSurfaceContextContribution(contribution);
       useAdventureSelection("elderwyld", plan, run);
       useAdventureCardFocus(route, "elderwyld", plan, "scene:bath-house", run);
       const controls = useWorkspacePrimaryNavigation();
+      forgetRun = controls!.forgetRun;
       return <AdventureTransport>{route === "play"
         ? <button ref={controls?.focusTransport} onClick={controls?.stopPlay}>Stop play</button>
         : controls?.resumeRunHref && <button ref={controls.focusTransport} data-href={controls.resumeRunHref}>Resume play</button>}
@@ -56,12 +58,18 @@ describe("compact command-board navigation", () => {
     expect(screen.getByRole("button", { name: "Resume play" })).toHaveFocus();
     expect(screen.getByRole("button", { name: "Resume play" })).toHaveAttribute("data-href",
       "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
+    act(() => forgetRun("another-world", "session31", "rehearsal"));
+    expect(screen.getByRole("button", { name: "Resume play" })).toBeVisible();
     view.rerender(workspace("plan", "another"));
     expect(screen.queryByRole("button", { name: "Resume play" })).not.toBeInTheDocument();
     view.unmount();
     render(workspace("plan", "session31"));
     expect(screen.getByRole("button", { name: "Resume play" })).toHaveAttribute("data-href",
       "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
+    act(() => forgetRun("elderwyld", "session31", "older"));
+    expect(sessionStorage.getItem(JSON.stringify(["dmb:stopped-run", "elderwyld", "session31"]))).toBe("rehearsal");
+    act(() => forgetRun("elderwyld", "session31", "rehearsal"));
+    expect(screen.queryByRole("button", { name: "Resume play" })).not.toBeInTheDocument();
     sessionStorage.clear();
     window.history.replaceState({}, "", "/");
   });

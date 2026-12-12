@@ -7,6 +7,8 @@ import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
 type AdventureSelection = { worldId: string; planId: string | null; runId?: string };
+const stoppedRunStorageKey = (worldId: string, planId: string) =>
+  JSON.stringify(["dmb:stopped-run", worldId, planId]);
 type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: string; runId?: string; sceneId: string | null };
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
@@ -18,6 +20,7 @@ type WorkspaceChrome = {
   focusTransport: (button: HTMLButtonElement | null) => void;
   rememberAdventure: (selection: AdventureSelection) => void;
   rememberCardFocus: (focus: AdventureCardFocus) => void;
+  forgetRun: (worldId: string, planId: string, runId: string) => void;
   resumeRunHref?: string;
   stopPlay: () => void;
 };
@@ -108,9 +111,17 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     setAdventure(previous => previous?.worldId === selection.worldId && previous.planId === selection.planId &&
       (!selection.runId || selection.runId === previous.runId) ? previous : selection);
   }, []);
+  const forgetRun = useCallback((worldId: string, planId: string, runId: string) => {
+    const key = stoppedRunStorageKey(worldId, planId);
+    try {
+      if (sessionStorage.getItem(key) === runId) sessionStorage.removeItem(key);
+    } catch { /* optional navigation memory */ }
+    setAdventure(previous => previous?.worldId === worldId && previous.planId === planId && (!previous.runId || previous.runId === runId)
+      ? {worldId, planId} : previous);
+  }, []);
   const selectedAdventure = adventure?.worldId === worldId ? adventure : undefined;
   const stoppedRunKey = selectedAdventure?.planId
-    ? JSON.stringify(["dmb:stopped-run", worldId, selectedAdventure.planId]) : null;
+    ? stoppedRunStorageKey(selectedAdventure.worldId, selectedAdventure.planId) : null;
   let rememberedRunId = selectedAdventure?.runId;
   if (!rememberedRunId && stoppedRunKey) {
     try { rememberedRunId = sessionStorage.getItem(stoppedRunKey) ?? undefined; } catch { /* optional navigation memory */ }
@@ -153,6 +164,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
 
   return (
     <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
+      forgetRun,
       resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
       stopPlay: () => {
         if (!stoppedRunKey || !selectedAdventure?.runId) return;
