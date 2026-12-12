@@ -7,7 +7,6 @@ import {TourCoachmark} from './TourCoachmark';
 import {ADVENTURES,TOUR_HINTS,JOURNEY_STEPS,journeySteps,type Adventure,type StepId} from './definition';
 import {createWalkthrough,mechanicsGenerationScope,type GeneratedMechanicsScope,generationScope,sameGenerationScope,type GenerationScope,reduceTour,samePin,validObservation,type Observation,type TargetPin,type TourAction} from './protocol';
 import {pointerKey,readWalkthrough,writeWalkthrough,type StoredWalkthrough} from './storage';
-import './guidedTour.css';
 export interface TourOwnerReading {
  step:StepId;target:TargetPin|null;parent?:TargetPin;control:string;label?:string;
  status:'ready'|'pending'|'unavailable'|'failed';reason?:string;observation?:Observation;generationScope?:GenerationScope|null;dispatchScope?:TourDispatchScope|null;
@@ -30,7 +29,7 @@ export const useGuidedTour=()=>useContext(TourContext);
 /** Owners call this only with admitted current state, never optimistic button state. */
 export function useTourOwnerReading(reading:TourOwnerReading|null){
  const api=useGuidedTour(),token=useRef(Symbol('tour-owner'));
- const signature=JSON.stringify(reading);
+ const signature=api ? JSON.stringify(reading) : undefined;
  useEffect(()=>{api?.publish(token.current,reading);return()=>api?.publish(token.current,null);},[api?.publish,signature]);
 }
 export function GuidedTourProvider({worldId,worldName,children,history=null}:{worldId:string|null;worldName?:string;children:ReactNode;history?:WorldAgentConversationHistoryResponse|null}){

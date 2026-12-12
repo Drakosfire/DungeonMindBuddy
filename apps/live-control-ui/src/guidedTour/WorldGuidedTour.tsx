@@ -1,3 +1,4 @@
+import './guidedTour.css';
 import type {ReactNode} from 'react';
 import {useWorldAgentConversationState} from '../agentInteraction/WorldAgentConversation';
 import {GuidedTourProvider} from './GuidedTour';

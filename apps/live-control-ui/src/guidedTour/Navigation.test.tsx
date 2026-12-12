@@ -1,3 +1,4 @@
+import {useTourOwnerReading} from './GuidedTour';
 import {describe,it,expect,vi} from 'vitest';
 import {act,render} from '@testing-library/react';
 import {createWalkthrough,type TargetPin} from './protocol';
@@ -5,6 +6,20 @@ import {navigationScope,tourDestination,matchesNavigationTarget,TourNavigationRe
 const pin:TargetPin={kind:'plan',worldId:'world',objectId:'plan',revision:2,revisionId:'version',digest:'a'.repeat(64)};
 function setup(){const walk=createWalkthrough('world','conks','walk',new Date().toISOString());walk.index=2;walk.bindings.plan=pin;let scope:NavigationScope|null=navigationScope(walk,0);return {registry:new TourNavigationRegistry(()=>scope),scope:scope!,setScope:(next:NavigationScope|null)=>{scope=next;}};}
 function owner(perform:NavigationOwner['inspections'][number]['perform']=vi.fn()):NavigationOwner{return {worldId:'world',surface:'plan',objectId:'plan',inspections:[{id:'preview',label:'Open saved Plan preview',step:'plan',target:pin,impact:'projection',perform}]};}
+it('skips owner and reading serialization outside a tour provider', () => {
+  const serialize = vi.fn();
+  const navigation = { ...owner(), toJSON: serialize };
+  const reading = { step: 'plan', target: pin, control: 'plan', status: 'ready', toJSON: serialize } as const;
+  function Probe() {
+    useTourNavigationOwner(navigation);
+    useTourOwnerReading(reading);
+    return null;
+  }
+  const view = render(<Probe />);
+  view.rerender(<Probe />);
+  expect(serialize).not.toHaveBeenCalled();
+});
+
 describe('tour navigation intent',()=>{
  it('uses explicit bound identities and normal choosers without inferring latest',()=>{const {scope}=setup();expect(tourDestination(scope)).toEqual({surface:'plan',pin,href:'/plan?world=world&documentId=plan'});expect(tourDestination({...scope,step:'source'})).toEqual({surface:'build',pin:null,href:'/build?world=world'});expect(tourDestination({...scope,step:'progress'})).toEqual({surface:'play',pin:null,href:'/play?world=world&choose=1'});expect(()=>tourDestination({...scope,bindings:{plan:{...pin,worldId:'other'}}})).toThrow('another World');});
  it('pausing has no live navigation scope',()=>{const walk=createWalkthrough('world','conks','walk',new Date().toISOString());walk.phase='paused';expect(navigationScope(walk,0)).toBeNull();});

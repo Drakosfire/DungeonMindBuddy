@@ -114,7 +114,7 @@ export function TourNavigationProvider({registry,children}:{registry:TourNavigat
 export const useTourNavigationRegistry=()=>useContext(Context);
 export function useTourNavigationOwner(owner:NavigationOwner|null){
  const registry=useContext(Context),live=useRef(owner);live.current=owner;
- const world=owner?.worldId,surface=owner?.surface,objectId=owner?.objectId,signature=JSON.stringify(owner);
+ const world=owner?.worldId,surface=owner?.surface,objectId=owner?.objectId,signature=registry ? JSON.stringify(owner) : undefined;
  useLayoutEffect(()=>registry?.notify(),[registry,signature]);
  useLayoutEffect(()=>{if(!registry||!live.current)return;const registration=registry.registerOwner(()=>live.current!);return registration.release;},[registry,world,surface,objectId]);
 }
