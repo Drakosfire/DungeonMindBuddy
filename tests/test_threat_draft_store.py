@@ -1629,3 +1629,28 @@ def test_statblock_purge_plan_requires_closed_proven_lineage(tmp_path, monkeypat
         expected = ApplicationStateIntegrityError if state == "disconnected" else ApplicationStateConflictError
         with pytest.raises(expected):
             service.plan_statblock_purge(tmp_path, **args)
+
+
+def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    drafts = [create_threat_draft(tmp_path, _world_create_request()) for _ in range(3)]
+    resolved = []
+    original = Path.resolve
+
+    def observe(path, *args, **kwargs):
+        resolved.append(path)
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "resolve", observe)
+        page, total = list_threat_drafts(tmp_path, world_id="world_1", limit=1)
+    assert len(page) == 1 and total == 3
+    assert resolved == [store.threat_drafts_root(tmp_path)]
+
+    path = _draft_path(tmp_path, drafts[0].draft_id)
+    outside = tmp_path / "outside.json"
+    path.rename(outside)
+    path.symlink_to(outside)
+    with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
+        list_threat_drafts(tmp_path, world_id="world_1")

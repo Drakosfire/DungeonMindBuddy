@@ -110,10 +110,22 @@ def _validated_draft_id(draft_id: str) -> str:
 
 def _draft_path(root: Path, draft_id: str) -> Path:
     """Resolve a draft path that is always under the store directory."""
-    cleaned = _validated_draft_id(draft_id)
+    return _draft_file(_resolved_store(root), _validated_draft_id(draft_id))
+
+
+def _resolved_store(root: Path) -> Path:
     try:
-        store_root = threat_drafts_root(root).resolve()
-        path = (store_root / f"{cleaned}.json").resolve()
+        return threat_drafts_root(root).resolve()
+    except OSError:
+        raise _storage_unavailable() from None
+
+
+def _draft_file(store_root: Path, cleaned: str) -> Path:
+    # Canonical UUIDs are single path components. Resolve only actual links.
+    path = store_root / f"{cleaned}.json"
+    try:
+        if path.is_symlink():
+            path = path.resolve()
     except OSError:
         raise _storage_unavailable() from None
     if path.parent != store_root:
@@ -167,8 +179,12 @@ def _require_committed_draft_id(root: Path, draft_id: str) -> str:
 
 def _load_draft_unlocked(root: Path, draft_id: str) -> ThreatDraft:
     """Load one draft file and require embedded identity to match the requested ID."""
+    return _read_draft_file(_resolved_store(root), draft_id)
+
+
+def _read_draft_file(store_root: Path, draft_id: str) -> ThreatDraft:
     cleaned = _validated_draft_id(draft_id)
-    path = _draft_path(root, cleaned)
+    path = _draft_file(store_root, cleaned)
     try:
         if not path.is_file():
             raise ThreatDraftStoreError("threat draft not found", status_code=404)
@@ -537,13 +553,14 @@ def list_threat_drafts(
 
     with _store_lock(root):
         index = _load_index(root)
+        store_root = _resolved_store(root)
         summaries: list[ThreatDraftSummary] = []
         archived = set(index.archived_draft_ids)
         for draft_id in index.draft_ids:
             if draft_id in archived:
                 continue
             try:
-                draft = _load_draft_unlocked(root, draft_id)
+                draft = _read_draft_file(store_root, draft_id)
             except ThreatDraftStoreError as exc:
                 if exc.status_code == 404:
                     raise ThreatDraftStoreError(
