@@ -150,3 +150,19 @@ uses a nonblocking database lock, so a conflicting claim can return before
 dispatch. A directory created after enumeration cannot admit a new PDF
 claim until the transaction ends. Recovery uses the recorded request and
 must remain available. Do not dispatch external calls under these locks.
+
+### Combat PDF dependencies
+
+Use `combat_encounters.repository.locked_pdf_encounters` in the same
+transaction as the confirmed claim. Each matching encounter ID and revision
+counts once, even if several actors cite the PDF or the current template
+also appears in version history. Include session instances and old template
+versions omitted by the picker. Verify saved snapshots and the effective
+version digest after any statblock redaction. A mismatched World, invalid
+snapshot or unresolved source must stop deletion.
+
+The common insert and draft replacement paths check all PDF-backed actors
+together before writing. A session materialization copies the source into a
+new encounter. The saved session receipt records initialization details and
+a template pin. Full saved mechanics in the preview are read-only.
+Encounters without PDF sources need no additional database reads.
