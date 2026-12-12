@@ -4,6 +4,7 @@ import * as api from "../api/liveApi";
 import WorldLibrary from "./WorldLibrary";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 
+vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
   listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
   listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
@@ -69,6 +70,7 @@ it("opens a specific session, without starting another one", async () => {
 it("requires confirmation and pins the exact World, draft and version", async () => {
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Statblocks");
+  expect(await screen.findByRole("link",{name:/Owl.*Original revision/})).toHaveAttribute("href","/build?world=w&draft=d&revision=s");
   await click("Delete Owl");
   expect(screen.getByRole("heading",{name:/Permanently delete/})).toHaveTextContent("Owl");
   await click("Cancel");
@@ -77,4 +79,27 @@ it("requires confirmation and pins the exact World, draft and version", async ()
   await click("Delete permanently");
   await waitFor(() => expect(api.deleteBuildStatblock).toHaveBeenCalledWith("w","d",4));
   expect(await screen.findByText("Deleted Owl.")).toBeVisible();
+});
+
+it("retains the exact retry after the server drops the draft from its list", async () => {
+  vi.mocked(api.deleteBuildStatblock).mockRejectedValueOnce(new Error("Connection lost"));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Statblocks");
+  await click("Delete Owl");
+  vi.mocked(api.listWorldThreatDrafts).mockResolvedValue([]);
+  await click("Delete permanently");
+  expect(await screen.findByText(/Deletion could not be confirmed/)).toBeVisible();
+  await click("Retry permanent deletion");
+  expect(await screen.findByText("Deleted Owl.")).toBeVisible();
+  expect(vi.mocked(api.deleteBuildStatblock).mock.calls).toEqual([["w","d",4],["w","d",4]]);
+});
+
+it("leaves the library mounted when Escape closes its nested Trash dialog", async () => {
+  const close = vi.fn();
+  render(<WorldLibrary current="w" close={close} />);
+  await click("Trash");
+  const trash = await screen.findByRole("dialog",{ name: "World Trash" });
+  fireEvent(trash, new Event("cancel",{ cancelable:true }));
+  expect(close).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog",{ name: "World library" })).toBeVisible();
 });

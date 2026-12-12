@@ -30,7 +30,7 @@ function Contents({ world, folder, open, remove }: Actions & { world: WorldConta
   }, [world.world_id, folder, cursor, attempt]);
   return <div className="world-library__files">
     {page?.items.map(item => <div key={item.href} className="world-library__row">
-      <a href={item.href} onClick={open}>{item.name}</a>
+      <a href={item.href} onClick={open}>{item.name}{item.statblock && <small>Original revision</small>}</a>
       {item.statblock && <button type="button" aria-label={`Delete ${item.name}`} title="Delete statblock"
         onClick={() => remove({world, item})}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -74,6 +74,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const [query, setQuery] = useState("");
   const returnTo = useRef<HTMLElement | null>(null);
   const [target, setTarget] = useState<Selection>();
+  const [retry, setRetry] = useState(false);
   const [pending, setPending] = useState(false);
   const [refreshWorld, setRefreshWorld] = useState<{ id: string; version: number }>();
   const [notice, setNotice] = useState("");
@@ -114,6 +115,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     const {item, world} = target;
     const {draftId, version} = target.item.statblock;
     setPending(true);
+    setNotice("");
     try {
       await deleteBuildStatblock(world.world_id, draftId, version);
       announceWorkspaceInventoryChange(world.world_id);
@@ -126,8 +128,8 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
         navigatePrimaryAppHref("/build?" + new URLSearchParams({world: world.world_id}), {allowBuildTargetChange:true});
       }
     } catch {
-      setNotice("Couldn’t confirm deletion. Reopen the folder to check before trying again.");
-      setTarget(undefined);
+      setNotice("Deletion could not be confirmed. Retry to finish deleting this exact version.");
+      setRetry(true);
     } finally {
       setPending(false);
       setRefreshWorld(prior => ({ id: world.world_id, version: (prior?.version ?? 0) + 1 }));
@@ -135,6 +137,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   }
   const filtered = worlds?.filter(world => world.name.toLowerCase().includes(query.trim().toLowerCase()));
   return createPortal(<dialog ref={dialog} className="world-library" aria-label="World library" onCancel={event => {
+    if (event.target !== event.currentTarget) return;
     event.preventDefault();
     if (!pending) target ? setTarget(undefined) : close();
   }}>
@@ -145,7 +148,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       <h3>Permanently delete “{target.item.name}”?</h3>
       <p>All saved revisions and exclusive artwork will be deleted. Shared artwork, the World creature and saved encounters will remain. Links to deleted revisions will stop working. This cannot be undone.</p>
       <button type="button" autoFocus disabled={pending} onClick={() => setTarget(undefined)}>Cancel</button>
-      <button type="button" className="world-library__delete" disabled={pending} onClick={() => void confirm()}>{pending ? "Deleting…" : "Delete permanently"}</button>
+      <button type="button" className="world-library__delete" disabled={pending} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
     <div hidden={!!target}>
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
@@ -155,6 +158,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
           open={open} remove={selection => {
             returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             setNotice("");
+            setRetry(false);
             setTarget(selection);
           }} />)}</ul>}
     </div>
