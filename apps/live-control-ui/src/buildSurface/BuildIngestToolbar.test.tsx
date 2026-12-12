@@ -149,12 +149,14 @@ describe("BuildIngestToolbar", () => {
       </BuildCanvasTestProvider>);
       const menu = target.querySelector("details")!;
       expect(menu.open).toBe(false);
+      expect(liveApi.getNativeWorldSourceAdmissionStatus).not.toHaveBeenCalled();
       expect(view.container.querySelector("[data-testid=build-ingest-toolbar]")).toBeNull();
       expect(target.querySelectorAll("[data-testid=build-ingest-toolbar]")).toHaveLength(1);
       await user.click(screen.getByText("Extraction", { exact: true }));
       expect(menu.open).toBe(true);
+      await waitFor(() => expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledWith(DOC_ID, 2));
       await user.selectOptions(screen.getByLabelText("Extraction approach"), "gazetteer");
-      expect(await screen.findByTestId("build-native-source-status")).toHaveTextContent("It isn’t ready to use as evidence in World reviews yet.");
+      expect(await screen.findByText(/It isn’t ready to use as evidence in World reviews yet/)).toBeVisible();
       await user.click(screen.getByText("Extraction", { exact: true }));
       expect(menu.open).toBe(false);
       await user.click(screen.getByText("Extraction", { exact: true }));
@@ -168,12 +170,37 @@ describe("BuildIngestToolbar", () => {
     }
   });
 
+  it("keeps a pending source retry across closing and reopening Extraction", async () => {
+    const user = userEvent.setup();
+    let finish!: (value: ReturnType<typeof nativeSourceStatus>) => void;
+    vi.mocked(liveApi.admitNativeWorldSource).mockImplementationOnce(
+      () => new Promise(resolve => { finish = resolve; }),
+    );
+    const target = document.createElement("div");
+    document.body.append(target);
+    try {
+      render(<BuildCanvasTestProvider documentId={DOC_ID}>
+        <BuildIngestToolbar documentId={DOC_ID} target={target} />
+      </BuildCanvasTestProvider>);
+      const toggle = screen.getByText("Extraction", { exact: true });
+      await user.click(toggle);
+      await user.click(await screen.findByRole("button", { name: "Retry source preparation" }));
+      await user.click(toggle);
+      await user.click(toggle);
+      expect(await screen.findByRole("button", { name: "Preparing source…" })).toBeDisabled();
+      finish(nativeSourceStatus("admitted"));
+      expect(await screen.findByTestId("build-native-source-evidence")).toBeVisible();
+      expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledTimes(1);
+      expect(liveApi.admitNativeWorldSource).toHaveBeenCalledTimes(1);
+    } finally {
+      target.remove();
+    }
+  });
+
   it("shows saved-but-pending native admission and retries the exact selected revision", async () => {
     const user = userEvent.setup();
     render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
-    expect(await screen.findByTestId("build-native-source-status")).toHaveTextContent(
-      "Source saved. It isn’t ready to use as evidence in World reviews yet.",
-    );
+    expect(await screen.findByText("Source saved. It isn’t ready to use as evidence in World reviews yet.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Retry source preparation" }));
     await waitFor(() => {
       expect(liveApi.admitNativeWorldSource).toHaveBeenCalledWith(
@@ -201,6 +228,7 @@ describe("BuildIngestToolbar", () => {
     render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
     expect(await screen.findByTestId("build-extract-button")).toBeDisabled();
     expect(screen.getByTestId("build-open-graph-review-disabled")).toBeInTheDocument();
+    expect(liveApi.getNativeWorldSourceAdmissionStatus).not.toHaveBeenCalled();
   });
 
   it("launches extraction and enables Graph Review for a reviewable exact run", async () => {

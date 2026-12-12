@@ -45,14 +45,29 @@ describe("useBuildNativeWorldSourceEvidence", () => {
   });
 
   it("loads persisted status for the selected document and retries its exact registry revision", async () => {
-    const { result } = renderHook(() => useBuildNativeWorldSourceEvidence(DOC_A));
+    const { result } = renderHook(() => useBuildNativeWorldSourceEvidence(DOC_A, 7));
     await waitFor(() => expect(result.current.status?.state).toBe("pending"));
 
     await act(async () => result.current.retry());
 
-    expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledWith(DOC_A);
+    expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledWith(DOC_A, 7);
     expect(liveApi.admitNativeWorldSource).toHaveBeenCalledWith(DOC_A, 7, "a".repeat(64));
     expect(result.current.status?.state).toBe("admitted");
+  });
+
+  it("drops the previous revision immediately and never retries a mismatched response", async () => {
+    const { result, rerender } = renderHook(
+      (revision: number) => useBuildNativeWorldSourceEvidence(DOC_A, revision),
+      { initialProps: 7 },
+    );
+    await waitFor(() => expect(result.current.status?.loaded_revision).toBe(7));
+    rerender(8);
+    expect(result.current.status).toBeNull();
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenLastCalledWith(DOC_A, 8);
+    expect(result.current.status).toBeNull();
+    await act(async () => result.current.retry());
+    expect(liveApi.admitNativeWorldSource).not.toHaveBeenCalled();
   });
 
   it("reloads status when selection changes and does not retain the prior document's result", async () => {
@@ -60,7 +75,7 @@ describe("useBuildNativeWorldSourceEvidence", () => {
       .mockResolvedValueOnce(status(DOC_A))
       .mockResolvedValueOnce(status(DOC_B, "admitted"));
     const { result, rerender } = renderHook(
-      ({ documentId }: { documentId: string }) => useBuildNativeWorldSourceEvidence(documentId),
+      ({ documentId }: { documentId: string }) => useBuildNativeWorldSourceEvidence(documentId, 7),
       { initialProps: { documentId: DOC_A } },
     );
     await waitFor(() => expect(result.current.status?.document_id).toBe(DOC_A));
@@ -80,7 +95,7 @@ describe("useBuildNativeWorldSourceEvidence", () => {
       .mockResolvedValueOnce(status(DOC_A))
       .mockResolvedValueOnce(status(DOC_B, "admitted"));
     const { result, rerender } = renderHook(
-      ({ documentId }: { documentId: string }) => useBuildNativeWorldSourceEvidence(documentId),
+      ({ documentId }: { documentId: string }) => useBuildNativeWorldSourceEvidence(documentId, 7),
       { initialProps: { documentId: DOC_A } },
     );
     await waitFor(() => expect(result.current.status?.document_id).toBe(DOC_A));
@@ -110,7 +125,7 @@ describe("useBuildNativeWorldSourceEvidence", () => {
       .mockResolvedValueOnce(status(DOC_A))
       .mockResolvedValueOnce(status(DOC_B, "admitted"));
     const { result, rerender } = renderHook(
-      ({ documentId }: { documentId: string }) => useBuildNativeWorldSourceEvidence(documentId),
+      ({ documentId }: { documentId: string }) => useBuildNativeWorldSourceEvidence(documentId, 7),
       { initialProps: { documentId: DOC_A } },
     );
     await waitFor(() => expect(result.current.status?.document_id).toBe(DOC_A));

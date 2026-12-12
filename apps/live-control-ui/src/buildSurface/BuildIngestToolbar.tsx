@@ -45,7 +45,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const [selection, setSelection] = useState<{ documentId: string; profile: "pilot" | "gazetteer" }>({ documentId, profile: "pilot" });
   if (selection.documentId !== documentId) setSelection({ documentId, profile: "pilot" });
   const profile = selection.documentId === documentId ? selection.profile : "pilot";
-  const nativeSource = useBuildNativeWorldSourceEvidence(documentId);
+  const [menuOpen, setMenuOpen] = useState(false);
   const {
     document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
     statusLabel,
@@ -60,6 +60,10 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
     refresh, pendingWorldbuilding, recoverWorldbuilding, setAsideWorldbuilding, restoreWorldbuilding, savedWorldbuildingRequests, pendingRecap, recoverRecap, savedRecapRequests, setAsideRecap, restoreRecap,
   } = useBuildExtraction({ documentId, profile, worldId, recap:mode==="recap"?{worldId:worldId??"",campaignId,session:Number(session),evidence}:null });
 
+  const sourceVisible = target === undefined || (target !== null && menuOpen);
+  const sourceRevision = document?.status === "active" && document.content_status === "committed"
+    ? document.revision : null;
+  const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision, sourceVisible);
   const savedRecapSession = document?.recap_session;
   const savedRecapCampaign = document?.recap_campaign_id;
   const documentCampaign = document?.campaign_id;
@@ -159,6 +163,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
         {savedRecapRequests.map(item=><button key={item.index} disabled={launching||reviewBusy||pendingRecap}
           onClick={()=>restoreRecap(item.index)}>Recover {item.label}</button>)}
       </details>}
+      {sourceVisible && sourceRevision !== null && <>
       <div className="build-ingest-toolbar-row">
         <p data-testid="build-native-source-status" aria-live="polite">
           {nativeSource.loading
@@ -200,6 +205,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
       {nativeSource.error ? (
         <p role="alert" data-testid="build-native-source-error">{nativeSource.error}</p>
       ) : null}
+      </>}
       <div className="build-ingest-toolbar-row">
         <p data-testid="build-extraction-status">{statusLabel}</p>
         <div className="build-ingest-toolbar-actions">
@@ -243,7 +249,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   // Keeping content mounted while collapsed also preserves the selected profile.
   const toolbar = target === undefined ? content : target ? createPortal(
     <div className="build-extraction-entry">
-      <details ref={menuRef} className="build-extraction-menu"><summary>Extraction</summary>{content}</details>
+      <details ref={menuRef} className="build-extraction-menu" onToggle={event => setMenuOpen(event.currentTarget.open)}><summary>Extraction</summary>{content}</details>
       {reviewAction}
     </div>, target,
   ) : null;
