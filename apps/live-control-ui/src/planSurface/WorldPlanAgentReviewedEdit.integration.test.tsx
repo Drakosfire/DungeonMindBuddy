@@ -727,12 +727,6 @@ it("settles a late native Plan turn after unmount and recovers its suggestion wi
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   current.post.mockImplementation(async request => { await gate; return respond(request); });
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? { request: async (_name: string, work: () => unknown) => work() }
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const tree = () => <StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>;
@@ -795,7 +789,6 @@ it("settles a late native Plan turn after unmount and recovers its suggestion wi
   } finally {
     release();
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 });
