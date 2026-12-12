@@ -471,13 +471,7 @@ function readPendingPlayTurn(worldId: string, serialized?: string|null): StoredP
   // Even an already-handled legacy record can conflict with a new same-ID request.
   const legacyBytes = storage.getItem(legacyPendingKey(worldId));
   const legacy = legacyBytes === null ? null : parsePendingPlayTurn(worldId, legacyBytes);
-  const all = legacy && !items.some(item => item.storageKey === legacy.storageKey) ? [...items, legacy] : items;
-  for (const item of all) {
-    if (all.some(other => other !== item && other.request.turn_id === item.request.turn_id
-        && other.serialized !== item.serialized))
-      throw new Error('Different saved requests use the same identity. Both copies were kept.');
-    assertSavedTurnIdentity(item);
-  }
+  assertSavedTurnIdentities(worldId, legacy ? [...items, legacy] : items);
   return items[0] ?? null;
 }
 
@@ -532,31 +526,43 @@ function checkedRejectedReference(world:string,key:string,bytes:string):Retained
  if(!stored||r?.surface.surface_id!=='build'||(!r.build_authored_references&&value.reason_code!=='build_source_unavailable')||r.reviewed_step||r.primary_work.object_id!==value.document_id||r.turn_id!==value.turn_id||key!==rejectedReferenceKey(r))throw new Error('The retained rejection belongs to another request. Both copies were preserved.');
  return {storageKey:key,reasonCode:value.reason_code,stored};
 }
-// Check every retained same-ID record, including rejections for another page.
-// Unrelated damaged records remain independently inspectable and do not block this turn.
 function assertSavedTurnIdentity(stored: StoredPendingPlayTurn): void {
   const world = stored.request.owner_scope.world_id;
-  // A handled legacy slot may remain present and an exact turn can also have a
-  // canonical copy. Neither is safe to replace with different same-ID bytes.
   const legacyBytes = localStorage.getItem(legacyPendingKey(world));
-  if (legacyBytes !== null) {
-    const legacy = parsePendingPlayTurn(world, legacyBytes);
-    if (legacy?.request.turn_id === stored.request.turn_id && legacy.serialized !== stored.serialized)
-      throw new Error('Different saved requests use the same identity. Both copies were kept.');
-  }
-  const canonical = localStorage.getItem(canonicalPendingKey(world, stored.request.turn_id));
-  if (canonical !== null && canonical !== stored.serialized)
+  const legacy = legacyBytes === null ? null : parsePendingPlayTurn(world, legacyBytes);
+  if (legacy?.request.turn_id === stored.request.turn_id && legacy.serialized !== stored.serialized)
     throw new Error('Different saved requests use the same identity. Both copies were kept.');
-  const kept = localStorage.getItem(keptTurnKey(stored));
-  if (kept !== null && kept !== stored.serialized)
-    throw new Error('A retained request uses the same identity with different bytes. Both copies were kept.');
+  assertSavedTurnIdentities(world, [stored]);
+}
+
+function assertSavedTurnIdentities(
+  world: string, items: StoredPendingPlayTurn[],
+): void {
+  if (!items.length) return;
+  const byId = new Map<string, string>();
+  for (const stored of items) {
+    const id = stored.request.turn_id;
+    const previous = byId.get(id);
+    if (previous !== undefined && previous !== stored.serialized)
+      throw new Error('Different saved requests use the same identity. Both copies were kept.');
+    if (previous !== undefined) continue;
+    byId.set(id, stored.serialized);
+    const canonical = localStorage.getItem(canonicalPendingKey(world, id));
+    if (canonical !== null && canonical !== stored.serialized)
+      throw new Error('Different saved requests use the same identity. Both copies were kept.');
+    const kept = localStorage.getItem(keptTurnKey(stored));
+    if (kept !== null && kept !== stored.serialized)
+      throw new Error('A retained request uses the same identity with different bytes. Both copies were kept.');
+  }
+  // Rejections can live under any page. Only inspect those matching a validated turn UUID.
   const prefix = REJECTED_REFERENCE_REQUEST_PREFIX + encodeURIComponent(world) + ':';
-  const suffix = ':' + stored.request.turn_id;
   for (let i = 0; i < localStorage.length; i++) {
     const key = localStorage.key(i);
-    if (!key?.startsWith(prefix) || !key.endsWith(suffix)) continue;
+    if (!key?.startsWith(prefix)) continue;
+    const expected = byId.get(key.slice(key.lastIndexOf(':') + 1));
+    if (expected === undefined) continue;
     const bytes = localStorage.getItem(key);
-    if (bytes === null || checkedRejectedReference(world, key, bytes).stored.serialized !== stored.serialized)
+    if (bytes === null || checkedRejectedReference(world, key, bytes).stored.serialized !== expected)
       throw new Error('A retained rejection differs from this request. Both copies were kept.');
   }
 }
