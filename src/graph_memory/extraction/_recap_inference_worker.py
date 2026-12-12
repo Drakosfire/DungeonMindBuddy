@@ -13,6 +13,10 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 
+_RECEIPT_CHECK_INTERVAL_SECONDS = 0.1
+_COMPLETED_WORKER_CLEANUP_SECONDS = 1.0
+
+
 @dataclass(frozen=True)
 class _WorkerOutcome:
     receipt: dict[str, Any] | None
@@ -124,15 +128,18 @@ def _execute_in_owned_process(
             except Exception:
                 raise _WorkerStartFailure("inference worker could not start") from None
             if deadline is None:
-                process.join()
+                # Give the provider its full runtime. Once it has returned and
+                # the child has published a receipt, only cleanup remains.
+                while process.is_alive() and not path.exists():
+                    process.join(_RECEIPT_CHECK_INTERVAL_SECONDS)
+                process.join(_COMPLETED_WORKER_CLEANUP_SECONDS)
             else:
                 # Reserve time to kill/reap within the configured wall-clock budget.
                 remaining = max(0.0, deadline - time.monotonic())
                 reap_reserve = min(0.05, remaining / 4)
                 process.join(max(0.0, remaining - reap_reserve))
             if process.is_alive():
-                # Kill/reap precisely the owned child. Do not await its async or
-                # thread cleanup after the deadline, and do not redispatch.
+                # Reap only this child after its deadline or cleanup grace.
                 terminated = True
                 process.kill()
                 process.join()

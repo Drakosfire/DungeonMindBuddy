@@ -656,7 +656,8 @@ class BoundedRecapPassClient:
                     entry["attempt_evidence"] = self._attempt_index(len(self.calls), pass_name)
             entry["wall_clock_ms"] = int((time.monotonic() - wall_started) * 1000)
             entry["worker_cleanup"] = "terminated" if outcome.terminated else "reaped"
-            if outcome.terminated:
+            # Uncapped workers are terminated only after returning a receipt.
+            if outcome.terminated and deadline_ms is not None:
                 self._stopped = True
             receipt = outcome.receipt
             if receipt is None:
