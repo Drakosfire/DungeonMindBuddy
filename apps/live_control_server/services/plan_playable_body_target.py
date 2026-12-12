@@ -298,11 +298,15 @@ def _contains_unsupported_links(tokens: list[object]) -> bool:
     return False
 
 
-def _canonical_body(raw: str, parser: MarkdownIt) -> str:
+def _canonical_body(raw: str, parser: MarkdownIt, *, option_item: bool = False) -> str:
     """Rebuild body bytes from independently parsed root block boundaries."""
     normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
     lines = normalized.split("\n")
     tokens = parser.parse(normalized)
+
+    blocks = _line_blocks(tokens)
+    if option_item and sum(block.kind == "paragraph_open" for block in blocks) > 1:
+        raise PlayableBodyTargetError("This Option has multiple paragraphs that the current editor serializer cannot preserve safely.")
 
     def contains_unsupported_markup(items: list[object]) -> bool:
         for token in items:
@@ -315,7 +319,6 @@ def _canonical_body(raw: str, parser: MarkdownIt) -> str:
 
     if contains_unsupported_markup(tokens):
         raise PlayableBodyTargetError("Playable body contains a hard break or raw HTML that is unavailable in this codec version.")
-    blocks = _line_blocks(tokens)
     if not blocks:
         return "\n"
     fragments = ["\n".join(lines[block.start : block.end]).strip() for block in blocks]
@@ -337,7 +340,7 @@ def _option_range(tokens: list[Token], block: _Block) -> tuple[int, int] | None:
     return span
 
 
-def _option_body(lines: list[str], list_block: _Block, tokens: list[Token]) -> str:
+def _option_body(lines: list[str], list_block: _Block, tokens: list[Token], parser: MarkdownIt) -> str:
     span = _option_range(tokens, list_block)
     if span is None:
         raise PlayableBodyTargetError("v2 Option target must resolve to exactly one canonical top-level list item.")
@@ -357,13 +360,7 @@ def _option_body(lines: list[str], list_block: _Block, tokens: list[Token]) -> s
             body_lines.append(continuation[indent_width:])
         else:
             raise PlayableBodyTargetError("v2 Option child blocks cannot be dedented without changing structure.")
-    body_source = "\n".join(body_lines)
-    body_parser = MarkdownIt("commonmark", {"html": True})
-    body_tokens = body_parser.parse(body_source)
-    body_blocks = _line_blocks(body_tokens)
-    if sum(block.kind == "paragraph_open" for block in body_blocks) > 1:
-        raise PlayableBodyTargetError("This Option has multiple paragraphs that the current editor serializer cannot preserve safely.")
-    return _canonical_body(body_source, body_parser)
+    return _canonical_body("\n".join(body_lines), parser, option_item=True)
 
 
 def selected_playable_source_for_read(
@@ -439,7 +436,7 @@ def resolve_playable_body_target(
         raise PlayableBodyTargetError("Playable target has no canonical top-level source range.")
 
     if marker.kind == "option" and marker.version == "v2":
-        body = _option_body(lines, target_block, tokens)
+        body = _option_body(lines, target_block, tokens, parser)
         scope: BodyScope = "option_item_content"
     else:
         heading_index = blocks.index(target_block)
