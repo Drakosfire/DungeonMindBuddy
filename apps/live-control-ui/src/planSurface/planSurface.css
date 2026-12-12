@@ -2214,8 +2214,7 @@
   line-height: 1;
 }
 
-.recap-reader-document,
-.recap-node-panel {
+.recap-reader-document {
   background: rgba(18, 20, 26, 0.55);
   border: 1px solid var(--border, #2a3142);
   border-radius: var(--radius, 10px);
@@ -2231,25 +2230,6 @@
   border: none;
   border-radius: 0;
   padding: 0;
-}
-
-.recap-reader-heading {
-  color: var(--accent, #7aa2f7);
-  font-size: 0.92rem;
-  letter-spacing: 0.04em;
-  margin: 0.9rem 0 0.45rem;
-  text-transform: uppercase;
-}
-
-.recap-reader-heading:first-child {
-  margin-top: 0;
-}
-
-.recap-reader-paragraph {
-  color: var(--fg, #e8eaef);
-  font-size: 0.94rem;
-  line-height: 1.72;
-  margin: 0 0 0.78rem;
 }
 
 .recap-node-token-wrap {
@@ -2325,18 +2305,6 @@
   margin: 0;
 }
 
-.recap-planning-thread-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.recap-planning-thread-list li {
-  color: var(--fg, #e8eaef);
-  font-size: 0.8rem;
-  line-height: 1.35;
-}
-
 .recap-planning-debug-id {
   color: var(--fg-mute, #9aa3b5);
   font-size: 0.72rem;
@@ -2344,7 +2312,6 @@
   opacity: 0.65;
 }
 
-.recap-node-chip-row em[data-tone="evidence"],
 .recap-node-chips li[data-tone="evidence"] {
   border-color: rgba(122, 162, 247, 0.45);
   color: #bfdbfe;
@@ -2400,14 +2367,12 @@
   line-height: 1.35;
 }
 
-.recap-node-chip-row,
 .recap-node-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.32rem;
 }
 
-.recap-node-chip-row em,
 .recap-node-chips li {
   border: 1px solid rgba(122, 162, 247, 0.32);
   border-radius: 999px;
@@ -2415,10 +2380,6 @@
   font-size: 0.72rem;
   font-style: normal;
   padding: 0.16rem 0.42rem;
-}
-
-.recap-node-panel h3 {
-  margin: 0.15rem 0 0;
 }
 
 .recap-node-description {
@@ -2433,66 +2394,15 @@
   padding: 0;
 }
 
-.union-supergraph-recap-root .union-supergraph-graph-id {
-  border-color: rgba(167, 139, 250, 0.45);
-  color: #ddd6fe;
-}
-
 .union-supergraph-mentions-hint {
   margin-top: -0.35rem;
 }
 
-.union-supergraph-legacy-button {
-  align-self: end;
-  background: transparent;
-  border: 1px solid var(--border, #2a3142);
-  border-radius: var(--radius, 10px);
-  color: var(--fg-mute, #9aa3b5);
-  cursor: pointer;
-  font-size: 0.82rem;
-  padding: 0.45rem 0.65rem;
-}
-
-.union-supergraph-legacy-button:hover {
-  border-color: rgba(122, 162, 247, 0.45);
-  color: var(--fg, #e8eaef);
-}
-
-.union-supergraph-proof-panel {
-  display: grid;
-  gap: 0.85rem;
-}
-
-.union-supergraph-proof-card {
-  border: 1px solid rgba(167, 139, 250, 0.35);
-  border-radius: var(--radius, 10px);
-  padding: 0.75rem;
-  background: rgba(76, 29, 149, 0.12);
-}
-
-.union-supergraph-proof-card h3 {
-  margin: 0.15rem 0 0;
-}
-
-.union-supergraph-node-id {
-  margin: 0.35rem 0 0;
-  font-size: 0.82rem;
-  color: var(--fg-mute, #9aa3b5);
-}
-
-.union-supergraph-source-domains {
-  color: var(--fg-mute, #9aa3b5);
-  font-size: 0.82rem;
-  margin: 0.35rem 0 0;
-}
-
-.union-supergraph-evidence-group,
-.union-supergraph-adjacency-group {
+.union-supergraph-evidence-group {
   margin-top: 0.75rem;
 }
 
-.union-supergraph-evidence-group h4,
-.union-supergraph-adjacency-group h4 {
+.union-supergraph-evidence-group h4 {
   font-size: 0.82rem;
   margin: 0 0 0.45rem;
   color: var(--fg-mute, #9aa3b5);
@@ -2500,10 +2410,7 @@
   letter-spacing: 0.04em;
 }
 
-.union-supergraph-evidence-group ul,
-.union-supergraph-adjacency-group ul,
-.union-supergraph-evidence-inline,
-.union-supergraph-adjacency-list {
+.union-supergraph-evidence-group ul {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -2551,10 +2458,6 @@
   font-size: 0.72rem;
 }
 
-.union-supergraph-node-panel .union-supergraph-adjacency-group ul {
-  gap: 0.3rem;
-}
-
 .union-supergraph-tiptap-reader .ProseMirror {
   outline: none;
   line-height: 1.55;
@@ -2587,25 +2490,6 @@
   border-color: rgba(196, 181, 253, 0.85);
   background: rgba(167, 139, 250, 0.2);
   outline: none;
-}
-
-.union-supergraph-hover-card {
-  border: 1px solid rgba(196, 181, 253, 0.5);
-  border-radius: var(--radius, 10px);
-  background: rgba(18, 20, 26, 0.96);
-  box-shadow: var(--shadow, 0 12px 30px rgba(0, 0, 0, 0.2));
-  color: var(--fg, #e8eaef);
-  display: grid;
-  gap: 0.25rem;
-  margin: 0.75rem 0;
-  max-width: 24rem;
-  padding: 0.65rem 0.75rem;
-}
-
-.union-supergraph-hover-card span,
-.union-supergraph-hover-card small {
-  color: var(--fg-mute, #9aa3b5);
-  font-size: 0.8rem;
 }
 
 .recap-reader-layout.union-supergraph-layout {

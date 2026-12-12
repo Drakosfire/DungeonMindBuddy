@@ -106,27 +106,6 @@
   color: #cbd5e1;
 }
 
-.recap-planning-thread-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.recap-planning-thread-list li {
-  color: var(--fg-mute, #9aa3b5);
-  display: -webkit-box;
-  font-size: 0.76rem;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-height: 1.35;
-  overflow: hidden;
-}
-
-.recap-planning-thread-list li + li {
-  margin-top: 0.2rem;
-}
-
-.recap-node-chip-row em[data-tone="evidence"],
 .recap-node-chips li[data-tone="evidence"] {
   border-color: rgba(122, 162, 247, 0.45);
   color: #bfdbfe;
@@ -183,14 +162,12 @@
   line-height: 1.35;
 }
 
-.recap-node-chip-row,
 .recap-node-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.32rem;
 }
 
-.recap-node-chip-row em,
 .recap-node-chips li {
   border: 1px solid rgba(122, 162, 247, 0.32);
   border-radius: 999px;
