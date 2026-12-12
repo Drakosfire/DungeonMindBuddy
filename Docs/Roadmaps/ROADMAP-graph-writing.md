@@ -2,11 +2,14 @@
 
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
-deployed. The disposable World has both C6 campaigns and three saved recaps.
+deployed. The disposable World has both C6 campaigns and their saved recaps.
 C6 publication, cross-session reuse, and campaign namesake isolation are
 verified in Graph, including explicit recap chronology after reload. Fresh chat
 recovered the recap lookup and opened citations from both campaigns.
-C7–C10 and the fresh-chat relationship citation are verified.
+C7–C10 and the fresh-chat relationship citation are verified. The same-World
+readback now includes an untagged import and a recap on one Graph identity, with
+separate citations in a fresh conversation. Final test conversation cleanup is
+pending.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -44,7 +47,7 @@ below before selecting the next slice.
 | C4 | A signed-in Markdown import opened immediately, extracted automatically, and retained completed extraction status across reload. [Reader and acceptance #6573](https://github.com/Drakosfire/DungeonMindBuddy/pull/6573) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48884424410) |
 | C5 | Signed-in Graph reload showed a cited fact and relationship from imported Markdown. Editing that source withdrew its fact and relationship while preserving the other import's relationship. Eligible authored prose uses the same reader. When a passage already has an incompatible evidence role, the affected candidate is skipped and independent groups can publish. [Authored prose #6590](https://github.com/Drakosfire/DungeonMindBuddy/pull/6590) · [Production acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/6594#issuecomment-7639101190) |
 | C6 source settings | Live and verified. Signed-in Build denied a campaign outside the selected World and restored saved campaign and session settings after reload. Verified with App 0237. [Saved settings #6599](https://github.com/Drakosfire/DungeonMindBuddy/pull/6599) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48903647640) · [Native campaign check #6605](https://github.com/Drakosfire/DungeonMindBuddy/pull/6605) |
-| C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Three recaps are saved in two registered campaigns. Signed-in publication and readback remain open. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
+| C6 automatic publication | Deployed with App 0238. Saved recaps in two registered campaigns published without review. Signed-in checks verified session chronology, exact receipts, reuse, and campaign isolation. Focused checks cover retry. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) · [Hosted chronology #6825](https://github.com/Drakosfire/DungeonMindBuddy/pull/6825) |
 | C6 campaign setup | Verified. The owner created both fixture campaigns from Recap settings. An ordinary save reused the Harrow Gate campaign for session two, and source settings survived reload. [Campaign setup #6805](https://github.com/Drakosfire/DungeonMindBuddy/pull/6805) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49013480360) |
 | C6 exact Ingest readback | Verified. Signed-in Ingest opened Harrow Gate session one from its exact retained run. Source prose, assertions and evidence were visible, and preparation controls were absent. Focused checks cover a foreign World mismatch. [Readback fix #6809](https://github.com/Drakosfire/DungeonMindBuddy/pull/6809) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49014930534) |
 | C6 publication receipts | Verified. Signed-in owner readback showed grouped outcomes for the current runs in both campaigns. The first Harrow Gate and Copper Fen recaps completed; Harrow Gate session two published some candidates and held others. [Receipt diagnostics #6814](https://github.com/Drakosfire/DungeonMindBuddy/pull/6814) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49016912339) |
@@ -148,8 +151,14 @@ After a signed-in Graph reload in `[TEST] Graph Corpus Roadmap`:
   excerpt at its typed node link. Graph showed separate first- and
   second-session claims on that same object.
 - The untagged Bellweather import had no World references in Build. Its Graph
-  object (`ent:267e7121441c7d19e981ceb68623dd17`) showed the cited blue-ledger
-  courier fact. This import used a separate identity from the recap.
+  object (`ent:267e7121441c7d19e981ceb68623dd17`) retained the cited blue-ledger
+  courier fact. Harrow Gate session three linked the same ID and added the
+  brass-compass delivery. Signed-in Graph opened the exact imported location
+  sentence and the separate recap delivery sentence after reload. The
+  revision 7 run `1944ba57-c06b-5ac8-9051-d036a43b455d` completed automatically
+  with four published node candidates and one published relationship
+  candidate. The older saved revision's retained extraction did not add the
+  delivery to Graph before revision 7 published.
 - Mira Testvale's saved private portrait rendered with the `MIRA TESTVALE`
   nameplate and separate observations for glasses, scarf, and background.
 - Relinking the retained private map to Harrow Gate restored its label claim
@@ -157,9 +166,18 @@ After a signed-in Graph reload in `[TEST] Graph Corpus Roadmap`:
   original region, and Zoom to region showed its crop. Rowan's separate
   relationship remained visible.
 
-Conversation cleanup verified against the authenticated disposable World
-inventory. Buddy reported three permanent deletions with zero failures or
-skips. All three recorded test IDs were absent on reload.
+The fresh signed-in conversation `500d9c4e-533b-4216-bf26-54c399560eb7` was
+opened from the artwork page. Buddy attributed the blue ledger and Bellweather
+Court location to the import, and the brass compass delivery to session three.
+After reload, both exact Graph excerpts opened from the saved reply. The
+post-rollout recap reader took 2m 00s. OpenRouter reported seven attempts,
+1,639 uncached input tokens, 8,576 cached input tokens, 14,288 output tokens,
+and US$0.00439 for the run.
+
+Earlier conversation cleanup removed the three recorded IDs with zero failures
+or skips. The authenticated inventory still lists the later Tamsin and Aster
+lookup conversations. Their evidence is recorded above, and permanent cleanup
+is pending browser confirmation.
 
 ## Product decision and ownership
 
