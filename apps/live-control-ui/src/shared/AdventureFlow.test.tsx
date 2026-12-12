@@ -107,8 +107,13 @@ it("zooms without rebuilding unrelated paths and updates the open map when scene
   for (const value of ["95", "90", "85", "80"]) fireEvent.change(slider, { target: { value } });
   expect(map.style.getPropertyValue("--flow-zoom")).toBe("0.8");
   expect(read).not.toHaveBeenCalled();
+  const scroll = vi.fn();
+  map.scrollTo = scroll;
+  fireEvent.click(screen.getByRole("button", { name: "Fight the fire → Firefighting" }));
+  expect(scroll).toHaveBeenCalledWith(260 * 0.8, 0);
+  expect(within(map).getByRole("button", { name: /Firefighting/ })).toHaveAttribute("aria-pressed", "true");
   view.rerender(<AdventureFlow entries={entries.slice(0, 1)} selectedId="opening" onSelect={onSelect} />);
-  expect(within(map).getAllByRole("button")).toHaveLength(1);
+  expect(within(map).getByRole("button")).toHaveAttribute("aria-pressed", "true");
   expect(map.querySelector(".adventure-flow__connector")).toBeNull();
   expect(onSelect).not.toHaveBeenCalled();
 });
