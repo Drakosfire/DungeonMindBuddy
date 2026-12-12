@@ -137,7 +137,12 @@ function isNativeGraphEntityForPin(value: unknown, pin: InspectionPin): value is
     || (value.depictions !== undefined && (!Array.isArray(value.depictions)
       || !value.depictions.every(item => isRecord(item) && nonEmptyString(item.asset_id)
         && nonEmptyString(item.content_sha256) && nonEmptyString(item.media_type)
-        && typeof item.width === "number" && typeof item.height === "number")))
+        && typeof item.width === "number" && typeof item.height === "number"
+        && (item.visual_regions == null || (Array.isArray(item.visual_regions)
+          && item.visual_regions.every(region => isRecord(region)
+            && (region.kind === "visible_text" || region.kind === "observation")
+            && nonEmptyString(region.text)
+            && [region.left, region.top, region.right, region.bottom].every(Number.isSafeInteger)))))))
     || !Array.isArray(value.entity.assertions) || !value.entity.assertions.every(isNativeAssertion)
     || !Array.isArray(value.entity.evidence)
     || !value.entity.evidence.every((item) => isRecord(item)

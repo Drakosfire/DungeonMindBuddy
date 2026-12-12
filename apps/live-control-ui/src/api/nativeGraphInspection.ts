@@ -13,7 +13,15 @@ export type NativeGraphCatalog={schema:'dmb_native_graph_catalog_v1';scope:Inspe
  request_sha256:string;result_digest:string};assertions:NativeAssertion[]};
 export type InspectionSelection={kind:'entity';entity_id:string}|{kind:'source';assertion_id:string;evidence_ref_id:string};
 export type TaggedDocument={document_id:string;title:string};
-export type GraphDepiction={asset_id:string;content_sha256:string;media_type:string;width:number;height:number};
+export type VisualEvidenceRegion = {
+ kind: "visible_text" | "observation"; text: string;
+ left: number; top: number; right: number; bottom: number;
+};
+export type GraphDepiction = {
+ asset_id: string; content_sha256: string; media_type: string; width: number; height: number;
+ visual_state?: "pending" | "running" | "complete" | "failed" | null;
+ visual_regions?: VisualEvidenceRegion[] | null;
+};
 export type NativeGraphEntity={schema:'dmb_native_graph_entity_v1';scope:InspectionPin;tagged_documents?:TaggedDocument[];depictions?:GraphDepiction[];entity:{found:boolean;
  assertions:NativeAssertion[];evidence:{evidence_ref_id:string;evidence_role:string}[];
  completeness:{status:'complete'|'partial';reason:string|null}}};

@@ -87,3 +87,40 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
             (world,),
         )
     assert links(other) == []
+
+
+def test_visual_reading_reclaims_work_and_preserves_original(application_state_dsn):
+    from application_state.visual_evidence import (
+        READER_VERSION,
+        admit_visual_reading,
+        claim_visual_reading,
+        settle_visual_reading,
+    )
+
+    owner = "visual:owner"
+    image = saved_image(owner)["asset_id"]
+    original = media.read_staged_bytes(image, owner)
+    with unit_of_work() as conn:
+        admit_visual_reading(conn, image)
+        admit_visual_reading(conn, image)
+    first = claim_visual_reading()
+    assert first.asset_id == image
+    assert claim_visual_reading() is None
+    with unit_of_work() as conn:
+        conn.execute(
+            """UPDATE media.visual_reading SET due_at = clock_timestamp() - interval '1 minute'
+               WHERE asset_id = %s AND reader_version = %s""",
+            (image, READER_VERSION),
+        )
+    recovered = claim_visual_reading()
+    assert recovered.asset_id == image
+    assert recovered.attempt == 2
+    assert not settle_visual_reading(first, {"regions": []})
+    assert settle_visual_reading(recovered, None)
+    assert claim_visual_reading() is None
+    assert media.read_staged_bytes(image, owner) == original
+    with unit_of_work() as conn:
+        assert conn.execute(
+            "SELECT state, attempts, reading FROM media.visual_reading WHERE asset_id = %s",
+            (image,),
+        ).fetchall() == [("failed", 2, None)]

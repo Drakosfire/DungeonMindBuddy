@@ -205,7 +205,7 @@ async def generate_image_preview(
                     "settings": body.model_dump(mode="json", exclude={"prompt"}),
                     "observation": result.observation.model_dump(mode="json"),
                     "preparation": preparation.model_dump(mode="json", exclude={'owner_id'}) if preparation else None,
-                }, **({"authorize_stage": lambda conn, owner, size: authorize_guest_image_stage(request, conn, owner, size)} if guest else {}))
+                }, read_visual_evidence=not guest, **({"authorize_stage": lambda conn, owner, size: authorize_guest_image_stage(request, conn, owner, size)} if guest else {}))
             except ApplicationStateError as error:
                 raise HTTPException(error.status_code, detail="The image could not be retained in the media library. No CDN save is claimed.") from error
             images.append({"data_url": f"data:{row['mime_type']};base64,{base64.b64encode(image.content).decode('ascii')}", "media_type": row["mime_type"], "asset_id": str(row["asset_id"]), "state": row["state"]})
@@ -276,7 +276,7 @@ async def regenerate_image(asset_id: UUID, body: ContextualImageRequest, request
             'parent_content_sha256': parent['content_sha256'], 'mode': body.mode,
             'instructions': body.instructions, 'prompt': body.instructions, 'authored_prompt': body.instructions,
             'model': model, 'observation': result.observation.model_dump(mode='json'),
-        })
+        }, read_visual_evidence=True)
     except ApplicationStateError as error:
         raise HTTPException(error.status_code, detail="Generated-image retention could not be confirmed. Your original is unchanged; check the library before trying again.") from error
     return {'asset_id': str(child['asset_id']), 'state': child['state'], 'model': model, 'parent_asset_id': str(asset_id)}
@@ -325,7 +325,7 @@ async def import_original_image(world_id: str, request: Request, response: Respo
         asset_id = uuid5(NAMESPACE_URL, f"buddy:imported-image:{owner}:{digest}")
         return media.stage_image(
             bytes(content), owner, {"origin": "import"}, asset_id=asset_id,
-            authorize_stage=authorize_stage,
+            authorize_stage=authorize_stage, read_visual_evidence=True,
         )
 
     try:

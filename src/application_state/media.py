@@ -112,6 +112,7 @@ def stage_image(
     asset_id: str | UUID | None = None,
     dsn: str | None = None,
     authorize_stage=None,
+    read_visual_evidence: bool = False,
 ) -> dict[str, Any]:
     """The caller must stage before acknowledging the generated candidate."""
     owner = _owner(owner)
@@ -162,6 +163,10 @@ def stage_image(
             raise ApplicationStateConflictError(
                 "This asset identity already describes different content or provenance."
             )
+        if read_visual_evidence:
+            from application_state.visual_evidence import admit_visual_reading
+
+            admit_visual_reading(conn, aid)
         return row
 
 
