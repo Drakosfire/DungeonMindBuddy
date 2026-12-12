@@ -91,7 +91,7 @@ def test_latest_surface_discovers_only_when_unpinned(tmp_path, monkeypatch, pinn
 
     assert build_latest_graph_preview_surface(tmp_path) is build.return_value
     build.assert_called_once_with(
-        tmp_path, pinned_uri or "discovered-run", artifact_record=record, _loaded_run=None,
+        tmp_path, pinned_uri or "discovered-run", run_bundle_dir=tmp_path / "bundle", artifact_record=record, _loaded_run=None,
     )
     resolve.assert_called_once()
     if not pinned_uri:
@@ -383,7 +383,9 @@ def test_normalized_recap_without_bundle_uses_only_its_own_source(client, regist
         assert "bundle" in str(explicit.json()["detail"])
 
 
-def test_unbundled_recap_with_cohort_does_not_claim_graph_evidence(client, registry_path):
+def test_unbundled_recap_with_cohort_does_not_claim_graph_evidence(client, registry_path, monkeypatch):
+    load = Mock(wraps=graph_preview_surface._load_run_graph)
+    monkeypatch.setattr(graph_preview_surface, "_load_run_graph", load)
     root = registry_path.parent
     runs = root / "evals/graph_memory_layer/runs/live_recap_ingest"
     runs.rename(root / "unavailable-runs")
@@ -393,3 +395,4 @@ def test_unbundled_recap_with_cohort_does_not_claim_graph_evidence(client, regis
     assert "Lysandro" in body["markdown"]
     assert body["nodes"] == {} and body["links"] == []
     assert client.get("/api/live/graph-preview/latest", params=SESSION).status_code == 404
+    load.assert_not_called()

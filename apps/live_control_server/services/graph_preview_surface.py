@@ -672,15 +672,15 @@ def _build_candidates(
     return rows
 
 
+def _require_bundle(root: Path, record: RecapArtifactRecord) -> Path:
+    if not record.run_bundle_uri:
+        raise GraphPreviewSurfaceError("No graph run bundle for this recap")
+    return root / record.run_bundle_uri
+
+
 def _prepare_preview_source(
-    root: Path, run_bundle_dir: Path | None, artifact_record: RecapArtifactRecord | None,
+    root: Path, bundle: Path, artifact_record: RecapArtifactRecord | None,
 ) -> tuple[Path, dict[str, Mapping[str, Any]], list[str], str]:
-    bundle = run_bundle_dir
-    if bundle is None:
-        artifact_record = artifact_record or _resolve_recap_artifact(root)
-        if not artifact_record.run_bundle_uri:
-            raise GraphPreviewSurfaceError("No graph run bundle for this recap")
-        bundle = root / artifact_record.run_bundle_uri
     if not bundle.is_dir():
         raise GraphPreviewSurfaceError(f"run bundle not found: {bundle}", status_code=404)
 
@@ -712,6 +712,9 @@ def build_graph_preview_surface(
     artifact_record: RecapArtifactRecord | None = None,
     _loaded_run: _LoadedRun | None = None,
 ) -> GraphPreviewSurfaceResponse:
+    if run_bundle_dir is None:
+        artifact_record = artifact_record or _resolve_recap_artifact(root)
+        run_bundle_dir = _require_bundle(root, artifact_record)
     if _loaded_run is None:
         resolved_run = _resolve_run_dir(root, run_dir)
         validation, graph = _load_run_graph(resolved_run)
@@ -780,6 +783,7 @@ def build_latest_graph_preview_surface(
         campaign_id=campaign_id,
         session_id=session_id,
     )
+    bundle = _require_bundle(base, record)
     loaded_run = None
     run_dir = record.default_graph_run_uri
     if not run_dir:
@@ -791,6 +795,7 @@ def build_latest_graph_preview_surface(
     return build_graph_preview_surface(
         base,
         run_dir,
+        run_bundle_dir=bundle,
         artifact_record=record,
         _loaded_run=loaded_run,
     )
@@ -833,6 +838,7 @@ def build_recap_graph_presentation(
         run, loaded_run = picked
         selected_run = run.run_uri
 
+    bundle = run_bundle_dir or _require_bundle(root, record)
     if loaded_run is None:
         resolved_run = _resolve_run_dir(root, selected_run)
         _, graph = _load_run_graph(resolved_run)
@@ -841,7 +847,7 @@ def build_recap_graph_presentation(
     rel_run_dir = resolved_run.relative_to(root.resolve()).as_posix()
     if graph is None:
         raise GraphPreviewSurfaceError(f"no graph artifact in run_dir: {rel_run_dir}")
-    _, span_lookup, recap_lines, recap_path = _prepare_preview_source(root, run_bundle_dir, record)
+    _, span_lookup, recap_lines, recap_path = _prepare_preview_source(root, bundle, record)
     candidates = _build_candidates(
         {"nodes": graph.get("nodes")}, span_lookup=span_lookup, recap_lines=recap_lines, recap_path=recap_path,
     )
