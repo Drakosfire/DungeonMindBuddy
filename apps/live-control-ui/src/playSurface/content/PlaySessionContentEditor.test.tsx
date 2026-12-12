@@ -155,9 +155,12 @@ describe("Inline Play card editor", () => {
     expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
     const surface = screen.getByTestId("play-session-copy-visual");
     const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+    const parse = vi.spyOn(await import("./playInlineSceneBody"), "playInlineSceneBody");
     act(() => { tiptap.commands.insertContentAt(tiptap.state.doc.content.size - 1, " A new clue."); });
+    const updated = prefix + "\nOriginal prose. A new clue.\n\n" + suffix;
     await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
-      expect.any(String), expect.objectContaining({ markdown: prefix + "\nOriginal prose. A new clue.\n\n" + suffix })));
+      expect.any(String), expect.objectContaining({ markdown: updated })));
+    expect(parse.mock.calls.filter(([source]) => source === updated)).toHaveLength(1);
   });
 
   it("blocks an edit that would move prose outside its scene", async () => {
