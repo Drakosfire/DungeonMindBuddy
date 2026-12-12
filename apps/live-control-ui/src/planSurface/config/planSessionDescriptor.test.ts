@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   fixturePlanSessionDescriptor,
   FIXTURE_DOC_ID,
-  NoActivePlanningDocumentsError,
   UnsupportedPlanningDocumentKindError,
   workspaceRecordToPlanDocumentDescriptor,
   fixtureWorkspaceDocumentRecord,
@@ -30,13 +29,5 @@ describe("planSessionDescriptor", () => {
   it("provides a reusable fixture session descriptor", () => {
     const sessionDescriptor = fixturePlanSessionDescriptor();
     expect(sessionDescriptor.planningDocument.documentId).toBe(FIXTURE_DOC_ID);
-  });
-});
-
-describe("NoActivePlanningDocumentsError", () => {
-  it("names the error class for empty active Plan lists", () => {
-    const error = new NoActivePlanningDocumentsError("longmont-c2");
-    expect(error.name).toBe("NoActivePlanningDocumentsError");
-    expect(error.message).toContain("longmont-c2");
   });
 });

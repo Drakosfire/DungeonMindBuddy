@@ -91,13 +91,6 @@ export function fixturePlanSessionDescriptor(
   };
 }
 
-export class NoActivePlanningDocumentsError extends Error {
-  constructor(campaignId: string) {
-    super(`No active planning documents for campaign ${campaignId}`);
-    this.name = "NoActivePlanningDocumentsError";
-  }
-}
-
 export class UnsupportedPlanningDocumentKindError extends Error {
   constructor(documentId: string, kind: WorkspaceDocumentRecord["kind"]) {
     super(`Document ${documentId} has kind ${kind}. Plan accepts only Plan or Runbook documents. Open this source in Build.`);
