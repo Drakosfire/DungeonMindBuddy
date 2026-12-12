@@ -90,3 +90,13 @@ calling the adapter. The callback commits the first validated acknowledgement
 digest independently and returns it on every retry. A conflicting readback
 must stop recovery. Only subsequent independent receipt verification permits
 recording the receipt. The digest alone never permits cleanup.
+
+### Native deletion reader deployment
+
+The DungeonMind #340 and WorldKeeper #22 merge commits must be consumed
+together, including Buddy's explicit DungeonMind source override. Apply and
+verify native migration `0026_confirmed_deletion` before deploying this
+reader. The separate PDF-only migration is superseded. APP 0242 covers
+Buddy's journal only. See [the coordinated release gates](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+Keep production deletion disabled until all readers are upgraded and the
+confirmed workflow, writer exclusion, recovery and cleanup are verified.
