@@ -4,8 +4,8 @@
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. The disposable World has both C6 campaigns and three saved recaps.
 C6 publication, cross-session reuse, and campaign namesake isolation are
-verified in Graph. Fresh chat recovered the recap lookup and opened citations
-from both campaigns. C6 chronology remains open.
+verified in Graph, including explicit recap chronology after reload. Fresh chat
+recovered the recap lookup and opened citations from both campaigns.
 C7–C10 and the fresh-chat relationship citation are verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
@@ -48,6 +48,7 @@ below before selecting the next slice.
 | C6 campaign setup | Verified. The owner created both fixture campaigns from Recap settings. An ordinary save reused the Harrow Gate campaign for session two, and source settings survived reload. [Campaign setup #6805](https://github.com/Drakosfire/DungeonMindBuddy/pull/6805) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49013480360) |
 | C6 exact Ingest readback | Verified. Signed-in Ingest opened Harrow Gate session one from its exact retained run. Source prose, assertions and evidence were visible, and preparation controls were absent. Focused checks cover a foreign World mismatch. [Readback fix #6809](https://github.com/Drakosfire/DungeonMindBuddy/pull/6809) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49014930534) |
 | C6 publication receipts | Verified. Signed-in owner readback showed grouped outcomes for the current runs in both campaigns. The first Harrow Gate and Copper Fen recaps completed; Harrow Gate session two published some candidates and held others. [Receipt diagnostics #6814](https://github.com/Drakosfire/DungeonMindBuddy/pull/6814) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49016912339) |
+| C6 worker cleanup | Deployed. The focused regression reproduced blocked cleanup after a recorded provider response and verified that the worker can return that response and continue with the next pass. Nine focused checks passed. The Copper Fen chronology reader completed before activation, so the hosted Graph readback verifies chronology and does not attribute recovery to this fix. [Worker fix #6822](https://github.com/Drakosfire/DungeonMindBuddy/pull/6822) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49019496871/attempts/2) |
 | C7 visual originals and depictions | Verified with App 0239. In the signed-in disposable World, a private generated portrait opened on its selected Graph object after reload. Replacement rendered a different image and kept one link. Removing the link left both originals available in the picker. Focused hosted tests cover private file import, byte-identical reuse, original readback, and foreign-owner denial. The live file chooser did not complete. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48911189289) |
 | C8 visual evidence | Verified with App 0240. A signed-in Graph link started reading a retained private portrait automatically. After reload, Graph rendered the same portrait and showed the visible nameplate text alongside separate observations about clothing and background. Focused checks cover oriented pixels, transparency, interrupted work, repeated use and original access after reader failure. [Automatic visual reader #6624](https://github.com/Drakosfire/DungeonMindBuddy/pull/6624) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998135283) |
 | C9 addressable regions | Verified. Signed-in Graph opened the **HARROW GATE** label on an authorized retained map and zoomed to its cited pixels. After the map was detached and Graph reloaded, the old citation stayed unavailable. Focused tests cover oriented raster coordinates and authenticated original retrieval. [Region viewer #6774](https://github.com/Drakosfire/DungeonMindBuddy/pull/6774) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998952728) |
@@ -106,8 +107,18 @@ Copper Fen session two was then saved as revision 4 of
 ordering, and a future plan. The first extraction was interrupted during the
 [production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49017974383).
 Buddy started replacement run `12a703a7-91be-5cd4-a35a-7e4da07563cb`
-from the same saved revision. Graph chronology remains open pending publication
-and readback of the directed ordering.
+from the same saved revision. The reader completed in 11m 47s. Its publication
+receipt recorded one published edge and held other candidates. Signed-in Graph
+Chronology showed the beacon lighting recorded before the Silverwake docking,
+with the reverse display reading recorded after and both marked Source Session
+2. Reload preserved the ordering. The docking evidence opened the exact
+ordering sentence for `roadmap-copper-fen`. The future lighthouse inspection
+did not appear among the played events in Chronology.
+
+For this run, OpenRouter reported eight provider attempts, 2,076 uncached
+input tokens, 9,728 cached input tokens, 148,805 output tokens, and
+US$0.04398. The object pass accounted for 131,778 of the reported output
+tokens across two attempts.
 
 In a fresh signed-in test conversation, Buddy distinguished the Harrow Gate
 courier from the Copper Fen lighthouse keeper. The initial submission left
