@@ -3470,6 +3470,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             return true;
           },
         }}
+        sectionScopeKey={cardScopeKey}
         playableTarget={selectedPlayableTarget?.target ?? null}
         playableTargetBasis={selectedPlayableTarget ? {
           revision: selectedPlayableTarget.revision,

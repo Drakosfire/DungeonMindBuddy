@@ -182,6 +182,7 @@ export interface WorldPlanAgentConversationProps {
   savedDirty: boolean;
   pageReady: boolean;
   saveInFlight: boolean;
+  sectionScopeKey?: string;
   playableTarget?: Omit<WorldPlanSelectedPlayableTargetV1, "schema"> | null;
   playableTargetBasis?: { revision: number; contentSha256: string } | null;
   playableTargetStale?: boolean;
@@ -2813,6 +2814,7 @@ export function WorldPlanAgentConversation({
   savedDirty,
   pageReady,
   saveInFlight,
+  sectionScopeKey,
   playableTarget = null,
   playableTargetBasis = null,
   playableTargetStale = false,
@@ -3724,7 +3726,7 @@ export function WorldPlanAgentConversation({
     setSectionTargets(previous => previous.length ? [] : previous);
     setSelectedSectionTargetId("");
     setSectionTargetStatus(null);
-  }, [worldId, documentId, surfaceInstanceId, revision, draftGeneration, playableTarget?.id]);
+  }, [worldId, documentId, surfaceInstanceId, revision, draftGeneration, sectionScopeKey]);
 
   useEffect(() => {
     let active = true;
