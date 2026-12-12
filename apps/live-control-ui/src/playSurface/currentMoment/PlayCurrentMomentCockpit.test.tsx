@@ -1501,6 +1501,24 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("reads other saved notes only when Run record opens and refreshes on a newer deck", () => {
+    const deck = readyWorldDeck(currentWorldRun());
+    const read = vi.fn(() => "Courtyard note");
+    Object.defineProperty(deck.run.progress.notes_by_element_id, "scene:courtyard", { get: read, enumerable: true });
+    const props = { mutationStatus: "idle" as const, onMutationStatus: vi.fn(), onAuthoritativeRun: vi.fn() };
+    const view = render(<PlayCurrentMomentCockpit {...props} deck={deck} />);
+    fireEvent.change(sceneNoteField(), { target: { value: "Gate" } });
+    expect(read).not.toHaveBeenCalled();
+    openRunRecord();
+    expect(screen.getByTestId("play-recorded-notes")).toHaveTextContent("Courtyard note");
+    read.mockClear();
+    fireEvent.change(sceneNoteField(), { target: { value: "Gate draft" } });
+    expect(read).not.toHaveBeenCalled();
+    const updated = currentWorldRun({ notes_by_element_id: { "scene:courtyard": "Newer note" } });
+    view.rerender(<PlayCurrentMomentCockpit {...props} deck={readyWorldDeck({ ...updated, run_revision: 5 })} />);
+    expect(screen.getByTestId("play-recorded-notes")).toHaveTextContent("Newer note");
+  });
+
   it("reuses Contents during note edits and refreshes it on scene inspection", () => {
     const deck = readyWorldDeck(currentWorldRun());
     const courtyard = deck.beats[0].scenes.find(scene => scene.id === "scene:courtyard")!;

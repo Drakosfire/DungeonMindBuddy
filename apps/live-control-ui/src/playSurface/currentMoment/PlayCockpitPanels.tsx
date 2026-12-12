@@ -72,7 +72,7 @@ export const PlaySceneOutline = memo(function PlaySceneOutline({
   </aside>;
 });
 
-export function PlayRecordedOutcomes({
+export const PlayRecordedOutcomes = memo(function PlayRecordedOutcomes({
   deck,
   collapsed,
   onToggle,
@@ -84,11 +84,11 @@ export function PlayRecordedOutcomes({
   onInspect: (scene: NativeRunbookSceneV2) => void;
 }) {
   const selections = deck.run.progress.selections;
-  const decisions = deck.beats.flatMap((beat) => beat.choices.flatMap((choice) => {
+  const decisions = collapsed ? [] : deck.beats.flatMap((beat) => beat.choices.flatMap((choice) => {
     const option = selectedOptionForChoice(choice, selections);
     return option ? [{ beat, choice, option }] : [];
   }));
-  const sceneNotes = deck.beats.flatMap((beat) => beat.scenes.flatMap((scene) => {
+  const sceneNotes = collapsed ? [] : deck.beats.flatMap((beat) => beat.scenes.flatMap((scene) => {
     const note = deck.run.progress.notes_by_element_id[scene.id]?.trim();
     return note ? [{ beat, scene, note }] : [];
   }));
@@ -159,4 +159,4 @@ export function PlayRecordedOutcomes({
       )}
     </aside>
   );
-}
+});
