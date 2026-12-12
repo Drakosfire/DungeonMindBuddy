@@ -47,18 +47,25 @@ it("starts collapsed on narrow screens and returns focus to its toggle after sel
 
 it("indexes choices once and preserves scene, beat and option order", () => {
   const beat: WorldPlanCardNode = { ...scene, id: "beat:arrival", kind: "beat", title: "Arrival", parentId: null };
-  const scenes = Array.from({ length: 100 }, (_, i) => ({ ...scene, id: "s" + i, title: "Scene " + i }));
+  const second = { ...beat, id: "beat:return", title: "Return" };
+  const scenes = Array.from({ length: 100 }, (_, i) => ({
+    ...scene, id: "s" + i, title: "Scene " + i, parentId: i < 50 ? beat.id : second.id,
+  }));
   const read = vi.fn((i: number) => "s" + i);
   const choices: WorldPlanCardNode[] = scenes.map((_, i) => ({
     ...scene, kind: "choice", id: "c" + i, get sceneId() { return read(i); },
     children: [{ ...scene, kind: "option", id: "o" + i, title: "Next", activates: ["s1", "missing", beat.id] }],
   }));
   const shared = { ...choices[0], id: "shared", sceneId: null, children: [{ ...choices[0].children[0], id: "shared-option", activates: ["s2"] }] };
+  const back = { ...shared, id: "back", parentId: second.id,
+    children: [{ ...shared.children[0], id: "back-option", activates: [beat.id] }] };
   read.mockClear();
-  const entries = planSceneEntries(scenes, [beat, ...scenes, shared, ...choices]);
+  const entries = planSceneEntries(scenes, [beat, second, ...scenes, shared, ...choices, back]);
   expect(entries[0].paths.map(p => [p.optionId, p.sceneTitle])).toEqual([
     ["shared-option", "Scene 2"], ["o0", "Scene 1"], ["o0", "Arrival (opens Scene 0)"],
   ]);
+  expect(entries[50].groupTitle).toBe("Return");
+  expect(entries[50].paths.map(p => p.optionId)).toEqual(["o50", "o50", "back-option"]);
   expect(entries[99].paths.map(p => p.sceneId)).toEqual(["s1", "s0"]);
   expect(read.mock.calls.length).toBeLessThanOrEqual(100);
 });
