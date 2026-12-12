@@ -102,3 +102,25 @@ it('keeps a newer provider-owned request when an old conversation host unmounts'
  act(()=>{state.requestOwner.finish(second!);});
  expect(state!.requestOwner.sending).toBe(false);
 });
+
+it.each(["surface", "marker"])("stops recovery scans after activation by %s", source => {
+  for (let i = 0; i < 32; i++) localStorage.setItem(`draft:${i}`, "draft");
+  const view = renderHook(({ active }) => useWorldConversationActivation(world, active), {
+    initialProps: { active: false },
+  });
+  const notify = () => act(() => {
+    window.dispatchEvent(new StorageEvent("storage", { key: keys[0], storageArea: localStorage }));
+  });
+  if (source === "surface") view.rerender({ active: true });
+  else {
+    localStorage.setItem(keys[0]!, "pending");
+    notify();
+    localStorage.removeItem(keys[0]!);
+  }
+  expect(view.result.current).toBe(true);
+  const key = vi.spyOn(Storage.prototype, "key");
+  view.rerender({ active: false });
+  notify();
+  expect(key).not.toHaveBeenCalled();
+  expect(view.result.current).toBe(true);
+});
