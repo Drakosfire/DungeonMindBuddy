@@ -234,8 +234,8 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
   }, [authoring, runDocumentCommand, saveConflicts, tour?.captureScope]);
 
   const updateDocumentMetadata = useCallback(
-    async (patch: { title: string }): Promise<DocumentCommandResult<WorkspaceDocumentRecord>> => {
-      const title = patch.title.trim();
+    async (patch: Parameters<MarkdownCanvasSessionValue["updateDocumentMetadata"]>[0]):
+      Promise<DocumentCommandResult<WorkspaceDocumentRecord>> => {
       return runDocumentCommand(
         {
           id: DOCUMENT_METADATA_UPDATE_COMMAND_ID,
@@ -254,7 +254,7 @@ export function MarkdownCanvasSessionProvider(props: MarkdownCanvasSessionProvid
           let record: WorkspaceDocumentRecord;
           try {
             record = await updateWorkspaceDocumentMetadata(commandDocumentId, {
-              title,
+              ...("title" in patch ? { title: patch.title.trim() } : patch),
               expected_revision: previousRevision,
             });
           } catch (error) {

@@ -562,7 +562,7 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/extract-promote/runs/{run_id}/evidence-corrections"): access.resolve_hosted_worldbuilding_evidence_correction,
             ("POST", "/api/live/workspace-documents"): access.resolve_hosted_build_page_create,
             ("GET", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page,
-            ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_rename,
+            ("PATCH", "/api/live/workspace-documents/{document_id}"): access.resolve_hosted_build_page_metadata,
             ("GET", "/api/live/workspace-documents/{document_id}/snapshot"): access.resolve_hosted_build_page,
             ("GET", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
             ("POST", "/api/live/workspace-documents/{document_id}/native-world-source"): access.resolve_hosted_build_native_source,
@@ -2743,6 +2743,56 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
     reopened = hosted.client.request("GET", f"{document}/snapshot")
     assert reopened.status_code == 200, reopened.text
     assert reopened.json()["record"]["title"] == rename["title"]
+    assert reopened.json()["markdown"] == previous["markdown"]
+
+    recap = {
+        "expected_revision": reopened.json()["record"]["revision"],
+        "recap_campaign_id": "winter-campaign",
+        "recap_session": 8,
+    }
+    assert hosted.client.request("PATCH", document, json=recap, session="other-session").status_code == 403
+    assert hosted.client.request("PATCH", document, json={**recap, "recap_session": True}).status_code == 403
+    from apps.live_control_server.services import managed_world_graph_projection, recap_ingest_context
+
+    binding = SimpleNamespace(managed_world_id="managed", native_world_id="managed-native", binding_version=1)
+
+    def verified_recap_context(*, managed_world_id, campaign_id):
+        assert managed_world_id == "managed"
+        if campaign_id != "winter-campaign":
+            raise recap_ingest_context.RecapIngestContextError(
+                "Campaign is absent from this World", code="campaign_not_found", status_code=404,
+            )
+        return binding
+
+    monkeypatch.setattr(recap_ingest_context, "read_recap_ingest_context", verified_recap_context)
+    def resolve_locked_binding(world):
+        import psycopg
+
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                conn.execute(
+                    "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR UPDATE NOWAIT",
+                    (world,),
+                )
+        return binding
+
+    monkeypatch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", resolve_locked_binding)
+    assert hosted.client.request(
+        "PATCH", document, json={**recap, "recap_campaign_id": "another-world-campaign"},
+    ).status_code == 404
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            managed_world_graph_projection, "resolve_managed_world_binding",
+            lambda _: SimpleNamespace(managed_world_id="managed", native_world_id="new-native", binding_version=2),
+        )
+        assert hosted.client.request("PATCH", document, json=recap).status_code == 409
+    saved_recap = hosted.client.request("PATCH", document, json=recap)
+    assert saved_recap.status_code == 200, saved_recap.text
+    assert hosted.client.request("PATCH", document, json=recap).status_code == 409
+    reopened = hosted.client.request("GET", f"{document}/snapshot")
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["record"]["recap_campaign_id"] == "winter-campaign"
+    assert reopened.json()["record"]["recap_session"] == 8
     assert reopened.json()["markdown"] == previous["markdown"]
 
     from apps.live_control_server.services import graph_preview_runner, graph_run_registry

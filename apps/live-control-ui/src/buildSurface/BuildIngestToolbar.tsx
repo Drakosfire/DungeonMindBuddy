@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSession";
 import { useBuildExtraction } from "./useBuildExtraction";
 import {useSelectedWorld} from "../selectedWorld/SelectedWorldContext";
 import type {SessionEvidenceRef} from "../playSurface/review/sessionEvidenceApi";
@@ -21,11 +22,14 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const reviewPanelId=useId();
   const reviewOpener=useRef<HTMLButtonElement>(null);
   const reviewPanel=useRef<HTMLDivElement>(null);
+  const canvas = useMarkdownCanvasSession();
   const selectedWorld=useSelectedWorld();
   const worldId=selectedWorld.kind==="managed"?selectedWorld.worldId:null;
   const [mode,setMode]=useState<"worldbuilding"|"recap">("worldbuilding");
   const [campaignId,setCampaignId]=useState("");
   const [session,setSession]=useState("");
+  const [savingRecapSession, setSavingRecapSession] = useState(false);
+  const [recapSessionError, setRecapSessionError] = useState<string | null>(null);
   const [evidence,setEvidence]=useState<SessionEvidenceRef[]>([]);
   useEffect(()=>{setMode("worldbuilding");setCampaignId("");setSession("");setEvidence([]);},[documentId,worldId]);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -56,6 +60,41 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
     refresh, pendingWorldbuilding, recoverWorldbuilding, setAsideWorldbuilding, restoreWorldbuilding, savedWorldbuildingRequests, pendingRecap, recoverRecap, savedRecapRequests, setAsideRecap, restoreRecap,
   } = useBuildExtraction({ documentId, profile, worldId, recap:mode==="recap"?{worldId:worldId??"",campaignId,session:Number(session),evidence}:null });
 
+  const savedRecapSession = document?.recap_session;
+  const savedRecapCampaign = document?.recap_campaign_id;
+  const documentCampaign = document?.campaign_id;
+  const documentWorld = document?.world_id;
+  useEffect(() => {
+    if (savedRecapSession != null && savedRecapCampaign) {
+      setMode("recap");
+      setCampaignId(savedRecapCampaign);
+      setSession(String(savedRecapSession));
+    }
+  }, [documentId, savedRecapCampaign, savedRecapSession]);
+
+  const canSaveRecapSession = document?.status === "active"
+    && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(campaignId)
+    && (!documentCampaign || documentCampaign === documentWorld || campaignId === documentCampaign)
+    && Number.isInteger(Number(session)) && Number(session) >= 1 && Number(session) <= 2147483647
+    && (Number(session) !== savedRecapSession || campaignId !== savedRecapCampaign) && !pendingRecap;
+
+  async function saveRecapSession() {
+    if (!document || !canSaveRecapSession) return;
+    setSavingRecapSession(true);
+    setRecapSessionError(null);
+    try {
+      const result = await canvas.updateDocumentMetadata({
+        recap_campaign_id: campaignId,
+        recap_session: Number(session),
+      });
+      if (!result.ok) setRecapSessionError(result.reason);
+    } catch (error) {
+      setRecapSessionError(error instanceof Error ? error.message : "Could not save the recap session.");
+    } finally {
+      setSavingRecapSession(false);
+    }
+  }
+
   const reviewAction = canOpenGraphReview && handoff ? (
     <button ref={reviewOpener} type="button" className="surface-context-action"
       aria-expanded={reviewOpen} aria-controls={reviewMounted ? reviewPanelId : undefined}
@@ -74,8 +113,14 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const content = (
     <section className="build-ingest-toolbar" data-testid="build-ingest-toolbar" aria-label="Build extraction">
       <label>Run mode<select aria-label="Run mode" value={mode} disabled={launching||reviewBusy}
-        onChange={e=>setMode(e.target.value==="recap"?"recap":"worldbuilding")}>
-        <option value="worldbuilding">Worldbuilding</option><option value="recap">Recap</option></select></label>
+        onChange={e => {
+          const next = e.target.value === "recap" ? "recap" : "worldbuilding";
+          setMode(next);
+          if (next === "recap" && !campaignId && documentCampaign !== documentWorld) {
+            setCampaignId(documentCampaign ?? "");
+          }
+        }}>
+        <option value="worldbuilding" disabled={savedRecapSession != null}>Worldbuilding</option><option value="recap">Recap</option></select></label>
       <p>Configuration changes apply to the next extraction. The current run keeps its original source and mode.</p>
       {mode==="recap"?<BuildRecapConfiguration documentId={documentId} worldId={worldId} campaignId={campaignId} session={session} evidence={evidence}
         onCampaign={setCampaignId} onSession={setSession} onEvidence={setEvidence} disabled={launching||reviewBusy||pendingRecap}/>:<label>
@@ -86,6 +131,16 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
           <option value="gazetteer">Gazetteer — places, people and setting details</option>
         </select>
       </label>}
+      {mode === "recap" && (
+        <div>
+          <button type="button" disabled={!canSaveRecapSession || savingRecapSession || launching || reviewBusy}
+            onClick={() => void saveRecapSession()}>
+            {savingRecapSession ? "Saving session…" : "Save recap session"}
+          </button>
+          {savedRecapSession != null && <p role="status">Saved for session {savedRecapSession}.</p>}
+          {recapSessionError && <p role="alert">{recapSessionError}</p>}
+        </div>
+      )}
       {pendingWorldbuilding&&<div role="status"><p>A saved Worldbuilding extraction needs recovery. Checking its status does not start another extraction.</p>
         <button disabled={launching||reviewBusy} onClick={()=>void recoverWorldbuilding()}>Check saved Worldbuilding extraction</button>
         <button disabled={launching||reviewBusy} onClick={()=>void recoverWorldbuilding(true)}>Retry saved Worldbuilding request</button>

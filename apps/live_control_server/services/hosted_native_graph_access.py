@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 import logging
 import os
+import re
 from threading import Lock
 from time import monotonic
 from uuid import UUID
@@ -599,15 +600,24 @@ async def resolve_hosted_build_page_create(request: Request) -> str:
     return world_id
 
 
-async def resolve_hosted_build_page_rename(request: Request) -> str:
+async def resolve_hosted_build_page_metadata(request: Request) -> str:
     subject = _hosted_subject(request)
     body = await request.json()
-    if (
-        request.query_params or not isinstance(body, dict)
-        or set(body) != {"title", "expected_revision"}
-        or not isinstance(body["title"], str) or not body["title"].strip()
-        or type(body["expected_revision"]) is not int or body["expected_revision"] < 1
-    ):
+    if request.query_params or not isinstance(body, dict):
+        raise _denied()
+    revision = body.get("expected_revision")
+    if type(revision) is not int or revision < 1:
+        raise _denied()
+    if set(body) == {"title", "expected_revision"}:
+        if not isinstance(body["title"], str) or not body["title"].strip():
+            raise _denied()
+    elif set(body) == {"recap_campaign_id", "recap_session", "expected_revision"}:
+        session = body["recap_session"]
+        campaign = body["recap_campaign_id"]
+        if (not isinstance(campaign, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", campaign)
+                or type(session) is not int or not 1 <= session <= 2147483647):
+            raise _denied()
+    else:
         raise _denied()
     document_id = getattr(request.state, "hosted_route_document_id", None)
     world_id = await _owned_build_page(subject, document_id)

@@ -146,11 +146,12 @@ export interface MarkdownCanvasSessionValue extends CanvasDocumentState {
     execute: (ctx: DocumentCommandExecuteContext) => Promise<T>,
   ) => Promise<DocumentCommandResult<T>>;
   /**
-   * CAS-bound metadata PATCH (title today) followed by metadata-only revision rebase.
+   * CAS-bound metadata PATCH followed by metadata-only revision rebase.
    * Uses command id {@link DOCUMENT_METADATA_UPDATE_COMMAND_ID}.
    */
-  updateDocumentMetadata: (patch: {
-    title: string;
+  updateDocumentMetadata: (patch: { title: string } | {
+    recap_campaign_id: string;
+    recap_session: number;
   }) => Promise<DocumentCommandResult<WorkspaceDocumentRecord>>;
 }
 

@@ -113,6 +113,18 @@ describe("BuildIngestToolbar", () => {
     );
   });
 
+  it("opens a saved recap with its campaign and session selected", async () => {
+    const saved = snapshot(DOC_ID, 2, "sha-2");
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
+      ...saved,
+      record: { ...saved.record, recap_campaign_id: "winter-campaign", recap_session: 8 },
+    });
+    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
+    expect(await screen.findByLabelText("Recap source campaign")).toHaveValue("winter-campaign");
+    expect(screen.getByLabelText("Recap source session")).toHaveValue(8);
+    expect(screen.getByRole("button", { name: "Save recap session" })).toBeDisabled();
+  });
+
   it("offers Recap source configuration without changing the existing document",async()=>{
     const user=userEvent.setup();
     render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID}/></BuildCanvasTestProvider>);

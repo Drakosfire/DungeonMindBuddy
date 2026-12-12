@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from application_state.cli import assert_at_head, assert_connection_at_head
 from application_state.config import load_runtime_dsn
@@ -43,6 +43,8 @@ class PageMetadata(BaseModel):
     authority_state: Literal["draft", "reviewed", "canonical"] = "draft"
     visibility_state: Literal["internal", "player_safe"] = "internal"
     connected_page_operation_id: UUID | None = None
+    recap_campaign_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+    recap_session: int | None = Field(default=None, ge=1, le=2147483647, strict=True)
 
 
 PAGE_LAYOUT_WRITER_PROFILE = "dmb_page_layout_writer_v1"
@@ -89,7 +91,7 @@ def _state(conn, document_id: str, world_id: str, *, lock: bool = False) -> Page
 def _page_state(conn, page: AuthoredPageObject) -> PageState:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            "SELECT m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,p.profile "
+            "SELECT m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,m.recap_campaign_id,m.recap_session,p.profile "
             "FROM content.page_metadata m LEFT JOIN content.page_layout_writer_profile p USING (work_object_id) "
             "WHERE m.work_object_id=%s",
             (page.work_object_id,),
@@ -169,14 +171,16 @@ def _insert_page(conn, ident, world_id, title, campaign_id, metadata):
     repo.insert_work_object(conn, page)
     conn.execute(
         """INSERT INTO content.page_metadata
-        (work_object_id,document_class,authority_state,visibility_state,connected_page_operation_id)
-        VALUES (%s,%s,%s,%s,%s)""",
+        (work_object_id,document_class,authority_state,visibility_state,connected_page_operation_id,recap_campaign_id,recap_session)
+        VALUES (%s,%s,%s,%s,%s,%s,%s)""",
         (
             ident,
             metadata.document_class,
             metadata.authority_state,
             metadata.visibility_state,
             metadata.connected_page_operation_id,
+            metadata.recap_campaign_id,
+            metadata.recap_session,
         ),
     )
 
@@ -424,8 +428,18 @@ def update_page(
     metadata: PageMetadata | None = None,
     status: Literal["active", "discarded"] | None = None,
     authorize_world: Callable[[str | None], None] | None = None,
+    recap_session: int | None = None,
+    recap_campaign_id: str | None = None,
 ) -> PageState:
     with unit_of_work(_dsn()) as conn:
+        is_recap_update = recap_session is not None or recap_campaign_id is not None
+        if is_recap_update:
+            # Match the native source writer's World-before-page lock order.
+            if conn.execute(
+                "SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
+                (world_id,),
+            ).fetchone() is None:
+                raise ApplicationStateNotFoundError("Recap World no longer exists")
         state = _state(conn, document_id, world_id, lock=True)
         if (
             type(expected_revision) is not int
@@ -439,6 +453,25 @@ def update_page(
             if metadata is None
             else PageMetadata.model_validate(metadata.model_dump())
         )
+        if is_recap_update:
+            if recap_session is None or not recap_campaign_id:
+                raise ApplicationStateValidationError("Recap requires both a campaign and session")
+            if state.page.status != "active":
+                raise ApplicationStateValidationError("Recap requires an active Build page")
+            if state.page.campaign_id not in {None, state.page.world_id, recap_campaign_id}:
+                raise ApplicationStateValidationError("Recap campaign differs from the page campaign")
+            if state.metadata.recap_session is None and conn.execute(
+                """SELECT 1 FROM ingest.document_revision_work work
+                   JOIN ingest.document_publication_candidate candidate USING (work_id)
+                   WHERE work.world_id = %s AND work.source_id = %s
+                     AND work.revision_id = %s AND candidate.state IN ('prepared', 'published')
+                   LIMIT 1""",
+                (world_id, state.page.work_object_id, state.page.current_revision_id),
+            ).fetchone() is not None:
+                raise ApplicationStateConflictError("This revision already has automatic lore publication")
+            updated_meta = PageMetadata.model_validate(
+                updated_meta.model_dump() | {"recap_campaign_id": recap_campaign_id, "recap_session": recap_session}
+            )
         if (
             updated_meta.connected_page_operation_id
             != state.metadata.connected_page_operation_id
@@ -468,12 +501,14 @@ def update_page(
         if persisted is None:
             raise ApplicationStateConflictError("authored page changed")
         conn.execute(
-            "UPDATE content.page_metadata SET document_class=%s,authority_state=%s,visibility_state=%s "
+            "UPDATE content.page_metadata SET document_class=%s,authority_state=%s,visibility_state=%s,recap_campaign_id=%s,recap_session=%s "
             "WHERE work_object_id=%s",
             (
                 updated_meta.document_class,
                 updated_meta.authority_state,
                 updated_meta.visibility_state,
+                updated_meta.recap_campaign_id,
+                updated_meta.recap_session,
                 state.page.work_object_id,
             ),
         )
@@ -549,7 +584,7 @@ def page_inventory(
             params.append(limit)
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                "SELECT w.*,m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,p.profile "
+                "SELECT w.*,m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,m.recap_campaign_id,m.recap_session,p.profile "
                 "FROM content.work_object w LEFT JOIN content.page_metadata m ON m.work_object_id=w.work_object_id "
                 "LEFT JOIN content.page_layout_writer_profile p ON p.work_object_id=w.work_object_id "
                 "WHERE " + " AND ".join(clauses) + order,
