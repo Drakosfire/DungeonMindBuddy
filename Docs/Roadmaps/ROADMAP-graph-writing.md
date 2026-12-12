@@ -68,6 +68,8 @@ support and the destination-name support opened from the reply.
 
 C6 still needs a disposable World with two registered campaigns for positive
 recap publication, cross-session reuse, and campaign namesake isolation. The
+[hosted recap fixture](../Plans/PLAN-automatic-corpus.md#disposable-hosted-recap-fixture)
+supplies the three synthetic sources and the checks to run. The
 walkthrough World rejected its default campaign coordinate even after the
 untagged Markdown import published. Its saved recap test page is empty.
 Conversation cleanup verified against the authenticated disposable World
