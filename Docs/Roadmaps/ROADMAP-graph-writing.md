@@ -3,8 +3,8 @@
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. C6 still needs signed-in recap publication evidence in a disposable
-World with registered campaigns. C7–C9 are verified. C10 is retiring
-redundant workflows one at a time.
+World with registered campaigns. C7–C10 are verified. Fresh-chat
+relationship citation remains open in the combined walkthrough.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -49,7 +49,8 @@ below before selecting the next slice.
 | C9 automatic place links | Verified with App 0241. A private map linked to Harrow Gate published its visible label without review. The Graph citation opened and zoomed to the original pixels. Removing the map withdrew the label after reload and preserved Rowan Testvale's separate relationship. Focused checks cover campaign namesakes, import reuse, owner visibility, and commit receipt recovery. [Map publication #6778](https://github.com/Drakosfire/DungeonMindBuddy/pull/6778) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49001168347/attempts/2) |
 | C10 routine text controls | Verified. A signed-in Markdown import began automatic extraction in Build with the routine Extract button and approach selector absent. Gazetteer remained visible. [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49002155399). [Text controls #6780](https://github.com/Drakosfire/DungeonMindBuddy/pull/6780) |
 | C10 automatic text review | Verified. After a signed-in reload, the imported document reported Automatic extraction complete and exposed no routine review action. Focused checks cover exact automatic run URLs and historical manual recovery. [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49002659413). [Automatic review entry #6784](https://github.com/Drakosfire/DungeonMindBuddy/pull/6784) |
-| C10 duplicate publication preparation | Server guard verified. In signed-in Ingest, the exact automatic Markdown run retained its source and assertions. The old Prepare selected facts form still rendered, and submitting it returned `manual_prepare_requires_manual_run`. Focused checks cover the second preparation route and historical confirmation replay. Removing the obsolete form for automatic runs remains open. [Preparation retirement #6787](https://github.com/Drakosfire/DungeonMindBuddy/pull/6787) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49003168645/attempts/2) |
+| C10 duplicate publication preparation | Server guard verified. In signed-in Ingest, the exact automatic Markdown run retained its source and assertions. The old Prepare selected facts form still rendered, and submitting it returned `manual_prepare_requires_manual_run`. Focused checks cover the second preparation route and historical confirmation replay. [Preparation retirement #6787](https://github.com/Drakosfire/DungeonMindBuddy/pull/6787) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49003168645/attempts/2) |
+| C10 obsolete Ingest form | Verified. Signed-in Ingest reopened the same exact automatic Markdown run with its source prose, assertions, and evidence visible. The native preparation form was absent. Focused tests cover saved confirmation and obsolete-plan recovery. [Ingest form #6791](https://github.com/Drakosfire/DungeonMindBuddy/pull/6791) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49005680191/attempts/2) |
 
 Update this table as each slice closes. Record its merged PR, applicable
 production evidence, remaining limitations, and the next open slice. Track
