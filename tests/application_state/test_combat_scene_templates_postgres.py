@@ -308,6 +308,16 @@ def test_deleted_statblock_is_removed_from_scene_history_under_original_pin(scen
     assert all(actor["mechanics_snapshot"] is None for actor in payload["draft"]["entities"])
     purge.remove_current_combat_copies(target)
     assert service.read_version(**scope, revision=start.revision) == reopened
+    from application_state.combat_encounters.repository import locked_pdf_encounters
+    from application_state.errors import ApplicationStateIntegrityError
+
+    with unit_of_work() as conn:
+        assert locked_pdf_encounters(conn, world_id=world_id) == []
+    with pytest.raises(ApplicationStateIntegrityError, match="identity/digest"), unit_of_work() as conn:
+        conn.execute("""UPDATE combat.scene_template_version SET redacted_digest=%s
+                        WHERE encounter_id=%s AND revision=%s""",
+                     ("sha256:" + "0" * 64, pin.encounter_id, pin.revision))
+        locked_pdf_encounters(conn, world_id=world_id)
 
 
 def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_case):
