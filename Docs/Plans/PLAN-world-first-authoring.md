@@ -176,7 +176,13 @@ keys each local page by account, verified World and local ID. Preserve
 unassigned drafts in their own slot. An owner opening the corresponding
 local ID can download an unassigned copy without putting it in the World.
 Save a World-bound page to its own World. An unbound page still needs an
-explicit destination. Adventure scopes the mounted editor by account and
+explicit destination. On hosted Build, give the canvas one storage adapter
+scoped to the account and the admitted page’s World. Use it for edits,
+layouts, conflicts and recovery. Preserve older document-only bytes in
+place. Without evidence of authorship they cannot enter the hosted editor
+or a prompt. Local operator storage retains its original scope.
+
+Adventure scopes the mounted editor by account and
 World, and checks ownership before recovering from older shared storage.
 
 Both workspaces publish [working target metadata](../../apps/live-control-ui/src/agentInteraction/workingTarget.ts)

@@ -20,7 +20,7 @@ import { BuildSurfaceContext } from "./BuildSurfaceContext";
 import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
-import { buildDraftKey, buildUnsavedStarterPrefix } from "./buildStudioActions";
+import { buildDraftKey, buildDraftScope, buildPageStorage, buildUnsavedStarterPrefix } from "./buildStudioActions";
 import { BUILD_LOCAL_DRAFT_PARAM } from "./buildDocumentNavigation";
 import "./buildSurface.css";
 
@@ -31,6 +31,8 @@ export function BuildSurfacePage() {
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
   const controller = useBuildWorkspaceDocumentController();
+  const pageScope = buildDraftScope(auth.status, auth.subject, controller.activeRecord?.world_id ?? null);
+  const pageStorage = useMemo(() => hosted ? buildPageStorage(pageScope) : undefined, [hosted, pageScope]);
   const [extractionTarget, setExtractionTarget] = useState<HTMLDivElement | null>(null);
   const [documentHeader, setDocumentHeader] = useState<HTMLDivElement | null>(null);
   const [draftActionsHost, setDraftActionsHost] = useState<HTMLDivElement | null>(null);
@@ -143,7 +145,8 @@ export function BuildSurfacePage() {
         </section>
       ) : controller.activeDocumentId ? (
         <MarkdownCanvasSessionProvider
-          key={JSON.stringify([auth.status, auth.subject, worldId, controller.activeDocumentId])}
+          key={JSON.stringify([pageScope, controller.activeDocumentId])}
+          storage={pageStorage}
           documentId={controller.activeDocumentId}
           initialSnapshot={controller.initialEditorSnapshot ?? undefined}
           surface={BUILD_MARKDOWN_CANVAS.surface}
