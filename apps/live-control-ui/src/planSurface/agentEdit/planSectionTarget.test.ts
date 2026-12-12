@@ -1,5 +1,5 @@
 import { Editor, type JSONContent } from "@tiptap/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../../tiptap/MarkdownEditorCore";
 import { planSectionTargetForSelection, planSectionTargets, type PlanSectionTarget } from "./planSectionTarget";
@@ -73,6 +73,26 @@ describe("Plan heading section targets", () => {
       expect(planSectionTargetForSelection(editor, beat.from, beat.to)?.id).toBe(beat.id);
       expect(planSectionTargetForSelection(editor, beat.from, beat.to - 1)).toBeNull();
     } finally {
+      editor.destroy();
+    }
+  });
+
+  it("skips the heading list for prose selections and nested headings", () => {
+    const editor = editorWith([
+      paragraph("Preamble"),
+      { type: "blockquote", content: [heading(2, "Quoted heading")] },
+      heading(2, "Root"),
+      paragraph("Body"),
+    ]);
+    const doc = editor.state.doc;
+    const quoted = doc.child(0).nodeSize + 2;
+    const scan = vi.spyOn(doc, "forEach");
+    try {
+      expect(planSectionTargetForSelection(editor, 1, 5)).toBeNull();
+      expect(planSectionTargetForSelection(editor, quoted, doc.content.size - 1)).toBeNull();
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      scan.mockRestore();
       editor.destroy();
     }
   });

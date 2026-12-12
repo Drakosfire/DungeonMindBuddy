@@ -48,7 +48,10 @@ export function planSectionTargets(editor: Editor): PlanSectionTarget[] {
 
   const seenByHeading = new Map<string, number>();
   return headings.map((heading, index) => {
-    const nextPeer = headings.slice(index + 1).find((candidate) => candidate.level <= heading.level);
+    // Only six nesting levels are admitted. Skip descendants without copying the remaining headings.
+    let peer = index + 1;
+    while (peer < headings.length && headings[peer]!.level > heading.level) peer++;
+    const nextPeer = headings[peer];
     const boundary = nextPeer?.from ?? document.content.size;
     let to = boundary - 1;
     while (to > heading.from && !document.resolve(to).parent.inlineContent) to -= 1;
@@ -77,5 +80,9 @@ export function planSectionTargetForSelection(
   from: number,
   to: number,
 ): PlanSectionTarget | null {
+  const doc = editor.state.doc;
+  if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || from >= to || to > doc.content.size) return null;
+  const start = doc.resolve(from);
+  if (start.depth !== 1 || start.parentOffset !== 0 || start.parent.type.name !== "heading") return null;
   return planSectionTargets(editor).find((target) => target.from === from && target.to === to) ?? null;
 }
