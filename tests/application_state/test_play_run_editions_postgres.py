@@ -742,7 +742,9 @@ def test_session_read_checks_schema_once_on_its_own_connection(application_state
     assert len(connections) == 2 and len(locks) == 1
 
 
-def test_each_stored_edition_and_origin_parsed_once_per_read(application_state_dsn, monkeypatch):
+def test_verified_history_reuses_only_matching_structure_and_content(application_state_dsn, monkeypatch):
+    from collections import OrderedDict
+    from application_state.play import edition_service as service
     from apps.live_control_server.services import play_run_edition_structure as proof
 
     _, _, aggregate = create_source_run()
@@ -759,6 +761,24 @@ def test_each_stored_edition_and_origin_parsed_once_per_read(application_state_d
         parsed.append(markdown)
         return signature(markdown)
 
+    monkeypatch.setattr(service, "_verified_structures", OrderedDict())
     monkeypatch.setattr(proof, "structure_signature", observe)
     assert read(run_id, revision_n=1) == first
     assert parsed == [origin.markdown, first.markdown, request.markdown]
+
+    parsed.clear()
+    assert read(run_id, revision_n=1) == first
+    assert parsed == [origin.markdown]
+
+    # The same bytes cannot stand in for validation against a different structure.
+    from application_state.errors import ApplicationStateIntegrityError
+    other = proof.EditionStructure({}, "f" * 64)
+    for _ in range(2):
+        with pytest.raises(ApplicationStateIntegrityError):
+            service._check_stored_structure(other, first.markdown, first.content_sha256)
+    assert parsed == [origin.markdown, first.markdown, first.markdown]
+
+    monkeypatch.setattr(service, "_STRUCTURE_LIMIT", 2)
+    save(run_id, request_for(read(run_id), "Third"))
+    assert read(run_id).edition_revision == 3
+    assert len(service._verified_structures) == 2
