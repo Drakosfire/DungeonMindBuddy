@@ -32,6 +32,13 @@ class InspectionPin(InspectionScope):
     revision_id: Text
 
 
+class ObjectIndexRequest(InspectionScope):
+    view: Literal["objects"]
+
+
+CatalogRequest = InspectionPin | InspectionScope | ObjectIndexRequest
+
+
 class EntitySelection(Closed):
     kind: Literal["entity"]
     entity_id: Text

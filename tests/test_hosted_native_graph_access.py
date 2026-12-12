@@ -80,6 +80,7 @@ OTHER_OWNER = "synthetic-owner-beta"
 OUTSIDER = "synthetic-outsider"
 EXPLORER = "/api/live/native-graph-explorer"
 COLLECTION = "/api/live/world-containers"
+CATALOG = "/api/live/native-graph-inspection/catalog"
 INSPECTION = "/api/live/native-graph-inspection/read"
 PDF_REVIEW = access.BUILD_PDF_SOURCES_PATH + "/statblock-reviews/{review_id}"
 OPERATIONS = ("graph", "prepare", "confirm", "operations/read")
@@ -434,6 +435,7 @@ def hosted(monkeypatch, request):
             **{("POST", f"{EXPLORER}/{operation}"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/{operation}")]
                for operation in OPERATIONS},
             ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
+            ("POST", CATALOG): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", CATALOG)],
             ("POST", INSPECTION): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/recap-page"): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/related-recaps"): access.resolve_hosted_explorer_world,
@@ -1392,7 +1394,7 @@ def test_collection_cannot_be_used_as_a_world_selector_bypass(hosted, query):
         ("HEAD", COLLECTION),
         ("GET", f"{EXPLORER}/graph"),
         ("POST", f"{EXPLORER}/graph/"),
-        ("POST", "/api/live/native-graph-inspection/catalog"),
+        ("POST", f"{CATALOG}/"),
         ("POST", "/api/live/native-graph-inspection/source"),
         ("POST", "/api/live/graph-authoring/confirm"),
         ("POST", "/api/provider"),
@@ -1968,6 +1970,18 @@ def test_owner_inspects_actual_loaded_entity_without_source_body_prefetch(
     assert "source" not in response.json()
     assert response.headers["cache-control"] == "no-store"
     _assert_unchanged(x, before, journal)
+
+
+@pytest.mark.parametrize(("session", "status"), [("owner-session", 200), ("other-session", 403)])
+def test_object_index_requires_owner_and_world_scope(hosted, session, status):
+    body = {"managed_world_id": "managed", "view": "objects"}
+    response = hosted.client.request("POST", CATALOG, session=session, json=body)
+    assert response.status_code == status, response.text
+    if status == 200:
+        assert response.json()["schema"] == "dmb_native_graph_objects_v1"
+        assert response.headers["cache-control"] == "no-store"
+    campaign = {**body, "scope_mode": "campaign", "campaign_id": "other"}
+    assert hosted.client.request("POST", CATALOG, session=session, json=campaign).status_code == 403
 
 
 @pytest.mark.parametrize(

@@ -21,7 +21,7 @@ from apps.live_control_server.services.native_pdf_evidence import pdf_region_tex
 from apps.live_control_server.integrations.dungeonmind import (
     native_registry_source as native,
 )
-from apps.live_control_server.models.native_graph_inspection import InspectionPin, NativeCompleteObjectRead
+from apps.live_control_server.models.native_graph_inspection import InspectionPin, NativeCompleteObjectRead, ObjectIndexRequest
 from apps.live_control_server.integrations.dungeonmind.vnext_complete_object import (
     DungeonBuddyVNextReadIdentity,
     VNextCompleteObjectProjectionError,
@@ -106,6 +106,23 @@ def _response(bound, pin, **payload):
 
 def catalog(scope, principal):
     bound, pin, listing, assertions, _ = presentation_records(scope, principal)
+    if isinstance(scope, ObjectIndexRequest):
+        names = {entity.entity_id: [] for entity in listing.entities}
+        connections = 0
+        for assertion in assertions:
+            value = assertion.value
+            if value.kind == "entity_ref":
+                connections += 1
+            elif (assertion.predicate == "dnd5e:name" and value.kind == "literal"
+                  and isinstance(value.value, str) and assertion.subject_entity_id in names):
+                names[assertion.subject_entity_id].append(value.value)
+        return _response(
+            bound, pin, schema="dmb_native_graph_objects_v1",
+            identity=jsonable_encoder(listing.identity),
+            completeness=jsonable_encoder(listing.completeness),
+            connections=connections,
+            objects=[{"id": key, "names": values} for key, values in names.items()],
+        )
     return _response(
         bound,
         pin,
