@@ -23,6 +23,21 @@ be required for component reads. Do not assume that restoring databases alone
 restores every file-backed dependency, or that a checkout-local legacy registry
 is the current World catalog.
 
+## World deletion ownership
+
+The [catalog guard](../../src/application_state/world_catalog/purge.py)
+takes the authenticated subject after hosted access checks. It locks the
+owner and any dynamic admission, checks the active binding against all
+aliases including inactive ones, and refuses grants and guest publications.
+Short shared table locks prevent new aliases and guest pins during the check.
+Readers can continue. A competing writer makes the check fail closed.
+
+Keep the transaction open across one native authority call only. Release it
+before showing the confirmation dialog and recheck on submission. This check
+alone cannot authorize deletion. The [coordinated contract](https://github.com/Drakosfire/DungeonOverMind/issues/119)
+also requires the exact local inventory, durable consent, write protection,
+verified native receipt and recoverable cleanup. Production purge remains disabled.
+
 ## Backup and recovery
 
 Keep the application-state database, DungeonMind World data, and the file-backed
