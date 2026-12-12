@@ -1,8 +1,9 @@
 # Graph writing and automatic corpus ingestion
 
-**Closeout audit, 2026-12-11.** Graph writing, chat receipt recovery, and automatic
-Markdown publication are live. C6 is next and brings recap publication onto the
-same path. C7–C10 follow in delivery order.
+**Delivery checkpoint, 2026-12-11.** Graph writing, chat receipt recovery, and
+automatic Markdown and recap publication are deployed. C6 still needs
+signed-in recap publication evidence in a disposable World. C7 is merged and
+its production release is in progress. C8–C10 remain open.
 [Delivery evidence](#delivery-evidence-through-2026-12-11)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -39,9 +40,10 @@ below before selecting the next slice.
 | C3 | Signed-in production Graph and fresh chat agreed on the surviving citation after a source edit. Source-only objects disappeared, while the independently supported object and a manual NPC remained. [Cutover and acceptance #6564](https://github.com/Drakosfire/DungeonMindBuddy/pull/6564) |
 | C4 | A signed-in Markdown import opened immediately, extracted automatically, and retained completed extraction status across reload. [Reader and acceptance #6573](https://github.com/Drakosfire/DungeonMindBuddy/pull/6573) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48884424410) |
 | C5 | Signed-in Graph reload showed a cited fact and relationship from imported Markdown. Editing that source withdrew its fact and relationship while preserving the other import's relationship. Eligible authored prose uses the same reader. When a passage already has an incompatible evidence role, the affected candidate is skipped and independent groups can publish. [Authored prose #6590](https://github.com/Drakosfire/DungeonMindBuddy/pull/6590) · [Production acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/6594#issuecomment-7639101190) |
-| C6 source settings | Live and verified. Signed-in Build denied a campaign outside the selected World and restored saved campaign and session settings after reload. App 0237 is live. [Saved settings #6599](https://github.com/Drakosfire/DungeonMindBuddy/pull/6599) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48903647640) · [Native campaign check #6605](https://github.com/Drakosfire/DungeonMindBuddy/pull/6605) |
-| C6 automatic publication | Next. Route saved recaps through the shared publisher and verify cross-session identity, campaign scope, session chronology, exact citations, and receipt recovery. |
-| C7–C10 | Open. See the [delivery plan](../Plans/PLAN-automatic-corpus.md) for remaining scope and acceptance. |
+| C6 source settings | Live and verified. Signed-in Build denied a campaign outside the selected World and restored saved campaign and session settings after reload. Verified with App 0237. [Saved settings #6599](https://github.com/Drakosfire/DungeonMindBuddy/pull/6599) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48903647640) · [Native campaign check #6605](https://github.com/Drakosfire/DungeonMindBuddy/pull/6605) |
+| C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Signed-in acceptance still needs a disposable World with registered campaigns. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
+| C7 visual originals and depictions | Merged. Focused checks cover private import, repeated use of the same asset, Graph readback, replacement, removal, and foreign-owner denial. Production deployment and signed-in acceptance are pending. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) |
+| C8–C10 | Open. C8 adds a versioned visual reader, followed by addressable map regions and one retirement PR per redundant workflow. See the [delivery plan](../Plans/PLAN-automatic-corpus.md). |
 
 Update this table as each slice closes. Record its merged PR, applicable
 production evidence, remaining limitations, and the next open slice. Track
