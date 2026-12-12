@@ -1487,7 +1487,7 @@ describe("World Plan conversation consumer", () => {
 
       await mountComponent();
       await waitForConversationReady();
-      expect(api.getMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal));
+      expect(api.getMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal), undefined);
 
       if (status === "local_operator") {
         expect(documentActions).toHaveBeenCalledWith(worldId, documentId);
@@ -2307,11 +2307,11 @@ describe("World Plan conversation consumer", () => {
     fireEvent.change(input, { target: { value: "What happens next?" } });
     fireEvent.keyDown(input, { key: "Enter" });
     expect(await screen.findByRole("button", { name: "New conversation" })).toBeDisabled();
-    expect(screen.getByText("Unavailable right now: Wait for the current message to finish before starting a new conversation.")).toBeVisible();
+    expect(screen.getByText("Unavailable right now: Wait for the current message to finish.")).toBeVisible();
     expect(screen.getByRole("button", { name: "New conversation" })).toHaveAttribute(
       "aria-describedby", "world-plan-new-conversation-disabled-reason",
     );
-    expect(post).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     view.unmount();
   });
 
