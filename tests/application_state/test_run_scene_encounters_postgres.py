@@ -434,20 +434,38 @@ def test_preparation_locks_all_template_heads_once_per_phase(scene_case, monkeyp
         expected_playable_revision=revision.revision_n, expected_playable_work_revision_id=revision.work_revision_id,
         expected_playable_content_sha256=revision.content_sha256)
     locks = []
-    execute = psycopg.Cursor.execute
+    reads = []
 
-    def count(cursor, query, *args, **kwargs):
-        sql = ' '.join(str(query).lower().split())
-        if 'combat.encounter' in sql and 'for share' in sql:
-            locks.append(sql)
-        return execute(cursor, query, *args, **kwargs)
+    def observe(method):
+        def count(cursor, query, *args, **kwargs):
+            sql = ' '.join(str(query).lower().split())
+            if 'combat.encounter' in sql and 'for share' in sql:
+                locks.append(sql)
+            elif 'combat.encounter' in sql or 'combat.scene_template_version' in sql:
+                reads.append(sql)
+            return method(cursor, query, *args, **kwargs)
+        return count
 
-    monkeypatch.setattr(psycopg.Cursor, 'execute', count)
+    for method in ('execute', 'stream'):
+        monkeypatch.setattr(psycopg.Cursor, method, observe(getattr(psycopg.Cursor, method)))
     preview = service.preparation_preview(world_id='elderwyld', request=source)
     assert [scene['encounter_name'] for scene in preview['scenes']] == ['Gate guardians', 'Camp guards']
     assert len(locks) == 1
+    assert len(reads) == 1
     locks.clear()
     result = service.create_session(world_id='elderwyld', run_id=uuid4(),
         request=WorldSessionCreateRequest.model_validate(preview['request']))
     assert [scene['title'] for scene in result.receipt['preparation']['scenes']] == ['Camp guards', 'Gate guardians']
     assert len(locks) == 1
+
+
+def test_preparation_rejects_missing_current_template_history(scene_case):
+    from application_state.play.session_encounter_types import WorldSessionSourceRequest
+
+    pin = template_for(scene_case)
+    source = WorldSessionSourceRequest.model_validate(request_for(scene_case).model_dump(
+        exclude={'schema_version', 'entry_scene_id', 'encounters'}))
+    with psycopg.connect(scene_case.dsn) as conn:
+        conn.execute('DELETE FROM combat.scene_template_version WHERE encounter_id=%s', (pin['encounter_id'],))
+    with pytest.raises(ApplicationStateIntegrityError, match='history is missing'):
+        service.preparation_preview(world_id='elderwyld', request=source)

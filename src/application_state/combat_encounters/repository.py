@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import closing
 from datetime import datetime
 from uuid import UUID
 
@@ -89,6 +91,25 @@ def get_encounter(
         )
         row = cur.fetchone()
     return None if row is None else _record(row)
+
+
+def iter_template_heads(
+    conn: psycopg.Connection, *, world_id: str, encounter_ids: list[UUID],
+) -> Iterator[tuple[CombatEncounterRecord, str]]:
+    """Read locked heads and their exact version digests without buffering all drafts."""
+    if not encounter_ids:
+        return
+    with conn.cursor(row_factory=dict_row) as cur:
+        with closing(cur.stream(
+            f"""SELECT {_COLUMNS}, digest FROM combat.encounter
+                LEFT JOIN combat.scene_template_version USING (encounter_id, revision)
+                WHERE world_id = %s AND encounter_id = ANY(%s::uuid[])""",
+            (world_id, encounter_ids),
+        )) as rows:
+            for row in rows:
+                if row["digest"] is None:
+                    raise ApplicationStateIntegrityError("Prepared scene encounter history is missing")
+                yield _record(row), row["digest"]
 
 
 def list_encounters(conn: psycopg.Connection, *, world_id: str) -> list[CombatEncounterRecord]:

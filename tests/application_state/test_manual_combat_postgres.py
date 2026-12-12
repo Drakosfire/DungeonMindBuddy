@@ -108,6 +108,14 @@ def test_manual_preparation_materialization_scope_save_and_independence(scene_ca
     prepared=save_encounter(world_id="elderwyld",encounter_id=view.encounter.encounter_id,request=SaveManualEncounterRequest(expected_revision=1,draft=draft))
     view=scene_templates.read(world_id="elderwyld",document_id=p.obj.work_object_id,scene_id="scene:gate")
     pin=dict(encounter_id=prepared.encounter_id,revision=2,digest=view.versions[0].digest)
+    from application_state.play.session_encounter_types import WorldSessionSourceRequest
+    source = WorldSessionSourceRequest.model_validate(request_for(p).model_dump(
+        exclude={'schema_version', 'entry_scene_id', 'encounters'}))
+    proposed = session_encounters.preparation_preview(world_id="elderwyld", request=source)
+    scene = proposed['scenes'][0]
+    assert scene['template'] == {**pin, 'encounter_id': str(prepared.encounter_id)}
+    assert scene['enemies'] == [actor.name for actor in prepared.draft.entities]
+    assert scene['actors_without_starting_hp'] == []
     run_id=uuid4()
     session_encounters.create_session(world_id="elderwyld",run_id=run_id,request=request_for(p,pin))
     preview=session_encounters.preview_encounter(world_id="elderwyld",run_id=run_id,scene_id="scene:gate")
