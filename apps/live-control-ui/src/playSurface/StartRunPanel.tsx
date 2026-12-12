@@ -652,7 +652,7 @@ export function StartRunPanel({
           ) : null}
           {planStatus === "ready" && initialPlanRevisionPin == null ? (
             <p role="alert" data-testid="play-start-plan-pin-unavailable">
-              This link doesn’t specify a saved version. Open the Plan and choose Start Play.
+              This link doesn’t specify a saved version. Open this Plan to review it before starting a session.
             </p>
           ) : null}
         </>

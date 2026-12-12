@@ -429,7 +429,7 @@ describe("Play selected-World admission", () => {
     await waitFor(() => expect(screen.queryByTestId("play-existing-runs")).not.toBeInTheDocument());
     expect(listWorldPlayRuns).not.toHaveBeenCalled();
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("link", { name: "Open a Plan →" }));
+    await userEvent.setup().click(screen.getByRole("link", { name: "Open a Plan →" }));
     expect(getAppLocationSnapshot()).toBe("/adventure?world=world-b");
   });
   it.each([true, false])("checks guest history before offering the example Plan (existing session: %s)", async existing => {
@@ -549,6 +549,9 @@ describe("Play selected-World admission", () => {
     vi.mocked(getWorldPlayActiveRun).mockResolvedValue(worldActiveRun(runId));
     vi.mocked(listWorldPlayRuns).mockResolvedValue({ schema_version: "dmb_world_play_runs_list_v2", records: [worldRun()] });
     render(<PlaySurfacePage />);
+    expect(await screen.findByRole("link", { name: "Open this Plan →" })).toHaveAttribute(
+      "href", `/adventure?world=world-b&documentId=${newerWorkRevisionId}`,
+    );
     expect(await screen.findByText("You haven’t played this Plan yet.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Resume session/ })).not.toBeInTheDocument();
     expect(screen.getByText("Start this Adventure").parentElement).toHaveAttribute("open");
