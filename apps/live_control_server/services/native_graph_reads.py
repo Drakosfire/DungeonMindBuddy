@@ -43,6 +43,7 @@ from .world_graph_projection import WorldGraphProjectionServiceError
 
 _MAX_OFFER_DIGESTS = 8192
 _MAX_SELECTIVE_OFFER_WIRE_BYTES = 8 * 1024 * 1024
+_MAX_RELATIONSHIP_NAME_ENDPOINTS = 32
 
 
 @dataclass(frozen=True)
@@ -234,6 +235,52 @@ def _assertion_matches(entities, *, excluded_subjects, name_scope=None, discover
         for a, witnesses, label in sorted(found.values(), key=lambda row: row[0].assertion_id))
 
 
+def _relationship_name_matches(entities, matches, *, read_names, assertion_digest):
+    """Offer supported endpoint names with the object that discovered the edge."""
+    edges = {a.assertion_id: a for entity in entities.values() for a in entity.assertions
+             if getattr(a.value, 'kind', None) == 'entity_ref'}
+    endpoints = {}
+    for match in matches:
+        edge = edges.get(match.assertion_id)
+        if edge is None:
+            continue
+        scope = tuple((binding.axis, binding.value) for binding in edge.metadata.scope)
+        for identity in (edge.subject_entity_id, edge.value.entity_id):
+            if identity not in endpoints and len(endpoints) >= _MAX_RELATIONSHIP_NAME_ENDPOINTS:
+                continue
+            endpoints.setdefault(identity, {}).setdefault(scope, set()).update(match.discovered_entity_ids)
+    if not endpoints:
+        return matches
+
+    by_id = {match.assertion_id: match for match in matches}
+    for identity, entity in read_names(endpoints).items():
+        if not entity.found or entity.completeness.status != 'complete':
+            continue
+        scopes = endpoints[identity]
+        for name in entity.assertions:
+            if (name.subject_entity_id != identity or name.predicate != 'dnd5e:name'
+                    or getattr(name.value, 'kind', None) != 'literal'
+                    or not isinstance(name.value.value, str) or not name.value.value.strip()):
+                continue
+            name_scope = tuple((binding.axis, binding.value) for binding in name.metadata.scope)
+            witnesses = (scopes.get(name_scope, set()) if name_scope
+                         else set().union(*scopes.values()))
+            if not witnesses:
+                continue
+            previous = by_id.get(name.assertion_id)
+            if previous is not None:
+                by_id[name.assertion_id] = previous.model_copy(update={
+                    'discovered_entity_ids': tuple(sorted(witnesses.union(previous.discovered_entity_ids))),
+                })
+            else:
+                by_id[name.assertion_id] = NativePlanAssertionMatchV1(
+                    assertion_id=name.assertion_id, subject_entity_id=identity,
+                    discovered_entity_ids=tuple(sorted(witnesses)), assertion_sha256=assertion_digest(name),
+                    label='Relationship endpoint name · dnd5e:name',
+                )
+    return tuple(by_id[key] for key in sorted(by_id))
+
+
 def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campaign_id, read_entity,
                     prefetch_entities, assertion_digest, discovery_hops=None):
     """Compose one catalog from actual scoped Core entities, without body IO."""
@@ -303,10 +350,16 @@ def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campa
             logical_source=logical, episode=payload['episode'],
             label=(f"About {subjects} · " if subjects else "")
                 + f"{logical['object_id']} — {payload['episode']} ({clause['campaign']})"))
-    return (tuple(matches), _assertion_matches(entities, excluded_subjects=qualified_subjects,
+    assertion_matches = _assertion_matches(entities, excluded_subjects=qualified_subjects,
             name_scope=((statements.CAMPAIGN_SCOPE_AXIS,campaign_id),) if scope_mode=='campaign' else None,
-            discovery_hops=discovery_hops, assertion_digest=assertion_digest),
-        tuple(sorted(set(gaps))), entities)
+            discovery_hops=discovery_hops, assertion_digest=assertion_digest)
+    def read_names(endpoints):
+        prefetch_entities(revision_id, endpoints, pinned)
+        return {node: read_entity(revision_id, node, pinned) for node in endpoints}
+
+    assertion_matches = _relationship_name_matches(entities, assertion_matches,
+        read_names=read_names, assertion_digest=assertion_digest)
+    return tuple(matches), assertion_matches, tuple(sorted(set(gaps))), entities
 
 
 def pending_build_query(managed_world_id, question, source_context):

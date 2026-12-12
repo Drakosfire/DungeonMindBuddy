@@ -21,6 +21,30 @@ def references(lane):
         node_id=lane.ids['B'], label='Untrusted display label'),))
 
 
+def test_authored_selection_reads_relationship_endpoint_names_without_search(lane):
+    from tests.test_native_plan_assertions import wk, transport, NOW
+    from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
+
+    runtime = transport.runtime(lane.repo, dungeonbuddy_world_domain_contract(),
+        dungeonbuddy_dnd5e_custom_predicate_profile(), now=NOW, operation_id='authored-relationship-endpoint')
+    edge = wk.CreateRelationship('about', wk.DurableObjectRef(lane.ids['B']),
+        'dungeonbuddy.custom:reports_on', wk.DurableObjectRef(lane.ids['A']), lane.meta)
+    change = runtime.prepare_change(wk.WorldChangeIntent(lane.world.world_id, 'fixture', (edge,)))
+    runtime.commit_prepared_change(change, confirmed_by=GM.subject)
+    selected = references(lane)
+    context, query = native.prepare_query(lane.world.world_id, 'What about this object?', GM,
+        repository=lane.repo, resolve_binding=lambda _: bound(lane),
+        authored_references=selected, authored_only=True)
+
+    assert not query.discovered_entity_ids
+    support = native.read_authored_reference(context, human_grant(context, selected), GM)
+    reads = [item.assertion for item in support.assertion_reads]
+    assert support.status == 'complete'
+    assert any(assertion.predicate == 'dungeonbuddy.custom:reports_on' for assertion in reads)
+    assert any(assertion.subject_entity_id == lane.ids['A'] and assertion.predicate == 'dnd5e:name'
+               and assertion.value.value == 'A' for assertion in reads)
+
+
 def test_author_picked_entity_uses_core_at_current_pin_without_becoming_a_search_hit(
     lane, monkeypatch,
 ):

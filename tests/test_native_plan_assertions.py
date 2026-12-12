@@ -2005,6 +2005,15 @@ def test_native_assertion_shapes_do_not_require_qualified_summary_json(lane,shap
     if shape=='relationship':
         relationship=next(m for m in result.assertion_matches if 'reports_on' in m.label)
         assert relationship.subject_entity_id==lane.ids['A'] and not relationship.label.startswith('B ·')
+        from application_state.agent_conversation.native_plan_assertions import object_record_ids, object_selection_handle
+
+        selected = object_record_ids(result, (object_selection_handle(result, lane.ids['B']),), assertion=True)
+        assert relationship.assertion_id in selected
+        selected_reads, unavailable = read_selected(context, grant(context, selected), GM)
+        assert not unavailable
+        assert any(read.assertion.subject_entity_id == lane.ids['A']
+                   and read.assertion.predicate == 'dnd5e:name'
+                   and read.assertion.value.value == 'A' for read in selected_reads)
         from collections import Counter
         from dungeonmind.application.vnext.entity_reads import EntityReadService
         from apps.live_control_server.services import native_graph_reads
