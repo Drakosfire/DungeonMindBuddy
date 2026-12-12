@@ -4,7 +4,7 @@ import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
 import type {TourDispatchScope} from '../guidedTour/GuidedTour';
 import {runPins} from '../guidedTour/ownerPins';
-import {TourRunProvider} from '../guidedTour/RunScope';
+import {TourRunScopeProvider, useTourRun} from '../guidedTour/RunScope';
 import {RunStateTourObservations} from '../guidedTour/RunObservations';
 import {PlayTourObservation} from '../guidedTour/OwnerObservations';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
@@ -358,9 +358,10 @@ function PlaySurfacePublisher({
   usePublishSurfaceInteraction(publication);
   useRulesLookupProjection("play", true);
   useStatblockWorkbenchProjection("play");
-  const runEncounterContext=useMemo(()=>!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
-    worldId:admittedRun.world_id,runId:admittedRun.run_id,sceneId:currentMoment.sceneId,sceneTitle:currentMoment.sceneTitle??'Scene',tourRun:runPins(admittedRun),
-  }:null,[activeForkId,admittedRun,currentMoment?.sceneId,currentMoment?.sceneTitle]);
+  const tourRun = useTourRun();
+  const runEncounterContext=useMemo(()=>tourRun&&!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
+    worldId:admittedRun.world_id,runId:admittedRun.run_id,sceneId:currentMoment.sceneId,sceneTitle:currentMoment.sceneTitle??'Scene',tourRun,
+  }:null,[tourRun,activeForkId,admittedRun,currentMoment?.sceneId,currentMoment?.sceneTitle]);
   useCombatProjection("play", true,runEncounterContext);
   usePreparedTablesProjection();
   usePublishAgentSurfaceContext(agentContext);
@@ -372,8 +373,8 @@ function PlaySurfacePublisher({
       requiredBindingIds: [], render: () => <div ref={onImagesSlot} />,
     });
   }, [onImagesSlot, registerProjectionCatalog]);
-  const navigationRun=admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).target:null;
-  useTourNavigationOwner(navigationRun?{role:'panel',worldId:navigationRun.worldId,surface:'play',objectId:navigationRun.objectId,parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:[
+  const navigationRun=tourRun?.target;
+  useTourNavigationOwner(navigationRun?{role:'panel',worldId:navigationRun.worldId,surface:'play',objectId:navigationRun.objectId,parent:tourRun?.parent,inspections:[
     ...([{step:'combat',tool:'combat',label:'Open scene encounter'},{step:'roll',tool:'prepared-tables',label:'Open prepared tables'}] as const).map(({step,tool,label})=>({id:`play-${tool}`,step,label,target:navigationRun,impact:'projection' as const,perform:async(request:import('../guidedTour/Navigation').InspectionRequest)=>{if(request.isCurrent()&&!await activateProjectionTool(tool))throw new Error('These controls are not available for the current Run.');}})),
     {id:'play-memory',step:'memory',label:'Open Buddy for this Run',target:navigationRun,impact:'projection',perform:request=>{if(request.isCurrent())setPaneOpen(true);}},
   ]}:null);
@@ -744,8 +745,9 @@ function PlayRuntimePage() {
         setDetail(`Run ${runId} does not belong to World ${selectedWorldId}.`);
         return;
       }
-      if(inspectionPin&&(loaded.schema_version!=='dmb_world_play_run_record_v2'
-        ||!matchesNavigationTarget(inspectionPin,runPins(loaded).target,inspectionParent,runPins(loaded).parent))){
+      const inspected = inspectionPin && loaded.schema_version === 'dmb_world_play_run_record_v2' ? runPins(loaded) : null;
+      if(inspectionPin&&(!inspected
+        ||!matchesNavigationTarget(inspectionPin,inspected.target,inspectionParent,inspected.parent))){
         setLoadStatus('integrity_failure');setDetail('The bound Run identity, saved preparation or progress baseline is unavailable. No active selection or saved session state was changed.');return;
       }
       if (loaded.schema_version === "dmb_world_play_run_record_v2" && loaded.lifecycle_status === "trashed") {
@@ -1283,13 +1285,30 @@ function PlayRuntimePage() {
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
-  useTourNavigationOwner(selectedWorldId?{worldId:selectedWorldId,surface:'play',objectId:admittedRun?.run_id??null,targets:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[runPins(admittedRun).target]:[],parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[{id:'play-recovery',step:'recovery',label:'Open saved Run recovery',target:runPins(admittedRun).target,impact:'departure',perform:request=>{if(request.isCurrent())navigateToChooser(admittedRun.playable_artifact_id, admittedRun.run_id);}}]:[],select:(pin,request)=>{if(request.isCurrent()){tourNavigation?.beginDestination(request.scope);navigateToRun(pin.objectId);}}}:null);
+  const tourRun = useMemo(() => adventureRun ? runPins(adventureRun) : null, [adventureRun]);
+  useTourNavigationOwner(selectedWorldId ? {
+    worldId: selectedWorldId, surface: 'play', objectId: admittedRun?.run_id ?? null,
+    targets: tourRun ? [tourRun.target] : [], parent: tourRun?.parent,
+    inspections: adventureRun && tourRun ? [{
+      id: 'play-recovery', step: 'recovery', label: 'Open saved Run recovery',
+      target: tourRun.target, impact: 'departure',
+      perform: request => {
+        if (request.isCurrent()) navigateToChooser(adventureRun.playable_artifact_id, adventureRun.run_id);
+      },
+    }] : [],
+    select: (pin, request) => {
+      if (request.isCurrent()) {
+        tourNavigation?.beginDestination(request.scope);
+        navigateToRun(pin.objectId);
+      }
+    },
+  } : null);
 
 
   return (
-    <TourRunProvider run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null}>
-      <RunStateTourObservations run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
-      <PlayTourObservation run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
+    <TourRunScopeProvider scope={tourRun}>
+      <RunStateTourObservations run={adventureRun} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
+      <PlayTourObservation run={adventureRun} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
       {loadStatus !== "chooser" ? <PlaySurfaceContext id="play-page-context" order={10} identity={playSurfaceContextIdentity(admittedRun, runQuery)}>
         {selectedWorldId ? <WorkspaceTrashControl showTrash={false} worldId={selectedWorldId}
           current={v2Deck?.effectiveContent && admittedRun ? {kind:"session", id:admittedRun.run_id, startedAt:admittedRun.created_at,
@@ -1424,6 +1443,6 @@ function PlayRuntimePage() {
           ) : null}
         </main>
       ) : null}
-    </TourRunProvider>
+    </TourRunScopeProvider>
   );
 }
