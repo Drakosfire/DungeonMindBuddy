@@ -1,5 +1,5 @@
 import { latestAdventureRun } from "./adventureRun";
-import { adventureHref, getAppLocationSnapshot } from "../chrome/appNavigation";
+import { adventureHref, getAppLocationSnapshot, interceptPrimaryNavigationClick, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
 import type {TourDispatchScope} from '../guidedTour/GuidedTour';
@@ -572,22 +572,22 @@ function PlayChooser({
         <h1>{(initialPlanId ? example?.title || titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
         <p className="play-welcome-intro">Run your game with scenes, read-alouds, images and Buddy beside you.</p>
         <p className="play-muted">Take scene notes and edit as you improvise. Your changes save to this session’s copy, keeping the Plan intact.</p>
-        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId, ...(initialPlanId ? {documentId:initialPlanId} : {})}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
+        {selectedWorldId ? <p className="play-welcome-plan"><a onClick={interceptPrimaryNavigationClick} href={adventureHref("prep", new URLSearchParams({world:selectedWorldId, ...(initialPlanId ? {documentId:initialPlanId} : {})}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
         {continuityWarning ? <p role="alert" className="play-continuity-warning" data-testid="play-active-run-warning">{continuityWarning}</p> : null}
         <LocalPlaySetupHint message={continuityWarning ?? detail} />
       </header>
       {!selectedWorldId ? <SurfaceWorldPicker surface="play" /> : null}
+      {(!selectedWorldId || initialPlanId || recoveryRunId || status !== "ready") &&
       <section data-testid="play-existing-runs" aria-label="Adventure run">
         {selectedWorldId || records.length > 0 ? <h2>{selectedWorldId ? "Adventure run" : "Campaign run"}</h2> : null}
         {status === "loading" ? <p>Loading sessions…</p> : null}
         {status === "recovery_pending" ? <p role="alert">Your sessions are being recovered. Please try again when recovery finishes.</p> : null}
         {status === "unavailable" ? <p role="alert">{detail ?? "Saved sessions are unavailable."}</p> : null}
         {selectedWorldId && status === "ready" && !recommended ? <p className="play-muted">
-          {recoveryRunId ? "This saved run is unavailable." : initialPlanId
-            ? "You haven’t played this Plan yet. Start a session below." : "Open an Adventure and press Play to continue."}
+          {recoveryRunId ? "This saved run is unavailable." : "You haven’t played this Plan yet. Start a session below."}
         </p> : null}
         {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
-      </section>
+      </section>}
       {showStartPanel ? <details className="play-session-group" open>
         <summary>Start this Adventure</summary>
         <StartRunPanel
@@ -1298,7 +1298,7 @@ function PlayRuntimePage() {
           blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle" || loadStatus !== "ready"}
           onTrashed={() => {
             if (adventureRun) forgetRun?.(adventureRun.world_id, adventureRun.playable_artifact_id, adventureRun.run_id);
-            window.location.assign(adventureHref("run", new URLSearchParams({world:selectedWorldId,choose:"1"})));
+            navigatePrimaryAppHref(adventureHref("run", new URLSearchParams({world:selectedWorldId,choose:"1"})));
           }}
           /> : null}
       </PlaySurfaceContext> : null}

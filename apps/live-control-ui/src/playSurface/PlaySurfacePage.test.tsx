@@ -1,5 +1,6 @@
 import {StrictMode,useSyncExternalStore} from 'react';
 import {TourNavigationRegistry,TourNavigationProvider,TourNavigationActions,useTourNavigationOwner,type NavigationScope} from '../guidedTour/Navigation';
+import * as trashApi from "../workspaceLifecycle/workspaceTrashApi";
 import { WorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import {getAppLocationSnapshot,subscribeAppLocation} from '../chrome/appNavigation';
 import {useCombatProjection} from '../combat/combatProjection';
@@ -403,9 +404,11 @@ describe("Play selected-World admission", () => {
     render(<PlaySurfacePage/>);
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
     expect(screen.getByRole("link",{name:"Open a Plan →"})).toHaveAttribute("href","/adventure?world=world-b");
-    expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+    await waitFor(() => expect(screen.queryByTestId("play-existing-runs")).not.toBeInTheDocument());
     expect(listWorldPlayRuns).not.toHaveBeenCalled();
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("link", { name: "Open a Plan →" }));
+    expect(getAppLocationSnapshot()).toBe("/adventure?world=world-b");
   });
   it.each([true, false])("checks guest history before offering the example Plan (existing session: %s)", async existing => {
     const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
@@ -425,7 +428,7 @@ describe("Play selected-World admission", () => {
       window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
       render(<PlaySurfacePage />);
       if (existing) {
-        expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+        await waitFor(() => expect(screen.queryByTestId("play-existing-runs")).not.toBeInTheDocument());
         expect(listWorldOwnedPlans).not.toHaveBeenCalled();
         expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
       } else {
@@ -958,7 +961,7 @@ describe("Play selected-World admission", () => {
       view.rerender(<PlaySurfacePage />);
     });
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open a Plan →" })).toHaveAttribute("href", "/adventure?world=world-a");
     expect(listWorldPlayRuns).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -1024,7 +1027,7 @@ describe("Play selected-World admission", () => {
       view.rerender(<PlaySurfacePage />);
     });
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Open a Plan →" })).toHaveAttribute("href", "/adventure?world=world-a");
     expect(listWorldPlayRuns).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -1303,6 +1306,31 @@ describe("World session-copy projection", () => {
       expect(tools.getByRole("button", { name: "Rules Lookup" })).toBeInTheDocument();
     } finally {
       guest.mockRestore();
+    }
+  });
+
+  it("returns to the same World chooser in place after confirmed Trash", async () => {
+    const change = vi.spyOn(trashApi, "changeWorkspaceTrash").mockImplementation(async (_, target) => ({
+      ...target, status: "trashed", updated_at: "2026-11-28T00:00:00Z",
+    }));
+    const { showModal, close } = HTMLDialogElement.prototype;
+    HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+    HTMLDialogElement.prototype.close = function () { this.open = false; };
+    try {
+      render(<PlaySurfacePage />);
+      await screen.findByTestId("play-surface-ready");
+      fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+      const dialog = screen.getByRole("dialog");
+      expect(dialog).toHaveTextContent("Started 2026-09-30 00:00:00 UTC");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Move to Trash" }));
+      await screen.findByTestId("play-run-chooser");
+      expect(change).toHaveBeenCalledExactlyOnceWith("world-b", expect.objectContaining({id: runId}), "trash");
+      expect(getAppLocationSnapshot()).toBe("/adventure?world=world-b&choose=1&mode=run");
+      expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
+      expect(listWorldPlayRuns).not.toHaveBeenCalled();
+    } finally {
+      change.mockRestore();
+      Object.assign(HTMLDialogElement.prototype, { showModal, close });
     }
   });
 
