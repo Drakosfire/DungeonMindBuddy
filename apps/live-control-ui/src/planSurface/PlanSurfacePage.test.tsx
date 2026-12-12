@@ -618,7 +618,7 @@ const graphActivationMarkdown = [
 function nativeGraphActivationFixture() {
  const scope={managed_world_id:'elderwyld',native_world_id:'eldyrwild',binding_version:3,revision_id:'native-head-3',scope_mode:'world' as const,campaign_id:null};
  const record:import('../api/nativeGraphInspection').NativeAssertion={assertion_id:'a:s25',subject_entity_id:'loc:ironveil-warehouse',predicate:'dnd5e:name',value:{kind:'literal',value:'Ironveil Warehouse'},metadata:{scope:[],visibility:{kind:'public'},epistemic_basis:'speculative',claim_mode:'dungeonbuddy.claim:belief',standing:'provisional',evidence_ref_ids:['ev:s25'],temporal_scope:{kind:'unknown'},domain_metadata:[]}};
- const catalog:import('../api/nativeGraphInspection').NativeGraphCatalog={schema:'dmb_native_graph_catalog_v1',scope,catalogue:{identity:{space_id:'eldyrwild',revision_id:'native-head-3'},entities:[{entity_id:record.subject_entity_id}],admitted_assertion_ids:[record.assertion_id],completeness:{status:'complete',reason:null},request_sha256:'hash',result_digest:'digest'},assertions:[record]};
+ const catalog:import('../api/nativeGraphInspection').NativeGraphObjectIndex={schema:'dmb_native_graph_objects_v1',scope,identity:{space_id:'eldyrwild',revision_id:'native-head-3'},objects:[{id:record.subject_entity_id,names:['Ironveil Warehouse']}],connections:0,completeness:{status:'complete',reason:null}};
  const detail:import('../api/nativeGraphInspection').NativeGraphEntity={schema:'dmb_native_graph_entity_v1',scope,entity:{found:true,assertions:[record],evidence:[{evidence_ref_id:'ev:s25',evidence_role:'support'}],completeness:{status:'complete',reason:null}}};
  return {scope,catalog,detail};
 }
@@ -943,7 +943,7 @@ it("opens exact native World objects and source passages from the card without c
  const {scope,catalog,detail}=nativeGraphActivationFixture();
  const projection=vi.spyOn(liveApi,'postManagedWorldGraphProjection');
  const legacy=vi.spyOn(liveApi,'postWorldGraphCompleteObject');
- const lookup=vi.spyOn(liveApi,'getNativeGraphCatalog').mockResolvedValue(catalog);
+ const lookup=vi.spyOn(liveApi,'getNativeGraphObjects').mockResolvedValue(catalog);
  vi.spyOn(liveApi,'listWorldMechanicsAssociations').mockResolvedValue([]);
  const read=vi.spyOn(liveApi,'inspectNativeGraph').mockImplementation(async(_pin,selection)=>selection.kind==='entity'?detail:{schema:'dmb_native_graph_source_v1',scope,source:{status:'available',text:'Lysandra led the warehouse watch through the storm.',source_artifact_id:'artifact:s25',source_revision_id:'srev',body_sha256:'body',span_sha256:'span',span_start_byte:0,span_end_byte:49,source_authority_epoch:3}});
  const save=vi.spyOn(liveApi,'commitWorldOwnedPlanMarkdownWrite');const prepare=vi.spyOn(liveApi,'prepareTiptapMarkdownWrite');
@@ -971,7 +971,7 @@ it("adds a World reference from the scene sidebar without moving the Plan editor
   const location = `/plan?world=${owner}&documentId=${record.document_id}&view=cards`;
   window.history.replaceState({}, "", location);
   const { catalog } = nativeGraphActivationFixture();
-  const lookup = vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(catalog);
+  const lookup = vi.spyOn(liveApi, "getNativeGraphObjects").mockResolvedValue(catalog);
   vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at Plan writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
   const card = await screen.findByRole("region", { name: "Focused Plan scene" });
@@ -1004,7 +1004,7 @@ it("keeps Plan context available across cards and removes it without changing th
   const record = mockSavedPlanForAgent("saved-plan-wide-context", 7, 7, markdown, owner);
   const location = `/plan?world=${owner}&documentId=${record.document_id}&view=cards`;
   window.history.replaceState({}, "", location);
-  vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(nativeGraphActivationFixture().catalog);
+  vi.spyOn(liveApi, "getNativeGraphObjects").mockResolvedValue(nativeGraphActivationFixture().catalog);
   render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
   const panel = await screen.findByRole("complementary", { name: "Plan context" });
   const context = within(panel);

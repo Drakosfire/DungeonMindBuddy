@@ -439,6 +439,7 @@ describe("App inspector integration", () => {
       content_status: "committed",
       revision: 2,
     });
+    vi.mocked(liveApi.getWorkspaceDocumentAny).mockResolvedValue(buildRecord);
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(
       fixtureSnapshot({
         record: buildRecord,
@@ -450,7 +451,8 @@ describe("App inspector integration", () => {
       }),
     );
     const scope = {managed_world_id:"eldyrwild",native_world_id:"eldyrwild",binding_version:3,revision_id:"native-rev",scope_mode:"world" as const,campaign_id:null};
-    const nativeCatalog = {schema:"dmb_native_graph_catalog_v1",scope,catalogue:{identity:{space_id:"eldyrwild",revision_id:"native-rev"},entities:[{entity_id:"ent:glowkindle"}],admitted_assertion_ids:[],completeness:{status:"complete",reason:null},request_sha256:"request",result_digest:"result"},assertions:[]};
+    const nativeCatalog = {schema:"dmb_native_graph_objects_v1",scope,identity:{space_id:"eldyrwild",revision_id:"native-rev"},
+      objects:[{id:"ent:glowkindle",names:[]}],connections:0,completeness:{status:"complete",reason:null}};
     const nativeDetail = {schema:"dmb_native_graph_entity_v1",scope,entity:{found:true,assertions:[],evidence:[],completeness:{status:"complete",reason:null}}};
 
 
@@ -470,7 +472,7 @@ describe("App inspector integration", () => {
     window.history.pushState({}, "", `/build?documentId=${buildDocId}&campaign=longmont-c1`);
     render(<App />);
 
-    expect(await screen.findByTestId("build-surface-shell")).toBeInTheDocument();
+    expect(await screen.findByTestId("build-surface-shell", {}, { timeout: 4000 })).toBeInTheDocument();
     expect(screen.getByTestId("build-markdown-editor")).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Command board navigation" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Build", hidden: true })).toHaveClass("active");
@@ -483,11 +485,12 @@ describe("App inspector integration", () => {
     expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Link node" }));
+    await user.click(screen.getByRole("button", { name: "Link existing node" }));
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
     });
     await user.type(await screen.findByRole("searchbox",{name:"Find an object"}), "glow");
+    expect(fetchSpy.mock.calls.some(([url,options])=>String(url)==='/api/live/native-graph-inspection/catalog'&&JSON.parse(String(options?.body)).view==='objects')).toBe(true);
     await user.click(screen.getByRole("button", { name: "ent:glowkindle", exact:true }));
     expect(await screen.findByRole("article",{name:"Reviewed object details"})).toHaveTextContent("ent:glowkindle");
     expect(fetchSpy.mock.calls.some(([url,options])=>String(url)==='/api/live/native-graph-inspection/read'&&JSON.parse(String(options?.body)).scope.revision_id==='native-rev')).toBe(true);

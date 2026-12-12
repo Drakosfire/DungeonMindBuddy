@@ -55,7 +55,7 @@ import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { getNativeGraphCatalog, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
+import { getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import type { SavedWorldBuildConversationContext } from "./WorldAgentConversation";
@@ -82,7 +82,7 @@ vi.mock("../selectedWorld/SelectedWorldContext", async (importOriginal) => ({
 vi.mock("../api/liveApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/liveApi")>()),
   getBuddyReadiness: vi.fn(async (surface: string, world_graph: boolean) => ({schema: "dmb_agent_readiness_v1", surface, world_graph, configured: true, issues: []})),
-  getNativeGraphCatalog: vi.fn(),
+  getNativeGraphObjects: vi.fn(),
   createWorkspaceDocument: vi.fn(),
   getWorkspaceDocumentSnapshot: vi.fn(),
   getCommittedPageSnapshot: vi.fn(),
@@ -638,7 +638,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(getNativeGraphCatalog).mockRejectedValue(new Error("Catalog unavailable in fixture"));
+    vi.mocked(getNativeGraphObjects).mockRejectedValue(new Error("Catalog unavailable in fixture"));
     Object.defineProperty(globalThis, "crypto", { configurable: true, value: webcrypto });
     selectedWorld.id = WORLD;
     window.localStorage.clear();
@@ -3581,7 +3581,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it.each([false, true])("opens a pinned Build Graph passage and rejects foreign source context: %s", async foreign => {
-    vi.mocked(getNativeGraphCatalog).mockRejectedValue(new Error("Catalog outside this test"));
+    vi.mocked(getNativeGraphObjects).mockRejectedValue(new Error("Catalog outside this test"));
     const context = await buildGraphContext();
     const base = turn("plan", 1, "The western gate is watched.");
     const source = context.receipt.source_basis;
@@ -5871,9 +5871,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each(['references','text'])('preserves a deliberate empty composer selection after newer %s edits and rejection',async kind=>{
     const scope={managed_world_id:WORLD,native_world_id:'native',binding_version:1,revision_id:'selected-revision',scope_mode:'world' as const,campaign_id:null};
-    vi.mocked(getNativeGraphCatalog).mockResolvedValueOnce({schema:'dmb_native_graph_catalog_v1',scope,
-      catalogue:{identity:{space_id:'native',revision_id:'selected-revision'},entities:[{entity_id:'newer-box'}],
-        admitted_assertion_ids:[],completeness:{status:'complete',reason:null},request_sha256:'hash',result_digest:'digest'},assertions:[]});
+    vi.mocked(getNativeGraphObjects).mockResolvedValueOnce({schema:'dmb_native_graph_objects_v1',scope,
+      identity:{space_id:'native',revision_id:'selected-revision'},objects:[{id:'newer-box',names:[]}],connections:0,completeness:{status:'complete',reason:null}});
       const original=authoredReferences([authoredRef('original-box')]);writeComposerReferences(sessionStorage,WORLD,'source-one',null,original.references);
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history());let reject!:(reason:unknown)=>void;
       vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise((_,r)=>{reject=r}));

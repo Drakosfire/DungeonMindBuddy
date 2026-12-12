@@ -10,16 +10,16 @@ import {getWorkspaceDocumentSnapshot} from '../../api/liveApi';
 import {StagedWorkPlan} from './StagedWorkPlan';
 import {placementDigest,stagePlacement,readPlacement,type PlacementLocks} from './workPlanPlacement';
 import type {WorkPlanReference} from './workPlanReference';
-import type {InspectionPin,NativeGraphCatalog} from '../../api/nativeGraphInspection';
+import type {InspectionPin,NativeGraphObjectIndex} from '../../api/nativeGraphInspection';
 import type {NativeSourceCatalog} from '../../api/nativeSourceInspection';
 vi.mock('../../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../../api/conversationWorkPlanApi')>(),getWorkPlanRecord:vi.fn(),getWorkPlan:vi.fn(),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
 vi.mock('../../api/liveApi',()=>{
  const scope=(managed_world_id:string):InspectionPin=>({managed_world_id,native_world_id:'native',binding_version:1,revision_id:'r1',scope_mode:'world',campaign_id:null});
  return {
   getWorkspaceDocumentSnapshot:vi.fn(),
-  getNativeGraphCatalog:vi.fn(async({managed_world_id}:{managed_world_id:string}):Promise<NativeGraphCatalog>=>({
-   schema:'dmb_native_graph_catalog_v1',scope:scope(managed_world_id),
-   catalogue:{identity:{space_id:'native',revision_id:'r1'},entities:[],admitted_assertion_ids:[],completeness:{status:'complete',reason:null},request_sha256:'fixture-request',result_digest:'fixture-result'},assertions:[],
+  getNativeGraphObjects:vi.fn(async({managed_world_id}:{managed_world_id:string}):Promise<NativeGraphObjectIndex>=>({
+   schema:'dmb_native_graph_objects_v1',scope:scope(managed_world_id),
+   identity:{space_id:'native',revision_id:'r1'},objects:[],connections:0,completeness:{status:'complete',reason:null},
   })),
   getNativeSourceCatalog:vi.fn(async({managed_world_id}:{managed_world_id:string}):Promise<NativeSourceCatalog>=>({
    schema:'dmb_native_source_catalog_v1',scope:scope(managed_world_id),

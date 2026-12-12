@@ -3,7 +3,7 @@ import type { PdfLocator } from "./retainedPdfRegions";
 import {verifyNativeThreatReply,type NativeThreatReply,type PreparedNativeThreat,type PublishedNativeThreat} from './nativeThreatCreation';
 import {verifyWorldCreatureCatalog} from './worldMechanicsTypes';
 import type {NativeSourceCatalog,NativeSourceBody,NativeSourceSelection,PublishedNativeRecap} from './nativeSourceInspection';
-import type {InspectionScope,InspectionPin,InspectionSelection,NativeGraphCatalog,NativeGraphEntity,NativeGraphSource,NativeGraphPdfRegion} from "./nativeGraphInspection";
+import type {InspectionScope,InspectionPin,InspectionSelection,NativeGraphObjectIndex,NativeGraphCatalog,NativeGraphEntity,NativeGraphSource,NativeGraphPdfRegion} from "./nativeGraphInspection";
 import {readBuildConstructionStream,matchesTerminalReply,ConstructionStreamError,type BuildObjectConstructionProgress} from './buildConstructionStream';
 import type {
   ArtifactReadResponse,
@@ -4520,6 +4520,12 @@ export async function getNativeAuthoringIdentities(worldId: string): Promise<Nat
     throw new Error('The object picker did not match this World.');
   }
   return result.identities;
+}
+
+export function getNativeGraphObjects(scope: InspectionScope, signal?: AbortSignal): Promise<NativeGraphObjectIndex> {
+ return apiFetch('/api/live/native-graph-inspection/catalog', {
+  method: 'POST', signal, body: JSON.stringify({...scope, view: 'objects'}),
+ });
 }
 
 export function getNativeGraphCatalog(scope:InspectionScope,signal?:AbortSignal):Promise<NativeGraphCatalog> {
