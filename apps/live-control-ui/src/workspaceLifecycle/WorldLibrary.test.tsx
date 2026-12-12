@@ -7,7 +7,7 @@ import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
   listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
-  listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
+  sessionDeletion: vi.fn(), listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
 }));
 const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
 const record = {world_id:"w", title:"Brook", status:"active", document_id:"a", kind:"worldbuilding_source"};
@@ -102,4 +102,33 @@ it("leaves the library mounted when Escape closes its nested Trash dialog", asyn
   fireEvent(trash, new Event("cancel",{ cancelable:true }));
   expect(close).not.toHaveBeenCalled();
   expect(screen.getByRole("dialog",{ name: "World library" })).toBeVisible();
+});
+
+async function selectSession() {
+  vi.mocked(api.listWorldPlayRuns).mockResolvedValue({records:[
+    {run_id:"s", run_revision:3, playable_artifact_id:"p", created_at:"2026-12-08"}
+  ]} as never);
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Sessions");
+  fireEvent.click(await screen.findByRole("button",{name:/Delete Session/}));
+}
+
+it("requires a session preview and sends its exact confirmation only on approval", async () => {
+  vi.mocked(api.sessionDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  await selectSession();
+  const button = await screen.findByText("Delete permanently");
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(api.sessionDeletion).toHaveBeenCalledTimes(1);
+  fireEvent.click(button);
+  await screen.findByText(/^Deleted Session/);
+  expect(api.sessionDeletion).toHaveBeenLastCalledWith("w","s",3,{confirmation:"stamp"});
+});
+
+it("blocks a changed session and cancels without deleting", async () => {
+  vi.mocked(api.sessionDeletion).mockRejectedValueOnce(new Error("changed"));
+  await selectSession();
+  await screen.findByText(/Cannot confirm/);
+  expect(screen.getByText("Delete permanently")).toBeDisabled();
+  await click("Cancel");
+  expect(api.sessionDeletion).toHaveBeenCalledTimes(1);
 });

@@ -135,3 +135,59 @@ def set_world_play_session_trash(
             "updated_at": updated[1].astimezone(UTC).isoformat().replace("+00:00", "Z"),
             "content_revision": current_content_revision,
         }
+
+
+def session_deletion(*, world_id: str, run_id: UUID, authorize: Callable[[], None],
+                     confirmation: str | None = None) -> dict:
+    """Preview one session or erase precisely the reviewed state, under the creation lock."""
+    from hashlib import sha256
+    from application_state.play.session_encounters import _lock_creation, _receipt
+
+    world = _world_id(world_id)
+    with checked_unit_of_work() as conn:
+        _lock_creation(conn, run_id)
+        run = conn.execute(
+            "SELECT run_revision, created_at FROM play.run "
+            "WHERE run_id=%s AND world_id=%s AND lifecycle_status='active' FOR UPDATE",
+            (run_id, world),
+        ).fetchone()
+        if not run:
+            raise ApplicationStateNotFoundError("Session not found in this World.")
+        authorize()
+        if conn.execute(
+            "SELECT 1 FROM play.prepared_table_receipt WHERE run_id=%s "
+            "UNION ALL SELECT 1 FROM combat.run_scene_encounter WHERE run_id=%s "
+            "UNION ALL SELECT 1 FROM play.scene_edit_proposal WHERE run_id=%s AND status='pending' LIMIT 1",
+            (run_id, run_id, run_id),
+        ).fetchone():
+            raise ApplicationStateConflictError("This session still has an encounter, a saved roll or a pending scene edit.")
+        edition = current_world_play_revision(conn, run_id)
+        review, = conn.execute(
+            "SELECT COALESCE(MAX(revision_n), 0) FROM play.session_review_revision WHERE run_id=%s",
+            (run_id,),
+        ).fetchone()
+        stamp = f"{world}:{run_id}:{run[1].isoformat()}:{run[0]}:{edition}:{review}"
+        token = sha256(stamp.encode()).hexdigest()
+        result = {"world_id": world, "run_id": str(run_id), "run_revision": run[0]}
+        if confirmation is None:
+            return {**result, "confirmation": token}
+        if token != confirmation:
+            raise ApplicationStateConflictError("Session changed. Review it again before deleting.")
+        # A delayed replay of the original create command must not recreate the Run.
+        if _receipt(conn, world, run_id) is not None:
+            conn.execute(
+                "INSERT INTO play.session_creation_cancellation(run_id,world_id,request_digest,request) "
+                "SELECT run_id,world_id,request_digest,payload->'request' FROM play.session_preparation WHERE run_id=%s",
+                (run_id,),
+            )
+            conn.execute("DELETE FROM play.session_preparation WHERE run_id=%s", (run_id,))
+        conn.execute("DELETE FROM play.active_run WHERE scope_key=%s AND run_id=%s", (f"world:{world}", run_id))
+        conn.execute("DELETE FROM combat.run_scene_cancellation WHERE run_id=%s AND world_id=%s", (run_id, world))
+        conn.execute("DELETE FROM play.scene_edit_proposal WHERE run_id=%s AND world_id=%s", (run_id, world))
+        conn.execute("DELETE FROM play.session_review_revision WHERE run_id=%s", (run_id,))
+        conn.execute("DELETE FROM play.run_edition_revision WHERE run_id=%s", (run_id,))
+        conn.execute("DELETE FROM play.run_edition WHERE run_id=%s", (run_id,))
+        conn.execute("DELETE FROM play.run_manifest WHERE run_id=%s", (run_id,))
+        conn.execute("DELETE FROM play.run WHERE run_id=%s AND world_id=%s", (run_id, world))
+        authorize()
+        return {**result, "deleted": True}

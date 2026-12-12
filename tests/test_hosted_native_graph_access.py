@@ -477,6 +477,8 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/world-workspace/documents/{document_id}/restore"): access.resolve_hosted_workspace_lifecycle,
             ("POST", "/api/live/world-workspace/sessions/{run_id}/trash"): access.resolve_hosted_workspace_lifecycle,
             ("POST", "/api/live/world-workspace/sessions/{run_id}/restore"): access.resolve_hosted_workspace_lifecycle,
+            ("GET", "/api/live/world-workspace/sessions/{run_id}/deletion"): access.resolve_hosted_play_read,
+            ("POST", "/api/live/world-workspace/sessions/{run_id}/delete"): access.resolve_hosted_workspace_lifecycle,
             ("GET", "/api/live/workspace-documents/world-plans"): access.resolve_hosted_plan_world_context,
             ("GET", "/api/live/workspace-documents/world-plans/page"): access.resolve_hosted_plan_inventory_page,
             ("GET", "/api/live/workspace-documents/{document_id}/committed-revision"): access.resolve_hosted_committed_plan,
@@ -3643,6 +3645,10 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
 
 
     session_path = f"/api/live/world-workspace/sessions/{run_id}"
+    preview_path = f"{session_path}/deletion?world_id=managed"
+    assert hosted.client.request("GET", preview_path, session="other-session").status_code == 403
+    assert hosted.client.request("POST", f"{session_path}/delete?world_id=managed", json={"confirmation": "0" * 64}, session="other-session").status_code == 403
+    assert hosted.client.request("GET", preview_path).status_code == 409  # immutable roll receipt
     before = hosted.client.request("GET", content_path).json()
     lifecycle = {
         "expected_revision": before["observed_run_revision"],
