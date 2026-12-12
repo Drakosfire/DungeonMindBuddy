@@ -4359,7 +4359,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         primary_work:prior.provenance.selected_object, direct_graph_write:true as const, graph_write_root_turn_id:root};
       const row = {...prior,turn_id:root,provenance,user_text:message,graph_write_receipt:receipt};
       if (vi.mocked(postWorldQuestion).mock.calls.length === 1) {
-        vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+        vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:{
           schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
           client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
         throw new Error("lost Graph receipt");
@@ -4378,10 +4378,20 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByText("Original Plan answer");
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:message}});
     fireEvent.click(screen.getByRole("button",{name:"Send message"}));
-    const retry = await screen.findByRole("button",{name:"Retry Graph change"});
+    await screen.findByRole("button",{name:"Retry Graph change"});
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Open saved node")).not.toBeInTheDocument();
-    fireEvent.click(retry);
+    expect(screen.getByText(/Unverified Graph change:/)).toHaveTextContent(message);
+    const other = "33333333-3333-4333-8333-333333333333";
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:other,active_conversation_id:other});
+    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    await screen.findByText(/Return to the original conversation/);
+    await waitFor(() => expect(screen.queryByText("Original Plan answer")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button",{name:"Retry Graph change"})).not.toBeInTheDocument();
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
+    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Retry Graph change"}));
     expect(await screen.findByRole("link",{name:"Open saved node"})).toHaveAttribute("href","/graph?world="+WORLD+"&node=person%3Awitness");
     expect(screen.getByRole("link",{name:"Open saved relationship"})).toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Atower");
     const calls = vi.mocked(postWorldQuestion).mock.calls;

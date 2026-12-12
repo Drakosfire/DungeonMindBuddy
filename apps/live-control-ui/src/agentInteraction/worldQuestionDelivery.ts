@@ -108,16 +108,21 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
     if (localStorage.getItem(key) !== null) throw new Error('Check the previous question before sending another.');
     saveConversationRequest(localStorage, key, bytes);
   });
-  return sendStoredQuestion(account, original, ...observers);
+  return sendStoredQuestion(account, original, null, ...observers);
 }
 
 async function sendStoredQuestion(account: string, request: WorldQuestionRequest,
+  retry: {conversationId: string; root: string} | null,
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
   const key = slot(account, world);
   const bytes = JSON.stringify(request);
   if (localStorage.getItem(key) !== bytes) throw new Error('The saved request changed.');
-  const result = await checkedWorldReply(request, await postWorldQuestion(request, ...observers));
+  const reply = await postWorldQuestion(request, ...observers);
+  const result = await checkedWorldReply(request, reply);
+  if (retry && (!record(reply) || reply.schema !== 'dmb_agent_turn_response_v1'
+      || reply.graph_write_root_turn_id !== retry.root || result?.conversationId !== retry.conversationId))
+    throw new Error('The retry did not match the original Graph operation.');
   if (!result) throw new Error('The reply could not be verified. Check the saved turn.');
   await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));
   return result;
@@ -151,7 +156,7 @@ export async function recoverWorldQuestion(account: string, world: string) {
         || request.turn_id !== request.client_thread_id
         || (turn.graph_write_receipt !== undefined && !isConversationGraphWriteReceipt(turn.graph_write_receipt)))
       throw new Error('The saved Graph operation does not match this command.');
-    if (turn.status !== 'completed') return {status:'graph', request} as const;
+    if (turn.status !== 'completed') return {status:'graph', request, conversationId:turn.conversation_id, root:turn.turn_id} as const;
   } else if (turn.client_thread_id !== request.client_thread_id) {
     throw new Error('The saved reply does not match this World question.');
   }
@@ -164,7 +169,7 @@ export async function recoverWorldQuestion(account: string, world: string) {
 /** Only a deliberate retry of the exact verified command may re-enter the writer. */
 export async function retryWorldGraphCommand(account: string,
   outcome: Extract<Awaited<ReturnType<typeof recoverWorldQuestion>>, {status:'graph'}>) {
-  return sendStoredQuestion(account, outcome.request, () => undefined);
+  return sendStoredQuestion(account, outcome.request, outcome, () => undefined);
 }
 
 export function forgetWorldQuestion(account: string, request: WorldQuestionRequest) {
