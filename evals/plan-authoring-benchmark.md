@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+For a first Send in Adventure Prep, verify the new conversation belongs to the selected World. An empty verified history needs no separate transcript read. If another tab has posted, show its reply. Switch to Build while the Plan revision check is pending and return to Prep. The unchanged draft should say “Message not sent.” Editing the draft clears that notice. A request already dispatched can finish after navigation and must never receive that notice. [First Send checks](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx) · [Navigation checks](../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx)
+
 In Adventure Prep, clear question focus and refresh **Choose section**. Only headings fully inside the current Scene body should be offered. Verify that an inner heading selects its passage, and that the parent Beat and neighboring Scenes are absent before Send. Switch Scenes and reopen the picker. The previous headings must be gone even before refresh, including when the destination exists only in the draft. [Focused and whole-document checks](../apps/live-control-ui/src/planSurface/WorldPlanAgentReviewedEdit.integration.test.tsx)
 
 To check whether a signed-in World send was saved after its first acknowledgement was lost, read its outcome by original client turn key. Verify the recovered origin, one durable row and one provider dispatch. The check reads across an active-conversation switch. [Saved-turn recovery checks](../tests/test_saved_turn_recovery.py)
