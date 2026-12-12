@@ -61,15 +61,15 @@ export function discover(scope:Scope):{native:Located|null;legacy:LegacyLocated|
   const native:Located[]=[],legacy:LegacyLocated[]=[];
   for(let i=0;i<localStorage.length;i++){
     const key=localStorage.key(i);if(!key||key.includes(':retained:'))continue;
-    const raw=localStorage.getItem(key);if(raw===null)continue;
     if(key.startsWith(PREFIX)){
       const parts=ownScope(key,PREFIX);if(!Array.isArray(parts)||parts.length!==2)refuse();
       if(parts[0]!==scope.worldId)continue;
+      const raw=localStorage.getItem(key);if(raw===null)continue;
       let value:unknown;try{value=JSON.parse(raw);}catch{refuse();}
       // A pending profile transition is World-scoped and recoverable on another
       // document of that World; manual/admission never cross document boundaries.
       const isProfile=record(value)&&record(value.operation)&&value.operation.stage==='profile';
-      if(parts[0]!==scope.worldId||(parts[1]!==scope.documentId&&!isProfile))continue;
+      if(parts[1]!==scope.documentId&&!isProfile)continue;
       if(!record(value)||!record(value.scope)||value.scope.worldId!==parts[0]||value.scope.documentId!==parts[1])refuse();
       const saved={worldId:String(parts[0]),documentId:String(parts[1])};validateRecovery(value,saved);
       native.push({key,raw,value:clone(value)});
@@ -77,6 +77,7 @@ export function discover(scope:Scope):{native:Located|null;legacy:LegacyLocated|
       const saved=ownScope(key,OLD);
       if(!record(saved)||!text(saved.worldId)||!text(saved.documentId)||!text(saved.runId)||!text(saved.artifactId)||!digest(saved.hash)||!Number.isSafeInteger(saved.revision)||Number(saved.revision)<1)refuse();
       if(saved.worldId!==scope.worldId||saved.documentId!==scope.documentId)continue;
+      const raw=localStorage.getItem(key);if(raw===null)continue;
       const value=readKnowledgeRecovery(raw,saved as ManualKnowledgeScope);if(!value)refuse();
       legacy.push({key,raw,value});
     }
