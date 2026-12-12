@@ -8116,5 +8116,24 @@ def test_owner_first_save_replays_one_world_allocation(hosted, application_state
     else:
         listed = hosted.client.request("GET", path + "?world_id=managed")
         assert [row["document_id"] for row in listed.json()["records"]] == [saved["document_id"]]
-    distinct = send(first_save_id=str(uuid4()))
+    key = str(uuid4())
+    distinct = send(first_save_id=key)
     assert distinct.status_code == 200 and distinct.json()["document_id"] != saved["document_id"]
+    folder = "pages" if surface == "build" else "adventures"
+    url = f"/api/live/world-workspace/{folder}/{distinct.json()['document_id']}"
+    preview = url + "/deletion?world_id=managed"
+    confirmation = hosted.client.request("GET", preview).json()["confirmation"]
+    deleted = hosted.client.request("POST", url + "/delete?world_id=managed", json={"confirmation": confirmation})
+    assert deleted.status_code == 200, deleted.text
+    assert send(first_save_id=key).status_code == 409
+    assert hosted.client.request("GET", preview).status_code == 404
+
+
+def test_first_save_rejects_padded_world():
+    from fastapi import HTTPException
+    from apps.live_control_server.routes.workspace_documents import CreateWorldOwnedPlanRequestV2, _first_save_document
+
+    body = CreateWorldOwnedPlanRequestV2(world_id=" managed ", title="Beacon", first_save_id=uuid4())
+    with pytest.raises(HTTPException) as error:
+        _first_save_document(None, body)
+    assert error.value.status_code == 422

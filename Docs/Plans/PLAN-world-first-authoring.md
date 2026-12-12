@@ -213,7 +213,8 @@ Retain one random [first-save key](../Design/CONTRACT-workspace-document-identit
 with the exact creation request before dispatch. Reuse it to reconcile
 a missing response. Never search by title or mint a replacement key on
 timeout. Content serializes matching requests and returns the untouched
-allocation only. A conflicting revision requires recovery, never overwrite.
+allocation only. APP 0244 retains the consumed UUID across deletion.
+A conflicting or deleted allocation requires recovery, never overwrite.
 
 Record the draft generation submitted for first save. Bind only the matching
 acknowledgment and preserve newer edits as dirty. Clear only the acknowledged

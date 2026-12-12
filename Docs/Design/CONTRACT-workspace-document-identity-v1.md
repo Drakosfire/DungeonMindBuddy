@@ -24,8 +24,9 @@ World Build pages and World Plans accept an optional UUIDv4 `first_save_id`.
 It identifies one creation attempt. The server derives the opaque document
 UUID from the authenticated subject, World and operation. A retry must pass
 the same authorization and match the original type, normalized title, scope
-and metadata. Content locks this identity in the create transaction, even
-before a row exists. Only an active, untouched revision 1 without committed
+and metadata. Content records only the allocated UUID in the same transaction
+as creation. It survives deletion to prevent resurrection on retry.
+Only an active, untouched revision 1 without committed
 content or working copy can replay. A conflict returns 409 without writing.
 The response verifies allocation only. Verify saved content independently.
 

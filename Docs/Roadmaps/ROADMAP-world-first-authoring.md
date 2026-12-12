@@ -319,8 +319,9 @@ message was missing on the saved page. Carry that regression into A2b.
 Deliver serially within this row. First expose retryable World allocation
 on the existing creation routes. Then adopt it in Build and Adventure
 in separate PRs, each with first-save, late reply and composer checks.
-Eight focused service cases passed, including concurrent allocation,
-changed inputs, owner denial, retry after a rename, ordinary creation and
+Nine focused service cases passed, including concurrent allocation,
+changed inputs, padded World IDs, owner denial, retries after rename or
+deletion, ordinary creation and
 connected-page controls. The browser does not supply a key until adoption.
 
 ## Evidence and closeout

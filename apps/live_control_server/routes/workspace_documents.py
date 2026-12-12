@@ -185,6 +185,8 @@ def _first_save_document(request: Request, body: CreateWorkspaceDocumentRequest 
     operation, world_id = body.first_save_id, body.world_id
     if operation is None:
         return None
+    if world_id and world_id != world_id.strip():
+        raise HTTPException(422, detail="Expected an exact World ID")
     if not world_id or getattr(request.state, "guest_build_world", None) is not None:
         raise HTTPException(403, detail="First save requires an authorized World")
     from apps.live_control_server.services import hosted_auth

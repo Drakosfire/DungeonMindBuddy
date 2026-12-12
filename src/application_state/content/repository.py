@@ -79,11 +79,14 @@ def first_save_allocation(
     conn: psycopg.Connection, ident: UUID, *, kind: str, world_id: str, title: str, campaign_id: str | None,
 ) -> _StoredContentObject | None:
     """Serialize retries even before the first row exists. Only replay an untouched allocation."""
-    conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", ("first-save:" + str(ident),))
-    prior = lock_work_object(conn, ident)
-    if prior is None:
+    # The unique insert waits for competing creates and survives deletion.
+    if conn.execute(
+        """INSERT INTO content.first_save_allocation(document_id) VALUES (%s)
+           ON CONFLICT (document_id) DO NOTHING RETURNING document_id""", (ident,),
+    ).fetchone() is not None:
         return None
-    if (prior.kind != kind or prior.world_id != world_id or prior.campaign_id != campaign_id
+    prior = lock_work_object(conn, ident)
+    if (prior is None or prior.kind != kind or prior.world_id != world_id or prior.campaign_id != campaign_id
             or prior.title != title.strip() or prior.status != "active" or prior.object_revision != 1
             or prior.current_revision_id is not None or get_working_copy_revision(conn, ident) is not None):
         raise ApplicationStateConflictError("This first save no longer matches the original allocation")
