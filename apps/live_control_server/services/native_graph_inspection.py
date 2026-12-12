@@ -46,7 +46,7 @@ def _pinned(
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     space = bound["native_world_id"]
-    if reuse_graph_proof:
+    if reuse_graph_proof or isinstance(scope, ObjectIndexRequest):
         verification_cache = _shared_verification_caches.for_scope(
             space, scope.revision_id if isinstance(scope, InspectionPin) else None,
         )
