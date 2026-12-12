@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {getNativeAuthoringIdentities,getNativeGraphAccessGeneration,getNativeWorldSourceAdmissionStatus,admitNativeWorldSource,type NativeAuthoringIdentity} from '../api/liveApi';
 import type {NativeWorldSourceAdmissionStatus} from '../api/types';
 import {readManualContext,prepareManual,confirmManual,prepareProfile,confirmProfile,profileRequest,sha256,ManualApiError,clone,same} from '../api/nativeManualKnowledgeApi';
@@ -168,7 +168,14 @@ export function NativeManualKnowledge({scope,initial,getFresh,isCurrent,getSelec
     else{setFrom(o.source.entityId);setTo(o.target.entityId);setPredicate(o.predicate);await identities();}
   }
   const op=saved?.value.operation;
-  const label=(n:NativeAuthoringIdentity)=>n.label+' · '+n.kind+(nodes.filter(x=>x.label===n.label).length>1?' · '+n.node_id:'');
+  const identityOptions=useMemo(()=>{
+    const counts=new Map<string,number>();
+    for(const {label} of nodes)counts.set(label,(counts.get(label)??0)+1);
+    return nodes.map(({node_id,label,kind,selectable})=>
+      <option key={node_id} value={node_id} disabled={selectable===false}>
+        {label+' · '+kind+((counts.get(label)??0)>1?' · '+node_id:'')}
+      </option>);
+  },[nodes]);
   const mapped=context?.predicates[predicate];const a=nodes.find(n=>n.node_id===from),b=nodes.find(n=>n.node_id===to);
   return <section aria-label="Native manual World knowledge"><h3>Author World knowledge</h3>
     <p>Review exact saved evidence, then explicitly confirm an object or directed relationship. Facts are World-scoped, GM-private, asserted and established; time is unknown. Descriptions are retained.</p>
@@ -204,9 +211,9 @@ export function NativeManualKnowledge({scope,initial,getFresh,isCurrent,getSelec
       <label>Declare<select value={mode} onChange={e=>{setMode(e.target.value as 'object'|'relationship');if(e.target.value==='relationship')void action(identities);}}><option value="object">Object</option><option value="relationship">Relationship</option></select></label>
       {mode==='object'?<><label>Name<input value={name} onChange={e=>setName(e.target.value)}/></label><label>Kind<select value={kind} onChange={e=>setKind(e.target.value)}>{Object.keys(context.kinds).map(k=><option key={k}>{k}</option>)}</select></label>
         <label>Role (blank defaults to kind)<input value={role} onChange={e=>setRole(e.target.value)}/></label><label>Aliases (comma or newline)<textarea value={aliases} onChange={e=>setAliases(e.target.value)}/></label></>:
-      <><label>From<select value={from} onChange={e=>setFrom(e.target.value)}><option value="">Choose object</option>{nodes.map(n=><option key={n.node_id} value={n.node_id} disabled={n.selectable===false}>{label(n)}</option>)}</select></label>
+      <><label>From<select value={from} onChange={e=>setFrom(e.target.value)}><option value="">Choose object</option>{identityOptions}</select></label>
         <label>Relationship<select value={predicate} onChange={e=>setPredicate(e.target.value)}>{Object.keys(context.predicates).map(k=><option key={k}>{k}</option>)}</select></label>
-        <label>To<select value={to} onChange={e=>setTo(e.target.value)}><option value="">Choose object</option>{nodes.map(n=><option key={n.node_id} value={n.node_id} disabled={n.selectable===false}>{label(n)}</option>)}</select></label>
+        <label>To<select value={to} onChange={e=>setTo(e.target.value)}><option value="">Choose object</option>{identityOptions}</select></label>
         {a&&b&&mapped&&<p>Will record: {mapped.reverseEndpoints?b.label:a.label} {mapped.term.split(':').pop()} {mapped.reverseEndpoints?a.label:b.label}{mapped.reverseEndpoints?' (direction reversed)':''}.</p>}</>}
       <label>Description<textarea value={description} onChange={e=>setDescription(e.target.value)}/></label><button onClick={()=>void action(preview)}>Preview World change</button>
     </fieldset>:!busy&&<button onClick={()=>void action(load)}>Read exact source context</button>}
