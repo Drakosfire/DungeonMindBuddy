@@ -24,6 +24,8 @@ See the [world conversation host](../../apps/live-control-ui/src/agentInteractio
 
 In Conversation history, select a conversation and choose **Delete permanently** from its actions. For multiple conversations, select them and choose **Delete selected permanently**. Each action immediately submits deletion of the selected conversations and their chat-owned content. Saved World work remains available. The existing Trash filter lets readers restore or delete conversations already there.
 
+Adventure Prep and Build own their [document dock](../../apps/live-control-ui/src/planSurface/components/PlanConversationDockAdapter.tsx). The app supplies its launcher. The dock keeps drafts mounted and handles resizing, placement, and focus. Run uses the app host for its companion dock.
+
 In Float, drag **Move** to reposition the conversation within the workspace. With **Move** focused, use the arrow keys to move it or Home to return it to the lower-right corner. On narrow workspaces, the full-width float moves vertically.
 
 ## From Send to the next turn

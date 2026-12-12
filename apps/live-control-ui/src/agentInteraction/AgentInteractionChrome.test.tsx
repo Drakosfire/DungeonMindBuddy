@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useMemo, useLayoutEffect } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -203,92 +203,12 @@ describe("AgentInteractionChrome", () => {
     expect(screen.getByTestId("agent-interaction-chrome")).toHaveClass("open");
   });
 
-  it("keeps the Plan conversation host mounted through close and reopen and exposes keyboard resize", async () => {
-    const user = userEvent.setup();
-    const originalInnerWidth = window.innerWidth;
-    const originalInnerHeight = window.innerHeight;
-    const appRoot = document.createElement("div");
-    appRoot.id = "root";
-    appRoot.style.setProperty("--agent-plan-panel-width", "512px");
-    document.body.appendChild(appRoot);
-    const renderPlanChrome = (present = true, surfaceId: "plan" | "build" = "plan") => (
-      <AgentInteractionProvider>
-        <AskPluginSlotProvider>
-          <div className="app-shell" data-testid="plan-app-shell">
-            <div className="app-wrap">
-              <div className="plan-surface-root" data-testid="plan-surface-content" />
-              {surfaceId === "plan" ? <PublishPlanContext /> : <PublishBuildContext />}
-              <RegisterAsk present={present} />
-            </div>
-          </div>
-          <AgentInteractionChrome />
-        </AskPluginSlotProvider>
-      </AgentInteractionProvider>
-    );
-    Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
-    const view = render(renderPlanChrome(), { container: appRoot });
-
-    try {
-      const appShell = screen.getByTestId("plan-app-shell");
-      const chrome = screen.getByTestId("agent-interaction-chrome");
-      const host = screen.getByTestId("agent-interaction-ask-host");
-      expect(appShell.parentElement).toBe(appRoot);
-      expect(chrome.parentElement).toBe(appRoot);
-      expect(appShell).not.toContainElement(chrome);
-      expect(host).toHaveAttribute("hidden");
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("512px");
-      await user.click(screen.getByRole("button", { name: "Open" }));
-      expect(host).not.toHaveAttribute("hidden");
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("440px");
-
-      const sheetResizer = screen.getByRole("separator", { name: "Resize Buddy sheet" });
-      expect(Number(sheetResizer.getAttribute("aria-valuenow"))).toBe(Math.round(844 * 0.64));
-      sheetResizer.focus();
-      await user.keyboard("{ArrowUp}");
-      expect(Number(sheetResizer.getAttribute("aria-valuenow"))).toBe(Math.round(844 * 0.64) + 24);
-
-      const panelResizer = screen.getByRole("separator", { name: "Resize Buddy panel" });
-      const startingWidth = Number(panelResizer.getAttribute("aria-valuenow"));
-      panelResizer.focus();
-      await user.keyboard("{ArrowLeft}");
-      expect(Number(panelResizer.getAttribute("aria-valuenow"))).toBe(startingWidth + 24);
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("464px");
-
-      Object.defineProperty(window, "innerWidth", { configurable: true, value: 500 });
-      fireEvent.resize(window);
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("360px");
-      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalInnerWidth });
-      fireEvent.resize(window);
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("464px");
-
-      await user.click(screen.getByRole("button", { name: "Close chat" }));
-      expect(screen.getByTestId("agent-interaction-ask-host")).toBe(host);
-      expect(host).toHaveAttribute("hidden");
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("512px");
-      await user.click(screen.getByRole("button", { name: "Open" }));
-      expect(screen.getByTestId("agent-interaction-ask-host")).toBe(host);
-      expect(host).not.toHaveAttribute("hidden");
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("464px");
-
-      view.rerender(renderPlanChrome(false));
-      expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("512px");
-      view.rerender(renderPlanChrome(true));
-      await waitFor(() => expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("464px"));
-
-      view.rerender(renderPlanChrome(true, "build"));
-      await waitFor(() => expect(screen.getByTestId("agent-interaction-chrome")).not.toHaveClass("agent-interaction-shell--plan"));
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("512px");
-      view.rerender(renderPlanChrome(true, "plan"));
-      await waitFor(() => expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("464px"));
-      view.unmount();
-      expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("512px");
-    } finally {
-      view.unmount();
-      appRoot.remove();
-      Object.defineProperty(window, "innerWidth", { configurable: true, value: originalInnerWidth });
-      Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight });
-    }
+  it("never creates a second Plan panel when Prep is between workspace hosts", () => {
+    render(<AgentInteractionProvider><AskPluginSlotProvider>
+      <PublishPlanContext /><RegisterAsk /><AgentInteractionChrome />
+    </AskPluginSlotProvider></AgentInteractionProvider>);
+    expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-interaction-ask-host")).not.toBeInTheDocument();
   });
 });
 
@@ -300,7 +220,7 @@ function DocumentWorkspace({ready}:{ready:boolean}) {
 }
 it('keeps the document-owned launcher usable before saved-object readiness and through readiness changes',async()=>{
   const user=userEvent.setup();
-  function Workspace({ready}:{ready:boolean}) {return <AgentInteractionProvider><AskPluginSlotProvider><DocumentWorkspace ready={ready}/><AgentInteractionChrome/></AskPluginSlotProvider></AgentInteractionProvider>;}
+  function Workspace({ready}:{ready:boolean}) {return <AgentInteractionProvider><AskPluginSlotProvider><PublishPlanContext /><DocumentWorkspace ready={ready}/><AgentInteractionChrome/></AskPluginSlotProvider></AgentInteractionProvider>;}
   const view=render(<Workspace ready={false}/>);
   const button=await screen.findByTestId('agent-interaction-open');expect(screen.getByTestId('document-launcher-host')).toContainElement(button);
   expect(button).toHaveAttribute('aria-expanded','false');await user.click(button);expect(button).toHaveAttribute('aria-expanded','true');
