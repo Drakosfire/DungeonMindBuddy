@@ -136,7 +136,8 @@ this request until their separate capabilities are available.
 
 Build and Adventure send the same explicit current-World question. Keep the
 actual workspace and instance on the turn. The discussion receipt binds that
-origin, the verified World and absent primary work. APP 0243 checks these
+origin, the verified World and absent primary work. Use the client turn UUID
+as the discussion instance on both surfaces. Local editor keys stay local. APP 0243 checks these
 together. A saved request with a bad revision must still fail at its own
 boundary. Never reinterpret it as a question without work.
 

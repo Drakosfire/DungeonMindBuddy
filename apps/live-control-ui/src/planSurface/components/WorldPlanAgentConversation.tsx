@@ -5954,7 +5954,8 @@ export function WorldPlanAgentConversation({
       const result = await deliverWorldQuestion(account, {
         schema:"dmb_agent_turn_request_v1", client_thread_id:crypto.randomUUID(), turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
-        surface:{surface_id:surface,instance_id:isBuild ? turn : surfaceInstanceId || turn},
+        // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
+        surface:{surface_id:surface,instance_id:turn},
         owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:"new_unsaved",
         graph_request:{mode:"world",world_id:worldId,campaign_id:null,revision_pin:null,
           focus:{kind:"none",session_id:null,campaign_id:null}},graph_selection:null,message,
@@ -9064,11 +9065,11 @@ export function WorldPlanAgentConversation({
         <AppearanceControl proposedAccent={appearanceProposal} onApplied={() => setAppearanceProposal(null)} />
         <button type="button" onClick={() => setAppearanceProposal(null)}>Dismiss</button>
       </section>}
-      {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div role="alert">
-        <p>{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
+      {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
+        <span role="alert">{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
           : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
           : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
-          : "Your last question has no completed reply. It was not sent again."}</p>
+          : "Your last question has no completed reply. It was not sent again."}</span>
         <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null) refreshWorldHistory(); })}>Check reply</button>
         {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending"
           && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
