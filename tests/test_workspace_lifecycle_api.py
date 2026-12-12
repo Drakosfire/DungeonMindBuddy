@@ -218,3 +218,31 @@ def test_session_route_requires_both_revisions_and_preserves_history(api):
     assert read(run.run_id).markdown == pin.markdown
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")
+
+
+def test_session_delete_verifies_scope_revision_and_keeps_source(api):
+    from tests.application_state.test_play_run_editions_postgres import save, request_for
+    from application_state.unit_of_work import checked_unit_of_work
+    obj, pin, aggregate = create_source_run()
+    run_id = aggregate.run.run_id
+    path = f"{BASE}/sessions/{run_id}"
+    args = {"params": {"world_id": WORLD}, "headers": HEADERS}
+    assert api.get(path + "/deletion", params=args["params"]).status_code == 401
+    assert api.get(path + "/deletion", params={"world_id": "other-world"}, headers=HEADERS).status_code == 404
+    preview = api.get(path + "/deletion", **args)
+    assert preview.status_code == 200, preview.text
+    token = preview.json()["confirmation"]
+    assert api.post(path + "/delete", json={}, **args).status_code == 422
+    save(run_id, request_for(read(run_id)))
+    assert api.post(path + "/delete", json={"confirmation": token}, **args).status_code == 409
+    assert "Live detail" in read(run_id).markdown
+    token = api.get(path + "/deletion", **args).json()["confirmation"]
+    deleted = api.post(path + "/delete", json={"confirmation": token}, **args)
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json()["deleted"] is True
+    assert api.get(path + "/deletion", **args).status_code == 404
+    with checked_unit_of_work() as conn:
+        for table in ("run", "run_manifest", "run_edition", "run_edition_revision"):
+            assert not conn.execute(f"SELECT 1 FROM play.{table} WHERE run_id=%s", (run_id,)).fetchone()
+        assert conn.execute("SELECT markdown FROM content.work_revision WHERE work_revision_id=%s",
+                            (pin.work_revision_id,)).fetchone() == (pin.markdown,)

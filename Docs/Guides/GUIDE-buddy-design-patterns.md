@@ -19,6 +19,9 @@ locates its entry points.
   at narrow widths. Escape cancels confirmation first, then closes the drawer
   and returns focus. Keep existing World Trash recovery inside its own branch.
   Name the World, object and effects before permanent deletion.
+  For sessions, check the selected version before enabling confirmation.
+  Leave the source Adventure intact. Block removal of open sessions and
+  sessions with combat, saved rolls or pending edits.
 - Keep desktop destinations and utilities in one navigation row. Put creation
   inside the World switcher above its list. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World

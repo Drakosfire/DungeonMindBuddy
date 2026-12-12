@@ -491,3 +491,27 @@ def test_open_scene_reuses_one_locked_session_for_empty_and_prepared(scene_case)
         service.read_encounter(world_id='elderwyld', run_id=empty, scene_id='scene:missing')
     with pytest.raises(ApplicationStateConflictError, match='no captured encounter'):
         service.preview_encounter(world_id='elderwyld', run_id=empty, scene_id='scene:gate')
+
+
+def test_session_deletion_rolls_back_late_denial_and_fences_create_replay(scene_case):
+    from application_state.play.lifecycle import session_deletion
+
+    scope = {"world_id": "elderwyld", "run_id": uuid4()}
+    request = request_for(scene_case)
+    created = service.create_session(**scope, request=request)
+    preview = session_deletion(**scope, authorize=lambda: None)
+    attempts = 0
+
+    def revoke():
+        nonlocal attempts
+        attempts += 1
+        if attempts == 2:
+            raise PermissionError("Access revoked")
+
+    with pytest.raises(PermissionError):
+        session_deletion(**scope, authorize=revoke, confirmation=preview["confirmation"])
+    assert service.inspect_creation(**scope) == created
+    session_deletion(**scope, authorize=lambda: None, confirmation=preview["confirmation"])
+    assert service.inspect_creation(**scope)["state"] == "canceled"
+    with pytest.raises(ApplicationStateConflictError, match="canceled"):
+        service.create_session(**scope, request=request)
