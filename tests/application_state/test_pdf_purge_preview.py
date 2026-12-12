@@ -167,7 +167,9 @@ def test_pdf_preview_separates_identical_uploads_and_rechecks_dependencies(pdf_c
     }
 
 
-@pytest.mark.parametrize("mode", ["normal", "lost_response", "changed_owner", "changed_catalog", "changed_inventory"])
+@pytest.mark.parametrize("mode", [
+    "normal", "lost_response", "changed_owner", "changed_catalog", "changed_inventory", "changed_ack",
+])
 def test_pdf_dispatch_rechecks_claim_and_only_deletes_exact_revision(
     pdf_case, application_state_dsn, monkeypatch, mode,
 ):
@@ -187,6 +189,8 @@ def test_pdf_dispatch_rechecks_claim_and_only_deletes_exact_revision(
         calls.append(kwargs["request"]["operation_id"])
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute("SELECT operation_id FROM workspace.purge_operation").fetchone() == (operation_id,)
+            if mode == "changed_ack":
+                conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
             if mode == "changed_owner":
                 conn.execute("UPDATE workspace.managed_world SET owner_subject='subject:other'")
             if mode == "changed_catalog":
@@ -205,7 +209,10 @@ def test_pdf_dispatch_rechecks_claim_and_only_deletes_exact_revision(
 
     monkeypatch.setattr(PostgresDeletionAuthority, "confirm", interrupt)
     if mode.startswith("changed"):
-        error = ApplicationStateNotFoundError if mode == "changed_owner" else PurgeVersionConflict
+        error = {
+            "changed_owner": ApplicationStateNotFoundError,
+            "changed_ack": ApplicationStateConflictError,
+        }.get(mode, PurgeVersionConflict)
         with pytest.raises(error):
             execute_pdf_purge(db, **args)
         expected = {selected, sibling}
@@ -221,5 +228,8 @@ def test_pdf_dispatch_rechecks_claim_and_only_deletes_exact_revision(
         ack, receipt, cleaned = conn.execute(
             "SELECT acknowledgement_sha256, receipt, cleaned_at FROM workspace.purge_operation"
         ).fetchone()
-    assert ack == (None if mode.startswith("changed") else verified.authority_version_after)
+    if mode.startswith("changed"):
+        assert ack == ("a" * 64 if mode == "changed_ack" else None)
+    else:
+        assert ack == verified.authority_version_after
     assert receipt is None and cleaned is None
