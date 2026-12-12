@@ -1,16 +1,12 @@
 """World-scoped storage for editable PDF statblock review drafts."""
 from psycopg.types.json import Jsonb
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.errors import ApplicationStateConflictError
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 def read_review(*, world_id, review_id):
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         row = conn.execute(
             "SELECT revision, payload FROM public.pdf_statblock_review WHERE world_id = %s AND review_id = %s",
             (world_id, review_id),
@@ -21,9 +17,7 @@ def read_review(*, world_id, review_id):
 
 
 def list_reviews(*, world_id):
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return conn.execute(
             """SELECT review_id, payload #>> '{definition,identity,name}', payload->'regions'
                FROM public.pdf_statblock_review WHERE world_id = %s
@@ -33,12 +27,10 @@ def list_reviews(*, world_id):
 
 
 def save_review(*, world_id, review_id, expected_revision, definition, regions, artwork=None):
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
     payload = {"definition": definition, "regions": regions}
     if artwork is not None:
         payload["artwork"] = artwork
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         if expected_revision == 0:
             row = conn.execute(
                 """INSERT INTO public.pdf_statblock_review (world_id, review_id, revision, payload)
