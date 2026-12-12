@@ -157,6 +157,30 @@ def copy_intent(scene_case, source_id, revision):
     })
 
 
+def test_copy_refuses_edit_between_mechanics_check_and_source_lock(scene_case, monkeypatch):
+    from application_state.combat_encounters.service import create_encounter, save_encounter
+    from application_state.combat_encounters.types import CreateCombatEncounterRequest, SaveCombatEncounterRequest
+
+    world_id = "elderwyld"
+    source = create_encounter(world_id=world_id, request=CreateCombatEncounterRequest(title="Before"))
+    request = copy_intent(scene_case, source.encounter_id, source.revision)
+    check = service._require_available_encounter_mechanics
+
+    def edit_after_check(conn, record):
+        check(conn, record)
+        save_encounter(
+            world_id=world_id, encounter_id=source.encounter_id,
+            request=SaveCombatEncounterRequest(
+                expected_revision=source.revision, draft=source.draft.model_copy(update={"title": "After"}),
+            ),
+        )
+
+    monkeypatch.setattr(service, "_require_available_encounter_mechanics", edit_after_check)
+    with pytest.raises(ApplicationStateConflictError, match="saved Combat encounter changed"):
+        service.create(world_id=world_id, request=request)
+    assert read(scene_case).json() is None
+
+
 def test_copy_preserves_grouped_actors_and_exact_mechanics(scene_case, adoption_case):
     from application_state.combat_encounters.service import get_encounter
 

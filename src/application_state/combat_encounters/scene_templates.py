@@ -133,11 +133,11 @@ def _require_available_encounter_mechanics(conn, record, *, wait: bool = True) -
 def _copy_saved_encounter(conn, *, world_id, request, now):
     source_id = request.source_encounter_id
     # Take statblock locks before the source row lock, matching deletion order.
-    observed = repo.get_encounter(conn, world_id=world_id, encounter_id=source_id)
-    if observed is not None:
-        _require_available_encounter_mechanics(conn, observed)
+    source = repo.get_encounter(conn, world_id=world_id, encounter_id=source_id)
+    if source is not None:
+        _require_available_encounter_mechanics(conn, source)
     owned = _row(conn, """
-        SELECT source.encounter_id
+        SELECT source.revision
         FROM combat.encounter AS source
         WHERE source.encounter_id = %s AND source.world_id = %s
           AND NOT EXISTS (
@@ -150,12 +150,10 @@ def _copy_saved_encounter(conn, *, world_id, request, now):
         """, (source_id, world_id))
     if owned is None:
         raise ApplicationStateNotFoundError("Saved Combat encounter is unavailable")
-    source = repo.get_encounter(conn, world_id=world_id, encounter_id=source_id)
-    if source is None:
-        raise ApplicationStateIntegrityError("Locked Combat encounter is missing")
-    _require_integrity(source)
-    if source.revision != request.expected_revision or observed is None or source.revision != observed.revision:
+    # Every encounter write advances the revision, including statblock redaction.
+    if source is None or source.revision != request.expected_revision or owned["revision"] != source.revision:
         raise ApplicationStateConflictError("The saved Combat encounter changed; review its current revision")
+    _require_integrity(source)
     return type(source).model_validate({
         **source.model_dump(mode="json", by_alias=True),
         "encounter_id": uuid4(),
