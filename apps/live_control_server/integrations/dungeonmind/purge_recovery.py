@@ -84,7 +84,9 @@ def recover_purge(
                WHERE operation_id=%s AND owner_subject=%s FOR UPDATE""",
             (operation_id, actor_subject),
         ).fetchone()
-        if acknowledgement != canonical_sha256(receipt) or (stored is not None and stored != receipt):
+        if acknowledgement != canonical_sha256(receipt) or (
+            stored is not None and canonical_sha256(stored) != acknowledgement
+        ):
             raise ApplicationStateIntegrityError("Native receipt differs from the journal.")
         if stored is None:
             conn.execute(

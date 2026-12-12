@@ -105,3 +105,30 @@ def test_wrong_consent_never_reads_native(application_state_dsn):
     operation, _, _ = _fixture(application_state_dsn, wrong_consent=True)
     with pytest.raises(ApplicationStateIntegrityError):
         recover_purge(None, actor_subject="owner", operation_id=operation)
+
+
+def test_corrupt_stored_count_cannot_compare_equal_to_integer(application_state_dsn):
+    operation, request, receipt = _fixture(application_state_dsn)
+    corrupt = dict(receipt, counts=dict(receipt["counts"], entities=True))
+    assert corrupt == receipt  # Python equality alone equates True and 1.
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=%s",
+                     (canonical_sha256(receipt),))
+        conn.execute("UPDATE workspace.purge_operation SET receipt=%s", (Jsonb(corrupt),))
+    with pytest.raises(ApplicationStateIntegrityError):
+        recover_purge(Native(request, receipt), actor_subject="owner", operation_id=operation)
+
+
+def test_acknowledgement_only_rejects_different_child_then_recovers(application_state_dsn):
+    from application_state.world_catalog.purge_journal import pin_receipt_sha256
+
+    operation, request, receipt = _fixture(application_state_dsn)
+    pin_receipt_sha256(receipt["purge_id"], canonical_sha256(receipt),
+                       actor_subject="owner", operation_id=operation)
+    with pytest.raises(PurgeAuthorityIntegrityFailure):
+        recover_purge(Native(request, dict(receipt, result_revision_id="different")),
+                      actor_subject="owner", operation_id=operation)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT receipt, cleaned_at FROM workspace.purge_operation").fetchone() == (None, None)
+    result = recover_purge(Native(request, receipt), actor_subject="owner", operation_id=operation)
+    assert result.recovered and result.authority_version_after == "child"
