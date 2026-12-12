@@ -405,12 +405,32 @@ describe("Play selected-World admission", () => {
     expect(listWorldPlayRuns).not.toHaveBeenCalled();
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
   });
-  it("checks guest history before offering the example Plan", async () => {
+  it.each([true, false])("checks guest history before offering the example Plan (existing session: %s)", async existing => {
     const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
     try {
+      const title = "Sizzek's Apprentice";
+      if (existing) mockReadyWorldRuns();
+      vi.mocked(listWorldOwnedPlans).mockResolvedValue({
+        schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: "world-b",
+        records: [{
+          schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world", world_id: "world-b",
+          document_id: artifactId, title, campaign_id: null, target_session: null, target_relpath: null,
+          kind: "plan", status: "active", content_status: "committed", revision: 1,
+          created_at: "2026-10-18T00:00:00Z", updated_at: "2026-10-18T00:00:00Z",
+        }],
+      });
+      vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValue({ ...worldCommitted({ title }), kind: "plan" });
       window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
       render(<PlaySurfacePage />);
-      await waitFor(() => expect(listWorldOwnedPlans).toHaveBeenCalledWith("world-b"));
+      if (existing) {
+        expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+        expect(listWorldOwnedPlans).not.toHaveBeenCalled();
+        expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
+      } else {
+        await waitFor(() => expect(screen.getByTestId("play-start-run-submit")).toBeEnabled());
+        expect(screen.getByRole("heading", { name: title })).toBeVisible();
+        expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(artifactId);
+      }
       expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", {
         artifactId: null, signal: expect.any(AbortSignal),
       });

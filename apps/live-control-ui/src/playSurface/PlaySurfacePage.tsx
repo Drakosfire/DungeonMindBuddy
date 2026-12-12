@@ -416,13 +416,11 @@ function PlayChooser({
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [linkedPlanTitle, setLinkedPlanTitle] = useState<string | null>(null);
-  const [guestExample, setGuestExample] = useState<{
-    worldId: string; id: string; title: string; pin: NonNullable<ReturnType<typeof playPlanRevisionPin>>;
-  } | null>(null);
+  const [guestExample, setGuestExample] = useState<WorldOwnedCommittedRevisionV2 | null>(null);
   const checkGuestExample = guestBuildActive() && !requestedPlanId;
   const showGuestExample = checkGuestExample && status === "ready" && records.length === 0;
-  const example = showGuestExample && guestExample?.worldId === selectedWorldId ? guestExample : null;
-  const initialPlanId = requestedPlanId ?? example?.id ?? null;
+  const example = showGuestExample && guestExample?.world_id === selectedWorldId ? guestExample : null;
+  const initialPlanId = requestedPlanId ?? example?.document_id ?? null;
 
   useEffect(() => {
     if (!showGuestExample || !selectedWorldId) return;
@@ -443,16 +441,7 @@ function PlayChooser({
         || saved.has_divergent_working_copy || saved.object_revision !== plan.revision
         || !Number.isSafeInteger(saved.revision_n) || saved.revision_n < 1
         || !isCanonicalUuid(saved.work_revision_id) || !/^[0-9a-f]{64}$/.test(saved.content_sha256)) return;
-      setGuestExample({
-        worldId: selectedWorldId,
-        id: plan.document_id,
-        title: plan.title,
-        pin: {
-          revisionN: saved.revision_n,
-          workRevisionId: saved.work_revision_id,
-          contentSha256: saved.content_sha256,
-        },
-      });
+      setGuestExample(saved);
     })().catch(() => { /* The ordinary Play chooser is still available. */ });
     return () => { cancelled = true; };
   }, [selectedWorldId, showGuestExample, trashInventoryVersion]);
@@ -606,7 +595,8 @@ function PlayChooser({
           onPlanTitle={setLinkedPlanTitle}
           reuseExistingRun onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
           initialPlanId={selectedWorldId ? initialPlanId : null}
-          initialPlanRevisionPin={selectedWorldId ? initialPlanRevisionPin ?? example?.pin ?? null : null}
+          verifiedPlan={example ?? undefined}
+          initialPlanRevisionPin={initialPlanRevisionPin}
         />
       </details> : null}
     </main>
