@@ -5,6 +5,7 @@ import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionPr
 import { useAgentInteraction } from "../agentInteraction/useAgentInteraction";
 import * as liveApi from "../api/liveApi";
 import * as authoring from "./planPlayableAuthoring";
+import * as playable from "../tiptap/playable/playableStructureIndex";
 import type { WorldOwnedPlanRecordV2 } from "../api/types";
 import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
@@ -155,8 +156,10 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   const localId = JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id;
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`plan-local-draft:${localId}`));
   expect(within(navbar).getByLabelText("Plan title")).toHaveValue("Plan");
+  const indexDocument = vi.spyOn(playable, "indexPlayableStructureV2");
   fireEvent.change(within(navbar).getByLabelText("Plan title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
+  expect(indexDocument).not.toHaveBeenCalled();
   expect([structureActions.mock.calls.length, sceneCue.mock.calls.length]).toEqual([0, 0]);
   expect(screen.queryByRole("button", { name: "Edit Markdown source" })).not.toBeInTheDocument();
   for (const label of ["Page layout", "Playable structure", "Text", "Insert blocks"]) {
