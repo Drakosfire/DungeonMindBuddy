@@ -12,13 +12,16 @@ const RunWorkspace = deferredComponent(
   { reloadAfterLoadFailure: true },
 );
 
-export function AdventureWorkspace({ route, admitted }: { route: "plan" | "play"; admitted: boolean }) {
+export const adventureModes = { plan: PrepWorkspace, play: RunWorkspace };
+
+export function AdventureWorkspace({ route, admitted }: { route: keyof typeof adventureModes; admitted: boolean }) {
+  const Mode = adventureModes[route];
   return <AppChrome
     activeRoute={route}
     contextScope={{ surfaceId: route, admitted }}
     workspaceLayout={route === "plan" ? "bounded" : "content"}
   >
     {!admitted ? <main className="app-status" role="status">Verifying page selection…</main>
-      : route === "plan" ? <PrepWorkspace /> : <RunWorkspace />}
+      : <Mode />}
   </AppChrome>;
 }
