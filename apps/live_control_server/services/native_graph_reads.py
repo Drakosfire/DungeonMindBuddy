@@ -353,13 +353,12 @@ def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campa
     assertion_matches = _assertion_matches(entities, excluded_subjects=qualified_subjects,
             name_scope=((statements.CAMPAIGN_SCOPE_AXIS,campaign_id),) if scope_mode=='campaign' else None,
             discovery_hops=discovery_hops, assertion_digest=assertion_digest)
-    if discovery_hops is not None:
-        def read_names(endpoints):
-            prefetch_entities(revision_id, endpoints, pinned)
-            return {node: read_entity(revision_id, node, pinned) for node in endpoints}
+    def read_names(endpoints):
+        prefetch_entities(revision_id, endpoints, pinned)
+        return {node: read_entity(revision_id, node, pinned) for node in endpoints}
 
-        assertion_matches = _relationship_name_matches(entities, assertion_matches,
-            read_names=read_names, assertion_digest=assertion_digest)
+    assertion_matches = _relationship_name_matches(entities, assertion_matches,
+        read_names=read_names, assertion_digest=assertion_digest)
     return tuple(matches), assertion_matches, tuple(sorted(set(gaps))), entities
 
 
