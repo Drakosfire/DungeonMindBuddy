@@ -689,6 +689,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(screen.getByRole('button', {name: 'Switch surface'}));
     const restored = await screen.findByLabelText('Message DungeonBuddy');
     await waitFor(() => expect(restored).toHaveValue(mode === 'edited' ? 'Newer draft' : question));
+    expect(screen.queryByRole('article', {name: 'Submitted message'})).toBeNull();
     if (mode === 'edited') {
       expect(screen.queryByText(notice)).toBeNull();
       return;

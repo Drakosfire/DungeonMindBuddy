@@ -4855,6 +4855,9 @@ export function WorldPlanAgentConversation({
     if (!isRetry && interruptedDraft?.key === composerDraftKey) setInterruptedDraft(null);
     // Only pre-storage exits can safely tell the author nothing was sent.
     const interruptDraft = () => {
+      if (!isRetry && latestRef.current.mounted) {
+        setSubmittedMessage(current => current?.id === submittedTurnId ? null : current);
+      }
       if (!isRetry && latestRef.current.mounted && requestOwner.owns(preparationToken)
         && composerDraftsRef.current[composerDraftKey] === composerSnapshotAtSubmit) {
         setInterruptedDraft({key: composerDraftKey, text: composerSnapshotAtSubmit});
