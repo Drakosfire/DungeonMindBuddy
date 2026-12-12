@@ -10,7 +10,7 @@ import type { PlayRunContent } from "../playRunContentTypes";
 import { writePlayRunContentJournal } from "./playRunContentJournal";
 import { PlaySessionContentEditor } from "./PlaySessionContentEditor";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
-import { useSurfaceContext } from "../../surfaceInteraction/contextHost/useSurfaceContext";
+import { useSurfaceContributions } from "../../surfaceInteraction/contextHost/useSurfaceContext";
 import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import * as liveApi from "../../api/liveApi";
 
@@ -74,7 +74,7 @@ describe("Inline Play card editor", () => {
   it("keeps the navbar contribution stable until the save status or Run changes", async () => {
     const updates = new Set();
     function Probe() {
-      const entry = useSurfaceContext().contributions["play-editor-context"];
+      const entry = useSurfaceContributions()["play-editor-context"];
       if (entry) updates.add(entry);
       return null;
     }

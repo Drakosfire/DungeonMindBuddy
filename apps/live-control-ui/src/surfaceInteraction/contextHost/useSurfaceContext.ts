@@ -1,22 +1,20 @@
 import { useContext, useEffect, useLayoutEffect } from "react";
 
-import { SurfaceContextStoreContext } from "./SurfaceContextProvider";
+import { SurfaceContextActionsContext, SurfaceContributionsContext } from "./SurfaceContextProvider";
 import type { SurfaceContextContribution } from "./surfaceContextTypes";
 
-export function useSurfaceContext() {
-  const context = useContext(SurfaceContextStoreContext);
-  if (!context) {
-    throw new Error("useSurfaceContext must be used within SurfaceContextProvider");
-  }
-  return context;
+export function useSurfaceContributions() {
+  return useContext(SurfaceContributionsContext);
 }
 
 export function useOptionalSurfaceContext() {
-  return useContext(SurfaceContextStoreContext);
+  return useContext(SurfaceContextActionsContext);
 }
 
 export function useSurfaceContextContribution(contribution: SurfaceContextContribution): void {
-  const { registerContribution, updateContribution } = useSurfaceContext();
+  const actions = useOptionalSurfaceContext();
+  if (!actions) throw new Error("Surface contributions require a SurfaceContextProvider");
+  const { registerContribution, updateContribution } = actions;
   const { id, order, surfaceIdentity, content } = contribution;
 
   useEffect(() => {

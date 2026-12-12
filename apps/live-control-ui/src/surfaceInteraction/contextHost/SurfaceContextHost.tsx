@@ -1,7 +1,7 @@
 import "./surfaceNavbar.css";
 import { useMemo } from "react";
 
-import { useOptionalSurfaceContext } from "./useSurfaceContext";
+import { useSurfaceContributions } from "./useSurfaceContext";
 import type { SurfaceContextContribution } from "./surfaceContextTypes";
 import "./surfaceContext.css";
 
@@ -19,8 +19,7 @@ export function SurfaceContextHost({ surfaceId, transportRef }: {
   surfaceId?: string;
   transportRef?: (element: HTMLDivElement | null) => void;
 } = {}) {
-  const store = useOptionalSurfaceContext();
-  const contributions = store?.contributions ?? {};
+  const contributions = useSurfaceContributions();
 
   const sortedContributions = useMemo(
     () => Object.values(contributions)
@@ -29,7 +28,7 @@ export function SurfaceContextHost({ surfaceId, transportRef }: {
     [contributions, surfaceId],
   );
 
-  if (!store || sortedContributions.length === 0) {
+  if (sortedContributions.length === 0) {
     return null;
   }
 
