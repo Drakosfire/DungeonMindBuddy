@@ -293,3 +293,43 @@ def test_one_material_route_can_match_the_second_trace(application_state_dsn, ba
     snapshot.materials[0].historical_source_reads.append(refs[1])
     saved = service.append_context_trace(**identity, observation=snapshot)
     assert saved.capture_status == ("recording" if bad_index is None else "incomplete")
+
+
+def test_source_capture_counts_each_attempt_once(historical_pair, application_state_dsn, monkeypatch):
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import context_trace_store as store
+    from application_state.errors import ApplicationStateValidationError
+
+    _, _, _, turn, _, _, passage = historical_pair
+    monkeypatch.setattr(store, "MAX_SOURCE_PASSAGE_CHARS_PER_TURN", 2 * passage.returned_chars)
+    loaded = []
+    load = store._load_trace
+
+    def track(payload):
+        trace = load(payload)
+        loaded.append(trace.attempt)
+        return trace
+
+    monkeypatch.setattr(store, "_load_trace", track)
+    with psycopg.connect(application_state_dsn) as conn:
+        def append(attempt, item):
+            return store.append_source_passages_locked(
+                conn, world_id=passage.world_id, turn_id=turn.turn_id, attempt=attempt,
+                event_id=item.source_read_event_id, passages=[item],
+            )
+
+        first = append(1, passage)
+        retry = first.model_copy(update={"attempt": 2, "trace_id": uuid4(), "observations": []})
+        conn.execute(
+            "INSERT INTO agent.turn_context_trace(turn_id,attempt,trace_id,payload) VALUES (%s,2,%s,%s)",
+            (turn.turn_id, retry.trace_id, Jsonb(retry.model_dump(mode="json", by_alias=True))),
+        )
+        second = passage.model_copy(update={"source_read_event_id": uuid4(), "source_read_id": "source-read:second"})
+        loaded.clear()
+        saved = append(2, second)
+        assert loaded == [2, 1]
+        assert append(2, second) == saved
+        with pytest.raises(ApplicationStateValidationError, match="turn ceiling"):
+            append(2, passage.model_copy(update={"source_read_event_id": uuid4()}))
+        assert append(2, second) == saved
+        conn.rollback()
