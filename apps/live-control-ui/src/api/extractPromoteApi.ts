@@ -14,10 +14,6 @@ import type {
   ExtractPromoteErrorBody,
   ExtractPromotePrepareRequest,
   ExtractPromotePrepareResponse,
-  FirstWorldGraphConfirmReceipt,
-  FirstWorldGraphConfirmRequest,
-  FirstWorldGraphPlan,
-  FirstWorldGraphPrepareRequest,
 } from "./types";
 
 import { authenticatedApiFetch, usesLoopbackLiveApi } from "./liveApi";
@@ -166,43 +162,4 @@ export async function confirmExtractPromote(
     method: "POST",
     body: JSON.stringify(payload),
   });
-}
-
-export async function prepareFirstWorldGraph(
-  body: Omit<FirstWorldGraphPrepareRequest, "schema"> & {
-    schema?: FirstWorldGraphPrepareRequest["schema"];
-  },
-): Promise<FirstWorldGraphPlan> {
-  const payload: FirstWorldGraphPrepareRequest = {
-    schema: "dmb_first_world_graph_prepare_request_v1",
-    runId: body.runId,
-    decisions: body.decisions,
-  };
-  return extractPromoteFetch<FirstWorldGraphPlan>(
-    "/api/live/extract-promote/worldbuilding/first-world/prepare",
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-    },
-    true,
-  );
-}
-
-export async function confirmFirstWorldGraph(
-  body: Omit<FirstWorldGraphConfirmRequest, "schema"> & {
-    schema?: FirstWorldGraphConfirmRequest["schema"];
-  },
-): Promise<FirstWorldGraphConfirmReceipt> {
-  const payload: FirstWorldGraphConfirmRequest = {
-    schema: "dmb_first_world_graph_confirm_request_v1",
-    plan: body.plan,
-  };
-  return extractPromoteFetch<FirstWorldGraphConfirmReceipt>(
-    "/api/live/extract-promote/worldbuilding/first-world/confirm",
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-    },
-    true,
-  );
 }

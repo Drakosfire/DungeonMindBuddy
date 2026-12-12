@@ -1,7 +1,6 @@
 import {indexReviewSemantics, relationshipEndpoints} from './candidateReviewSemantics';
-import {ExtractPromoteApiError} from '../../api/extractPromoteApi';
 import type {NativeFirstWorldPlan, FirstWorldRetainedPlan, FirstWorldPublicationRequest, FirstWorldPublicationReceipt} from '../../api/nativeFirstWorldPublicationTypes';
-import type {ExactRunReviewPackage,FirstWorldDisposition,FirstWorldGraphPlan,FirstWorldGraphConfirmReceipt,FirstWorldConfirmNonapplication} from '../../api/types';
+import type {ExactRunReviewPackage,FirstWorldDisposition} from '../../api/types';
 
 export type FirstWorldRecovery={schema:'dmb_first_world_publication_recovery_v1'|'dmb_native_first_world_recovery_v1';scope:string;plan:FirstWorldRetainedPlan;submitted:boolean;request?:FirstWorldPublicationRequest};
 export type FirstWorldSelection={worldId?:string|null;runId:string};
@@ -262,35 +261,6 @@ export function assertNativeFirstWorldReceipt(receipt:FirstWorldPublicationRecei
       throw new Error('The native publication proof does not match its receipt.');
   }
 }
-export function assertFirstWorldReceipt(receipt:FirstWorldGraphConfirmReceipt,plan:FirstWorldGraphPlan){
-  if(!receipt||receipt.schema!=='dmb_first_world_graph_confirm_v1'||!['initialized','already_initialized','published_audit_degraded'].includes(receipt.outcome)
-    ||receipt.worldId!==plan.worldId||receipt.planId!==plan.planId||receipt.planDigest!==plan.planDigest||receipt.decisionDigest!==plan.decisionDigest
-    ||receipt.sourceArtifactId!==plan.sourceArtifactId||receipt.sourceRevisionId!==plan.sourceRevisionId||receipt.contributionId!==plan.contributionId
-    ||!nonblank(receipt.committedRevisionId)||receipt.appliedAssertionCount!==plan.acceptedAssertionIds.length
-    ||!same(receipt.acceptedAssertionIds,plan.acceptedAssertionIds)||!same(receipt.rejectedAssertionIds,plan.rejectedAssertionIds)
-    ||!['ok','degraded'].includes(receipt.auditStatus)||!Array.isArray(receipt.warnings)||!receipt.warnings.every(value=>typeof value==='string'))
-    throw new Error('The creation receipt does not match the retained request. Recover its exact result.');
-}
-
-
-export function firstWorldNonapplication(error: unknown, plan: FirstWorldGraphPlan): FirstWorldConfirmNonapplication | null {
-  if (!(error instanceof ExtractPromoteApiError) || error.code !== 'first_world_confirm_not_invoked'
-    || error.body?.schema !== 'dmb_extract_promote_error_v1') return null;
-  const proof = error.body.failureResult;
-  if (!proof || proof.schema !== 'dmb_first_world_confirm_not_invoked_v1'
-    || proof.worldId !== plan.worldId || proof.nativeWorldId !== plan.nativeTarget.nativeWorldId
-    || proof.initializationId !== plan.nativeTarget.provisioningId || proof.planId !== plan.planId
-    || proof.planDigest !== plan.planDigest || proof.initializationInvoked !== false
-    || !nonblank(proof.validationMessage) || !proof.failure || typeof proof.failure !== 'object' || Array.isArray(proof.failure)
-    || Object.keys(proof).some(key => !['schema','worldId','nativeWorldId','initializationId','planId','planDigest','initializationInvoked','validationMessage','failure'].includes(key))) return null;
-  return proof as unknown as FirstWorldConfirmNonapplication;
-}
-
-export async function releaseFirstWorldRecovery(_review: ExactRunReviewPackage, _plan: FirstWorldGraphPlan,
-  _proof: FirstWorldConfirmNonapplication, _isCurrent: () => boolean) {
-  throw new Error('Submitted creation requests are retained. A request-local nonapplication result cannot release recovery.');
-}
-
 export type ObsoleteFirstWorldRecovery={key:string;raw:string};
 
 /** Locate one obsolete unsubmitted envelope by its own exact key and bytes.

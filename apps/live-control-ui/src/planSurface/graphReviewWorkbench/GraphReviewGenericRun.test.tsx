@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 
 import * as extractPromoteApi from "../../api/extractPromoteApi";
+import * as firstWorldApi from "../../api/nativeFirstWorldPublicationApi";
 import * as liveApi from "../../api/liveApi";
 import * as worldbuildingApi from "../../api/worldbuildingPublicationApi";
 import * as nativePublication from "../../api/nativeWorldbuildingPublicationApi";
@@ -396,7 +397,7 @@ describe("GraphReviewGenericRun", () => {
       firstWorldPublishReason: null,
     });
     const prepare = vi.spyOn(extractPromoteApi, "prepareExtractPromote");
-    const firstWorldPrepare = vi.spyOn(extractPromoteApi, "prepareFirstWorldGraph");
+    const firstWorldPrepare = vi.spyOn(firstWorldApi, "prepareNativeFirstWorld");
 
     vi.spyOn(liveApi, "postManagedWorldGraphProjection").mockRejectedValue(new liveApi.LiveApiError("No binding", 409, {code: "native_graph_provisioning_pending"}));
     renderModule();
