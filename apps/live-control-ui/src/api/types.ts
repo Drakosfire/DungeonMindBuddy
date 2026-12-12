@@ -3672,12 +3672,6 @@ export interface GraphIngestRunsResponse {
   runs: GraphIngestRunSummary[];
 }
 
-export interface GraphIngestLatestRunResponse {
-  schema_version: "dmb_graph_ingest_run_registry_v1";
-  version: string;
-  run: GraphIngestRunSummary | null;
-}
-
 export interface GoldReviewSessionSummary {
   session_id: string;
   session_number: number;

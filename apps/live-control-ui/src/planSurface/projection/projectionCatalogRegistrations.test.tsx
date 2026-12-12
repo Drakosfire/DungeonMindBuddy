@@ -39,11 +39,6 @@ vi.mock("../graphPreview/RecapGraphModule", () => ({
     <div data-testid="recap-module">{context.campaignId}</div>
   )),
 }));
-vi.mock("../graphPreview/GraphPreviewModule", () => ({
-  GraphPreviewModule: vi.fn(({ context }: { context: { campaignId: string } }) => (
-    <div data-testid="graph-preview-module">{context.campaignId}</div>
-  )),
-}));
 vi.mock("../graphGoldReview/GraphGoldReviewModule", () => ({
   GraphGoldReviewModule: vi.fn(({ context }: { context: { campaignId: string } }) => (
     <div data-testid="graph-gold-review-module">{context.campaignId}</div>
@@ -76,7 +71,6 @@ const { INGEST_PROJECTION_DEFINITIONS } = await import("./IngestProjectionCatalo
 const { RecapGraphModule } = await import("../graphPreview/RecapGraphModule");
 const { PartyRegistryModule } = await import("../../modules/PartyRegistryModule");
 const { StatblockWorkbenchModule } = await import("../../surface/modules/StatblockWorkbenchModule");
-const { GraphPreviewModule } = await import("../graphPreview/GraphPreviewModule");
 const { GraphGoldReviewModule } = await import("../graphGoldReview/GraphGoldReviewModule");
 const { ManualReviewModule } = await import("../manualReview/ManualReviewModule");
 const { IngestionModule } = await import("../../modules/IngestionModule");
@@ -143,7 +137,6 @@ describe("projection catalog registration inventory", () => {
       "recap",
       "party-registry",
       "statblock",
-      "graph-preview",
       "graph-gold-review",
       "manual-review",
     ]);
@@ -170,7 +163,6 @@ describe("explicit Plan definition renderer factories", () => {
     vi.mocked(RecapGraphModule).mockClear();
     vi.mocked(PartyRegistryModule).mockClear();
     vi.mocked(StatblockWorkbenchModule).mockClear();
-    vi.mocked(GraphPreviewModule).mockClear();
     vi.mocked(GraphGoldReviewModule).mockClear();
     vi.mocked(ManualReviewModule).mockClear();
   });
@@ -179,7 +171,6 @@ describe("explicit Plan definition renderer factories", () => {
     { id: "recap", testId: "recap-module", module: () => RecapGraphModule },
     { id: "party-registry", testId: "party-registry-module", module: () => PartyRegistryModule },
     { id: "statblock", testId: "statblock-module", module: () => StatblockWorkbenchModule },
-    { id: "graph-preview", testId: "graph-preview-module", module: () => GraphPreviewModule },
     { id: "graph-gold-review", testId: "graph-gold-review-module", module: () => GraphGoldReviewModule },
     { id: "manual-review", testId: "manual-review-module", module: () => ManualReviewModule },
   ] as const)("maps $id to its concrete module via definition.render", async ({ id, testId, module }) => {
@@ -201,7 +192,6 @@ describe("explicit Plan definition renderer factories", () => {
       RecapGraphModule,
       PartyRegistryModule,
       StatblockWorkbenchModule,
-      GraphPreviewModule,
       GraphGoldReviewModule,
       ManualReviewModule,
     ].filter((candidate) => candidate !== module());

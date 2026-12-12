@@ -44,7 +44,6 @@ function requestedSessionFromLocation(): string | null {
 const SESSION_AWARE_TOOLS = new Set([
   "ingest-recap",
   "recap",
-  "graph-preview",
   "graph-gold-review",
   "party-registry",
 ]);

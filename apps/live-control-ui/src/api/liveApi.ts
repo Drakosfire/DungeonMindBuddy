@@ -98,7 +98,6 @@ import type {
   WorldOwnedRunbookSnapshotV2,
   WorldOwnedRunbookMarkdownWriteCommitResponseV2,
   GraphPreviewSurfaceResponse,
-  GraphIngestLatestRunResponse,
   GraphIngestRunsResponse,
   GoldGraphProjectionResponse,
   GraphReviewExistingObjectResolverRequest,
@@ -2568,20 +2567,6 @@ export async function getGraphIngestRuns(query: GraphIngestRunsQuery = {}): Prom
   }
   const suffix = params.toString() ? `?${params.toString()}` : "";
   return apiFetch<GraphIngestRunsResponse>(`/api/live/graph-preview/graph-ingest/runs${suffix}`);
-}
-
-export async function getLatestGraphIngestRun(
-  campaignId: string,
-  sessionId: string,
-  sourceRecapPath?: string,
-  sourceRecapSha256?: string,
-): Promise<GraphIngestLatestRunResponse> {
-  const params = new URLSearchParams({ campaign_id: campaignId, session_id: sessionId });
-  if (sourceRecapPath) params.set("source_recap_path", sourceRecapPath);
-  if (sourceRecapSha256) params.set("source_recap_sha256", sourceRecapSha256);
-  return apiFetch<GraphIngestLatestRunResponse>(
-    `/api/live/graph-preview/graph-ingest/latest?${params.toString()}`,
-  );
 }
 
 export interface GoldReviewCompareQuery {
