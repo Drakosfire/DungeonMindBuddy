@@ -116,6 +116,26 @@ it('does not automatically retry a lost profile confirmation or load mutable sou
  expect(api.confirmProfile).toHaveBeenCalledTimes(1);expect(api.readManualContext).not.toHaveBeenCalled();expect(getFresh).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Retry original confirmation'}));await screen.findByText('World capability adoption confirmed.');
  expect(vi.mocked(api.confirmProfile).mock.calls[1][0]).toEqual(vi.mocked(api.confirmProfile).mock.calls[0][0]);
 });
+it('prepares duplicate endpoint labels once for both relationship pickers',async()=>{
+ const read=vi.fn();
+ const rows=Array.from({length:100},(_,i)=>({
+  node_id:'ent:'+i,kind:'npc',role:'npc',summary:null,selectable:i!==1,
+  get label(){read();return i<2?'Ari':'Name '+i;},
+ }));
+ vi.mocked(live.getNativeAuthoringIdentities).mockResolvedValue(rows);
+ mount();
+ fireEvent.change(await screen.findByLabelText('Declare'),{target:{value:'relationship'}});
+ await screen.findAllByRole('option',{name:'Ari · npc · ent:0'});
+ for (const side of ['From','To']) {
+  const picker=within(screen.getByLabelText(side));
+  expect(picker.getByRole('option',{name:'Ari · npc · ent:1'})).toBeDisabled();
+  expect(picker.getByRole('option',{name:'Name 2 · npc'})).toBeEnabled();
+ }
+ expect(read).toHaveBeenCalledTimes(rows.length*2);
+ read.mockClear();
+ fireEvent.change(screen.getByLabelText('Description'),{target:{value:'A change'}});
+ expect(read).not.toHaveBeenCalled();
+});
 it('uses current endpoint controls, all45 labels and visible belongs_to reversal',async()=>{
  mount();await screen.findByLabelText('Declare');fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'relationship'}});await waitFor(()=>expect(live.getNativeAuthoringIdentities).toHaveBeenCalledTimes(1));
  expect((screen.getByLabelText('Relationship') as HTMLSelectElement).options).toHaveLength(45);fireEvent.change(screen.getByLabelText('From'),{target:{value:'ent:ari'}});fireEvent.change(screen.getByLabelText('To'),{target:{value:'ent:tower'}});fireEvent.change(screen.getByLabelText('Relationship'),{target:{value:'belongs_to'}});
