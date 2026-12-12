@@ -2111,7 +2111,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setLastSavedAt(record.content_status === "committed" ? durableTimestamp(record.updated_at) : null);
     retainInventoryRecord(record);
     pendingWriteRef.current = null;
-    setAutoSavePaused(false);
+    authoringHoldRef.current = readPlanApplicationHold(worldId, record.document_id);
+    setAutoSavePaused(authoringHoldRef.current !== null);
     const generation = ++editGenerationRef.current;
     setTitle(record.title);
     setMarkdown(markdown);
