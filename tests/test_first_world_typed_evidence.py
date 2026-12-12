@@ -580,7 +580,9 @@ def _publish_compilation(case, bound):
     )
 
 
-@pytest.mark.parametrize("custom,node_type", [(False, "character"), (True, "character"), (False, "item")])
+@pytest.mark.parametrize("custom,node_type", [
+    (False, "character"), (True, "character"), (False, "item"), (False, "creature"), (False, "group"),
+])
 @pytest.mark.parametrize("migrated", [False, True])
 def test_native_compiler_public_kernel_publication_readback_and_exact_citation(custom, node_type, migrated):
     from dungeonmind.application.vnext.entity_reads import EntityReadService
@@ -632,7 +634,7 @@ def test_native_compiler_public_kernel_publication_readback_and_exact_citation(c
     assert sorted(a.value.value for a in all_assertions if a.predicate == "dnd5e:name") == ["Alice", "Bob"]
     assert [a.value.value for a in all_assertions if a.predicate == "dnd5e:summary"] == ["Reviewed description"] * 2
     classifications = {a.value.term for a in all_assertions if a.predicate == "dnd5e:classification"}
-    assert classifications == {"dungeonbuddy:item" if node_type == "item" else "dnd5e:npc"}
+    assert classifications == {"dnd5e:npc" if node_type == "character" else f"dungeonbuddy:{node_type}"}
     edge = next(a for a in all_assertions if a.value.kind == "entity_ref")
     assert edge.predicate == ("dungeonbuddy.custom:knows" if custom else "dnd5e:located_in")
     names = {a.subject_entity_id: a.value.value for a in all_assertions if a.predicate == "dnd5e:name"}
