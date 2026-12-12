@@ -332,11 +332,11 @@ describe("App inspector integration", () => {
 
     const nav = await screen.findByRole("navigation", { name: "Command board navigation" });
     const links = within(nav).getAllByRole("link");
-    expect(screen.getByRole("heading", { name: "Your world, ready for the table." })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Your world, ready for the table." })).toBeInTheDocument();
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/",
       "/build",
-      "/plan",
+      "/adventure",
       "/graph",
       "/ingest",
       "/combat",
