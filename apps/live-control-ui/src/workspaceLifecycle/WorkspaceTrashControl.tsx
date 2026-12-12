@@ -4,11 +4,19 @@ import { createPortal } from "react-dom";
 import { changeWorkspaceTrash, listWorkspaceTrash, changeCampaignPlanTrash, listCampaignPlanTrash, type WorkspaceTrashItem, type WorkspaceTrashTarget } from "./workspaceTrashApi";
 import "./workspaceTrash.css";
 
+type CurrentTarget = WorkspaceTrashTarget & { startedAt?: string };
+
+function sessionStart(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Start time unavailable" :
+    `Started ${date.toISOString().slice(0, 19).replace("T", " ")} UTC`;
+}
+
 /** Lifecycle controls share a view; each owning writer still controls whether deletion is safe. */
 export function WorkspaceTrashControl({ worldId, campaignId, current, blocked = false, showTrash = true, deleteLabel = "Delete", onTrashed, onRestored }: {
   worldId?: string;
   campaignId?: string;
-  current: WorkspaceTrashTarget | null;
+  current: CurrentTarget | null;
   blocked?: boolean;
   showTrash?: boolean;
   deleteLabel?: string;
@@ -18,7 +26,7 @@ export function WorkspaceTrashControl({ worldId, campaignId, current, blocked = 
   const scopeId = worldId ?? `legacy-plan:${campaignId ?? ""}`;
   const scopeValid = Boolean(worldId) !== Boolean(campaignId);
   const [view, setView] = useState<"closed" | "delete" | "trash">("closed");
-  const [confirmation, setConfirmation] = useState<{ worldId: string; identity: string; target: WorkspaceTrashTarget } | null>(null);
+  const [confirmation, setConfirmation] = useState<{ worldId: string; identity: string; target: CurrentTarget } | null>(null);
   const [items, setItems] = useState<WorkspaceTrashItem[]>([]);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +93,8 @@ export function WorkspaceTrashControl({ worldId, campaignId, current, blocked = 
       <header><h2>{view === "delete" ? "Move to Trash?" : "Trash"}</h2><button type="button" disabled={pending} onClick={() => setView("closed")} aria-label="Close Trash">×</button></header>
       {view === "delete" && confirmation ? <>
         <p><strong>{confirmation.target.title}</strong></p>
+        {confirmation.target.kind === "session" && confirmation.target.startedAt &&
+          <p>{sessionStart(confirmation.target.startedAt)}</p>}
         <p>{confirmation.target.kind === "session" ? "This moves the whole Play session, including its scene notes, out of your session list. The Plan stays unchanged."
           : confirmation.target.surface === "plan" ? "This removes the Plan from your document list. Sessions already created from it stay available."
           : "This removes the Build document from your source list. Published graph evidence stays available."}</p>
