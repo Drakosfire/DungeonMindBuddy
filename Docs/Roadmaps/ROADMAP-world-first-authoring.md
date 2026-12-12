@@ -1,7 +1,6 @@
 # World-first conversation and authoring
 
-**Planned · 2026-12-12 · Next up A1a.1.** No implementation or hosted acceptance
-is claimed here. [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A1a.1** · [Saved-path baseline](#saved-path-baseline) [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -114,6 +113,27 @@ session recap. Use dedicated test conversations and retain their exact IDs.
 4. Reload and continue the thread. In a fresh conversation verify the leader,
    the relationship and the recap citations. The hypothetical combat must
    remain hypothetical. Switch Worlds and check that no draft or turn follows.
+
+## Saved-path baseline
+
+Before A1a.1, signed-in desktop, one first Send per fresh conversation on a
+loaded saved editor in the Graph Corpus Roadmap test World. Both asked
+“What do we know about Tamsin Reedvale in Harrow Gate? Cite the session
+evidence.” Browser Trace measures the first usable DOM render before paint.
+These single observations establish controls, not a speed comparison.
+
+| Surface | Dispatch | First render | Saved render | Active message requests | Result |
+| --- | --- | --- | --- | --- | --- |
+| Build, Harrow Gate return | 14.4 ms | 13,538.5 ms | 16,457.0 ms | 7 | Cited the session one ledger and session two letter. Captured working context in 1.5 ms. |
+| Adventure, A1a Harrow Gate preparation | 220.6 ms | 5,467.0 ms | 5,467.0 ms | 3 | No answer or retrieval trail. Captured context in 2.4 ms, requested the committed Plan revision in 215.8 ms and bound authoring context. |
+
+Build reported 16,967 input and 3,279 output tokens across four calls.
+Adventure reported 1,343 input and 234 output across two. Available list-rate
+estimates totaled $0.000507 and $0.000029 respectively, excluding the final
+unpriced call on each surface. Pending history polls every three seconds.
+Trace counts alone cannot classify duplicates. In A1a.2 repeat this positive
+evidence case on both surfaces. In A1b compare empty and saved targets and
+verify acquisition counts. Never use the faster missing answer as a success.
 
 ## Evidence and closeout
 

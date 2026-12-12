@@ -2339,6 +2339,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           : !documentId
             ? markdown.trim() ? "unsaved" : "draft"
             : savedPlanDirty ? "unsaved" : lastSavedAt ? "saved" : "checking";
+  const canSavePlan = !saving && !fidelityBlocked && !createUncertain && !recoveryConflict
+    && !(uncertainCreateDraft && !documentId) && Boolean(markdown.trim());
   const canStartPlayFromSavedPlan = Boolean(
     documentId
     && documentIdRef.current === documentId
@@ -2848,8 +2850,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
           {status === "ready" && <PlanDocumentNavbarControls
             title={title} titleDisabled={fidelityBlocked} saving={saving}
-            saveDisabled={saving || fidelityBlocked || createUncertain || recoveryConflict
-              || Boolean(uncertainCreateDraft && !documentId) || !markdown.trim()}
+            saveDisabled={!canSavePlan}
             onTitleChange={documentActions.onTitleChange}
             saved={durableSaveState === "saved"} savedAt={lastSavedAt} retry={canRetrySave}
             onSave={canRetrySave
@@ -3494,8 +3495,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             && (titleRef.current !== serverTitleRef.current || markdownRef.current !== serverMarkdownRef.current
               || presentationFingerprint(presentationRef.current) !== presentationFingerprint(serverPresentationRef.current))) documentActions.onSave();
         }}
-        savePlanEnabled={savedPlanDirty && !saving && !fidelityBlocked && !createUncertain && !recoveryConflict
-          && !Boolean(uncertainCreateDraft && !documentId) && Boolean(markdown.trim())}
+        savePlanEnabled={savedPlanDirty && canSavePlan}
         onClearPlayableEditTarget={clearPlayableEditTarget}
       />}
       </PlanConversationDockAdapter>

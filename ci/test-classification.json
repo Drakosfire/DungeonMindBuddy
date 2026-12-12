@@ -53,6 +53,7 @@
       "apps/live-control-ui/src/agentInteraction/authoredGraphReferences.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationAttemptGroups.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationComposerDrafts.test.tsx",
+      "apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts",
       "apps/live-control-ui/src/agentInteraction/conversationExport.test.ts",
       "apps/live-control-ui/src/agentInteraction/hermesConversationHistory.test.ts",
       "apps/live-control-ui/src/agentInteraction/pendingTurnSlot.test.ts",

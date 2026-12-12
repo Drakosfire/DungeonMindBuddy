@@ -5207,7 +5207,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     release(playResponse(request));
     await waitFor(() => expect(screen.getByText("Original Play answer")).toBeInTheDocument());
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Close chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close conversation" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await waitFor(() => expect(screen.getByText("Original Play answer")).toBeInTheDocument());
     mounted.unmount();

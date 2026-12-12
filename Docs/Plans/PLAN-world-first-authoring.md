@@ -120,6 +120,15 @@ when a change applies to the session copy. Plan and Play remain internal
 contracts with distinct revision and evidence rules. Never require another
 conversation, a manual context transfer or a separate product to begin play.
 
+[Composer availability](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts)
+projects current World, admitted work, history, pending operations and target
+readiness into one decision for typing, Send, Enter, evidence actions and the
+readiness explanation. It receives values only. The editor still checks the
+actual selection and generation at apply time. Adventure’s toolbar and chat
+share the same save eligibility, while starting a Run uses the existing
+verified-edition check. A1a.1 retains the saved-work prerequisite until
+World-only requests can be recovered end to end.
+
 ## What each state permits
 
 | Target | Available to Buddy | Boundary |
