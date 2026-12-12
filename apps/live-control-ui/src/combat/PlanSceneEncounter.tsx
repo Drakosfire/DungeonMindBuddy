@@ -6,7 +6,7 @@ import {CombatMechanicsInspection} from './CombatMechanicsInspection';
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {getWorldOwnedPlanCommittedRevision} from '../api/liveApi';
 import {combatDraftEqual} from './combatRecovery';
-import {listAnyWorldCombatEncounters} from './combatApi';
+import {getAnyWorldCombatEncounter,listWorldCombatEncounterPicker,type CombatEncounterPickerRecord} from './combatApi';
 import {sameEncounterScope} from '../guidedTour/EncounterScope';
 import {CombatRosterModule,type PreparedCombatOwnerReading} from '../surface/modules/CombatRosterModule';
 import {assertSceneCreation,assertSceneTemplate,cancelSceneTemplateCreation,sceneCreationDigest,createSceneTemplate,getSceneTemplate,getSceneTemplateVersion,inspectSceneTemplateCreation,type PlanEncounterContext,type SavedEncounterCopy,type SceneTemplateIntent,type SceneTemplateView} from './sceneTemplatesApi';
@@ -40,9 +40,9 @@ export function PlanSceneEncounter({context}:{context:PlanEncounterContext}){
  const [loaded,setLoaded]=useState(false);
  const [error,setError]=useState<string|null>(null);
  const [historical,setHistorical]=useState<AnyCombatRecord|null>(null);
- const [copySources,setCopySources]=useState<AnyCombatRecord[]|null>(null);
+ const [copySources,setCopySources]=useState<CombatEncounterPickerRecord[]|null>(null);
  const [copySourceId,setCopySourceId]=useState('');
- const copySource=copySources?.find(source=>source.encounter_id===copySourceId);
+ const [copySource,setCopySource]=useState<AnyCombatRecord|null>(null);
  const [title,setTitle]=useState(defaultTitle(context.sceneTitle));
  const identity=JSON.stringify([context.worldId,context.documentId,context.sceneId,context.objectRevision,context.contentSha256,context.verifiedPlan??null]);
  const [admittedIdentity,setAdmittedIdentity]=useState<string|null>(null);
@@ -50,7 +50,7 @@ export function PlanSceneEncounter({context}:{context:PlanEncounterContext}){
  const receiveRoster=useCallback((reading:PreparedCombatOwnerReading|null)=>setRoster(reading),[]);
  function accept(result:SceneTemplateView){assertSceneTemplate(result,context);setView(result);setAdmittedIdentity(identity);}
  useEffect(()=>{
-  const current=++epoch.current;setView(null);setAdmittedIdentity(null);setRoster(null);setAcknowledgedOperation(null);setPending(null);setRecoveryInvalid(false);setLoaded(false);setHistorical(null);setError(null);setBusy(false);setCopySources(null);setCopySourceId('');setTitle(defaultTitle(context.sceneTitle));
+  const current=++epoch.current;setView(null);setAdmittedIdentity(null);setRoster(null);setAcknowledgedOperation(null);setPending(null);setRecoveryInvalid(false);setLoaded(false);setHistorical(null);setError(null);setBusy(false);setCopySources(null);setCopySourceId('');setCopySource(null);setTitle(defaultTitle(context.sceneTitle));
   void (async()=>{
    try{
     const retained=sessionStorage.getItem(recoveryKey(context));
@@ -71,12 +71,28 @@ export function PlanSceneEncounter({context}:{context:PlanEncounterContext}){
  },[identity]);
  async function loadCopySources(){
   if(busy||!latest.current.canCreate)return;
-  const current=epoch.current;setBusy(true);setError(null);setCopySourceId('');
+  const current=epoch.current;setBusy(true);setError(null);setCopySourceId('');setCopySource(null);
   try{
-   const sources=await listAnyWorldCombatEncounters(context.worldId);
+   const sources=await listWorldCombatEncounterPicker(context.worldId);
    if(current===epoch.current)setCopySources(sources.filter(source=>source.world_id===context.worldId));
   }catch(caught){if(current===epoch.current)setError(String(caught));}
   finally{if(current===epoch.current)setBusy(false);}
+ }
+
+ async function previewCopy(id:string){
+  const selected=copySources?.find(source=>source.encounter_id===id);
+  setCopySource(null);setCopySourceId(id);setError(null);
+  if(!selected)return;
+  const current=epoch.current;
+  setBusy(true);
+  try{
+   const source=await getAnyWorldCombatEncounter(context.worldId,id);
+   if(current!==epoch.current)return;
+   if(source.revision!==selected.revision)throw new Error('This encounter changed. Refresh saved encounters and choose it again.');
+   setCopySource(source);
+  }catch(caught){
+   if(current===epoch.current){setCopySourceId('');setError(String(caught));}
+  }finally{if(current===epoch.current)setBusy(false);}
  }
 
  async function create(retry=false,manual?:{title:string;profile:ManualCombatProfile},copy?:SavedEncounterCopy){
@@ -173,11 +189,12 @@ export function PlanSceneEncounter({context}:{context:PlanEncounterContext}){
    </button>
    {copySources?.length===0&&<p>No saved standalone encounters in this World.</p>}
    {!!copySources?.length&&<label>Saved encounter
-    <select value={copySourceId} disabled={busy||!context.canCreate} onChange={event=>setCopySourceId(event.target.value)}>
+    <select value={copySourceId} disabled={busy||!context.canCreate} onChange={event=>void previewCopy(event.target.value)}>
      <option value="">Select an encounter</option>
      {copySources.map(source=><option key={source.encounter_id} value={source.encounter_id}>{source.draft.title} · revision {source.revision}</option>)}
     </select>
    </label>}
+   {busy&&copySourceId&&!copySource&&<p role="status">Opening saved encounter…</p>}
    {copySource&&<section aria-label="Saved encounter preview">
     <h3>{copySource.draft.title} · revision {copySource.revision}</h3>
     <p>Copy to {context.sceneTitle} with {copySource.draft.entities.length} combatants and {copySource.draft.groups.length} groups.</p>
