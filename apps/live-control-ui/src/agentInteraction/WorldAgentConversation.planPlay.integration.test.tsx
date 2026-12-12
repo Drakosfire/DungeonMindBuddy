@@ -664,6 +664,41 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
 
+  it.each(["retained", "edited"])("identifies an interrupted Prep draft only when returning from Build (%s)", async mode => {
+    const revision = vi.mocked(getWorldOwnedPlanCommittedRevision);
+    const readRevision = revision.getMockImplementation()!;
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
+    const input = await screen.findByLabelText('Message DungeonBuddy');
+    const question = 'What is at the bridge?';
+    fireEvent.change(input, {target: {value: question}});
+    const send = screen.getByRole('button', {name: 'Send message'});
+    await waitFor(() => expect(send).toBeEnabled());
+    revision.mockClear();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {release = resolve;});
+    revision.mockImplementationOnce(async (...args) => { await gate; return readRevision(...args); });
+    fireEvent.click(send);
+    await waitFor(() => expect(revision).toHaveBeenCalledTimes(1));
+    if (mode === 'edited') fireEvent.change(input, {target: {value: 'Newer draft'}});
+    fireEvent.click(screen.getByRole('button', {name: 'Switch to Build'}));
+    await act(async () => release());
+    expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
+    const notice = 'Message not sent. Review this draft before sending again.';
+    expect(screen.queryByText(notice)).toBeNull();
+    fireEvent.click(screen.getByRole('button', {name: 'Switch surface'}));
+    const restored = await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(() => expect(restored).toHaveValue(mode === 'edited' ? 'Newer draft' : question));
+    if (mode === 'edited') {
+      expect(screen.queryByText(notice)).toBeNull();
+      return;
+    }
+    expect(await screen.findByText(notice)).toHaveAttribute('role', 'status');
+    fireEvent.change(restored, {target: {value: 'A new question'}});
+    expect(screen.queryByText(notice)).toBeNull();
+    expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
+  });
+
   it.each(['no retrieval', 'reply completes', 'source-backed writing', 'surface changes', 'stream interrupted'] as const)('keeps pending retrieval scoped when %s', async mode => {
     let current = history();
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
@@ -5153,6 +5188,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     release(planResponse(request));
     expect(await screen.findByText("Late Plan answer")).toBeInTheDocument();
     expect(screen.getByTestId("world-agent-conversation-host")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Switch surface"}));
+    await screen.findByText("Saved Plan");
+    expect(screen.queryByText(/Message not sent. Review this draft/)).toBeNull();
     expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
   });
 
