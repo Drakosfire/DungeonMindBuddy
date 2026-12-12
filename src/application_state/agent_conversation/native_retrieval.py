@@ -164,7 +164,7 @@ def owner(turn):
     from .native_execution import (
         SurfaceNativeExecutionV1,
         NativeBuildActionV1,
-        NativePlanActionV1, NativePlayActionV1, NATIVE_PLAN_ACTION_TYPES,
+        NativePlanActionV1, NativePlayActionV1, NativeWorldActionV1, NATIVE_PLAN_ACTION_TYPES,
         validate_request_identity,
     )
 
@@ -174,10 +174,10 @@ def owner(turn):
         or type(turn.graph_context_receipt) is not SurfaceNativeContextReceiptV1
         or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
         or type(turn.graph_context_execution.policy.action)
-        not in (NativeBuildActionV1, NativePlayActionV1, *NATIVE_PLAN_ACTION_TYPES)
+        not in (NativeBuildActionV1, NativePlayActionV1, NativeWorldActionV1, *NATIVE_PLAN_ACTION_TYPES)
         or turn.provenance.surface_resolution != "resolved"
         or turn.provenance.surface_id
-        != turn.graph_context_execution.policy.action.surface_id
+        != turn.graph_context_execution.policy.action.intent.surface_id
     ):
         raise ValueError("Native retrieval requires its actual running surface owner")
     validate_request_identity(

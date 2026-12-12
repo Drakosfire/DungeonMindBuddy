@@ -296,6 +296,8 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
     elif work_frame.get('schema') == BUILD_WORK_SCHEMA:
         from .build_draft_answer import native_variants
         variants.extend(native_variants(work_frame,prose,local=build_local))
+    elif work_frame.get("schema") == "dmb_world_discussion_v1":
+        variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     else:
         raise ValueError('Shared output requires its actual supported work frame')
     schema=_answer_schema(variants,ASSERTION_POLICY,rules,prose,

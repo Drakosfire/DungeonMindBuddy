@@ -7,6 +7,13 @@ assessment local.
 
 ## Action catalog
 
+[World discussion without work](../tests/test_plan_jev_harness.py) covers
+the non-streaming HTTP action from Build and Adventure. Ask a fresh question
+and a follow-up about a published assertion. Check that each cites the
+assertion, replay reuses it, and the unavailable-source control makes no
+claim. Deny unauthorized requests before retrieval. No editor, authoring or
+save permission follows from discussion. Browser acceptance belongs to A1b.
+
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
 A valid edit target does not make a stale evidence request valid. Opening

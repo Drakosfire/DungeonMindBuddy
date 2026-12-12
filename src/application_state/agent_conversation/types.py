@@ -900,6 +900,26 @@ from .authored_graph_references import AuthoredReferencesV2
 from .play_authored_sources import PlayAuthoredSourceContextV1
 
 
+class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
+    surface_id: Literal["build", "plan"]
+    client_work_state: Literal["none", "new_unsaved"]
+    primary_work: None = None
+    playable_target: None = None
+    selected_knowledge: None = None
+    native_statement_selection: None = None
+    graph_selection: None = None
+    graph_write_root_turn_id: None = None
+
+    @model_validator(mode="after")
+    def current_world_only(self):
+        graph = self.graph_request
+        if (graph.mode != "world" or graph.campaign_id is not None or graph.revision_pin is not None
+                or graph.focus is None or graph.focus.kind != "none"):
+            raise ValueError("World discussion requires current World scope")
+        return self
+
+
 class PlayGraphIntentV1(SubmittedTurnIntentV1):
     model_config = ConfigDict(extra="forbid", frozen=True, revalidate_instances="always", validate_by_name=True)
     schema_: Literal["dmb_play_graph_intent_v1"] = Field(default="dmb_play_graph_intent_v1", alias="schema")
@@ -1235,7 +1255,13 @@ class SubmittedTurnIntentV4(SubmittedTurnIntentV2):
         return self
 
 
-def submitted_turn_intent_fingerprint_v2(intent: SubmittedTurnIntentV4 | SubmittedTurnIntentV3 | SubmittedTurnIntentV2 | BuildGraphIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1) -> str:
+GovernedTurnIntent = (
+    SubmittedTurnIntentV4 | SubmittedTurnIntentV3 | SubmittedTurnIntentV2
+    | BuildGraphIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1 | WorldQuestionIntentV1
+)
+
+
+def submitted_turn_intent_fingerprint_v2(intent: GovernedTurnIntent) -> str:
     """Fingerprint only normalized caller intent, excluding routing thread identity."""
     if isinstance(intent, PlayGraphIntentV1):
         from .play_graph_authority import play_graph_intent_fingerprint
@@ -6714,7 +6740,7 @@ class TurnSubmission(StrictModel):
     user_text: str
     provenance: TurnProvenance
     submitted_intent_v1: PlayRulesIntentV1 | SubmittedTurnIntentV1 | None = None
-    submitted_intent_v2: SubmittedTurnIntentV4 | SubmittedTurnIntentV3 | SubmittedTurnIntentV2 | BuildGraphIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1 | None = None
+    submitted_intent_v2: GovernedTurnIntent | None = None
     graph_context_receipt: GraphContextReceipt | None = None
     graph_context_execution: GraphTurnExecution | None = None
     play_context_receipt: PlayRunTurnContextReceiptV2 | None = None

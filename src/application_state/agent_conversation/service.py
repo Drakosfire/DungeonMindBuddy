@@ -78,7 +78,7 @@ from application_state.agent_conversation.types import (
     SubmittedTurnIntentV1,
     SubmittedTurnIntentV2,
     BuildGraphIntentV1,
-    PlayGraphIntentV1, PlayWorldGraphExecutionV1, PlaySourceProviderInclusionV1,
+    GovernedTurnIntent, PlayGraphIntentV1, PlayWorldGraphExecutionV1, PlaySourceProviderInclusionV1,
     Turn,
     TurnClaimReceipt,
     TurnFailure,
@@ -1496,7 +1496,7 @@ class AgentConversationService:
         self,
         world_id: str,
         idempotency_key: UUID,
-        submitted_intent: SubmittedTurnIntentV1 | SubmittedTurnIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1,
+        submitted_intent: SubmittedTurnIntentV1 | GovernedTurnIntent,
         *,
         conversation_baseline: ConversationBaseline | None = None,
     ) -> TurnReadModel | None:
@@ -1510,7 +1510,7 @@ class AgentConversationService:
             raise ApplicationStateValidationError(
                 "submitted intent World does not match verified World"
             )
-        if isinstance(submitted_intent, (SubmittedTurnIntentV2, BuildGraphIntentV1, PlayGraphIntentV1)):
+        if isinstance(submitted_intent, GovernedTurnIntent):
             digest_v1 = None
             digest_v2 = submitted_turn_intent_fingerprint_v2(submitted_intent)
         else:
@@ -2397,7 +2397,7 @@ class AgentConversationService:
                     BuildPriorBodyEvidenceAdmittedV1, BuildWriterEvidenceSelectionV1, BuildAppCoverageDecidedV1,
                     PlanJevRetrievalSelectionV1))):
                 raise ApplicationStateValidationError('Pending Build dispatch/acquisition requires its exact prepared-input admission owner')
-            from .native_execution import SurfaceNativeExecutionV1, NativePlanActionV1, NATIVE_PLAN_ACTION_TYPES, NativeBuildActionV1, NativePlayActionV1, NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
+            from .native_execution import SurfaceNativeExecutionV1, NativePlanActionV1, NATIVE_PLAN_ACTION_TYPES, NativeBuildActionV1, NativePlayActionV1, NativeWorldActionV1, NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
             from .types import PlanJevProviderAuthorizedV1, ProviderAttemptAuthorizedEventV5
             native_plan_decision = (
                 type(turn.graph_context_execution) is SurfaceNativeExecutionV1
@@ -2414,7 +2414,7 @@ class AgentConversationService:
             from .native_retrieval import NativeRetrievalAuthorizedV1
             native_surface_retrieval = (
                 type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                and type(turn.graph_context_execution.policy.action) in (NativeBuildActionV1,NativePlayActionV1)
+                and type(turn.graph_context_execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1, NativeWorldActionV1)
                 and type(event) is NativeRetrievalAuthorizedV1
                 and plan_jev_input_proof is not None)
             native_writer = (type(turn.graph_context_execution) is SurfaceNativeExecutionV1

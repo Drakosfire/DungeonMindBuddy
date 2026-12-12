@@ -303,6 +303,16 @@ class AgentTurnRequest(BaseModel):
             raise ValueError("message must be non-blank")
         return value
 
+    @property
+    def world_question(self) -> bool:
+        """A World read on an authoring surface carries no saved or editable work."""
+        return (
+            self.surface.surface_id in {"build", "plan"}
+            and self.primary_work is None
+            and self.client_work_state in {"none", "new_unsaved"}
+            and self.graph_request.mode == "world"
+        )
+
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
         if self.native_statement_selection is not None:
@@ -528,6 +538,15 @@ class AgentTurnRequest(BaseModel):
             raise ValueError("Play Graph requires an exact saved Run")
         if self.primary_work is not None and self.primary_work.kind == "run" and self.surface.surface_id != "play":
             raise ValueError("Run work requires the Play surface")
+        if self.world_question and (
+            not isinstance(self.owner_scope, AgentTurnWorldOwner)
+            or self.graph_request.world_id != self.owner_scope.world_id
+            or self.graph_request.campaign_id is not None
+            or self.graph_request.focus.kind != "none"
+            or self.graph_request.revision_pin is not None
+            or self.graph_selection is not None
+        ):
+            raise ValueError("A World question requires the current World without a pinned target")
         if self.graph_request.mode == "none":
             if self.graph_selection is not None:
                 raise ValueError("graph selection requires an explicit graph request")

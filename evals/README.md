@@ -5,6 +5,11 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [World discussion](../tests/test_plan_jev_harness.py) checks authorized
+  retrieval and replay without primary work on both authoring surfaces.
+  Keep the [saved request controls](../tests/test_agent_turn_route.py)
+  strict when adding operations to this path.
+
 - [Agent action catalog](plan-authoring-benchmark.md#action-catalog): the
   canonical inventory of ordinary Agent choices, operator actions and requested
   capabilities, with the strongest verified boundary and remaining proof.
