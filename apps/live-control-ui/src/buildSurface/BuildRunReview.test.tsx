@@ -80,12 +80,13 @@ it('reads one exact run, shows frozen revision, and reuses owner decisions witho
   expect(publication.prepareWorldbuilding).not.toHaveBeenCalled();expect(publication.confirmWorldbuilding).not.toHaveBeenCalled();
 });
 it.each(['world','digest','artifact','run'])('rejects mismatched review %s before publication',async field=>{
-  const changed=structuredClone(review);
+  const changed=structuredClone(review);changed.inspectionStatus='invalid_evidence';
   if(field==='world')changed.worldId='other';if(field==='digest')changed.sourceRevisionId='c'.repeat(64);
   if(field==='artifact')changed.sourceArtifactId='other';if(field==='run')changed.runId='other';
   vi.mocked(extract.getExactRunReviewPackage).mockResolvedValue(changed);
   render(<BuildRunReview {...props()}/>);
   expect(await screen.findByRole('alert')).toHaveTextContent('does not match');
+  expect(extract.getWorldbuildingFrozenSpans).not.toHaveBeenCalled();
   expect(live.postManagedWorldGraphProjection).not.toHaveBeenCalled();
 });
 it('discards a late review when the selected World changes',async()=>{
@@ -93,9 +94,24 @@ it('discards a late review when the selected World changes',async()=>{
   vi.mocked(extract.getExactRunReviewPackage).mockReturnValue(new Promise(r=>{resolve=r;}));
   const p=props(),view=render(<BuildRunReview {...p}/>);
   selection.worldId='other';view.rerender(<BuildRunReview {...p}/>);
-  await act(async()=>resolve(review));
+  await act(async()=>resolve({...review,inspectionStatus:'invalid_evidence'}));
   expect(screen.getByRole('status')).toHaveTextContent('verified World');
+  expect(extract.getWorldbuildingFrozenSpans).not.toHaveBeenCalled();
   expect(live.postManagedWorldGraphProjection).not.toHaveBeenCalled();
+});
+it('ignores a late frozen catalog after the same run refreshes',async()=>{
+  const invalid=structuredClone(review);invalid.inspectionStatus='invalid_evidence';
+  invalid.assertions[0].evidence[0].anchorQuotes=['bad quote'];invalid.assertions[0].evidence[0].invalidAnchorQuotes=['bad quote'];
+  const newer=structuredClone(invalid);newer.assertions[0].label='Gatekeeper';
+  vi.mocked(extract.getExactRunReviewPackage).mockResolvedValueOnce(invalid).mockResolvedValueOnce(newer);
+  let finish!:()=>void;
+  vi.mocked(extract.getWorldbuildingFrozenSpans).mockReturnValueOnce(new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  const p=props(),view=render(<BuildRunReview {...p}/>);
+  await waitFor(()=>expect(extract.getWorldbuildingFrozenSpans).toHaveBeenCalledTimes(1));
+  view.rerender(<BuildRunReview {...p} run={{...p.run}}/>);
+  await screen.findByLabelText('Literal replacement for Gatekeeper quote 1');
+  await act(async()=>finish());
+  expect(screen.getByLabelText('Literal replacement for Gatekeeper quote 1')).toBeVisible();
 });
 it('retains the exact failed correction and retries deliberately with the same request',async()=>{
   const invalid=structuredClone(review);invalid.inspectionStatus='invalid_evidence';
