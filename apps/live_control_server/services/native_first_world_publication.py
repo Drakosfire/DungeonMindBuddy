@@ -772,7 +772,7 @@ class _NativeFirstWorldGuardedRepository:
         return guarded
 
 
-def _validate_unapplied_review(plan):
+def _validate_unapplied_review(plan, sealed_intent: FirstWorldNativeIntent):
     """Rebuild today's exact frozen review before any uncommitted graph work."""
     resolved = resolve_promotable_ingest_run(plan.run_id, root=config.repo_root())
     _require(resolved.world_id == plan.world_id and resolved.data.run.revision == plan.run_revision,
@@ -802,7 +802,7 @@ def _validate_unapplied_review(plan):
              and materialized.decision_digest == plan.decision_digest
              and materialized.contribution.contribution_id == plan.contribution_id
              and compute_contribution_payload_sha256(materialized.contribution) == plan.contribution_payload_sha256
-             and intent == _intent(plan),
+             and intent == sealed_intent,
              "native_first_world_review_changed", "The exact reviewed effects changed before publication.")
 
 
@@ -853,12 +853,14 @@ def confirm_native_first_world(request, *, principal_subject, authorize_world=No
     else:
         decode_native_plan(plan, principal_subject=principal_subject, allow_expired=False)
         _reservation(plan.world_id, plan.native_target, require_provisioning=True)
-        _validate_unapplied_review(plan)
+        # Only the sealed intent is immutable. Rebuild the live review before every write.
+        sealed_intent = _intent(plan)
+        _validate_unapplied_review(plan, sealed_intent)
 
         def before_write(operation):
             _authorize(authorize_world, plan.world_id)
             _reservation(plan.world_id, plan.native_target, require_provisioning=True)
-            _validate_unapplied_review(plan)
+            _validate_unapplied_review(plan, sealed_intent)
             if operation == "publish_prospective_publication":
                 admission = repo.get_native_source_admission_receipt(
                     plan.native_target.native_world_id, plan.source_stage.admission_id)
@@ -880,7 +882,9 @@ def confirm_native_first_world(request, *, principal_subject, authorize_world=No
     try:
         parent, bindings = resolve_native_first_world_stages(selected, plan, recovery_only=recovered)
         graph_parent = parent.revision_id
-        compilation = bind_first_world_native_intent(_intent(plan), parent=parent,
+        if recovered:
+            sealed_intent = _intent(plan)
+        compilation = bind_first_world_native_intent(sealed_intent, parent=parent,
             native_space_id=plan.native_target.native_world_id, bindings=bindings, produced_at=_time(plan.created_at))
         domain, profile = resolve_dungeonbuddy_descriptors(domain_ref=plan.domain_contract_ref,
                                                           profile_ref=plan.target_profile_ref)
