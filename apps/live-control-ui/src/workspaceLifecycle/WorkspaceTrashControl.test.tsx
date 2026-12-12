@@ -23,6 +23,17 @@ describe("recoverable document lifecycle", () => {
     await waitFor(() => expect(onTrashed).toHaveBeenCalledOnce());
     expect(api.changeWorkspaceTrash).toHaveBeenCalledWith("elderwyld",current,"trash");
   });
+  it("identifies the session by its UTC start before confirmation and allows cancellation", () => {
+    const current = { ...session, startedAt: "2026-11-27T19:24:05-07:00" };
+    render(<WorkspaceTrashControl worldId="elderwyld" current={current} onTrashed={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(current.title);
+    expect(dialog).toHaveTextContent("Started 2026-11-28 02:24:05 UTC");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.changeWorkspaceTrash).not.toHaveBeenCalled();
+  });
   it("blocks deletion when an edit or pending writer appears after opening confirmation", () => {
     const onTrashed = vi.fn(); const props={worldId:"elderwyld",current:doc,onTrashed};
     const {rerender}=render(<WorkspaceTrashControl {...props} />);
