@@ -1,15 +1,13 @@
 import type { SurfaceInteractionIdentity, SurfaceInteractionWorkObjectIdentity } from "../surfaceInteraction/types";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
-import {
-  PLAN_LOCAL_DRAFT_WORK_KIND,
-  createOpaqueLocalDraftId,
-  formatPlanLocalDraftId,
-} from "./planBlankAuthoringState";
 
 let localDraftSequence = 0;
 
 export function createWorldPlanLocalDraftId(worldId: string): string {
-  return formatPlanLocalDraftId(`${worldId}:${createOpaqueLocalDraftId()}:${++localDraftSequence}`);
+  const opaque = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+    ? crypto.randomUUID()
+    : `draft-${Date.now()}`;
+  return `local-plan:${worldId}:${opaque}:${++localDraftSequence}`;
 }
 
 export function worldPlanWorkObject(input: {
@@ -21,7 +19,7 @@ export function worldPlanWorkObject(input: {
   if (!input.localDraftId || !input.localDraftId.startsWith(`local-plan:${input.worldId}:`)) {
     throw new Error("World Plan local draft identity is unavailable or belongs to another World.");
   }
-  return { kind: PLAN_LOCAL_DRAFT_WORK_KIND, id: input.localDraftId };
+  return { kind: "plan-local-draft", id: input.localDraftId };
 }
 
 export function buildWorldPlanSurfaceIdentity(input: {

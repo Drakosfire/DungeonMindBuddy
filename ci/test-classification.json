@@ -410,7 +410,7 @@
       "apps/live-control-ui/src/planSurface/graphReviewWorkbench/useGraphObjectAuthoringQuickCommit.test.ts",
       "apps/live-control-ui/src/planSurface/graphReviewWorkbench/useGraphReviewAuthorDraftWorkflow.test.ts",
       "apps/live-control-ui/src/planSurface/manualReview/ManualReviewModule.test.tsx",
-      "apps/live-control-ui/src/planSurface/planBlankAuthoringState.test.ts",
+      "apps/live-control-ui/src/planSurface/worldPlanIdentity.test.ts",
       "apps/live-control-ui/src/planSurface/planCardEditing.test.ts",
       "apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts",
       "apps/live-control-ui/src/planSurface/planScenePosition.test.ts",
