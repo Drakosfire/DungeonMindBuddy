@@ -42,7 +42,7 @@ function WorldSourcePicker({worldId, disabled, onAdd}: PickerProps) {
       key: worldCreatureChoiceKey(target),
       search: target.label.toLowerCase(),
       label: counts.get(target.label) === 1 ? target.label
-        : `${target.label} · ${target.kind} · ${target.campaign_scope || 'World'} · ${target.node_id}`,
+        : `${target.label} · ${target.kind} · ${target.campaign_scope ? 'Campaign ' + target.campaign_scope : 'World'} · ${target.node_id}`,
     }));
   }, [catalog]);
   const filter = query.toLowerCase();

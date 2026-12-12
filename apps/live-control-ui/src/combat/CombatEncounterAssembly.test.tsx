@@ -269,9 +269,10 @@ it('discards the previous manual catalog on failed refresh and World changes', a
 });
 
 it('distinguishes manual creatures with the same label and node across campaigns', async () => {
-  const second = {...world.targets[0], campaign_scope:'campaign-two'};
+  const second = {...world.targets[0], campaign_scope:'World'};
   const {select, onAdd} = await openManualPicker({...world, targets:[...world.targets, second]});
-  await userEvent.selectOptions(select, 'World Scout · npc · campaign-two · npc-a');
+  expect(screen.getByRole('option', {name:'World Scout · npc · World · npc-a'})).toBeInTheDocument();
+  await userEvent.selectOptions(select, 'World Scout · npc · Campaign World · npc-a');
   await userEvent.click(screen.getByText('Add World Scout as identity only'));
   expect(onAdd).toHaveBeenCalledWith(second, null);
 });
