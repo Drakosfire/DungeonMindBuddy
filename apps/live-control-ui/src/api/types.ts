@@ -4846,12 +4846,6 @@ export interface FirstWorldDisposition {
   decision: FirstWorldDecision;
 }
 
-export interface FirstWorldGraphPrepareRequest {
-  schema: "dmb_first_world_graph_prepare_request_v1";
-  runId: string;
-  decisions: FirstWorldDisposition[];
-}
-
 export interface FirstWorldGraphPlanSummary {
   createNewNodeCount: number;
   acceptedEdgeCount: number;
@@ -4883,35 +4877,6 @@ export interface FirstWorldGraphPlan {
   summary: FirstWorldGraphPlanSummary;
   confirmable: boolean;
   diagnostics: string[];
-}
-
-export interface FirstWorldGraphConfirmRequest {
-  schema: "dmb_first_world_graph_confirm_request_v1";
-  plan: FirstWorldGraphPlan;
-}
-
-export type FirstWorldConfirmOutcome =
-  | "initialized"
-  | "already_initialized"
-  | "published_audit_degraded";
-
-export interface FirstWorldGraphConfirmReceipt {
-  schema: "dmb_first_world_graph_confirm_v1";
-  outcome: FirstWorldConfirmOutcome;
-  worldId: string;
-  planId: string;
-  planDigest: string;
-  decisionDigest: string;
-  sourceArtifactId: string;
-  sourceRevisionId: string;
-  contributionId: string;
-  baselineRevisionId?: string | null;
-  committedRevisionId?: string | null;
-  appliedAssertionCount: number;
-  acceptedAssertionIds: string[];
-  rejectedAssertionIds: string[];
-  auditStatus: "ok" | "degraded";
-  warnings: string[];
 }
 
 export interface ExtractPromotePrepareRequest {
@@ -4959,18 +4924,6 @@ export interface ExtractPromoteConfirmReceipt {
   appliedAssertionCount: number;
   auditStatus: "ok" | "degraded";
   warnings: string[];
-}
-
-export interface FirstWorldConfirmNonapplication {
-  schema: "dmb_first_world_confirm_not_invoked_v1";
-  worldId: string;
-  nativeWorldId: string;
-  initializationId: string;
-  planId: string;
-  planDigest: string;
-  initializationInvoked: false;
-  validationMessage: string;
-  failure: Record<string, unknown>;
 }
 
 export interface ExtractPromoteErrorBody {
