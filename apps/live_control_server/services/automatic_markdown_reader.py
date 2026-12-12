@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from application_state.content.pages import committed_page
+from application_state.ingest.document_publication import read_publication_candidates
 from application_state.ingest.document_work import (
     DocumentRevisionWork,
     claim_markdown_import_work,
@@ -97,7 +98,12 @@ def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Pa
             break
         if run.status == ExtractionRunStatus.REVIEWABLE:
             if work.is_recap and not work.completed:
-                state = "pending"
+                decisions = read_publication_candidates(work.work_id, binding_version=binding_version)
+                current = [row for row in decisions.values() if row.run_id == run.run_id]
+                state = "held" if (
+                    any(row.state == "deferred" and row.payload.get("pin") for row in current)
+                    and not any(row.state == "prepared" for row in current)
+                ) else "pending"
                 break
             state, run_id = "complete", run.run_id
             run_document_revision = run.lineage["build_launch"]["request"]["expected_revision"]

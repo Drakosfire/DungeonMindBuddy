@@ -98,6 +98,7 @@ def lane(monkeypatch, tmp_path, request):
     text = "A traveller met Pippa near the towér.\r\n\r\nThe traveller brought a lantern.\r\n\r\nAnother unrelated episode.\r\n"
     if getattr(request, "param", None) == "automatic_markdown":
         text = text.replace("A traveller met Pippa near the towér.", "A traveller met Pippa. Pippa is inside the towér.")
+        text = text.replace("The traveller brought a lantern.", "At dusk a traveller met Pippa again.")
     source_order = getattr(request, "param", None) in {"source_order", "source_order_closed", "source_order_observation", "source_order_manual"}
     if source_order:
         text = ("An arrival happened. A discussion happened. Each occurred before a departure. "
@@ -1027,6 +1028,13 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         )
         played["evidence_refs"][0]["anchor_quotes"] = ["A traveller met Pippa"]
         lane.payload["nodes"].append(played)
+        played_again = copy.deepcopy(played)
+        played_again["node_id"] = "played-again"
+        played_again["evidence_refs"][0].update(
+            source_span_ref_id=lane.data.span_index.spans[1].source_span_id,
+            anchor_quotes=["At dusk a traveller met Pippa again"],
+        )
+        lane.payload["nodes"].append(played_again)
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
@@ -1145,6 +1153,7 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     if mode == "recap":
         expected_states["node", "planned"] = "rejected"
         expected_states["node", "played"] = "published"
+        expected_states["node", "played-again"] = "published"
     assert {key: value.state for key, value in records.items()} == expected_states, {
         key: value.payload.get("reason") for key, value in records.items()
     }
@@ -1198,6 +1207,9 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         assert summary.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
         assert summary.metadata.temporal_scope.payload == {"start": {"session": 8}}
         occurrence = records["node", "played"].payload["result"]["object_results"][0]["durable_object_id"]
+        repeated = records["node", "played-again"].payload["result"]["object_results"][0]["durable_object_id"]
+        assert repeated != occurrence
+
         placement_id = next(row["durable_assertion_id"] for row in claimed if row["client_op_id"] == "played:placement")
         placement = publisher.native.assertion_contract(access.parsed.get_assertion(placement_id))
         assert placement.predicate == "dungeonbuddy.custom:on_timeline"

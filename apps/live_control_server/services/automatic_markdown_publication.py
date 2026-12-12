@@ -4,7 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 
-from dungeonmind.application.vnext import EntityReadService
+from dungeonmind.application.vnext import EntityReadService, open_admitted_native_text_batch
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from worldkeeper.application import contracts as wk
 from worldkeeper.application.preparation import InvalidWorldChange
@@ -68,7 +68,7 @@ def _current_identities(repository, space, revision, campaign):
     rows = []
     for (entity, scope), assertions in facts.items():
         names, summaries, classifications = [], [], []
-        observed_sessions = set()
+        observed_sessions, occurrence_supports = set(), []
         for item in assertions:
             if item.predicate == "dnd5e:name" and item.value.kind == "literal" and isinstance(item.value.value, str):
                 names.append(item.value.value)
@@ -82,12 +82,13 @@ def _current_identities(repository, space, revision, campaign):
                             session = payload["start"].get("session")
                             if type(session) is int and session > 0:
                                 observed_sessions.add(session)
+                                occurrence_supports.append(tuple(item.metadata.evidence_ref_ids))
             elif item.predicate == "dnd5e:classification" and item.value.kind == "term_ref":
                 classifications.append(kinds.get(item.value.term, item.value.term))
         if names:
             rows.append(PublicationIdentity(
                 entity, scope, classifications[0] if len(set(classifications)) == 1 else "",
-                tuple(names), tuple(summaries), frozenset(observed_sessions),
+                tuple(names), tuple(summaries), frozenset(observed_sessions), tuple(occurrence_supports),
             ))
     return tuple(rows), access, tuple(scoped_assertion_ids)
 
@@ -160,7 +161,35 @@ def _committed_endpoint(candidate, record):
     return None
 
 
-def _candidate_identity(record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None):
+def _occurrence_witnesses(access, admitted, spans, identities):
+    expected = {
+        (span.start_byte, span.end_byte, span.expected_slice_sha256)
+        for span in spans
+    }
+    eligible_groups = [
+        (entity.entity_id, support) for entity in identities for support in entity.occurrence_supports
+        if support and all(
+            (ref := access.parsed.get_evidence(evidence_id)) is not None
+            and ref.source_artifact_id == admitted.source_artifact_id
+            and ref.source_revision_id == admitted.source_revision_id
+            for evidence_id in support
+        )
+    ]
+    ids = list(dict.fromkeys(evidence_id for _, group in eligible_groups for evidence_id in group))
+    opened = dict(zip(ids, open_admitted_native_text_batch(access, ids), strict=True)) if ids else {}
+    return frozenset(
+        entity_id for entity_id, group in eligible_groups
+        if all(opened[evidence_id].status == "available" for evidence_id in group)
+        and {
+            (opened[evidence_id].span_start_byte, opened[evidence_id].span_end_byte, opened[evidence_id].span_sha256)
+            for evidence_id in group
+        } == expected
+    )
+
+
+def _candidate_identity(
+    record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None, occurrence_source=None,
+):
     linked_ids = {
         href.removeprefix("#dmb-ref:graph-node:").removeprefix("dmb-node:")
         for block in source_blocks for href, label in graph_references(block)
@@ -173,6 +202,14 @@ def _candidate_identity(record, identities, campaign, quoted_passages, source_bl
         identities = tuple(
             row for row in identities
             if row.campaign_id == campaign and row.observed_sessions == {observed_session}
+            and (row.entity_id == explicit or any(normalize_for_match(label) == normalize_for_match(record.label) for label in row.names))
+        )
+        if explicit is None:
+            matched = _occurrence_witnesses(*occurrence_source, identities)
+            identities = tuple(row for row in identities if row.entity_id in matched)
+        return resolve_automatic_identity(
+            record, identities, campaign_id=campaign, explicit_id=explicit,
+            corroborated_ids=frozenset(row.entity_id for row in identities),
         )
     corroborated = frozenset(
         entity.entity_id for entity in identities if any(
@@ -440,10 +477,11 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 _mark(candidate, "rejected", "recap_occurrence_not_entailed", assessment=assessed)
                 rejected_nodes.add(identifier)
                 continue
-            identities, _, _ = _current_identities(repository, space, context["revision_id"], campaign)
+            identities, identity_access, _ = _current_identities(repository, space, context["revision_id"], campaign)
             identity_record = record if recap_session is None else replace(record, description=supported_summary)
             identity = _candidate_identity(
                 identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
+                occurrence_source=(identity_access, admission, spans),
             )
             if identity.state == "defer":
                 _mark(candidate, "deferred", identity.reason, pin=pin)
@@ -500,9 +538,10 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
             raise AutomaticPublicationPinChanged("Native source or Graph changed after evidence admission")
         metadata = _metadata(evidence, campaign, access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
         if kind == "node":
-            identities, _, _ = _current_identities(repository, space, current["revision_id"], campaign)
+            identities, identity_access, _ = _current_identities(repository, space, current["revision_id"], campaign)
             if _candidate_identity(
                 identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
+                occurrence_source=(identity_access, admission, spans),
             ) != identity:
                 raise AutomaticPublicationPinChanged("Candidate identity changed during publication")
             operations = _node_operations(

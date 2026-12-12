@@ -283,7 +283,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const automaticKey = JSON.stringify([worldId, documentId, documentRevision]);
   const [automatic, setAutomatic] = useState<{
     key: string;
-    phase: "pending" | "failed" | "complete";
+    phase: "pending" | "failed" | "complete" | "held";
     result?: ExtractionRunStatusResponse;
     handoff?: GraphReviewHandoffPayload;
   } | null>(null);
@@ -730,6 +730,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   if (launching) statusLabel = "Launching extraction…";
   else if (!manualRun && currentAutomatic?.phase === "pending") {
     statusLabel = document?.recap_session == null ? "Automatic extraction in progress…" : "Processing recap…";
+  } else if (!manualRun && currentAutomatic?.phase === "held") {
+    statusLabel = "Some recap details need more evidence";
   } else if (!manualRun && currentAutomatic?.phase === "failed") {
     statusLabel = document?.recap_session == null ? "Automatic extraction failed" : "Automatic recap processing failed";
   } else if (!manualRun && currentAutomatic?.phase === "complete") {
