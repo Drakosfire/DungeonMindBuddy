@@ -197,3 +197,16 @@ it("refuses a permanent delete if a pending local write appears after preview", 
     localStorage.removeItem(key);
   }
 });
+
+it("checks the selected Page and confirms its revision without touching the Adventure route", async () => {
+  vi.mocked(api.listWorkspacePageInventory).mockResolvedValue({...page, records:[{...record,revision:7}]} as never);
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("checked").mockResolvedValueOnce("");
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  await click("Delete Brook");
+  await screen.findByText(/Published graph data/);
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  await click("Delete permanently");
+  await screen.findByText("Deleted Brook.");
+  expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","pages","a",7,{confirmation:"checked"});
+});

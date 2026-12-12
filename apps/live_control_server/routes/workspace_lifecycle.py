@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
-from application_state.content.deletion import adventure_deletion
+from application_state.content.deletion import document_deletion
 from application_state.play.lifecycle import session_deletion
 from apps.live_control_server.config import (
     ManagedWorldDataRootError,
@@ -137,12 +137,22 @@ def _deletion(request: Request, world_id: str, operation, **kwargs):
 
 @router.get("/adventures/{document_id}/deletion")
 def preview_adventure_deletion(document_id: UUID, request: Request, world_id: str = Query(min_length=1)):
-    return _deletion(request, world_id, adventure_deletion, document_id=document_id)
+    return _deletion(request, world_id, document_deletion, page=False, document_id=document_id)
 
 
 @router.post("/adventures/{document_id}/delete")
 def delete_adventure(document_id: UUID, payload: PermanentDeleteRequest, request: Request, world_id: str = Query(min_length=1)):
-    return _deletion(request, world_id, adventure_deletion, document_id=document_id, confirmation=payload.confirmation)
+    return _deletion(request, world_id, document_deletion, page=False, document_id=document_id, confirmation=payload.confirmation)
+
+
+@router.get("/pages/{document_id}/deletion")
+def preview_page_deletion(document_id: UUID, request: Request, world_id: str = Query(min_length=1)):
+    return _deletion(request, world_id, document_deletion, page=True, document_id=document_id)
+
+
+@router.post("/pages/{document_id}/delete")
+def delete_page(document_id: UUID, payload: PermanentDeleteRequest, request: Request, world_id: str = Query(min_length=1)):
+    return _deletion(request, world_id, document_deletion, page=True, document_id=document_id, confirmation=payload.confirmation)
 
 
 @router.get("/sessions/{run_id}/deletion")

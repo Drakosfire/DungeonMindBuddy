@@ -1314,7 +1314,7 @@ def test_title_search_filters_saved_pages_before_limit_and_stays_in_world(
 
 
 def test_adventure_delete_removes_current_and_older_layouts(plain_plan):
-    from application_state.content.deletion import adventure_deletion
+    from application_state.content.deletion import document_deletion
     from application_state.unit_of_work import checked_unit_of_work
 
     plain, _ = plain_plan
@@ -1322,10 +1322,27 @@ def test_adventure_delete_removes_current_and_older_layouts(plain_plan):
     composed, older = _commit_layout(plain, body, _presentation(body))
     updated, current = _commit_layout(composed, body, _presentation(body, first_width=8))
     keys = dict(world_id=PLAN_PRESENTATION_WORLD, document_id=updated.work_object_id, authorize=lambda: None)
-    preview = adventure_deletion(**keys)
-    assert adventure_deletion(**keys, confirmation=preview["confirmation"])["deleted"]
+    preview = document_deletion(page=False, **keys)
+    assert document_deletion(page=False, **keys, confirmation=preview["confirmation"])["deleted"]
     with checked_unit_of_work() as conn:
         assert not conn.execute(
             "SELECT 1 FROM content.page_presentation WHERE work_revision_id IN (%s,%s)",
             (older.work_revision_id, current.work_revision_id),
         ).fetchone()
+
+
+def test_page_deletion_preserves_connected_page_and_removes_layout(composed_page, world):
+    from application_state.content.deletion import document_deletion
+
+    reserved = pages.create_page(
+        world_id=world, title="Reserved", document_id=str(uuid4()),
+        metadata=pages.PageMetadata(connected_page_operation_id=uuid4()),
+    )
+    keys = dict(page=True, world_id=world, authorize=lambda: None)
+    with pytest.raises(ApplicationStateConflictError):
+        document_deletion(**keys, document_id=reserved.page.work_object_id)
+    keys["document_id"] = composed_page.page.work_object_id
+    preview = document_deletion(**keys)
+    assert document_deletion(**keys, confirmation=preview["confirmation"])["deleted"]
+    assert pages.find_page(ident(composed_page)) is None
+    assert pages.get_page(ident(reserved), world_id=world) == reserved

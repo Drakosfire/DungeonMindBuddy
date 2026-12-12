@@ -16,6 +16,25 @@ import "./worldLibrary.css";
 type Selection = { world: WorldContainerRecord; item: Entry };
 type Actions = { open: (event: MouseEvent<HTMLAnchorElement>) => void; remove: (target: Selection) => void };
 
+const removalTypes = {
+  sessions: {
+    name: "session", folder: "Sessions", dependencies: "linked combat, saved rolls or pending edits",
+    effects: "Session notes, edits and reviews will be permanently deleted. The source Adventure will remain.",
+  },
+  adventures: {
+    name: "Adventure", folder: "Adventures", dependencies: "saved sessions or encounter templates",
+    effects: "All saved versions and the working draft will be deleted. Chats and shared media will remain.",
+  },
+  pages: {
+    name: "Page", folder: "Pages", dependencies: "guest releases, recaps or linked publications",
+    effects: "All Page versions, layouts and the working draft will be deleted. Published graph data, chats and media will remain.",
+  },
+  statblocks: {
+    name: "statblock", folder: "Statblocks",
+    effects: "All saved revisions and exclusive artwork will be deleted. Shared artwork, the World creature and saved encounters will remain. Links to deleted revisions will stop working.",
+  },
+};
+
 function Contents({ world, folder, open, remove }: Actions & { world: WorldContainerRecord; folder: Folder }) {
   const [page, setPage] = useState<Page>();
   const [cursor, setCursor] = useState<Cursor>();
@@ -34,7 +53,7 @@ function Contents({ world, folder, open, remove }: Actions & { world: WorldConta
   return <div className="world-library__files">
     {page?.items.map(item => <div key={item.href} className="world-library__row">
       <a href={item.href} onClick={open}>{item.name}{item.statblock && <small>Original revision</small>}</a>
-      {(item.statblock || item.removal) && <button type="button" aria-label={`Delete ${item.name}`} title={item.removal ? item.removal.folder === "sessions" ? "Delete session" : "Delete Adventure" : "Delete statblock"}
+      {(item.statblock || item.removal) && <button type="button" aria-label={`Delete ${item.name}`} title={"Delete " + removalTypes[item.removal?.folder ?? "statblocks"].name}
         onClick={() => remove({world, item})}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6" />
@@ -90,24 +109,24 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     const removal = target?.item.removal;
     if (!target || !removal) return;
     const session = removal.folder === "sessions";
-    if (!session && adventureCache(target.world.world_id, removal.id, scope).blocked) {
+    const {name, dependencies} = removalTypes[removal.folder];
+    if (removal.folder === "adventures" && adventureCache(target.world.world_id, removal.id, scope).blocked) {
       setNotice(draftWarning);
       return;
     }
     const query = new URLSearchParams(window.location.search);
     const activeKeys = session ? ["run"] : ["documentId", "plan"];
     if (activeKeys.some(key => query.get(key)?.trim().toLowerCase() === removal.id.toLowerCase())) {
-      setNotice(session ? "Leave this session before deleting it." : "Leave this Adventure before deleting it.");
+      setNotice(`Leave this ${name} before deleting it.`);
       return;
     }
     const controller = new AbortController();
     const {signal} = controller;
-    setNotice(session ? "Checking session…" : "Checking Adventure…");
+    setNotice(`Checking ${name}…`);
     void workspaceDeletion(target.world.world_id, removal.folder, removal.id, removal.revision, {signal}).then(token => {
       if (!signal.aborted) { setConfirmation(token); setNotice(""); }
     }).catch(() => {
-      if (!signal.aborted) setNotice(session ? "Cannot confirm this session. Refresh and check for linked combat, saved rolls or pending edits."
-        : "Cannot confirm this Adventure. Refresh and check for saved sessions or encounter templates.");
+      if (!signal.aborted) setNotice(`Cannot confirm this ${name}. Refresh and check for ${dependencies}.`);
     });
     return () => controller.abort();
   }, [target, scope]);
@@ -159,7 +178,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       if (removal) {
         await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
         if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
-        else {
+        else if (removal.folder === "adventures") {
           adventureCache(world.world_id, removal.id, scope).retire?.();
           navigation?.forgetAdventure(world.world_id, removal.id);
         }
@@ -180,8 +199,8 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
         setTarget(undefined);
         setConfirmation("");
         announceWorkspaceInventoryChange(world.world_id);
-        setNotice(removal.folder === "sessions" ? "Deletion could not be confirmed. Reopen Sessions and select the session again if it is still listed."
-          : "Deletion could not be confirmed. Reopen Adventures and select the Adventure again if it is still listed.");
+        const {folder, name} = removalTypes[removal.folder];
+        setNotice(`Deletion could not be confirmed. Reopen ${folder} and select the ${name} again if it is still listed.`);
         return;
       }
       setNotice("Deletion could not be confirmed. Retry to finish deleting this exact version.");
@@ -191,6 +210,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       setRefreshWorld(prior => ({ id: world.world_id, version: (prior?.version ?? 0) + 1 }));
     }
   }
+  const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
   const filtered = worlds?.filter(world => world.name.toLowerCase().includes(query.trim().toLowerCase()));
   return createPortal(<dialog ref={dialog} className="world-library" aria-label="World library" onCancel={event => {
     if (event.target !== event.currentTarget) return;
@@ -200,10 +220,9 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     <header><h2>World library</h2><button type="button" aria-label="Close library" disabled={pending} onClick={close}>×</button></header>
     {notice && <p role="status">{notice}</p>}
     {target ? <section aria-label="Confirm deletion">
-      <p>{target.world.name} / {target.item.removal ? target.item.removal.folder === "sessions" ? "Sessions" : "Adventures" : "Statblocks"}</p>
+      <p>{target.world.name} / {selectedType.folder}</p>
       <h3>Permanently delete “{target.item.name}”?</h3>
-      {target.item.removal?.folder === "adventures" ? <p>All saved versions and the working draft will be deleted. Chats and shared media will remain. This cannot be undone.</p>
-        : target.item.removal ? <p>Session notes, edits and reviews will be permanently deleted. The source Adventure will remain. This cannot be undone.</p> : <p>All saved revisions and exclusive artwork will be deleted. Shared artwork, the World creature and saved encounters will remain. Links to deleted revisions will stop working. This cannot be undone.</p>}
+      <p>{selectedType.effects} This cannot be undone.</p>
       <button type="button" autoFocus disabled={pending} onClick={cancel}>Cancel</button>
       <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
