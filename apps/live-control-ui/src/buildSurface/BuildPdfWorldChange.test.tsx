@@ -64,14 +64,13 @@ it("keeps an unsaved review when selecting or creating a World, and permits sele
   expect(screen.getByRole("alert")).toHaveTextContent("Save your statblock review draft before changing Worlds.");
   expect(name).toHaveValue("Unsaved creature");
   expect(window.location.search).toContain("world=world-a");
-  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
   await user.type(screen.getByLabelText("New World name"), "Another World");
   await user.click(screen.getByRole("button", { name: "Create World and open Adventure" }));
   expect(createWorldContainer).not.toHaveBeenCalled();
   expect(name).toHaveValue("Unsaved creature");
   await user.click(screen.getByRole("button", { name: "Save review draft" }));
   await waitFor(() => expect(screen.getByText("Draft saved")).toBeInTheDocument());
-  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
   await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
   expect(screen.queryByText(/Save your statblock review draft before/)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "World B" }));
@@ -88,7 +87,7 @@ it("does not leave edits made while World creation is in flight", async () => {
   const user = userEvent.setup();
   const view = render(<><WorldSelector compact /><BuildPdfStatblockReview worldId="world-a" reviewId="review" /></>);
   const name = await screen.findByRole("textbox", { name: "Creature name" });
-  await user.click(screen.getByRole("button", { name: "Start creating a World" }));
+  await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
   await user.type(await screen.findByLabelText("New World name"), "World B");
   await user.click(screen.getByRole("button", { name: "Create World and open Adventure" }));
   fireEvent.change(name, { target: { value: "Edited during creation" } });

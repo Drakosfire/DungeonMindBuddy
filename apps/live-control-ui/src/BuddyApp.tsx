@@ -232,7 +232,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   const auth = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const retrySelectedWorld = useRetrySelectedWorld();
-  const toolbar = useWorkspacePrimaryNavigation()?.toolbarHost;
+  const toolbar = useWorkspacePrimaryNavigation()?.documentHost;
   const admission = useSelectedWorldAdmission();
   const projectionAccount = auth.status === "authenticated" && !guestBuild ? auth.subject : null;
   const projectionWorld = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;

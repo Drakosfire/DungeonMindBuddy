@@ -13,6 +13,7 @@ type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: str
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   loadingStatusHost: HTMLDivElement | null;
+  documentHost: HTMLDivElement | null;
   toolbarHost: HTMLDivElement | null;
   transportHost: HTMLDivElement | null;
   setTransportHost: (element: HTMLDivElement | null) => void;
@@ -154,6 +155,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     transportFocus.current = null;
     button.focus();
   }, [route]);
+  const [documentHost, setDocumentHost] = useState<HTMLDivElement | null>(null);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
   const registerPrimaryActions = useCallback((actionsRef: PrimaryActionsRef) => {
@@ -163,7 +165,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, documentHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       forgetRun,
       resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
       stopPlay: () => {
@@ -176,7 +178,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
       <div className="workspace-frame">
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
-          <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
+          <CompactAppNavigation documentActionsRef={setDocumentHost} activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
           <div ref={setLoadingStatusHost} className="workspace-loading-status" />
           <div ref={setToolbarHost} style={{ display: "contents" }} />

@@ -14,10 +14,11 @@ import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigatio
 import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
 
-export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, primaryActionsRef, signInReturnTo = "/" }: {
+export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, documentActionsRef, primaryActionsRef, signInReturnTo = "/" }: {
   activeRoute: AppRouteKey;
   adventureHref?: string;
   localOnly?: boolean;
+  documentActionsRef?: (element: HTMLDivElement | null) => void;
   primaryActionsRef?: (element: HTMLDivElement | null) => void;
   signInReturnTo?: string;
 }) {
@@ -148,6 +149,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     <div className="app-nav-utilities">
       {!localOnly ? <div className="app-nav-world-context"><WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
+      {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef} />}
       <AppearanceControl route={activeRoute} />
       {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
         if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();

@@ -152,7 +152,7 @@ export function WorldSelector({
       setOpen(false);
       (opener.current === "create" ? createTrigger : selectTrigger).current?.focus();
     }}>
-      {compact || homeActions ? <button ref={createTrigger} className="app-world-selector__create" type="button" aria-label={homeActions ? undefined : "Start creating a World"} aria-controls={menuId} aria-expanded={open && createIntent} onClick={() => {
+      {homeActions ? <button ref={createTrigger} type="button" aria-controls={menuId} aria-expanded={open && createIntent} onClick={() => {
         setWorldChangeError(null);
         opener.current = "create";
         if (open && createIntent) {
@@ -162,7 +162,7 @@ export function WorldSelector({
         setCreateIntent(true);
         setOpen(true);
         if (!open) void refresh();
-      }}>{homeActions ? <><span aria-hidden="true">＋</span> New</> : "Create World"}</button> : null}
+      }}><span aria-hidden="true">＋</span> New</button> : null}
       <button ref={selectTrigger} className={compact ? "app-world-selector__switch" : undefined} type="button" aria-controls={menuId} aria-expanded={open && (!homeActions || !createIntent)} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
         setWorldChangeError(null);
         opener.current = "select";
@@ -178,7 +178,7 @@ export function WorldSelector({
       </button>
       {open ? (
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
-          {status === "ready" && createIntent && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}
+          {status === "ready" && (createIntent || compact) && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}
           {status === "loading" ? <p role="status">Loading Worlds…</p> : null}
           {status === "error" ? (
             <div role="alert">
@@ -187,7 +187,6 @@ export function WorldSelector({
             </div>
           ) : null}
           {worldChangeError ? <p role="alert">{worldChangeError}</p> : null}
-          {!createIntent ? worldOptions : null}
           {canCreate && (!homeActions || createIntent) ? <form onSubmit={(event) => {
             event.preventDefault();
             const name = newWorldName.trim();
@@ -256,7 +255,7 @@ export function WorldSelector({
             </button>
             {error && status !== "error" ? <p role="alert">{error}</p> : null}
           </form> : null}
-          {createIntent && !homeActions ? worldOptions : null}
+          {!homeActions || !createIntent ? worldOptions : null}
           {!homeActions && canCreate && selected.kind === "managed" ? <a href={worldScopedSurfaceHref("/build", selected.worldId)}>
             Open this World in Build
           </a> : null}
