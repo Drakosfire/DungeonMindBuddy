@@ -564,6 +564,7 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     document_reconciliation = None
     support_reconciliation = None
     markdown_reader = None
+    visual_reader = None
     stop_cleanup = asyncio.Event()
     if dms_http_client is not None:
         from apps.live_control_server.services.conversation_erasure import recover_conversation_erasures
@@ -574,7 +575,9 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     if os.environ.get(APPLICATION_STATE_DSN_ENV, "").strip():
         from application_state.ingest.document_work import reconcile_document_work_on_startup
         from apps.live_control_server.services.automatic_markdown_reader import run_markdown_import_reader
+        from apps.live_control_server.services.automatic_visual_reader import run_visual_reader
 
+        visual_reader = asyncio.create_task(run_visual_reader(stop_cleanup))
         document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
         markdown_reader = asyncio.create_task(run_markdown_import_reader(repo_root(), stop_cleanup))
         if world_graph_authority_database_url():
@@ -595,6 +598,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await support_reconciliation
         if markdown_reader is not None:
             await markdown_reader
+        if visual_reader is not None:
+            await visual_reader
         shutdown_hermes_graph_agent_host()
         _application.state.build_jev_runtime_factory = None
         if dms_http_client is not None:
