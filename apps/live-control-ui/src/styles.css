@@ -627,16 +627,6 @@ code {
   color: #9aa3b5;
 }
 
-.app-world-graph-status .plan-graph-load-panel {
-  margin: 0;
-  padding-bottom: 0;
-  border-bottom: none;
-}
-
-.app-world-graph-status .plan-graph-load-panel__status {
-  display: none;
-}
-
 @media (max-width: 720px) {
   .app-world-graph-status__label--full {
     display: none;

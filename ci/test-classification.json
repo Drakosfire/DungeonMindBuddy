@@ -194,7 +194,6 @@
       "apps/live-control-ui/src/documentReference/DocumentReferenceSurfaceHost.test.tsx",
       "apps/live-control-ui/src/documentReference/DocumentTitleSearch.test.tsx",
       "apps/live-control-ui/src/documentReference/documentReference.test.ts",
-      "apps/live-control-ui/src/graphLens/GraphLoadPanel.test.tsx",
       "apps/live-control-ui/src/graphLens/LoadedWorldGraphExplorer.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeGraphInspection.test.tsx",
       "apps/live-control-ui/src/graphLens/MatchingBuildPageLink.test.tsx",

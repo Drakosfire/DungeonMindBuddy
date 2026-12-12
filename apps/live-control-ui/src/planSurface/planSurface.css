@@ -436,12 +436,6 @@
   margin: 0 0 0.35rem;
 }
 
-.plan-canvas-heading__graph .plan-graph-load-panel {
-  margin-bottom: 0;
-  padding-bottom: 0;
-  border-bottom: none;
-}
-
 .plan-canvas-meta {
   margin: 0;
   color: var(--fg-mute, #9aa3b5);
@@ -966,7 +960,6 @@
   padding: 0.35rem 0.5rem;
 }
 
-/* `.plan-graph-load-panel*` rules live in `../graphLens/graphLens.css`. */
 
 .plan-agent-ask p,
 .plan-agent-proof p {
