@@ -75,7 +75,14 @@ it('leaves the saved roster untouched while typing a name and checks it on Add',
   expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
   fireEvent.click(screen.getByRole('button',{name:'Add participant',exact:true}));
   expect(notes).toHaveBeenCalled();
-  expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
+  const save=screen.getByRole('button',{name:'Save'});
+  expect(save).toBeEnabled();
+  vi.spyOn(api,'saveManualCombatEncounter').mockImplementation(async(_world,_id,_revision,draft)=>
+    ({...record,revision:2,draft:structuredClone(draft)}));
+  fireEvent.click(save);
+  await screen.findByText('Saved · Encounter saved.');
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Revert'})).toBeDisabled();
 });
 
 it('keeps an explicit side choice while adding several participants',async()=>{
