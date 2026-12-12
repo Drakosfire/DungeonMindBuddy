@@ -1,3 +1,4 @@
+import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
 import { PlanCitationTargetContext, type PlanCitationTarget } from "./SourceCitationEvidence";
 import { isEvidenceSubmit, isSceneRulingSubmit, sceneRulingRequest, sceneSourcePassageRequest } from "../../rulesLookup/sceneRulingRequest";
 import { useConversationRequestOwner } from '../../agentInteraction/useConversationRequestOwner';
@@ -5901,6 +5902,7 @@ export function WorldPlanAgentConversation({
   }
 
   function submitReadOnlyComposer(event: FormEvent<HTMLFormElement>) {
+    if (sendDisabled) { event.preventDefault(); return; }
     const accent = isBuild && composerReferencesReady && composerReferences.length === 0
       ? appearanceAccentRequest(composerMessage)
       : null;
@@ -5918,12 +5920,13 @@ export function WorldPlanAgentConversation({
     const findSourcePassage = isEvidenceSubmit(event, "source-passage");
     if (findSourcePassage || isSceneRulingSubmit(event)) {
       event.preventDefault();
-      if (guestBuildActive() || (findSourcePassage && (isReadOnly || !useWorldGraphForAsk))) return;
+      if (evidenceDisabled || guestBuildActive() || (findSourcePassage && (isReadOnly || !useWorldGraphForAsk))) return;
       setError(null);
       setEditError(null);
       void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, findSourcePassage ? sceneSourcePassageRequest : sceneRulingRequest);
       return;
     }
+    if (sendDisabled) { event.preventDefault(); return; }
     const intent = detectedComposerIntent;
     setComposerIntent(intent);
     setError(null);
@@ -7517,27 +7520,37 @@ export function WorldPlanAgentConversation({
   const pendingAskRecords = savedAskRecords;
   const confirmedFailureCount = pendingAskRecords.filter((item) => isPendingAskFailureConfirmed(item)).length;
   const unconfirmedAskCount = pendingAskRecords.length - confirmedFailureCount;
-  const intentBusy = sending || composing || saveInFlight || !scopeMatches || currentReview !== null;
   const detectedComposerIntent = continuationOfActionId ? "propose" : composerIntentCorrection?.message === composerMessage
     ? composerIntentCorrection.intent
     : "discuss";
   const buildSourceMissing = isBuild && !buildMode?.savedSource;
   const pendingPlayRecoveryHydrating = Boolean(verifiedWorldId && pendingPlayLoadedWorldId !== verifiedWorldId);
-  const composerBusy = conversationSwitching || (isReadOnly
-    ? surfacePreparing || buildCompose.busy || playCompose.busy || sending || (Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn) || Boolean(pendingPlayLoadError))
-      || historyLoading || !history || Boolean(historyError) || !currentReadOnlyContext || pendingPlayRecoveryHydrating
-    : intentBusy || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn) || Boolean(pendingPlayLoadError)
-      || pendingPlayRecoveryHydrating
-      || (detectedComposerIntent === "discuss"
-      && (historyLoading || !history || Boolean(historyError))));
+  const availability = conversationAvailability({
+    world: worldId, verifiedWorld: verifiedWorldId,
+    surface: isReadOnly ? {
+      kind: isBuild ? "build" : "play", workWorld: currentReadOnlyContext?.worldId,
+      preparing: surfacePreparing || buildCompose.busy || playCompose.busy,
+    } : {
+      kind: "plan", scopeMatches, saving: saveInFlight, reviewing: currentReview !== null,
+      proposal: detectedComposerIntent === "propose", staleQuestion: Boolean(playableTargetStale),
+      editTargetReady: Boolean(editBridge && !effectiveEditTargetStale),
+    },
+    switching: conversationSwitching,
+    running: sending || (!isReadOnly && composing),
+    recovering: Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
+    history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
+  });
+  const { intentBusy } = availability;
+  const composerBusy = availability.blocked !== null;
+  const sendDisabled = !availability.sendReady || !composerMessage.trim();
+  const evidenceDisabled = !availability.questionReady || !composerMessage.trim();
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     if (composerBusy || requestRef.current !== null || proposalRequestRef.current !== null) return;
 
     event.preventDefault();
-    if (!composerMessage.trim()
-      || (!isReadOnly && detectedComposerIntent === "discuss" && playableTargetStale)) return;
+    if (sendDisabled) return;
     event.currentTarget.form?.requestSubmit();
   }
   const localProposalPositionsByTurnId = new Map(
@@ -8475,14 +8488,7 @@ export function WorldPlanAgentConversation({
           {playEditMode ? <p>Review a change to the current scene in this session copy. The Plan stays intact.</p> : null}
         </div> : null}
       <BuddyReadiness worldId={verifiedWorldId ?? undefined} active={visible && agent.paneState.isOpen && Boolean(verifiedWorldId)} surface={isBuild ? "build" : isReadOnly ? "play" : "plan"}
-        worldGraph={useWorldGraphForAsk} blockedReason={composerBusy ? (
-          sending || composing || buildCompose.busy || playCompose.busy ? "A request is running."
-          : pendingPlayTurn || sharedConversation?.pendingTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating
-            ? "Resolve the saved request in Conversation options before sending another."
-            : historyError ? "Conversation history could not be checked."
-            : historyLoading || !history ? "Checking saved conversation history."
-            : "Current work is not ready for submission."
-        ) : null} />
+        worldGraph={useWorldGraphForAsk} blockedReason={availability.blockedReason} />
       {localOperator && settingsOpen ? connectionSettings : null}
       {isReadOnly ? <details><summary>Advanced</summary>
         {playMode?.admittedRun ? <p>Run {playMode.admittedRun.runId} · revision {playMode.admittedRun.runRevision}</p> : null}
@@ -9029,12 +9035,12 @@ export function WorldPlanAgentConversation({
             retireComposerReferenceSubmission();
           }}
           onKeyDown={handleComposerKeyDown}
-          disabled={isReadOnly ? !currentReadOnlyContext : !scopeMatches}
+          disabled={availability.context !== null}
           placeholder={isReadOnly ? (isBuild ? "Ask about your World, or ask me to add something to this page…" : playEditMode ? "Tell Buddy what to change in this scene…" : "Ask about this Run…") : "Ask Buddy, or tell it what to change…"}
           aria-describedby={`world-plan-agent-composer-hint${buildSourceMissing ? ` ${BUILD_SOURCE_REQUIRED_DESCRIPTION_ID}` : ""}`}
         />
         {referenceWorld&&referencePage&&<>
-          <SurfaceGraphReferenceInput triggerHost={referenceTriggerHost} worldId={referenceWorld} label={isBuild?"Message Graph context":isReadOnly?"Play request references":"Plan request references"} value={composerReferences} disabled={(isReadOnly?!currentReadOnlyContext:!scopeMatches)||!composerReferencesReady||isReadOnly&&!isBuild&&playEditMode} onChange={changeComposerReferences}/>
+          <SurfaceGraphReferenceInput triggerHost={referenceTriggerHost} worldId={referenceWorld} label={isBuild?"Message Graph context":isReadOnly?"Play request references":"Plan request references"} value={composerReferences} disabled={availability.context !== null ||!composerReferencesReady||isReadOnly&&!isBuild&&playEditMode} onChange={changeComposerReferences}/>
           {composerReferenceState.error&&<p role="alert">{composerReferenceState.error}</p>}
           {!isBuild&&composerReferences.length>0&&!useWorldGraphForAsk&&<p role="note">Enable World context to include these references, or remove them before sending.</p>}
           {!isBuild&&composerReferences.length>0&&composerIntentCorrection&&<button type="button" onClick={()=>setComposerIntentCorrection(null)}>Use Automatic</button>}
@@ -9072,9 +9078,7 @@ export function WorldPlanAgentConversation({
             type="submit"
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
             aria-describedby={buildSourceMissing ? BUILD_SOURCE_REQUIRED_DESCRIPTION_ID : undefined}
-            disabled={composerBusy || !composerMessage.trim()
-            || (!isReadOnly && detectedComposerIntent === "discuss" && playableTargetStale)
-            || (!isReadOnly && detectedComposerIntent === "propose" && (effectiveEditTargetStale || !editBridge))}
+            disabled={sendDisabled}
           >
             {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
@@ -9083,14 +9087,14 @@ export function WorldPlanAgentConversation({
               {showRuling && (
                 <button type="submit" value="scene-ruling"
                   title="Ask Buddy for a cited ruling on this card"
-                  disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
+                  disabled={evidenceDisabled}>
                   Ask for a ruling
                 </button>
               )}
               {!isReadOnly && (
                 <button type="submit" value="source-passage"
                   title={useWorldGraphForAsk ? "Find citable passages from the published adventure" : "Enable World context to find passages"}
-                  disabled={composerBusy || !composerMessage.trim() || !useWorldGraphForAsk || playableTargetStale}>
+                  disabled={evidenceDisabled || !useWorldGraphForAsk}>
                   Find source passages
                 </button>
               )}
