@@ -320,7 +320,7 @@ def test_deleted_statblock_is_removed_from_scene_history_under_original_pin(scen
         locked_pdf_encounters(conn, world_id=world_id)
 
 
-def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_case):
+def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_case, tmp_path, monkeypatch):
     from datetime import UTC, datetime
     from application_state.combat_encounters import repository as repo
     from application_state.combat_encounters.types import CombatMechanicsSnapshot
@@ -369,6 +369,17 @@ def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_ca
             sessions.materialize_encounter(**scope, request=request)
     fight = sessions.materialize_encounter(**scope, request=request)["encounter"]
     assert replace(2, template.encounter.draft.model_dump(mode="json", by_alias=True)).revision == 3
+    from application_state.world_catalog.service import save_world
+    from apps.live_control_server.services.pdf_purge_inventory import PdfReferences, locked_pdf_references
+    from tests.application_state.test_world_catalog_postgres import _catalog
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    owner = _catalog().records[0].model_copy(update={"access_grants": []})
+    save_world(owner, expected_revision=0)
+    with locked_pdf_references(
+        actor_subject=owner.owner_subject, world_id=world, source_revision_id="one",
+    ) as (_, _, counts):
+        assert counts == PdfReferences("one", 0, 0, 0, 2)
     with service.unit_of_work() as conn:
         assert repo.locked_pdf_encounters(conn, world_id="other") == []
         assert repo.locked_pdf_encounters(conn, world_id=world, source_revision_id="two") == []
