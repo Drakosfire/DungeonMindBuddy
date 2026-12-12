@@ -14,7 +14,7 @@ export type NativeGraphCatalog={schema:'dmb_native_graph_catalog_v1';scope:Inspe
 export type InspectionSelection={kind:'entity';entity_id:string}|{kind:'source';assertion_id:string;evidence_ref_id:string};
 export type TaggedDocument={document_id:string;title:string};
 export type VisualEvidenceRegion = {
- kind: "visible_text" | "observation"; text: string;
+ region_id: string; kind: "visible_text" | "observation"; text: string;
  left: number; top: number; right: number; bottom: number;
 };
 export type GraphDepiction = {

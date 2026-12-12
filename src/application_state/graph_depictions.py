@@ -2,6 +2,8 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from uuid import UUID
 
 from psycopg import Connection
@@ -59,7 +61,22 @@ def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> 
                ORDER BY depiction.created_at, asset.asset_id""",
             (READER_VERSION, *target.keys(), media_owner),
         )
-        return tuple(GraphDepiction(**row) for row in cur.fetchall())
+        depictions = []
+        for row in cur.fetchall():
+            regions = row["visual_regions"]
+            if regions is not None:
+                row["visual_regions"] = [
+                    {
+                        **region,
+                        "region_id": sha256(json.dumps([
+                            str(row["asset_id"]), row["content_sha256"], READER_VERSION,
+                            row["visual_width"], row["visual_height"], region,
+                        ], sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+                    }
+                    for region in regions
+                ]
+            depictions.append(GraphDepiction(**row))
+        return tuple(depictions)
 
 
 def save_graph_depiction(

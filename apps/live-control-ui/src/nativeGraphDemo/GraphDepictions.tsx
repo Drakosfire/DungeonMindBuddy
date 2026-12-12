@@ -3,6 +3,7 @@ import { authenticatedApiFetch } from "../api/liveApi";
 import type { GraphDepiction, InspectionPin } from "../api/nativeGraphInspection";
 import type { MediaRecord } from "../media/MediaImageWizard";
 import { SavedMediaImage } from "../media/SavedMediaImage";
+import { GraphVisualRegion } from "./GraphVisualRegion";
 
 export function GraphDepictions({ entityId, scope, initial }: {
   entityId: string;
@@ -10,6 +11,9 @@ export function GraphDepictions({ entityId, scope, initial }: {
   initial: GraphDepiction[];
 }) {
   const [depictions, setDepictions] = useState(initial);
+  const requested = new URLSearchParams(window.location.search);
+  const requestedRegion = requested.get("node") === entityId ? requested.get("region") : null;
+  const regionIsPresent = depictions.some(image => image.visual_regions?.some(region => region.region_id === requestedRegion));
   const [picker, setPicker] = useState<{
     previous: string | null;
     images: MediaRecord[];
@@ -108,6 +112,7 @@ export function GraphDepictions({ entityId, scope, initial }: {
       }
     }}>
     <h3>Depictions</h3>
+    {requestedRegion && !regionIsPresent && <p role="status">This region is unavailable among the object's current depictions.</p>}
     {depictions.map((image, index) => <div key={image.asset_id} className="graph-depictions__row">
       <SavedMediaImage assetId={image.asset_id} alt={`Depiction ${index + 1}`} />
       <div className="graph-depictions__actions">
@@ -118,10 +123,16 @@ export function GraphDepictions({ entityId, scope, initial }: {
         {image.visual_state === "failed" && <p>Visual reading unavailable.</p>}
         {(image.visual_state === "pending" || image.visual_state === "running") && <p>Reading image…</p>}
       </div>
-      {!!image.visual_regions?.length && <details className="graph-depictions__reading">
+      {!!image.visual_regions?.length && <details className="graph-depictions__reading"
+        open={image.visual_regions.some(region => region.region_id === requestedRegion) || undefined}>
         <summary>Visual evidence</summary>
-        <ul>{image.visual_regions.map(region => <li key={JSON.stringify(region)}>
-          <strong>{region.kind === "visible_text" ? "Visible text" : "Observation"}</strong>{" "}{region.text}
+        <ul>{image.visual_regions.map(region => <li key={region.region_id}>
+          <a href={`/graph?${new URLSearchParams({
+            world: scope.managed_world_id, node: entityId, region: region.region_id,
+          })}`}>
+            {region.kind === "visible_text" ? "Visible text" : "Observation"} · {region.text}
+          </a>
+          {region.region_id === requestedRegion && <GraphVisualRegion depiction={image} region={region} />}
         </li>)}</ul>
       </details>}
     </div>)}

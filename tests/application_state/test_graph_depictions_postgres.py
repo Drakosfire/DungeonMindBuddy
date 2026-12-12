@@ -64,8 +64,14 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
     region = {"kind": "visible_text", "text": "Gate", "left": 1, "top": 35, "right": 5, "bottom": 70}
     assert settle_visual_reading(reading, {"width": 8, "height": 80, "regions": [region]})
     depiction, = list_graph_depictions(other, media_owner=owner)
-    assert (depiction.visual_width, depiction.visual_height, depiction.visual_regions) == (8, 80, [region])
+    assert (depiction.visual_width, depiction.visual_height) == (8, 80)
+    addressed, = depiction.visual_regions
+    assert set(addressed) == {*region, "region_id"}
+    assert {key: addressed[key] for key in region} == region
+    assert len(addressed["region_id"]) == 64
+    assert list_graph_depictions(other, media_owner=owner) == (depiction,)
     save(other, previous_asset_id=private)
+    assert links(other) == []
     save(asset_id=first)
     save(asset_id=first)
     save(other, asset_id=first)
