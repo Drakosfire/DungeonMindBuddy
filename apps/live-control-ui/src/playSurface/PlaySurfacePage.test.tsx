@@ -283,7 +283,27 @@ describe("Play selected-World admission", () => {
 
     expect(await screen.findByTestId(`play-session-${runId}`)).toBeInTheDocument();
     expect(screen.queryByTestId(`play-session-${secondRunId}`)).not.toBeInTheDocument();
-    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, signal: expect.any(AbortSignal) });
+    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, latestOnly: false, signal: expect.any(AbortSignal) });
+  });
+
+  it("reloads older sessions for guided recovery on the same Plan", async () => {
+    const url = `/adventure?mode=run&world=world-b&choose=1&plan=${artifactId}`;
+    window.history.replaceState({}, "", url);
+    const newer = worldRun({ run_id: secondRunId, updated_at: "2026-10-18T18:10:00Z" });
+    vi.mocked(listWorldPlayRuns).mockImplementation(async (_, options) => ({
+      schema_version: "dmb_world_play_runs_list_v2",
+      records: options?.latestOnly ? [newer] : [newer, worldRun()],
+    }));
+    render(<PlaySurfacePage />);
+    expect(await screen.findByTestId(`play-session-${secondRunId}`)).toBeVisible();
+    act(() => {
+      window.history.pushState({}, "", `${url}&recoveryRun=${runId}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByTestId(`play-session-${runId}`)).toBeVisible();
+    expect(vi.mocked(listWorldPlayRuns).mock.calls.map(([, options]) => Boolean(options?.latestOnly)))
+      .toEqual([true, false]);
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
   });
 
   it("keeps missing guided recovery scoped to the exact run", async () => {
@@ -436,7 +456,7 @@ describe("Play selected-World admission", () => {
         expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(artifactId);
       }
       expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", {
-        artifactId: null, signal: expect.any(AbortSignal),
+        artifactId: null, latestOnly: false, signal: expect.any(AbortSignal),
       });
     } finally {
       guest.mockRestore();
@@ -577,7 +597,7 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
     expect(playDetails("play-source-cue")).toHaveTextContent("Created from saved Runbook version 1");
     expect(getWorldPlayRun).toHaveBeenCalledWith(runId, "world-b");
-    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, signal: expect.any(AbortSignal) });
+    expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, latestOnly: true, signal: expect.any(AbortSignal) });
     expect(listPlayRuns).not.toHaveBeenCalled();
     expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b", 1, shaA);

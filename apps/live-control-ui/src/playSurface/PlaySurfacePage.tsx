@@ -417,6 +417,7 @@ function PlayChooser({
   const showGuestExample = checkGuestExample && status === "ready" && records.length === 0;
   const example = showGuestExample && guestExample?.world_id === selectedWorldId ? guestExample : null;
   const initialPlanId = requestedPlanId ?? example?.document_id ?? null;
+  const latestOnly = Boolean(requestedPlanId && !recoveryRunId);
 
   useEffect(() => {
     if (!showGuestExample || !selectedWorldId) return;
@@ -478,7 +479,7 @@ function PlayChooser({
       setRecords([]);
       try {
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, signal: controller.signal })
+          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, signal: controller.signal })
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
@@ -506,7 +507,7 @@ function PlayChooser({
       cancelled = true;
       controller.abort();
     };
-  }, [selectedWorldId, requestedPlanId, checkGuestExample, trashInventoryVersion]);
+  }, [selectedWorldId, requestedPlanId, latestOnly, checkGuestExample, trashInventoryVersion]);
 
   const ordered = selectedWorldId || initialPlanId ? [] : [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const recommended = recoveryRunId
