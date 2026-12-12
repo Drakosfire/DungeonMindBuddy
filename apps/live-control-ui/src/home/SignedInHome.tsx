@@ -6,6 +6,7 @@ import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import { readHomeContinuation } from "./homeContinuation";
 import woodlandInn from "./woodland-inn.webp";
+import { starts, isWorkspaceStartRoute } from "../ui/WorkspaceStart";
 import "./SignedInHome.css";
 
 export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: boolean; requestedWorldId: string | null }) {
@@ -21,15 +22,27 @@ export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: b
       : null;
 
   return <AppChrome activeRoute="index">
-    <main className="signed-in-home" aria-labelledby="signed-in-home-title">
-      <img className="signed-in-home__art" src={woodlandInn} alt="" fetchPriority="high" />
-      <div className="signed-in-home__welcome">
-        <h1 id="signed-in-home-title">Welcome back</h1>
-        {continuation && <a className="signed-in-home__continue" href={continuation.href} onClick={interceptPrimaryNavigationClick}>
-          <span aria-hidden="true">▶</span> Continue {continuation.worldName}
-        </a>}
-        <WorldSelector homeActions selectionPath="/build" creationPath="/build" openForCreation={createWorld} />
-      </div>
-    </main>
+    <WorldWelcome createWorld={createWorld} continuation={continuation} />
   </AppChrome>;
+}
+
+export function WorldWelcome({ route, createWorld, continuation }: {
+  route?: string;
+  createWorld?: boolean;
+  continuation?: { href: string; worldName: string } | null;
+}) {
+  const [surface, title, prompt] = route && isWorkspaceStartRoute(route) ? starts[route]
+    : [null, route ? "Open a World" : "Welcome back", null];
+  return <main className={route ? "signed-in-home signed-in-home--workspace" : "signed-in-home"} aria-labelledby="signed-in-home-title">
+    <img className="signed-in-home__art" src={woodlandInn} alt="" fetchPriority="high" />
+    <div className="signed-in-home__welcome">
+      {surface && <p className="signed-in-home__surface">{surface}</p>}
+      <h1 id="signed-in-home-title">{title}</h1>
+      {prompt && <p>{prompt}</p>}
+      {continuation && <a className="signed-in-home__continue" href={continuation.href} onClick={interceptPrimaryNavigationClick}>
+        <span aria-hidden="true">▶</span> Continue {continuation.worldName}
+      </a>}
+      <WorldSelector homeActions selectionPath={route ? undefined : "/build"} creationPath="/build" openForCreation={createWorld} />
+    </div>
+  </main>;
 }
