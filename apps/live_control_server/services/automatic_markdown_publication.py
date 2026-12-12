@@ -20,10 +20,10 @@ from apps.live_control_server.services.automatic_markdown_commit import (
     AutomaticPublicationBindingChanged, AutomaticPublicationPinChanged, commit_automatic_candidate, prepare_automatic_candidate,
 )
 from apps.live_control_server.services.automatic_markdown_evidence import (
-    AutomaticSupportRoleConflict, checked_candidate_witness, exact_candidate_support, register_candidate_support,
+    AutomaticEvidence, AutomaticSupportRoleConflict, register_candidate_support,
 )
 from apps.live_control_server.services.automatic_markdown_grounding import (
-    assessment_passages, assess_markdown_claims, model_visible_passage,
+    assess_markdown_claims, model_visible_passage,
 )
 from apps.live_control_server.services.automatic_markdown_identity import (
     IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
@@ -232,6 +232,7 @@ def _literal_name_is_supported(name, passages):
 
 def _ground_candidates(data, records, work_id, *, recap=False, assessment_model=None):
     node_labels = {identifier: label for kind, identifier, label, _ in records if kind == "node"}
+    evidence = None
     support = {}
     claims = []
     keys = []
@@ -241,12 +242,12 @@ def _ground_candidates(data, records, work_id, *, recap=False, assessment_model=
         }:
             continue
         try:
-            witness = checked_candidate_witness(data, record)
-            spans = exact_candidate_support(data.source_bytes, witness)
+            if evidence is None:
+                evidence = AutomaticEvidence(data)
+            spans, source_blocks = evidence.support(record)
         except (ExtractPromoteError, ValueError):
             continue
         excerpts = tuple(data.source_bytes[span.start_byte:span.end_byte].decode("utf-8") for span in spans)
-        source_blocks = assessment_passages(data.source_bytes, witness)
         context = {
             "excerpts": [model_visible_passage(text) for text in excerpts],
             "surrounding_blocks": [model_visible_passage(text) for text in source_blocks],
