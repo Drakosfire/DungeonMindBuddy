@@ -263,7 +263,7 @@ def prepare_native_first_world(request: NativeFirstWorldPrepareRequest, *, princ
             descriptor_sha256=parsed.semantic_profile_ref.descriptor_sha256) if parsed else None,
         source_authority_epoch=epoch, extension_id=operation + ":evidence:" + nonce,
         profile_transition_id=operation + ":profile:" + nonce,
-        existing_bindings=_existing_bindings(repo, parsed, prior, intent, view) if prior is not None else [])
+        existing_bindings=_existing_bindings(repo, parsed, prior, intent.audit, view) if prior is not None else [])
     if head is not None:
         _verify_genesis(repo, stage, target.native_world_id, head.head_revision_id)
     custom = intent.audit["required_profile_revision"] == "2" or (parsed is not None and parsed.semantic_profile_ref.profile_revision == "2")
@@ -365,22 +365,21 @@ def _source_records(repository, plan, receipt):
     return artifact, revision
 
 
-def _admission_request(plan, parent_id):
+def _admission_request(plan, audit, parent_id):
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
     from graph_memory.vnext.domain_runtime import GM_LABEL
     stage = plan.source_stage
-    intent = _intent(plan)
     return NativeTextSourceAdmissionV1(space_id=plan.native_target.native_world_id,
         admission_id=stage.admission_id, expected_parent_revision_id=parent_id,
-        created_at=_time(stage.document_updated_at), body_text=intent.audit["source_text"],
+        created_at=_time(stage.document_updated_at), body_text=audit["source_text"],
         expected_body_sha256=stage.body_sha256, source_classification=source_owner.SOURCE_CLASSIFICATION,
         authority="primary", visibility={"kind": "labels_all", "labels": [GM_LABEL]}, origin=stage.origin,
         spans=[{"client_ref": source_owner.WHOLE_DOCUMENT_SPAN_REF, "evidence_role": "context",
-                "start_byte": 0, "end_byte": len(intent.audit["source_text"].encode("utf-8")),
+                "start_byte": 0, "end_byte": len(audit["source_text"].encode("utf-8")),
                 "expected_slice_sha256": stage.body_sha256}])
 
 
-def _verify_admission(repository, plan, receipt):
+def _verify_admission(repository, plan, audit, receipt):
     """Verify the retained original operation without opening a withdrawn source."""
     from dungeonmind.application.vnext.native_source_admission import native_source_command_sha256
     stage, space = plan.source_stage, plan.native_target.native_world_id
@@ -402,7 +401,7 @@ def _verify_admission(repository, plan, receipt):
             genesis.published_revision_id if genesis is not None else None)
         if parent is None or command.expected_parent_revision_id != parent:
             raise PersistenceIntegrityError("native first-World source admission parent drift")
-        request = _admission_request(plan, parent)
+        request = _admission_request(plan, audit, parent)
         domain, profile = resolve_dungeonbuddy_descriptors(domain_ref=command.domain_contract_ref,
                                                           profile_ref=command.semantic_profile_ref)
         if native_source_command_sha256(request=request, command=command,
@@ -444,9 +443,10 @@ def _introduced_at(repository, parent, evidence_id):
     return current.revision_id, current.operation_ids[0]
 
 
-def _existing_bindings(repository, parent, root, intent, view):
+def _existing_bindings(repository, parent, root, audit, view):
     """Resolve only actual source proofs; current access is checked separately."""
-    required = {(r["start_byte"], r["end_byte"], r["slice_sha256"]) for r in intent.audit["source_requirements"]}
+    required = {(r["start_byte"], r["end_byte"], r["slice_sha256"]) for r in audit["source_requirements"]}
+    source_bytes = audit["source_text"].encode("utf-8")
     by_interval = {}
     introducing_rows = {}
     for evidence in parent.evidence_by_id.values():
@@ -467,8 +467,8 @@ def _existing_bindings(repository, parent, root, intent, view):
         if (raw.source_artifact.source_artifact_id != root.source_artifact_id
                 or raw.source_revision.source_artifact_id != root.source_artifact_id
                 or raw.source_revision.source_revision_id != root.source_revision_id
-                or raw.source_revision.content_sha256 != intent.audit["source_body_sha256"]
-                or raw.body_bytes != intent.audit["source_text"].encode("utf-8")):
+                or raw.source_revision.content_sha256 != audit["source_body_sha256"]
+                or raw.body_bytes != source_bytes):
             raise PersistenceIntegrityError("native first-World exact source body drift")
         introduced, operation = _introduced_at(repository, parent, evidence.evidence_ref_id)
         if operation == root.admission_id:
@@ -499,11 +499,11 @@ def _existing_bindings(repository, parent, root, intent, view):
             _refuse("native_first_world_ambiguous_evidence", "More than one exact native proof matches this review.")
         by_interval[key] = data
     return [NativeFirstWorldExistingBinding(reviewed_evidence_ref_id=r["reviewed_evidence_ref_id"], **by_interval[key])
-            for r in intent.audit["source_requirements"]
+            for r in audit["source_requirements"]
             if (key := (r["start_byte"], r["end_byte"], r["slice_sha256"])) in by_interval]
 
 
-def _stage_fresh(repository, plan, expected_parent, expected_epoch):
+def _stage_fresh(repository, plan, audit, expected_parent, expected_epoch):
     """Before an unapplied write only; never called by immutable recovery."""
     space, stage = plan.native_target.native_world_id, plan.source_stage
     head = repository.get_head(space)
@@ -516,20 +516,20 @@ def _stage_fresh(repository, plan, expected_parent, expected_epoch):
     snapshot, body, digest, admission_id, binding = source_owner._load_exact_snapshot(
         config.repo_root(), stage.document_id, stage.document_revision, stage.body_sha256)
     _source_binding_matches(binding, plan.native_target, plan.world_id, stage.source_root_relpath)
-    _require(body == _intent(plan).audit["source_text"].encode("utf-8")
+    _require(body == audit["source_text"].encode("utf-8")
              and digest == stage.body_sha256 and admission_id == stage.admission_id
              and snapshot.record.updated_at == stage.document_updated_at,
              "native_first_world_source_changed", "The sealed source changed before an unapplied stage.")
 
 
-def _stage_genesis(repository, plan, recovery_only):
+def _stage_genesis(repository, plan, audit, recovery_only):
     from dungeonmind.application.vnext.initialization import initialize_empty_knowledge_space
     stage, space = plan.source_stage, plan.native_target.native_world_id
     receipt = get_publication_receipt(space, stage.genesis_initialization_id, repository=repository)
     if receipt is None:
         if recovery_only or stage.head_revision_id is not None:
             raise PersistenceIntegrityError("native first-World stage genesis receipt missing")
-        _stage_fresh(repository, plan, None, stage.source_authority_epoch)
+        _stage_fresh(repository, plan, audit, None, stage.source_authority_epoch)
         receipt = initialize_empty_knowledge_space(repository=repository, space_id=space,
             initialization_id=stage.genesis_initialization_id, created_at=_time(stage.genesis_created_at),
             domain_contract=dungeonbuddy_world_domain_contract(),
@@ -541,30 +541,30 @@ def _stage_genesis(repository, plan, recovery_only):
     return parent_id
 
 
-def _stage_admission(repository, plan, parent_id, recovery_only):
+def _stage_admission(repository, plan, audit, parent_id, recovery_only):
     from dungeonmind.application.vnext.native_source_admission import publish_native_text_source_evidence
     stage, space = plan.source_stage, plan.native_target.native_world_id
     receipt = repository.get_native_source_admission_receipt(space, stage.admission_id)
     if receipt is None:
         if recovery_only or stage.admission_state == "admitted":
             raise PersistenceIntegrityError("native first-World sealed admission receipt missing")
-        _stage_fresh(repository, plan, parent_id, stage.source_authority_epoch)
+        _stage_fresh(repository, plan, audit, parent_id, stage.source_authority_epoch)
         parent = _parsed(repository, space, parent_id)
         domain, profile = _source_only(parent)
         receipt = publish_native_text_source_evidence(repository=repository,
-            request=_admission_request(plan, parent_id), domain_contract=domain, semantic_profile=profile)
-    _verify_admission(repository, plan, receipt)
+            request=_admission_request(plan, audit, parent_id), domain_contract=domain, semantic_profile=profile)
+    _verify_admission(repository, plan, audit, receipt)
     if stage.admission_state == "admitted":
         _history(repository, space, parent_id, receipt.published_revision_id, source_only=True)
         return receipt, parent_id, stage.source_authority_epoch
     return receipt, receipt.published_revision_id, receipt.source_authority_epoch
 
 
-def _stage_missing_intervals(plan, actual_bindings):
+def _stage_missing_intervals(audit, actual_bindings):
     """One caller reference per missing exact interval; never duplicate registration."""
     existing = {b.reviewed_evidence_ref_id for b in actual_bindings}
     missing = {}
-    for requirement in _intent(plan).audit["source_requirements"]:
+    for requirement in audit["source_requirements"]:
         if requirement["reviewed_evidence_ref_id"] not in existing:
             key = (requirement["start_byte"], requirement["end_byte"], requirement["slice_sha256"])
             missing.setdefault(key, requirement)
@@ -639,11 +639,11 @@ def _stage_verify_extension(repository, plan, admission, request, receipt, paren
     return receipt
 
 
-def _stage_extension(repository, plan, admission, parent_id, epoch, actual_bindings, recovery_only):
+def _stage_extension(repository, plan, audit, admission, parent_id, epoch, actual_bindings, recovery_only):
     from dungeonmind.application.vnext.native_source_extension import publish_native_source_evidence_extension
     from graph_memory.vnext.domain_runtime import GM_LABEL
 
-    missing = _stage_missing_intervals(plan, actual_bindings)
+    missing = _stage_missing_intervals(audit, actual_bindings)
     receipt = repository.get_native_source_evidence_extension_receipt(
         plan.native_target.native_world_id, plan.source_stage.extension_id)
     if not missing:
@@ -656,7 +656,7 @@ def _stage_extension(repository, plan, admission, parent_id, epoch, actual_bindi
     if receipt is None:
         if recovery_only:
             raise PersistenceIntegrityError("native first-World extension receipt missing")
-        _stage_fresh(repository, plan, parent_id, epoch)
+        _stage_fresh(repository, plan, audit, parent_id, epoch)
         domain, profile = _source_only(parent)
         receipt = publish_native_source_evidence_extension(repository=repository, request=request,
             domain_contract=domain, semantic_profile=profile, audience_labels=[GM_LABEL])
@@ -664,7 +664,7 @@ def _stage_extension(repository, plan, admission, parent_id, epoch, actual_bindi
     return receipt.publication_receipt.published_revision_id, receipt.source_authority_epoch
 
 
-def _stage_profile(repository, plan, parent_id, epoch, recovery_only):
+def _stage_profile(repository, plan, audit, parent_id, epoch, recovery_only):
     from dungeonmind.application.vnext.profile_transition import transition_knowledge_semantic_profile
     from dungeonmind.contracts.vnext.knowledge import PublishKnowledgeRevisionCommand
     from dungeonmind.contracts.vnext.profile_transition import KnowledgeProfileTransitionV1
@@ -689,7 +689,7 @@ def _stage_profile(repository, plan, parent_id, epoch, recovery_only):
     if receipt is None:
         if recovery_only:
             raise PersistenceIntegrityError("native first-World profile receipt missing")
-        _stage_fresh(repository, plan, parent_id, epoch)
+        _stage_fresh(repository, plan, audit, parent_id, epoch)
         receipt = transition_knowledge_semantic_profile(repository=repository, request=request,
             domain_contract=domain, current_profile=current_profile,
             target_profile=dungeonbuddy_dnd5e_custom_predicate_profile())
@@ -717,29 +717,29 @@ def resolve_native_first_world_stages(repository, plan, *, recovery_only=False):
     from apps.live_control_server.models.native_first_world_compilation import FirstWorldNativeSpanBinding
 
     plan = NativeFirstWorldPlan.model_validate(plan.model_dump(mode="json", by_alias=True))
-    intent = _intent(plan)
+    audit = _intent(plan).audit
     _require(plan.domain_contract_ref == _domain_ref()
              and plan.target_profile_ref in (_profile_ref(False), _profile_ref(True))
-             and (intent.audit["required_profile_revision"] != "2" or plan.target_profile_ref == _profile_ref(True)),
+             and (audit["required_profile_revision"] != "2" or plan.target_profile_ref == _profile_ref(True)),
              "native_first_world_profile_unsupported", "The signed stage descriptors do not match the compiler policy.")
-    parent_id = _stage_genesis(repository, plan, recovery_only)
-    admission, parent_id, epoch = _stage_admission(repository, plan, parent_id, recovery_only)
+    parent_id = _stage_genesis(repository, plan, audit, recovery_only)
+    admission, parent_id, epoch = _stage_admission(repository, plan, audit, parent_id, recovery_only)
     parent = _parsed(repository, plan.native_target.native_world_id, parent_id)
-    actual = _existing_bindings(repository, parent, admission, intent,
+    actual = _existing_bindings(repository, parent, admission, audit,
                                repository.open_native_source_view(parent.space_id))
     if plan.source_stage.admission_state == "admitted" and actual != plan.source_stage.existing_bindings:
         raise PersistenceIntegrityError("native first-World sealed existing proof changed")
-    parent_id, epoch = _stage_extension(repository, plan, admission, parent_id, epoch, actual, recovery_only)
-    parent_id = _stage_profile(repository, plan, parent_id, epoch, recovery_only)
+    parent_id, epoch = _stage_extension(repository, plan, audit, admission, parent_id, epoch, actual, recovery_only)
+    parent_id = _stage_profile(repository, plan, audit, parent_id, epoch, recovery_only)
     parent = _parsed(repository, plan.native_target.native_world_id, parent_id)
     _source_only(parent)
-    bindings = _existing_bindings(repository, parent, admission, intent,
+    bindings = _existing_bindings(repository, parent, admission, audit,
                                  repository.open_native_source_view(parent.space_id))
     if {b.reviewed_evidence_ref_id for b in bindings} != {
-            r["reviewed_evidence_ref_id"] for r in intent.audit["source_requirements"]}:
+            r["reviewed_evidence_ref_id"] for r in audit["source_requirements"]}:
         raise PersistenceIntegrityError("native first-World source binding inventory incomplete")
     if not recovery_only:
-        _stage_fresh(repository, plan, parent_id, epoch)
+        _stage_fresh(repository, plan, audit, parent_id, epoch)
     return parent, tuple(FirstWorldNativeSpanBinding.from_proof(b.reviewed_evidence_ref_id,
         b.proof, source_revision=b.source_revision) for b in bindings)
 
@@ -873,7 +873,7 @@ def confirm_native_first_world(request, *, principal_subject, authorize_world=No
                          else admission.source_authority_epoch)
                 if graph_parent is None:
                     raise PersistenceIntegrityError("native first-World resolved graph parent missing")
-                _stage_fresh(repo, plan, graph_parent, epoch)
+                _stage_fresh(repo, plan, sealed_intent.audit, graph_parent, epoch)
                 view = repo.open_native_source_view(plan.native_target.native_world_id)
                 records = _source_records(repo, plan, admission)
                 _require(records[0].status == "active" and view.epoch == epoch,
