@@ -10,7 +10,6 @@ export type {
 } from "./types";
 export {
   GraphNodeChipRuntimeProvider,
-  setGraphNodeChipRuntimeState,
   useGraphNodeChipRuntime,
 } from "./GraphNodeChipRuntime";
 export { GraphNodeHoverToken, type GraphNodeHoverTokenProps } from "./GraphNodeHoverToken";

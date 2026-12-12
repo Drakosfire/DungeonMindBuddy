@@ -37,29 +37,16 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-function emit() {
-  for (const listener of listeners) {
-    listener();
-  }
-}
-
-function publishRuntime(next: GraphNodeChipRuntimeValue) {
-  storeState = {
-    nodeViews: next.nodeViews,
-    activeNodeId: next.activeNodeId,
-    onSelectNode: next.onSelectNode,
-    onSelectEditorNode: next.onSelectEditorNode,
-    deltaByNodeId: next.deltaByNodeId ?? {},
-    exactGraphScope: next.exactGraphScope ?? null,
-  };
-  emit();
-}
-
 function publishTopOfStack() {
-  const top =
-    runtimeStack.length > 0 ? runtimeStack[runtimeStack.length - 1]!.value : defaultRuntime;
-  publishRuntime(top);
+  const top = runtimeStack.at(-1)?.value ?? defaultRuntime;
+  if (top === storeState) return;
+  storeState = top;
+  for (const listener of listeners) listener();
 }
+
+const subscribeToContextOnly = () => () => undefined;
+const readStore = () => storeState;
+const readDefault = () => defaultRuntime;
 
 const GraphNodeChipRuntimeContext = createContext<GraphNodeChipRuntimeValue | null>(null);
 
@@ -128,17 +115,16 @@ export function GraphNodeChipRuntimeProvider({
 
 export function useGraphNodeChipRuntime(): GraphNodeChipRuntimeValue {
   const fromContext = useContext(GraphNodeChipRuntimeContext);
-  const fromStore = useSyncExternalStore(subscribe, () => storeState, () => defaultRuntime);
-  return fromContext ?? fromStore;
-}
-
-/** @deprecated Prefer GraphNodeChipRuntimeProvider; kept for transitional call sites. */
-export function setGraphNodeChipRuntimeState(next: GraphNodeChipRuntimeValue): void {
-  publishRuntime(next);
+  const fallback = useSyncExternalStore(
+    fromContext ? subscribeToContextOnly : subscribe,
+    fromContext ? readDefault : readStore,
+    readDefault,
+  );
+  return fromContext ?? fallback;
 }
 
 /** Test-only: reset module store + stack between cases. */
 export function __resetGraphNodeChipRuntimeForTests(): void {
   runtimeStack.length = 0;
-  publishRuntime(defaultRuntime);
+  publishTopOfStack();
 }
