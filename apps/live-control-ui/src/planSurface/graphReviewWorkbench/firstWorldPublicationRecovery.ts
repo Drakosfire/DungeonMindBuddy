@@ -122,10 +122,6 @@ export function assertFirstWorldPlan(plan:FirstWorldRetainedPlan,review:ExactRun
   }
   if(plan.schema==='dmb_native_first_world_plan_v1')assertNativeEnvelope(plan);
 }
-export function firstWorldDecisions(plan:FirstWorldRetainedPlan):FirstWorldDisposition[]{
-  return retainedCandidates(plan).map<FirstWorldDisposition>(candidate=>({assertionId:candidate.candidateId,
-    decision:candidate.decision==='create_new'?'create_new':candidate.decision==='accept'?'accept':'reject'}));
-}
 /** Browser checks correlations only. The server verifies signature/current owner. */
 function assertNativeEnvelope(plan:NativeFirstWorldPlan){
   const hex=(v:unknown)=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
@@ -210,8 +206,9 @@ export function readFirstWorldRecovery(selection:FirstWorldSelection):FirstWorld
   }
   return found;
 }
-export async function saveFirstWorldRecovery(review:ExactRunReviewPackage,plan:FirstWorldRetainedPlan,submitted:boolean,isCurrent:()=>boolean){
-  assertFirstWorldPlan(plan,review);
+export async function saveFirstWorldRecovery(review:ExactRunReviewPackage,plan:FirstWorldRetainedPlan,submitted:boolean,
+  isCurrent:()=>boolean,decisions?:FirstWorldDisposition[]){
+  assertFirstWorldPlan(plan,review,decisions);
   if(!navigator.locks)throw new Error('This browser cannot safely retain World creation across tabs.');
   return navigator.locks.request(firstWorldRecoveryKey(review),()=>{
     if(!isCurrent())throw new Error('The selected source or World changed. No creation request was sent.');
@@ -221,8 +218,9 @@ export async function saveFirstWorldRecovery(review:ExactRunReviewPackage,plan:F
     const native=plan.schema==='dmb_native_first_world_plan_v1';
     const value:FirstWorldRecovery=native?{schema:'dmb_native_first_world_recovery_v1',scope:selectionScope(plan),plan,submitted,request:firstWorldRequest(plan)}
       :{schema:'dmb_first_world_publication_recovery_v1',scope:firstWorldScope(review),plan,submitted};
-    localStorage.setItem(firstWorldRecoveryKey(review),JSON.stringify(value));
-    if(localStorage.getItem(firstWorldRecoveryKey(review))!==JSON.stringify(value))throw new Error('Creation request was not retained. No request was sent.');
+    const key=firstWorldRecoveryKey(review),raw=JSON.stringify(value);
+    localStorage.setItem(key,raw);
+    if(localStorage.getItem(key)!==raw)throw new Error('Creation request was not retained. No request was sent.');
   });
 }
 /** Mark and retrieve an exact saved request without consulting current source data. */

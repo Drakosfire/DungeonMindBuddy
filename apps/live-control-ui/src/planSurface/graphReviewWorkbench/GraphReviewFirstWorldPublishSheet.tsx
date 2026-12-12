@@ -14,10 +14,10 @@ import type {
 } from "../../api/types";
 
 import {prepareNativeFirstWorld, confirmNativeFirstWorld} from '../../api/nativeFirstWorldPublicationApi';
-import type {NativeFirstWorldPlan, FirstWorldPublicationReceipt, FirstWorldRetainedPlan} from '../../api/nativeFirstWorldPublicationTypes';
-import {assertFirstWorldPlan,assertNativeFirstWorldReceipt,firstWorldDecisions,firstWorldScope,
+import type {NativeFirstWorldPlan, FirstWorldPublicationReceipt} from '../../api/nativeFirstWorldPublicationTypes';
+import {assertNativeFirstWorldReceipt,firstWorldScope,
   obsoleteUnsubmittedRecovery,archiveObsoleteUnsubmittedRecovery,readFirstWorldRecovery,saveFirstWorldRecovery,
-  retainFirstWorldRetry,type FirstWorldRecovery,type FirstWorldSelection} from './firstWorldPublicationRecovery';
+  retainFirstWorldRetry,type FirstWorldSelection} from './firstWorldPublicationRecovery';
 
 export interface GraphReviewFirstWorldPublishSheetProps {
   review: ExactRunReviewPackage;
@@ -180,7 +180,7 @@ function CreationEntry(props:GraphReviewFirstWorldPublishSheetProps){
   if(initial.saved)return <GraphReviewFirstWorldRecovery worldId={props.review.worldId} runId={props.review.runId}
     isCurrent={props.isCurrent} onConfirmInFlightChange={props.onConfirmInFlightChange}/>;
   if(props.review.firstWorldPublishEligible!==true)return null;
-  return <FirstWorldPublish {...props} saved={null} isScopeCurrent={()=>props.isCurrent?.()??true}/>;
+  return <FirstWorldPublish {...props} isScopeCurrent={()=>props.isCurrent?.()??true}/>;
 }
 function ObsoleteCreationRecovery({review,message,isCurrent,onArchived}: {
   review:ExactRunReviewPackage;message:string;isCurrent:()=>boolean;onArchived:()=>void;
@@ -202,22 +202,22 @@ function ObsoleteCreationRecovery({review,message,isCurrent,onArchived}: {
     <button disabled={busy} onClick={()=>void archive()}>Archive old plan and review again</button>
   </>:null}</section>;
 }
-function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}:GraphReviewFirstWorldPublishSheetProps&{
-  saved:FirstWorldRecovery|null;isScopeCurrent:()=>boolean;
+function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:GraphReviewFirstWorldPublishSheetProps&{
+  isScopeCurrent:()=>boolean;
 }){
   const worldId = review.worldId?.trim() ?? "";
   const worldDisplayName = worldId ? formatWorldDisplayName(worldId) : "this world";
 
   const semantics = useMemo(() => indexReviewSemantics(review.assertions), [review.assertions]);
   const [keepByAssertionId, setKeepByAssertionId] = useState<Map<string, boolean>>(() =>
-    saved?new Map(firstWorldDecisions(saved.plan).map(row=>[row.assertionId,row.decision!=='reject'])):buildInitialKeepState(review.assertions, semantics),
+    buildInitialKeepState(review.assertions, semantics),
   );
-  const [publishPhase, setPublishPhase] = useState<PublishPhase>(saved?"unknown_result":"idle");
+  const [publishPhase, setPublishPhase] = useState<PublishPhase>("idle");
   const [sealedPlan, setSealedPlan] = useState<NativeFirstWorldPlan | null>(null);
   const [receipt, setReceipt] = useState<FirstWorldPublicationReceipt | null>(null);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [failure, setFailure] = useState<Record<string, unknown> | null>(null);
-  const rememberFailure = (error: unknown, _plan?: FirstWorldRetainedPlan) => {
+  const rememberFailure = (error: unknown) => {
     if (error instanceof ExtractPromoteApiError) {
       const payload=error.body?.failureResult;
       if (payload && ['dmb_first_world_preflight_failure_v1','dmb_first_world_confirm_not_invoked_v1'].includes(String(payload.schema))
@@ -277,24 +277,22 @@ function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}
     if(lock.current||hasTerminalReceipt||!current())return;
     lock.current=true;setPublishPhase('publishing');setPublishError(null);
     try {await confirmRetained(plan);}
-    catch(error){if(current()){rememberFailure(error,plan);setPublishPhase('unknown_result');setPublishError(publishErrorMessage(error));}}
+    catch(error){if(current()){rememberFailure(error);setPublishPhase('unknown_result');setPublishError(publishErrorMessage(error));}}
     finally {lock.current=false;}
   }
   async function runPrepareReview(){
     if(lock.current||sealedPlan||hasTerminalReceipt||keptCount===0||!current())return;
     lock.current=true;setPublishPhase('publishing');setPublishError(null);
     let prepared=false;
-    let attemptedPlan: NativeFirstWorldPlan | undefined;
     try {
       const decisions=buildFirstWorldDecisions(review.assertions,keepByAssertionId);
       const plan=await prepareNativeFirstWorld({runId:review.runId,decisions});
       if(!current())return;
-      assertFirstWorldPlan(plan,review,decisions);
-      await saveFirstWorldRecovery(review,plan,false,current);
+      await saveFirstWorldRecovery(review,plan,false,current,decisions);
       if(!current())return;
-      prepared=true;attemptedPlan=plan;setSealedPlan(plan);
+      prepared=true;setSealedPlan(plan);
       setPublishPhase('prepared');
-    } catch(error){if(current()){rememberFailure(error,attemptedPlan);setPublishPhase(prepared?'unknown_result':'pre_commit_error');setPublishError(publishErrorMessage(error));}}
+    } catch(error){if(current()){rememberFailure(error);setPublishPhase(prepared?'unknown_result':'pre_commit_error');setPublishError(publishErrorMessage(error));}}
     finally {lock.current=false;}
   }
 
