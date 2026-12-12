@@ -1627,8 +1627,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
     for (const { key, bytes } of pending) expect(localStorage.getItem(key)).toBe(bytes);
     expect(localStorage.getItem(rejected)).toBe("{}");
-    // Pending identities and retained copies share one pass. New conversations read separately.
-    expect(keys.mock.results.filter(result => result.value === rejected)).toHaveLength(2);
+    // Pending identities, retained copies and new conversation commands share a pass.
+    expect(keys.mock.results.filter(result => result.value === rejected)).toHaveLength(1);
   });
 
   it("loads kept and rejected requests together without conflating damaged records", async () => {
@@ -1637,6 +1637,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const rejected = `dmb:rejected-authored-build:v1:${WORLD}:other-page:99999999-9999-4999-8999-999999999999`;
     localStorage.setItem(kept, JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request }));
     localStorage.setItem(rejected, "unreadable");
+    const command = `dmb:world-agent-new-conversation:v1:${encodeURIComponent(WORLD)}:broken`;
+    localStorage.setItem(command, "unreadable command");
     const keys = vi.spyOn(Storage.prototype, "key");
     render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
@@ -1644,8 +1646,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByLabelText("Requests kept for later")).toHaveTextContent("Kept for later · 1");
     expect(screen.getByText(/1 retained rejection copy needs inspection/)).toBeVisible();
     expect(localStorage.getItem(rejected)).toBe("unreadable");
-    // Pending and retained requests share one pass. New conversations read separately.
-    expect(keys.mock.results.filter(result => result.value === kept)).toHaveLength(2);
+    expect(screen.getByLabelText("Unreadable New Conversation recovery")).toHaveTextContent("needs attention");
+    expect(localStorage.getItem(command)).toBe("unreadable command");
+    // A damaged receipt must not hide a damaged command or trigger a second scan.
+    expect(keys.mock.results.filter(result => result.value === kept)).toHaveLength(1);
   });
 
   it('does not dispatch a kept retry when another tab reserves the World slot first',async()=>{
