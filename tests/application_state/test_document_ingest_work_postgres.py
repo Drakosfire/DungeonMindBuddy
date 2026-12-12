@@ -88,6 +88,37 @@ def test_unresolved_mentions_search_reads_only_current_authorized_world_sources(
     assert search_unresolved_document_mentions(world, "lodie") == []
 
 
+def test_recap_campaign_and_session_changes_replace_pending_work(application_state_dsn):
+    world, page = _page()
+    document = str(page.page.work_object_id)
+    configured = pages.update_page(
+        document, world_id=world, expected_revision=page.page.object_revision,
+        recap_campaign_id="winter-campaign", recap_session=8,
+    )
+    assert pending_document_work() == []
+    saved, revision = _save(world, configured, "The party crossed the winter bridge.\n")
+    first, = pending_document_work()
+    assert first.revision_id == revision.work_revision_id
+    assert first.campaign_id == "winter-campaign"
+    assert first.reader_version == "buddy-document-recap-v1"
+
+    updated = pages.update_page(
+        document, world_id=world, expected_revision=saved.page.object_revision,
+        recap_campaign_id="winter-campaign", recap_session=9,
+    )
+    second, = pending_document_work()
+    assert second.revision_id == first.revision_id
+    assert second.context_sha256 != first.context_sha256
+    assert not complete_document_work(first, lambda *_: pytest.fail("older session applied"))
+
+    replay = pages.update_page(
+        document, world_id=world, expected_revision=updated.page.object_revision,
+        recap_campaign_id="winter-campaign", recap_session=9,
+    )
+    assert replay == updated
+    assert pending_document_work() == [second]
+
+
 def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(application_state_dsn):
     world, page = _page()
     assert pending_document_work() == []
