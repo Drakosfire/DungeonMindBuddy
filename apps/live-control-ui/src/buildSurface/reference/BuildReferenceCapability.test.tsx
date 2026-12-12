@@ -248,6 +248,8 @@ it('skips ordinary prose and reuses unchanged Document Context blocks while typi
         ] },
         { type: 'paragraph', content: [
             { type: 'runbookReference', attrs: { refType: 'citation', refId: 'source-id', label: 'Account' } },
+        ] },
+        { type: "paragraph", content: [
             { type: "mediaImage", attrs: { assetId: "map-id", alt: "Valley map" } },
         ] },
     ] });
