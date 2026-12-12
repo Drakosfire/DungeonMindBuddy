@@ -33,8 +33,13 @@ export function hasWorldConversationRecovery(worldId: string): boolean {
 export function useWorldConversationActivation(worldId: string, surfaceActive: boolean): boolean {
   const [activated, setActivated] = useState(() => surfaceActive || hasWorldConversationRecovery(worldId));
   useEffect(() => {
+    if (activated) return;
+    if (surfaceActive) {
+      setActivated(true);
+      return;
+    }
     const check = () => {
-      if (surfaceActive || hasWorldConversationRecovery(worldId)) setActivated(true);
+      if (hasWorldConversationRecovery(worldId)) setActivated(true);
     };
     const onStorage = (event: StorageEvent) => {
       if (event.key !== null && !isRecoveryKey(event.key, worldId)) return;
@@ -50,6 +55,6 @@ export function useWorldConversationActivation(worldId: string, surfaceActive: b
     // Recheck after installing the listener, closing the render→effect gap.
     check();
     return () => window.removeEventListener("storage", onStorage);
-  }, [surfaceActive, worldId]);
+  }, [activated, surfaceActive, worldId]);
   return surfaceActive || activated;
 }
