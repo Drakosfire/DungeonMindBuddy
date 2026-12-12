@@ -77,3 +77,34 @@ def test_removed_recap_page_without_a_retained_route_is_not_reported_as_route_pr
     assert report.prior_sources == []
     assert "Surrounding recap prose." not in report.model_dump_json()
     assert compacted.messages == []
+
+
+def test_tool_routes_use_final_metadata_without_recompacting_history(monkeypatch):
+    def tool(*labels):
+        return {"role": "tool", "content": json.dumps({
+            "schema": "dmb_world_graph_retrieval_result_v1",
+            "snapshot": {"worldId": "w", "revisionId": "r"},
+            "nodes": [{"nodeId": key, "label": label} for key, label in labels],
+        })}
+
+    messages = [
+        tool(("a", "final"), ("a", "old")),
+        tool(("a", "old"), ("b", "kept")),
+        tool(("a", "final")),
+        tool(("a", "final")),
+        {"role": "tool", "content": "not JSON"},
+    ]
+    loads = json.loads
+    calls = []
+
+    def count_loads(value, *args, **kwargs):
+        calls.append(value)
+        return loads(value, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(json, "loads", count_loads)
+        report = compaction_report(messages, compact_conversation_context(messages))
+    assert [item.reason_code for item in report.decisions] == [
+        "unavailable", "route_preserved", "route_preserved", "route_preserved", "unavailable",
+    ]
+    assert len(calls) <= 2 * len(messages)

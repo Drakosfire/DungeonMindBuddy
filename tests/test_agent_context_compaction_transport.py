@@ -1,5 +1,6 @@
 import json
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -51,6 +52,7 @@ def test_real_worker_delivers_compaction_to_parent_without_provider_or_graph_aut
     monkeypatch.setenv("DMB_CONTEXT_TRACE_CAPTURE", "1")
     monkeypatch.setenv("DMB_TEST_CONTEXT_REPORT_MALFORMED", "1" if malformed else "0")
     adapter = _PolicyExecutionAdapter.__new__(_PolicyExecutionAdapter)
+    adapter.request = SimpleNamespace(surface=SimpleNamespace(surface_id="plan"))
     adapter.fence = None
     adapter.context_compaction_report = None
     adapter.context_compaction_unavailable = False
