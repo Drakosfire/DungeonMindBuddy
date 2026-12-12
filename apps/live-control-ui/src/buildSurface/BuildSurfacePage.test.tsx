@@ -1762,6 +1762,51 @@ describe("BuildSurfacePage", () => {
     expect(await screen.findByRole("article",{name:"Reviewed object details"})).toHaveTextContent("ent:glowkindle");
   });
 
+  it("isolates a saved page and its recovery copies by hosted account and World", async () => {
+    const auth = await import("../auth/HostedAuthGate");
+    const {buildPageStorage,buildDraftScope} = await import("./buildStudioActions");
+    const user = vi.spyOn(auth,"useHostedAuthStatus");
+    const snapshot = buildLongmontSnapshot(DOC_ID,"Watch","# Watch posts");
+    const world = snapshot.record.world_id;
+    const owner = buildPageStorage(buildDraftScope("authenticated","first",world));
+    const foreign = buildPageStorage(buildDraftScope("authenticated","second",world));
+    const elsewhere = buildPageStorage(buildDraftScope("authenticated","first","elsewhere"));
+    const key = workspaceDocumentStorageKey(DOC_ID);
+    localStorage.setItem(key,"unassigned bytes");
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot);
+    const hostedWorld = vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({
+      schema_version:"dmb_world_container_record_v1",world_id:world,name:world,source_root_relpath:"",created_at:"",
+    });
+    async function open(subject:string) {
+      user.mockReturnValue({status:"authenticated",subject,displayName:null});
+      window.history.replaceState({}, "", "/build?world="+world+"&documentId="+DOC_ID);
+      const view = renderBuildPage({managedWorld:true});
+      const canvas = await screen.findByTestId("build-markdown-editor");
+      await waitFor(()=>expect(canvas).toHaveTextContent("Watch posts"));
+      return {view,canvas};
+    }
+    try {
+      const first = await open("first");
+      const editor = (first.canvas.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+      act(()=>{editor.commands.insertContentAt(1,"Private ");});
+      await waitFor(()=>expect(owner.getItem(key)).toContain("Private"));
+      first.view.unmount();
+      for (const suffix of [".protected-layout.v1",".recovery.v2",".conflict-copies.v1"]) {
+        owner.setItem(key+suffix,"Private");
+        foreign.removeItem(key+suffix);
+        expect(elsewhere.getItem(key+suffix)).toBeNull();
+        expect(foreign.getItem(key+suffix)).toBeNull();
+        expect(owner.getItem(key+suffix)).toBe("Private");
+        owner.removeItem(key+suffix);
+      }
+      const second = await open("second");
+      expect(second.canvas).not.toHaveTextContent("Private");
+      second.view.unmount();
+      expect((await open("first")).canvas).toHaveTextContent("Private");
+      expect(localStorage.getItem(key)).toBe("unassigned bytes");
+    } finally { user.mockRestore(); hostedWorld.mockRestore(); }
+  });
+
   it("keeps the same local page ID separate across Worlds, accounts and unassigned storage", async () => {
     const auth = await import("../auth/HostedAuthGate");
     const {buildDraftKey,buildUnsavedStarterPrefix,retainBuildDraft} = await import("./buildStudioActions");

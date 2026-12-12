@@ -19,7 +19,12 @@ path come from the server workspace document registry
 
 ## Boundary
 
-- Storage key: `dmb.workspaceDocument.<documentId>` (opaque UUID).
+- The logical key is `dmb.workspaceDocument.<documentId>` (opaque UUID).
+  Hosted Build namespaces the whole storage adapter by auth status,
+  subject and the admitted record’s World. This includes layout, conflict
+  and recovery keys. Older unscoped bytes stay untouched. Never auto-assign
+  them to the current account. Preserve the original browser profile if
+  investigating an older unsaved edit. Local operator keys are unchanged.
 - Schema: `dmb_workspace_document_local_state_v2` in `tiptapLocalState.ts`.
 - Stored `document_id` must match the loaded registry descriptor; mismatch
   resets to starter content. Old semantic-ID / v1 keys are not dual-read.

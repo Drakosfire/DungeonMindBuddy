@@ -67,3 +67,13 @@ export function belongsToBuildScope(key: string, scope: string) {
       && typeof value[1] === "string" && !!value[1];
   } catch { return false; }
 }
+
+/** Namespace the entire saved editor, including layout, recovery and conflict copies. */
+export function buildPageStorage(scope: string): Pick<Storage, "getItem" | "setItem" | "removeItem"> {
+  const prefix = "dmb.build.page." + scope + ".";
+  return {
+    getItem: key => localStorage.getItem(prefix + key),
+    setItem: (key, value) => localStorage.setItem(prefix + key, value),
+    removeItem: key => localStorage.removeItem(prefix + key),
+  };
+}
