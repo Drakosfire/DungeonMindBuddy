@@ -7,10 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.live_control_server.config import SESSION_DIR_ENV, repo_root
+from apps.live_control_server.config import SESSION_DIR_ENV
 from apps.live_control_server.main import create_app
 from apps.live_control_server.services.recap_artifacts import (
-    RECAP_ARTIFACTS_ENV,
     RecapArtifactRecord,
     list_recap_artifact_records,
     normalize_session_id,
@@ -18,6 +17,8 @@ from apps.live_control_server.services.recap_artifacts import (
     sync_recap_artifacts_registry,
     upsert_recap_artifact_record,
 )
+
+from tests.recap_preview_fixture import registry_path  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED_SESSION = ROOT / "evals/c2_live_prep/live/session_22"
@@ -36,15 +37,8 @@ def isolated_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def client(isolated_session: Path) -> TestClient:
-    return TestClient(create_app())
-
-
-@pytest.fixture
-def registry_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "registries" / "recap_artifacts.json"
-    monkeypatch.setenv(RECAP_ARTIFACTS_ENV, str(path))
-    return path
+def client(isolated_session: Path, registry_path: Path) -> TestClient:
+    return TestClient(create_app(), client=("127.0.0.1", 50000))
 
 
 def test_normalize_session_id() -> None:
