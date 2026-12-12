@@ -9,6 +9,7 @@ from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
 from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
 
 from application_state.ingest.document_support_work import current_document_support_policy, document_origin_is_current
+from application_state.map_publication import MAP_SOURCE_NAMESPACE, readable_map_origins
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
 from .native_world_source_admission import ORIGIN_NAMESPACE
@@ -35,8 +36,17 @@ def document_support_restrictions(
     current = current_document_support_policy(
         native_world_id, {document_id for document_id in document_ids if document_id is not None},
     )
+    maps = readable_map_origins(native_world_id, {
+        origin.object_id for origin, _ in sources if origin.namespace == MAP_SOURCE_NAMESPACE
+    })
     restrictions = []
     for (origin, digest), document_id in zip(sources, document_ids, strict=True):
+        if origin.namespace == MAP_SOURCE_NAMESPACE:
+            restrictions.append(
+                LabelsAllVisibility(labels=[GM_LABEL])
+                if maps.get(origin.object_id) == origin.revision_id else False
+            )
+            continue
         if origin.namespace != ORIGIN_NAMESPACE:
             restrictions.append(None)
             continue

@@ -45,7 +45,7 @@ from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS
 
 
-def _current_identities(repository, space, revision, campaign):
+def _current_identities(repository, space, revision, campaign, *, include_campaigns=False):
     read, access, _, _ = native.read_context(
         repository, space, revision, campaign, scope_mode="campaign" if campaign else "world",
     )
@@ -57,7 +57,7 @@ def _current_identities(repository, space, revision, campaign):
     for identifier in listing.admitted_assertion_ids:
         assertion = access.parsed.get_assertion(identifier)
         scope = next((part.value for part in assertion.metadata.scope if part.axis == CAMPAIGN_SCOPE_AXIS), None)
-        if scope is not None and scope != campaign:
+        if not include_campaigns and scope is not None and scope != campaign:
             continue
         scoped_assertion_ids.append(identifier)
         if assertion.predicate not in {"dnd5e:name", "dnd5e:classification", "dnd5e:summary"}:

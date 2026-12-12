@@ -10,7 +10,7 @@ export type PlanCitationTarget = {
 };
 export const PlanCitationTargetContext = createContext<PlanCitationTarget | null>(null);
 
-export type CitationChoice={key:string;number:number;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string}|{pngBase64:string;title:string}>};
+export type CitationChoice={key:string;number:number;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string}|{pngBase64:string;title:string}>};
 type Props={identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
 /** One disclosure owner; transport adapters must verify the exact cited bytes. */
 export function SourceCitationEvidence(props:Props) {
@@ -19,7 +19,7 @@ export function SourceCitationEvidence(props:Props) {
 }
 function CitationEvidenceInner({identity,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number}) {
   const panel=useId(),epoch=useRef(0);
-  const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string}|null>(null);
+  const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string;mapRegionHref?:string}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
   const [attachStatus, setAttachStatus] = useState<{target: string; message: string} | null>(null);
   const planTarget = useContext(PlanCitationTargetContext);
@@ -112,6 +112,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
       {copyStatus ? <span role="status">{copyStatus}</span> : null}
       {opened.status==='loading' ? <p>Opening {opened.choice.kind}…</p> : opened.status==='unavailable'
         ? <p>The exact cited {opened.choice.kind} is unavailable. No newer text has been substituted.</p>
+        : opened.mapRegionHref ? <a href={opened.mapRegionHref}>Open cited map region</a>
         : opened.pngBase64 ? <img src={`data:image/png;base64,${opened.pngBase64}`} alt={opened.title}/>
         : <WorldPlanAgentAnswer answer={opened.content ?? ''}/>}
     </section>:null}

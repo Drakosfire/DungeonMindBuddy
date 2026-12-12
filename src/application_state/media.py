@@ -113,6 +113,7 @@ def stage_image(
     dsn: str | None = None,
     authorize_stage=None,
     read_visual_evidence: bool = False,
+    map_original: bool = False,
 ) -> dict[str, Any]:
     """The caller must stage before acknowledging the generated candidate."""
     owner = _owner(owner)
@@ -167,6 +168,10 @@ def stage_image(
             from application_state.visual_evidence import admit_visual_reading
 
             admit_visual_reading(conn, aid)
+        if map_original:
+            from application_state.map_publication import retain_map_origin
+
+            retain_map_origin(conn, aid)
         return row
 
 

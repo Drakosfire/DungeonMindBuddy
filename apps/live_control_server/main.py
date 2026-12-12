@@ -322,6 +322,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/media/images/preparations/{action_id}"): resolve_hosted_image_preparation,
     ("GET", "/api/live/media/images/catalog"): resolve_hosted_image_catalog,
     ("POST", "/api/live/media/images/worlds/{world_id}/import"): resolve_hosted_conversation_world,
+    ("POST", "/api/live/media/images/worlds/{world_id}/import-map"): resolve_hosted_conversation_world,
     ("GET", "/api/live/media/images/library"): resolve_hosted_media_library,
     ("GET", "/api/live/media/images/{asset_id}"): resolve_hosted_saved_artwork,
     ("POST", "/api/live/world-graph/managed-projection"): resolve_hosted_managed_projection,

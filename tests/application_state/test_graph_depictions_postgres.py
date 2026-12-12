@@ -70,7 +70,24 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
     assert {key: addressed[key] for key in region} == region
     assert len(addressed["region_id"]) == 64
     assert list_graph_depictions(other, media_owner=owner) == (depiction,)
+    from application_state.map_publication import (
+        current_map_regions, map_origin_is_current, read_map_publication, retain_map_origin, save_map_publication,
+    )
+
+    with unit_of_work() as conn:
+        retain_map_origin(conn, private)
+    candidates, cursor = current_map_regions()
+    assert not cursor
+    candidate, = candidates
+    assert candidate.target == other and candidate.region_id == addressed["region_id"]
+    save_map_publication(candidate, "held", "rev:one")
+    assert not map_origin_is_current(candidate)
+    save_map_publication(candidate, "ready", "rev:one")
+    assert map_origin_is_current(candidate)
+    save_map_publication(candidate, "prepared", "rev:two", {"prepared": "test"})
+    assert read_map_publication(candidate) == ("prepared", "rev:two", {"prepared": "test"})
     save(other, previous_asset_id=private)
+    assert not map_origin_is_current(candidate)
     assert links(other) == []
     save(asset_id=first)
     save(asset_id=first)

@@ -2593,3 +2593,89 @@ def test_recap_codec_commits_and_replays_the_exact_revision_policy(migrated, aud
     else:
         assert metadata["standing"] == ("provisional" if audience == "gm" else "established")
         assert "lifecycle" not in metadata
+
+
+def test_automatic_map_label_uses_native_writer_and_recovers_receipt(lane, application_state_dsn, monkeypatch):
+    from application_state import media
+    from application_state.graph_depictions import GraphDepictionTarget, save_graph_depiction, visual_region_id
+    from application_state.map_publication import (
+        MapRegionWork, map_origin_is_current, read_map_publication, retain_map_origin,
+    )
+    from application_state.unit_of_work import unit_of_work
+    from application_state.visual_evidence import claim_visual_reading, settle_visual_reading
+    from application_state.world_catalog.service import create_world
+    from apps.live_control_server.services import automatic_map_publication as maps
+    from graph_memory.identity_resolution import node_type_class
+    from tests.integration.test_build_images_postgres import saved_image
+
+    world = create_world(name="Map evidence ownership", owner_subject="map-gm").record.world_id
+    space = lane.bound["native_world_id"]
+    from worldkeeper.application import contracts as wk
+
+    context, access = maps.native.access_context(lane.repo, space)
+    support = next(evidence for evidence in META["evidence_ref_ids"])
+    metadata = maps._metadata([support], None, access.parsed.graph_schema == maps.NATIVE_AUDIENCE_GRAPH_SCHEMA)
+    domain, profile = maps.native.descriptors(lane.repo, space, context["revision_id"])
+    place = wk.CreateObject("map-place", (
+        wk.CreateFact("place-name", "dnd5e:name", wk.LiteralFactValue.from_json("Harrow Gate"), metadata),
+        wk.CreateFact("place-kind", "dnd5e:classification", wk.TermRefFactValue("dnd5e:location"), metadata),
+    ))
+    intent = maps.compile_evidence_backed_group(space, (place,), frozenset({support}), producer="map-test-fixture")
+    runtime = transport.runtime(lane.repo, domain, profile, now=datetime.now(UTC), operation_id="map-test-place")
+    maps.commit_prepared_graph_write(lane.repo, runtime.prepare_change(intent), confirmed_by="map-test-fixture")
+    head = lane.repo.get_head(space).head_revision_id
+    with unit_of_work() as conn:
+        native, version = conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET native_world_id = %s, status = 'active', validated_at = clock_timestamp(),
+                   validated_head_revision_id = %s, initialization_revision_id = %s
+               WHERE world_id = %s RETURNING native_world_id, binding_version""",
+            (space, head, head, world),
+        ).fetchone()
+    identities, _, _ = maps._current_identities(lane.repo, space, head, None, include_campaigns=True)
+    row = next(item for item in identities if item.campaign_id is None and node_type_class(item.node_type) == "place")
+    target = GraphDepictionTarget(world, native, version, row.entity_id)
+    owner = f"hosted_world:{world}"
+    asset = saved_image(owner)["asset_id"]
+    digest = media.get_asset(asset, owner)["content_sha256"]
+    with unit_of_work() as conn:
+        retain_map_origin(conn, asset)
+    save_graph_depiction(target, media_owner=owner, asset_id=asset, authorize=lambda _: None)
+    job = claim_visual_reading()
+    assert job.asset_id == asset
+    region = {"kind": "visible_text", "text": row.names[0], "left": 0, "top": 0, "right": 2, "bottom": 2}
+    assert settle_visual_reading(job, {"width": 4, "height": 4, "regions": [region]})
+    work = MapRegionWork(target, asset, digest, visual_region_id(asset, digest, 4, 4, region), row.names[0])
+
+    save = maps.save_map_publication
+
+    def lose_settlement(work, state, parent, packet=None):
+        if state == "published":
+            raise ConnectionError("fixture lost App settlement")
+        save(work, state, parent, packet)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(maps, "save_map_publication", lose_settlement)
+        with pytest.raises(ConnectionError, match="lost App settlement"):
+            maps.publish_map_label(work)
+    assert read_map_publication(work)[0] == "prepared"
+    published = lane.repo.get_head(space).head_revision_id
+    assert published != head
+    maps.publish_map_label(work)
+    state, _, packet = read_map_publication(work)
+    assert state == "published" and lane.repo.get_head(space).head_revision_id == published
+    assert map_origin_is_current(work)
+    from application_state.map_publication import MAP_SOURCE_NAMESPACE, map_evidence_links
+    from apps.live_control_server.integrations.dungeonmind.native_document_support import document_support_restrictions
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    origin = maps.NativeTextSourceOriginV1(
+        namespace=MAP_SOURCE_NAMESPACE, object_id=work.origin_id, revision_id=work.content_sha256,
+    )
+    restrictions = document_support_restrictions(space, [(origin, "derived text digest")])
+    assert restrictions[0].labels == [GM_LABEL]
+    assert map_evidence_links(target) == {packet["evidence_ref_id"]: work.region_id}
+    save_graph_depiction(target, media_owner=owner, previous_asset_id=asset, authorize=lambda _: None)
+    assert not map_origin_is_current(work)
+    assert map_evidence_links(target) == {}
+    assert document_support_restrictions(space, [(origin, "derived text digest")]) == (False,)
+    assert read_map_publication(work)[0] == "published"

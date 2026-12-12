@@ -549,6 +549,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/media/images/catalog"): access.resolve_hosted_image_catalog,
             ("POST", "/api/live/graph-authoring/worlds/{world_id}/graph-depictions"): access.resolve_hosted_conversation_world,
             ("POST", "/api/live/media/images/worlds/{world_id}/import"): access.resolve_hosted_conversation_world,
+            ("POST", "/api/live/media/images/worlds/{world_id}/import-map"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/media/images/library"): access.resolve_hosted_media_library,
             ("GET", "/api/live/media/images/{asset_id}"): access.resolve_hosted_saved_artwork,
             ("GET", "/api/live/media/images/capabilities"): access.resolve_hosted_image_world,
@@ -2958,7 +2959,7 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
     from uuid import uuid4
 
     import dungeonmind.application.vnext as core
-    from application_state import graph_depictions
+    from application_state import graph_depictions, map_publication
     from apps.live_control_server.models.native_graph_inspection import InspectionPin
 
     entity = "ent:depiction-fixture"
@@ -2995,6 +2996,7 @@ def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkey
 
     monkeypatch.setattr(graph_depictions, "save_graph_depiction", save)
     monkeypatch.setattr(graph_depictions, "list_graph_depictions", links)
+    monkeypatch.setattr(map_publication, "map_evidence_links", lambda _: {})
     assert hosted.client.request("POST", path, json=update, session="other-session").status_code == 403
     assert hosted.client.request("POST", path, json=update, origin=None).status_code == 403
     assert hosted.client.request("POST", path, json={**update, "expected_revision_id": "stale"}).status_code == 409
@@ -3038,6 +3040,14 @@ def test_hosted_image_import_is_private_and_idempotent(hosted, application_state
     assert record["state"] == "staged"
     assert record["delivery_url"] is None
     assert hosted.client.request("POST", path, content=payload).json()["asset_id"] == record["asset_id"]
+    map_path = f"{path}-map"
+    assert hosted.client.request("POST", map_path, content=payload, session="other-session").status_code == 403
+    assert hosted.client.request("POST", map_path, content=payload).json()["asset_id"] == record["asset_id"]
+    with unit_of_work() as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM media.map_original WHERE asset_id = %s",
+            (record["asset_id"],),
+        ).fetchone() == (1,)
     original = f"/api/live/media/images/{record['asset_id']}/original"
     assert hosted.client.request("GET", original).content == payload
     assert hosted.client.request("GET", original, session="other-session").status_code == 403
