@@ -1,6 +1,6 @@
 # Graph writing and automatic corpus ingestion
 
-**Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
+**Roadmap closed, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. The disposable World has both C6 campaigns and their saved recaps.
 C6 publication, cross-session reuse, and campaign namesake isolation are
@@ -8,8 +8,8 @@ verified in Graph, including explicit recap chronology after reload. Fresh chat
 recovered the recap lookup and opened citations from both campaigns.
 C7–C10 and the fresh-chat relationship citation are verified. The same-World
 readback now includes an untagged import and a recap on one Graph identity, with
-separate citations in a fresh conversation. Final test conversation cleanup is
-pending.
+separate citations in a fresh conversation. Test conversation cleanup is
+verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -65,7 +65,7 @@ Update this table as each slice closes. Record its merged PR, applicable
 production evidence, remaining limitations, and the next open slice. Track
 each C10 workflow retirement separately as it lands.
 
-## Remaining acceptance
+## Release acceptance
 
 The disposable World retained Rowan Testvale and the directed relationship to
 Harrow Gate after Graph reload. The first fresh-chat run cited the relationship
@@ -175,9 +175,11 @@ post-rollout recap reader took 2m 00s. OpenRouter reported seven attempts,
 and US$0.00439 for the run.
 
 Earlier conversation cleanup removed the three recorded IDs with zero failures
-or skips. The authenticated inventory still lists the later Tamsin and Aster
-lookup conversations. Their evidence is recorded above, and permanent cleanup
-is pending browser confirmation.
+or skips. Buddy also confirmed permanent deletion of the later Aster
+(`500d9c4e-533b-4216-bf26-54c399560eb7`) and Tamsin
+(`a3e7a493-a05a-488e-88f3-2f999093b017`) lookup conversations, with zero
+failures or skips. Both IDs were absent from the authenticated disposable
+World inventory after deletion.
 
 ## Product decision and ownership
 
