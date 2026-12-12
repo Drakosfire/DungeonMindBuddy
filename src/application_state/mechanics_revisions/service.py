@@ -71,7 +71,7 @@ def locked_pdf_operations(conn, *, world_id, source_revision_id=None):
     return matches
 
 
-def claim(record: RevisionOperation, *, authorize=None):
+def claim(record: RevisionOperation, *, authorize=None, pdf_artwork=None):
     if record.state!='prepared':raise ValueError('Only a new intent may be claimed')
     record=RevisionOperation.model_validate(record.model_dump(mode='json',by_alias=True))
     with unit_of_work(_dsn()) as conn:
@@ -93,6 +93,11 @@ def claim(record: RevisionOperation, *, authorize=None):
         review = record.request_body["accepted_through"].get(PDF_REVIEW_PROVENANCE)
         if review is not None:
             require_writable_reviews(conn, record.world_id, review["regions"])
+            if pdf_artwork:
+                from .pdf_portraits import retain_locked
+
+                retain_locked(conn, statblock_id=record.base.statblock_id, world_id=record.world_id,
+                              draft_id=record.draft_id, review_id=UUID(review["review_id"]), artwork=pdf_artwork)
         conn.execute('INSERT INTO mechanics_revision.operation(operation_id,world_id,draft_id,statblock_id,state,created_at,payload) '
             'VALUES(%s,%s,%s,%s,%s,%s,%s)',(record.operation_id,record.world_id,record.draft_id,record.base.statblock_id,
             record.state,record.created_at,Jsonb(record.model_dump(mode='json',by_alias=True))))

@@ -219,8 +219,8 @@ def test_http_recovery_fences_a_paused_preflight_before_it_can_dispatch(revision
     from apps.live_control_server.models.statblock_saved_revision import SaveMechanicsRevisionRequest
     from application_state.errors import ApplicationStateConflictError
     p=revision_case;ready=Event();release=Event();claim=service.operations.claim
-    def pause(record):
-        ready.set();assert release.wait(timeout=5);return claim(record)
+    def pause(record, **kwargs):
+        ready.set();assert release.wait(timeout=5);return claim(record, **kwargs)
     monkeypatch.setattr(service.operations,'claim',pause)
     with ThreadPoolExecutor(max_workers=1) as pool:
         future=pool.submit(service.save,p.root,draft_id=p.draft.draft_id,request=SaveMechanicsRevisionRequest.model_validate(p.request),client=p.manual)
@@ -556,3 +556,39 @@ def test_pdf_append_recovers_exact_review_after_source_changes(revision_case):
         "world_id": "elderwyld", "review_id": str(review_id), "revision": 2,
         "regions": [{"page": 2, "source_revision_id": "srev:fixture"}],
     }
+
+
+def test_delayed_pdf_append_leaves_no_portrait_or_intent(revision_case, application_state_dsn):
+    import psycopg
+    from uuid import UUID
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.mechanics_revisions import pdf_portraits
+    from apps.live_control_server.models.statblock_saved_revision import AppendPdfStatblockReviewRequest
+    from tests.application_state.test_purge_journal import _insert
+
+    p = revision_case
+    review_id = uuid4()
+    request = AppendPdfStatblockReviewRequest(
+        operation_id=p.request["operation_id"], expected_revision=2, base=p.request["base"],
+    )
+    review = {"revision": 2, "definition": p.request["definition"],
+              "regions": [{"source_revision_id": "one"}],
+              "artwork": {"jpeg_base64": "/9hwb3J0cmFpdP/Z"}}
+    key = dict(world_id="elderwyld", draft_id=UUID(p.draft.draft_id))
+    portrait = dict(key, statblock_id=p.revision.statblock_id, review_id=review_id)
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        _insert(conn, world="elderwyld", target_kind="pdf_revision", target_id="one")
+        for cleaned in (False, True):
+            if cleaned:
+                conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+                conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+                    'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)""")
+                conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+            with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+                service.append_pdf_review(p.root, **key, review_id=review_id, request=request,
+                                          load_review=lambda: review)
+            with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+                pdf_portraits.retain(**portrait, artwork=review["artwork"]["jpeg_base64"], regions=review["regions"])
+            assert pdf_portraits.read(**portrait) is None
+            assert service.operations.read(**key, operation_id=request.operation_id) is None
+            assert p.manual.appends == 0

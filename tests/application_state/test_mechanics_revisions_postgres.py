@@ -244,14 +244,14 @@ def test_statblock_purge_physically_removes_only_its_published_portrait(applicat
     artwork = b64encode(jpeg).decode("ascii")
     review = save_review(
         world_id=record.world_id, review_id=review_id, expected_revision=0,
-        definition={}, regions=[], artwork={"jpeg_base64": artwork},
+        definition={}, regions=[{"source_revision_id": "one"}], artwork={"jpeg_base64": artwork},
     )
     key = dict(statblock_id=record.origin.statblock_id, world_id=record.world_id,
                draft_id=record.draft_id, review_id=review_id)
     other = {**key, "statblock_id": "sb_other", "draft_id": uuid4()}
-    pdf_portraits.retain(**key, artwork=artwork)
-    pdf_portraits.retain(**key, artwork=artwork)
-    pdf_portraits.retain(**other, artwork=artwork)
+    pdf_portraits.retain(**key, artwork=artwork, regions=review["regions"])
+    pdf_portraits.retain(**key, artwork=artwork, regions=review["regions"])
+    pdf_portraits.retain(**other, artwork=artwork, regions=review["regions"])
     assert pdf_portraits.read(**key) == jpeg
     assert pdf_portraits.read(**{**key, "world_id": "foreign"}) is None
 
@@ -260,7 +260,7 @@ def test_statblock_purge_physically_removes_only_its_published_portrait(applicat
     )
     assert purge.claim(target, authorize=lambda: None) is False
     with pytest.raises(ApplicationStateConflictError, match="being deleted"):
-        pdf_portraits.retain(**key, artwork=artwork)
+        pdf_portraits.retain(**key, artwork=artwork, regions=review["regions"])
     purge.settle_after_cleanup(target, authorize=lambda: None)
     assert pdf_portraits.read(**key) is None
     assert pdf_portraits.read(**other) == jpeg
@@ -372,3 +372,22 @@ def test_pdf_inventory_rejects_unresolved_history(application_state_dsn):
             payload #- '{request_body,accepted_through,buddy_pdf_statblock_review}'""")
         with pytest.raises(ApplicationStateIntegrityError, match="invalid"):
             service.locked_pdf_operations(conn, world_id=record.world_id)
+
+
+def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monkeypatch):
+    from uuid import UUID
+    from application_state.mechanics_revisions import pdf_portraits
+    from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+
+    record = pdf_intent()
+    review = record.request_body["accepted_through"][PDF_REVIEW_PROVENANCE]
+    key = dict(statblock_id=record.base.statblock_id, world_id=record.world_id,
+               draft_id=record.draft_id, review_id=UUID(review["review_id"]))
+
+    def fail_serialization(payload):
+        raise RuntimeError("forced insert failure")
+
+    monkeypatch.setattr(service, "Jsonb", fail_serialization)
+    with pytest.raises(RuntimeError, match="forced insert failure"):
+        service.claim(record, pdf_artwork="/9hwb3J0cmFpdP/Z")
+    assert pdf_portraits.read(**key) is None

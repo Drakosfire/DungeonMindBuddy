@@ -128,3 +128,8 @@ or settling an existing operation preserves its original references.
 Manual revisions without PDF provenance skip the PDF lock. This inventory
 does not cover initial acceptance, combat snapshots or whole-World write
 exclusion. Keep deletion disabled until those boundaries are covered.
+
+For an append, retain the JPEG and request in one transaction after both
+statblock and PDF admission checks. A rejected append must leave neither
+record. Initial publication also checks the reviewed regions against the
+journal before retaining artwork.

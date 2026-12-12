@@ -275,20 +275,9 @@ def save(root,*,draft_id,request,client=None,media_owner=None,pdf_review=None,pd
         record=RevisionOperation(operation_id=request.operation_id,world_id=request.world_id,draft_id=UUID(draft.draft_id),
             origin=origin,origin_acceptance_operation_id=anchor,base=base,input_digest=digest(intent),request_body=payload,
             request_digest=digest(payload),definition_digest=expected,created_at=now,updated_at=now)
-        if pdf_review is not None and pdf_artwork:
-            from application_state.mechanics_revisions import pdf_portraits
-
-            if authorize is not None:
-                authorize()
-            pdf_portraits.retain(
-                statblock_id=base.statblock_id, world_id=request.world_id, draft_id=record.draft_id,
-                review_id=UUID(pdf_review["review_id"]), artwork=pdf_artwork,
-            )
-        if authorize is None:
-            record,_=operations.claim(record)
-        else:
+        if authorize is not None:
             authorize()
-            record,_=operations.claim(record,authorize=authorize)
+        record,_=operations.claim(record, authorize=authorize, pdf_artwork=pdf_artwork)
         return _authorized_resume(record,active,authorize)
     finally:
         if owns:active.close()
