@@ -67,8 +67,11 @@ it.each(["legacy", "loading", "error"] as const)("does not infer an inspection W
 it("contains a failed inspector download and retries inside the same modal", async () => {
   const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
   try {
+    // A prior successful import leaves the module-level inspector ready to render.
+    vi.resetModules();
+    const { LoadedWorldGraphExplorer: ColdExplorer } = await import("./LoadedWorldGraphExplorer");
     state.rejectLoad = true;
-    render(<LoadedWorldGraphExplorer />);
+    render(<ColdExplorer />);
     const launcher = screen.getByRole("button", { name: "Explore graph" });
     fireEvent.click(launcher);
     const dialog = screen.getByRole("dialog", { name: "Graph for Elderwyld" });
