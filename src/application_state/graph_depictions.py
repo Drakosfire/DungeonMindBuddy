@@ -38,6 +38,12 @@ class GraphDepiction:
     visual_regions: list[dict] | None = None
 
 
+def visual_region_id(asset_id: UUID, content_sha256: str, width: int, height: int, region: dict) -> str:
+    return sha256(json.dumps([
+        str(asset_id), content_sha256, READER_VERSION, width, height, region,
+    ], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
 def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> tuple[GraphDepiction, ...]:
     """Return current retained originals; delivery remains subject to media access."""
     with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
@@ -68,10 +74,10 @@ def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> 
                 row["visual_regions"] = [
                     {
                         **region,
-                        "region_id": sha256(json.dumps([
-                            str(row["asset_id"]), row["content_sha256"], READER_VERSION,
+                        "region_id": visual_region_id(
+                            row["asset_id"], row["content_sha256"],
                             row["visual_width"], row["visual_height"], region,
-                        ], sort_keys=True, ensure_ascii=False).encode()).hexdigest(),
+                        ),
                     }
                     for region in regions
                 ]
