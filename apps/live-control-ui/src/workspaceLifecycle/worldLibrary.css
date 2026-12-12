@@ -1,0 +1,50 @@
+dialog.world-library {
+  margin: 0 0 0 auto;
+  box-sizing: border-box;
+  width: min(28rem, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0 1rem 1rem;
+  background: var(--ui-background-chrome, #141b25);
+  color: var(--ui-text-primary, #f2f1ed);
+  border: 0;
+  border-left: 1px solid var(--ui-border-subtle);
+  box-shadow: -1rem 0 3rem #0005;
+  font: .95rem/1.45 var(--ui-font-body, system-ui);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.world-library::backdrop { background: #050a1277; }
+.world-library header, .world-library__row { display: flex; align-items: center; justify-content: space-between; }
+.world-library header { position: sticky; top: 0; padding: 1rem 0; background: inherit; }
+.world-library h2 { margin: 0; font: 600 1.5rem var(--ui-font-document, Georgia, serif); }
+.world-library :is(button, a, input) {
+  box-sizing: border-box;
+  min-height: 2.2rem;
+  padding: .45rem .6rem;
+  color: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: .35rem;
+  text-align: left;
+  text-decoration: none;
+  font: inherit;
+}
+.world-library :is(input, section button) { border-color: var(--ui-border-subtle); }
+.world-library input { width: 100%; background: var(--ui-background-app); }
+.world-library :is(a,button) { display: block; cursor: pointer; }
+.world-library :is(a,button):hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.world-library :focus-visible { outline: 2px solid var(--ui-accent-action); }
+.world-library header button { font-size: 1.3rem; line-height: 1; }
+.world-library ul { padding: 0; list-style: none; }
+.world-library li { border-bottom: 1px solid var(--ui-border-subtle); padding-block: .25rem; }
+.world-library .world-library__branch { font-weight: 600; width: 100%; }
+.world-library small, .world-library button[aria-expanded=true], .world-library__folders > a { color: var(--ui-accent-action); }
+.world-library small { margin-left: .4rem; font-weight: 400; }
+.world-library__folders, .world-library__files { padding-left: .6rem; margin-left: .85rem; border-left: 1px solid var(--ui-border-subtle); }
+.world-library__folders button, .world-library__row a { width: 100%; }
+.world-library__row button { width: auto; flex: none; }
+.world-library section button { display: inline-block; margin-right: .5rem; }
+.world-library .world-library__delete { background: #952b36; color: white; }
+.world-library .world-library__delete:hover { background: #b23240; }

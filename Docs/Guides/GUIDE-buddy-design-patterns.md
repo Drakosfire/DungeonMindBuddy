@@ -13,6 +13,12 @@ locates its entry points.
   and keep navigation visible by default. The compass collapses it. Carry the
   selected World through navigation and preserve ordinary link behavior,
   including opening another tab and browser Back.
+- Use the folder button in shared navigation for the World library. The drawer
+  opens over the current page, with the current World expanded and its folders
+  closed. Load one folder at a time per World. Keep search and close reachable
+  at narrow widths. Escape cancels confirmation first, then closes the drawer
+  and returns focus. Keep existing World Trash recovery inside its own branch.
+  Name the World, object and effects before permanent deletion.
 - Keep desktop destinations and utilities in one navigation row. Put creation
   inside the World switcher above its list. Escape returns to the switcher.
   Keep graph browsing and Open document as icon buttons beside the World

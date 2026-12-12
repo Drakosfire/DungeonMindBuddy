@@ -86,10 +86,10 @@ describe("compact command-board navigation", () => {
   it("places World selection before secondary World actions in keyboard order", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     const selector = screen.getByRole("button", { name: "Switch World: Elderwyld" });
-    const trash = screen.getByRole("button", { name: "Trash", exact: true });
+    const library = screen.getByRole("button", { name: "World library" });
     const graph = screen.getByRole("button", { name: "World graph: Elderwyld · Ready" });
-    expect(selector.compareDocumentPosition(trash) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(trash.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(selector.compareDocumentPosition(library) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(library.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it("prioritizes the creation workflow and does not expose the unfinished tour", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
@@ -113,7 +113,7 @@ describe("compact command-board navigation", () => {
     expect(document.querySelector(".app-nav-current")).toHaveTextContent("Adventure");
     fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
     expect(screen.getByRole("link", { name: "Build" })).toBeVisible();
-    expect(within(screen.getByRole("navigation",{name:"Command board navigation"})).getByRole("button",{name:"Trash",exact:true})).toBeVisible();
+    expect(within(screen.getByRole("navigation",{name:"Command board navigation"})).getByRole("button",{name:"World library",exact:true})).toBeVisible();
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toBeVisible();
     expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toBeVisible();
     expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "plan");
@@ -167,7 +167,7 @@ describe("compact command-board navigation", () => {
     const build = screen.getByRole("link", { name: "Build" });
     expect(build).toHaveAttribute("href", "/build?world=oak%20%26%20ash");
     expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure?world=oak+%26+ash&mode=run");
-    expect(screen.queryByRole("button", { name: "Trash" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "World library" })).toBeNull();
     view.rerender(<CompactAppNavigation activeRoute="play" localOnly />);
     expect(build).toHaveAttribute("href", "/build");
     selection = { kind: "error", message: "Unavailable" };
