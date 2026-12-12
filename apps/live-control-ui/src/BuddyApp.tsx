@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
+import { AdventureWorkspace, adventureModes } from "./adventure/AdventureWorkspace";
 import { AppChrome } from "./chrome/AppChrome";
 import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
@@ -47,7 +48,6 @@ const LocalWorldSurface = deferredComponent(
   "local World",
   { reloadAfterLoadFailure: true },
 );
-const AdventureWorkspace = deferredComponent(() => import("./adventure/AdventureWorkspace").then(module => ({ default: module.AdventureWorkspace })), "Adventure", { reloadAfterLoadFailure: true });
 const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build", { reloadAfterLoadFailure: true, loadingFallback: () => <BuildOpening /> });
 const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock", { reloadAfterLoadFailure: true });
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat", { reloadAfterLoadFailure: true });
@@ -59,8 +59,7 @@ const workspaceSurfaceModules = {
   combat: CombatSurfacePage,
   graph: NativeGraphDemo,
   ingest: MemoryIngestPage,
-  plan: AdventureWorkspace,
-  play: AdventureWorkspace,
+  ...adventureModes,
   statblock: StatblockPage,
   surface: LiveControlApp,
 } satisfies Record<Exclude<AppRouteKey, "index">, { preload: () => void }>;
