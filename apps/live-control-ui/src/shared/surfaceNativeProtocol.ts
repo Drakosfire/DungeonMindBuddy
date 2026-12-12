@@ -41,6 +41,7 @@ function isNativePlanRequestAdmission(input:unknown):input is NativePlanRequestA
       &&input.output_token_reserve<=input.context_window_limit);
 }
 export function nativeWorkWorld(work:SurfaceNativeWorkContextV1):string {
+  if (work.surface_id === "world") return work.world_id;
   return work.surface_id==='build'?work.source_basis.world_id:work.surface_id==='plan'?work.plan_basis.world_id:work.play_basis.world_id;
 }
 /** Work shape stays with its actual surface owner, never a fabricated old receipt. */
@@ -98,8 +99,9 @@ export function isSurfaceNativeCompletion(
 ):v is SurfaceNativeCompletionV1 {
   if(!exact(v,['schema','surface_id','context_receipt_sha256','producing_provider_attempt_id','answer_basis','answer_context_status','answer_segments','collaboration','saved_source_citations','native_body_citations','native_clause_citations','native_assertion_citations',
     ...(v && typeof v === 'object' && Object.hasOwn(v,'contextual_choice_requests') ? ['contextual_choice_requests'] : [])])
-    ||v.schema!=='dmb_surface_native_completion_v1'||v.surface_id!==r.work_context.surface_id||v.context_receipt_sha256!==r.context_receipt_sha256||!uuid(v.producing_provider_attempt_id)||v.answer_basis!=='mixed_evidence'
+    ||v.schema!=='dmb_surface_native_completion_v1'||v.surface_id!==(r.work_context.surface_id==="world"?r.work_context.origin_surface_id:r.work_context.surface_id)||v.context_receipt_sha256!==r.context_receipt_sha256||!uuid(v.producing_provider_attempt_id)||v.answer_basis!=='mixed_evidence'
     ||!Array.isArray(v.answer_segments)||v.answer_segments.length>128||!(isCollaboration(v.collaboration,true,true,true,true) || v.surface_id === 'build' && isLorePageDraft(v.collaboration))||v.collaboration!==null&&v.surface_id!=='build'&&!(v.surface_id==='plan'&&typeof v.collaboration==='object'&&v.collaboration!==null&&'kind' in v.collaboration&&v.collaboration.kind==='connected_page')||!v.answer_segments.length&&v.collaboration===null)return false;
+  if (r.work_context.surface_id === "world" && v.collaboration !== null) return false;
   if (Object.hasOwn(v,'contextual_choice_requests')
     && (v.surface_id !== 'build' || !isContextualChoiceRequests(v.contextual_choice_requests,v.collaboration))) return false;
   const authority='source_authority' in r?r.source_authority:null;
@@ -150,7 +152,7 @@ export function isSurfaceNativeCompletion(
     if(s.kind==='source_passage_claim') {if(!exact(s,['kind','text']))return false;sources.add(i);}
     else if(s.kind==='native_assertion_claim') {if(!isNativeAssertionClaim(s))return false;graphs.set(i,s.assertion_ids);}
     else if(s.kind==='authored_excerpt'||s.kind==='session_summary') {
-      if(work.surface_id==='build'||(s.kind==='session_summary'?!isSessionSummary(s):!isAuthoredExcerpt(s)))return false;
+      if(work.surface_id==='world'||work.surface_id==='build'||(s.kind==='session_summary'?!isSessionSummary(s):!isAuthoredExcerpt(s)))return false;
       for(const q of s.kind==='session_summary'?s.supports:[s]) {
         if(work.surface_id==='plan') {
           if(q.source_kind==='play'||q.source_kind==='plan'&&(q.object_id!==work.plan_basis.document_id||q.revision!==work.plan_basis.work_revision_id||q.owner_sha256!==work.plan_basis.content_sha256||q.body_sha256!==q.owner_sha256))return false;
@@ -170,7 +172,7 @@ export function isSurfaceNativeCompletion(
         ||!text(s.assertion_id)||typeof s.evidence_ref_id!=='string'||!/^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(s.evidence_ref_id))return false;
       pdf=true;
     }
-    else if(work.surface_id==='build'&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
+    else if((work.surface_id==='build'||work.surface_id==='world')&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
     else if(work.surface_id==='build'&&s.kind==='draft_reference_claim') {if(!isDraftReferenceClaim(s))return false;buildAuthored=true;}
     else if((work.surface_id==='build'||work.surface_id==='plan')&&s.kind==='related_page_claim') {
       if(!isRelatedPageClaim(s,nativeWorkWorld(work)))return false;buildAuthored=true;
@@ -423,4 +425,14 @@ export function isBuildPendingContext(v:unknown,validateWork:(work:unknown)=>wor
         ||isBuildImageMoveCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isGeneratedImageCompletion(v.completion,v.receipt)))&&execution!==null
       &&execution.claimability==='completed'&&execution.authorization_state==='response_received';
+}
+
+export function isWorldPlanGraphExecution(value: unknown): value is import("../api/types").WorldPlanGraphExecutionProjectionV1 {
+  return exact(value, ["schema", "claimability", "authorization_state", "automatic_redispatch"])
+    && value.schema === "dmb_agent_plan_world_graph_execution_projection_v1"
+    && ["safe_to_reclaim_without_dispatch", "explicit_new_attempt_required", "blocked_unknown_or_sent", "completed"]
+      .includes(String(value.claimability))
+    && ["none", "authorized", "sdk_entered", "response_received", "known_not_sent", "outcome_unknown"]
+      .includes(String(value.authorization_state))
+    && value.automatic_redispatch === false;
 }

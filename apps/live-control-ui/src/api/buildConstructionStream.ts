@@ -80,7 +80,7 @@ function isRetrievalFrame(value: unknown, previous: number): value is RetrievalF
     && (frame.predicate_direction == null || frame.predicate_direction === 'incoming' || frame.predicate_direction === 'outgoing');
 }
 
-export type StreamedWorldTurn = WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
+export type StreamedWorldTurn = import("./types").WorldQuestionRequest | WorldBuildAgentTurnRequestV1 | WorldPlanAgentTurnRequestV1 | WorldPlayAgentTurnRequestV1;
 export type RetrievalObserver = (frames: RetrievalFrame[]) => void;
 
 /** Verify delivery identity without interpreting the reply's domain details. */
@@ -210,7 +210,9 @@ export async function readBuildConstructionStream(response:Response, request:Str
           throw new ConstructionStreamError(event.status as number,event.detail);
         }
         if(event.kind==='result'&&event.response&&typeof event.response==='object'){
-          if (onTerminal && matchesTerminalReply(request, event.response)) {
+          const matches = matchesTerminalReply(request, event.response);
+          if (request.primary_work === null && !matches) throw new Error("The reply belongs to another World question.");
+          if (onTerminal && matches) {
             try { onTerminal(); } catch { /* Observation only. */ }
           }
           return event.response as WorldPlanAgentTurnResponse;

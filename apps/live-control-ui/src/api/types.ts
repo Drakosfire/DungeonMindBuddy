@@ -789,6 +789,20 @@ export interface WorldPlanGraphContextFailureV1 {
 }
 
 /** Accepted generic turn route, bound to one saved Plan in a verified World. */
+export interface WorldQuestionRequest {
+  schema: "dmb_agent_turn_request_v1";
+  client_thread_id: string;
+  turn_id: string;
+  conversation_baseline: {expected_active_conversation_id: string | null; expected_pointer_revision: number};
+  surface: {surface_id: "build" | "plan"; instance_id: string};
+  owner_scope: {kind: "world"; world_id: string};
+  primary_work: null;
+  client_work_state: "none" | "new_unsaved";
+  graph_request: Extract<WorldPlayAgentTurnRequestV1["graph_request"], {mode: "world"}>;
+  graph_selection: null;
+  message: string;
+}
+
 export interface WorldPlanAgentTurnRequestV1 {
   plan_requested_operation?: "discuss" | "write_current_page";
   authored_references?: AuthoredReferencesV2;
@@ -1221,6 +1235,7 @@ export interface AgentPlanSourceContextResponseV1 extends Omit<LegacyWorldPlanAg
 }
 /** Shared native wire records; Core and APP retain admission/acceptance authority. */
 export type SurfaceNativeWorkContextV1 =
+  | {surface_id:"world"; origin_surface_id:"build" | "plan"; world_id:string}
   | {surface_id:'build';source_basis:WorldBuildGraphReceiptV1['source_basis']}
   | {surface_id:'plan';plan_basis:WorldPlanGraphContextReceiptV1['plan_basis'];plan_context_policy:WorldPlanContextPolicyV2;playable_target:WorldPlanGraphContextReceiptV1['playable_target']}
   | {surface_id:'play';play_basis:WorldPlayRunContextReceiptV2;play_sources:WorldPlayGraphContextReceiptV1['play_sources'];play_source_frame_sha256:string};

@@ -17,7 +17,7 @@ import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
 import { isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
-import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
+import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
 import { BuildGeneratedImageReview } from '../../buildSurface/BuildGeneratedImageReview';
 import { BuildImageMoveReview } from '../../buildSurface/BuildImageMoveReview';
@@ -1418,16 +1418,6 @@ function isWorldPlanGraphCompletion(
     return graphClaims.length === 0 && citationMap === null && value.answer_basis === expectedBasis;
   }
   return graphClaims.length > 0 && citationMap !== null && value.answer_basis === expectedBasis;
-}
-
-function isWorldPlanGraphExecution(value: unknown): value is WorldPlanGraphExecutionProjectionV1 {
-  return hasExactKeys(value, ["schema", "claimability", "authorization_state", "automatic_redispatch"])
-    && value.schema === "dmb_agent_plan_world_graph_execution_projection_v1"
-    && ["safe_to_reclaim_without_dispatch", "explicit_new_attempt_required", "blocked_unknown_or_sent", "completed"]
-      .includes(String(value.claimability))
-    && ["none", "authorized", "sdk_entered", "response_received", "known_not_sent", "outcome_unknown"]
-      .includes(String(value.authorization_state))
-    && value.automatic_redispatch === false;
 }
 
 function isWorldPlanSourceOpenTargets(

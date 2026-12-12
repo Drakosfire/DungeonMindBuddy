@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A1a.1 live, A1a.2 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A1a.2 live, A1a.3 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -52,7 +52,7 @@ operation to A7.
 | A1a.1 · Capability decisions | Current main | Establish the shared capability view and reason codes on existing paths. Capture baseline timings and call counts. | Test each owner's allow and deny cases, including stale identity. Show saved paths still work and checking readiness initiates no editor or retrieval work. |
 | A1a.2 · World retrieval and execution | A1a.1 | Admit explicit World-only Build and Adventure requests through authorized retrieval, provider execution and durable receipts. Keep saved variants strict. | On both routes cite evidence without primary work, persist absent-work provenance, reject forged scope and verify saved paths. Check ordinary question counts. |
 | A1a.3 · Delivery and recovery | A1a.2 | Extend streaming, terminal validation and pending-turn recovery to World-only identities on both surfaces. | Interrupt delivery and recover the same receipt without duplicate execution. Reject wrong-thread responses. Cover saved and absent work. |
-| A1b · First message | A1a.1 | Remove save-first controls and submit gates on both surfaces. Preserve World history, references where authorized and useful errors. | Signed in, ask from each unsaved workspace, follow a citation, ask a follow-up and reload. Pass the ordinary question gates and verify no ingestion or mutation. Switch away from a saved page and prove its context cleared. |
+| A1b · First message | A1a.3 | Remove save-first controls and submit gates on both surfaces. Preserve World history, references where authorized and useful errors. | Signed in, ask from each unsaved workspace, follow a citation, ask a follow-up and reload. Pass the ordinary question gates and verify no ingestion or mutation. Switch away from a saved page and prove its context cleared. |
 | A1c · Deliberate Graph writes | A1b | Expose the existing supported owner command on both empty surfaces, including Plan admission. Keep one writer and original receipt. | Brainstorm without writing. Create and connect in one command, open both links, reload Graph and retry without duplicates. Deny unauthorized writes. |
 | A2a · Scoped draft identity | A1b | Adapt both workspace identities and distinguish empty, populated, dirty, saved and unavailable targets. Resolve Build’s null World scope for local IDs before any draft-aware turn. | Reopen the same local ID across users and Worlds. Test storage fallback, unbound draft preservation, discard, stale registration and guest isolation. No unauthorized draft reaches Buddy. |
 | A2b · First save | A2a | Bind the original local draft and generation to the verified saved document on acknowledgment. Keep the conversation and unsent message independent. | On both surfaces test a delayed save with newer edits, uncertain creation, retry, reload and switching targets. Preserve newer text, one document and the same conversation. |
@@ -182,8 +182,28 @@ Removed the requirement to resolve a page for this operation, duplicate
 provider checks and separate source pin assembly. APP 0243 retains the
 saved checks and binds the new work-free receipt to its actual workspace.
 Use forward recovery after storing these receipts. No saved rows change.
-Streaming and recovery remain A1a.3. The signed-in empty-editor comparison
-and timing remain A1b when the controls can send this request.
+
+[#6843](https://github.com/Drakosfire/DungeonMindBuddy/pull/6843) shipped
+`83e7658d06d` through the [APP 0243 release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49031446752)
+after backup 49030677337 and fence [#6846](https://github.com/Drakosfire/DungeonMindBuddy/pull/6846).
+Verified migration, parity, removal of the temporary secret and signed-in
+Adventure reload with three prior turns. Current saved Build, Plan and Play
+controls passed. Two older harness cases submit retired Plan v1 requests
+and stop before dispatch. They cannot prove current Plan behavior.
+
+### A1a.3 delivery evidence
+
+The same six service cases now consume both retrieval and reply streams, drop the
+terminal after commit and read the exact saved turn. Wrong conversation
+returns 409. Readback and replay preserve citation presence, one retrieval
+and one writer. The saved-work control switches the active conversation
+before readback. All six synthetic route responses also passed the client
+validator. The focused client checks cover altered receipts, changed owners,
+thread mismatch, account isolation and a newer pending request.
+
+Removed a redundant surface allowlist from source navigation and shared
+the execution validator with saved Plan. The composer switches to this
+delivery path in A1b, including visible timing and citation checks.
 
 ## Evidence and closeout
 
@@ -207,8 +227,9 @@ Delete and verify only the run's own test conversations after recording proof.
 | --- | --- | --- | --- |
 | 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a.1 |
 | 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline cleanup pending. | A1a.2 |
+| 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
+| 2026-12-12 | A1a.3 | [Delivery checks](#a1a3-delivery-evidence). Release pending. | A1b after release |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this
 delivery sequence.
-| 2026-12-12 | A1a.2 | [Service verification](#a1a2-service-evidence). Release pending. | A1a.3 after release |

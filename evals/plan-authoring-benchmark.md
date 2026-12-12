@@ -8,7 +8,9 @@ assessment local.
 ## Action catalog
 
 [World discussion without work](../tests/test_plan_jev_harness.py) covers
-the non-streaming HTTP action from Build and Adventure. Ask a fresh question
+streaming and HTTP replay from Build and Adventure. Drop delivery after
+commit and recover the same cited turn by key. Reject a wrong conversation
+and count one writer across delivery, readback and replay. Ask a fresh question
 and a follow-up about a published assertion. Check that each cites the
 assertion, replay reuses it, and the unavailable-source control makes no
 claim. Deny unauthorized requests before retrieval. No editor, authoring or

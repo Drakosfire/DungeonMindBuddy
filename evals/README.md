@@ -6,7 +6,9 @@ Start with the suite that owns the question you are testing.
 ## Actions and workflow coverage
 
 - [World discussion](../tests/test_plan_jev_harness.py) checks authorized
-  retrieval and replay without primary work on both authoring surfaces.
+  retrieval, streaming and replay without primary work on both authoring surfaces.
+  [Client delivery](../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)
+  checks terminal identity and read-only recovery across tabs.
   Keep the [saved request controls](../tests/test_agent_turn_route.py)
   strict when adding operations to this path.
 

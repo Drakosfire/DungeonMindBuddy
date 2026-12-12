@@ -1,0 +1,103 @@
+import {beforeEach, afterEach, expect, it, vi} from 'vitest';
+import {webcrypto} from 'node:crypto';
+import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
+import {checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
+vi.mock('../api/liveApi', () => ({getWorldTurnOutcome: vi.fn(), postWorldQuestion: vi.fn()}));
+beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto);
+  vi.stubGlobal('navigator', {locks: {request: (_: string, __: unknown, run: () => void) => run()}});
+});
+afterEach(() => {vi.unstubAllGlobals(); vi.resetAllMocks(); localStorage.clear();});
+
+import {canonical} from '../shared/sourcePassageProtocol';
+import {nativeTextDigest} from '../shared/nativeStatementAnswerProtocol';
+import type {WorldQuestionRequest} from '../api/types';
+
+const world = 'managed';
+const conversation = '8e9cf234-c229-446a-896b-1bdc485399bd';
+const id = 'a64d29cb-cc81-422c-a907-4cb8c9310771';
+const request: WorldQuestionRequest = {
+  schema:'dmb_agent_turn_request_v1', client_thread_id:'thread', turn_id:'turn',
+  conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:1},
+  surface:{surface_id:'build',instance_id:'empty'},owner_scope:{kind:'world',world_id:world},
+  primary_work:null, client_work_state:'new_unsaved', graph_selection:null, message:'Who lives here?',
+  graph_request:{mode:'world', world_id:world, campaign_id:null,revision_pin:null,
+    focus:{kind:'none',campaign_id:null,session_id:null}},
+};
+
+async function terminal(surface: 'build'|'plan') {
+  const payload = {
+    schema:'dmb_surface_native_context_receipt_v1',receipt_serializer_version:'canonical-json-utf8-v1',
+    provenance_sha256:'a'.repeat(64),work_context:{surface_id:'world',origin_surface_id:surface,world_id:world},
+    source_authority:{schema:'dmb_native_corpus_unavailable_v1',managed_world_id:world,failure_code:'native_source_head_unavailable'},
+    native_query:{schema:'dmb_native_plan_query_unavailable_v1',managed_world_id:world,reason:'native_graph_head_unavailable'},
+    assembled_input:{assembler_version:'surface_native_initial_v1',provider_model_name:'jev',provider_model_version:'1',
+      tokenizer_name:'utf8_json_bytes_plus_64_per_node_v1',tokenizer_version:'v1',provider_envelope_input_tokens:100,
+      output_token_reserve:0,context_window_limit:null,included_history:[],assembled_input_sha256:'b'.repeat(64)},
+  };
+  const context_receipt_sha256 = await nativeTextDigest(canonical(payload));
+  const text = 'I could not find evidence in this World.';
+  return {
+    schema:'dmb_agent_turn_response_v2',client_thread_id:'thread',turn_id:'turn',
+    conversation:{conversation_id:conversation,client_thread_id:'thread',turn_id:'turn'},
+    owner_scope:{status:'resolved',kind:'world',owner_id:world},
+    surface:{surface_id:surface,instance_id:'empty',status:'resolved'},
+    primary_work:{status:'absent'},client_work_state_reported:'new_unsaved',answer:{status:'ok',text},
+    plan_context:{schema:'dmb_agent_surface_native_context_response_v1',delivery_replay:false,
+      receipt:{...payload,context_receipt_sha256},
+      execution:{schema:'dmb_agent_plan_world_graph_execution_projection_v1',claimability:'completed',
+        authorization_state:'response_received',automatic_redispatch:false},
+      completion:{schema:'dmb_surface_native_completion_v1',surface_id:surface,context_receipt_sha256,
+        producing_provider_attempt_id:id,answer_basis:'mixed_evidence',answer_context_status:'discussion',
+        answer_segments:[{kind:'discussion',text}],collaboration:null,saved_source_citations:[],
+        native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]}},
+  };
+}
+
+it.each(['build','plan'] as const)('validates a %s terminal before releasing the slot', async surface => {
+  const req = {...request,surface:{...request.surface,surface_id:surface}};
+  const reply = await terminal(surface);
+  vi.mocked(postWorldQuestion).mockResolvedValue(reply);
+  expect(await deliverWorldQuestion('gm', req, vi.fn())).toMatchObject({conversationId:conversation});
+  expect(localStorage.length).toBe(0);
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  for (const change of [{client_thread_id:'other'}, {conversation:{...reply.conversation,conversation_id:id}},
+    {primary_work:{status:'absent',object_id:id}}, {answer:{status:'ok',text:'different'}},
+    {owner_scope:{...reply.owner_scope,owner_id:'other'}}]) {
+    expect(await checkedWorldReply(req,{...reply,...change})).toBeNull();
+  }
+  reply.plan_context.receipt.provenance_sha256 = 'c'.repeat(64);
+  expect(await checkedWorldReply(req,reply)).toBeNull();
+});
+
+it('recovers a lost terminal only for its original account, World, thread and conversation', async () => {
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('offline'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('offline');
+  expect(await recoverWorldQuestion('other',world)).toBeNull();
+  expect(await recoverWorldQuestion('gm','other')).toBeNull();
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  const saved = {schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:id,
+    client_turn_id:'turn',client_thread_id:'thread',user_text:request.message,status:'completed',assistant_text:'Done',
+    provenance:{world_id:world,surface_id:'build',surface_instance_id:'empty',primary_work:{resolution:'absent'}}};
+  for (const change of [{client_thread_id:'other'},{conversation_id:id},{user_text:'other'}]) {
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{...saved,...change}});
+    await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('does not match');
+  }
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
+  expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',turnId:id,answer:'Done'});
+  expect(getWorldTurnOutcome).toHaveBeenCalledWith(world,'turn',conversation);
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+  expect(localStorage.length).toBe(0);
+});
+
+it('keeps uncertain delivery until explicit dismissal and preserves a newer request', async () => {
+  vi.mocked(postWorldQuestion).mockResolvedValue(null);
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('verified');
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'unseen'});
+  expect(await recoverWorldQuestion('gm',world)).toEqual({status:'unseen',request});
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('previous');
+  expect(await forgetWorldQuestion('gm',request)).toBe(true);
+  await expect(deliverWorldQuestion('gm',{...request,turn_id:'next'},vi.fn())).rejects.toThrow('verified');
+  expect(await forgetWorldQuestion('gm',request)).toBe(false);
+  expect(localStorage.length).toBe(1);
+});
