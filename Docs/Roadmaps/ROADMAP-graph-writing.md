@@ -78,6 +78,16 @@ campaign isolation and explicit chronology still need live proof. The
 [hosted recap fixture](../Plans/PLAN-automatic-corpus.md#disposable-hosted-recap-fixture)
 runs use the
 `roadmap-harrow-gate` and `roadmap-copper-fen` campaigns.
+
+The revised Copper Fen recap completed automatic publication. Signed-in Graph
+showed Tamsin Reedvale as a campaign-scoped lighthouse keeper and displayed the
+separately cited relationship to Copper Fen. Its retained run was
+`1f292553-05c1-5273-9121-e2d5ab53f2b4` and its character object was
+`ent:856a9cb89a095692facc7d206d43507c`. Harrow Gate's first extraction of the
+revised recap was retired as `interrupted_reader` after a deployment. The
+worker reserved a different run for the same saved revision without another
+user action. Final receipt and Graph checks for that retry are still open.
+
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
 skips. All three recorded test IDs were absent on reload.
