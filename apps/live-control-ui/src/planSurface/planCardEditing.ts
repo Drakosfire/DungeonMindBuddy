@@ -305,7 +305,8 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
 
 function verifyCardExport(markdown: string, canonical: string, failure: string) {
   const imported = markdownToTiptapDoc(markdown);
-  if (markdown !== canonical && tiptapJsonToSemanticMarkdown(imported.doc)
+  const normalized = tiptapJsonToSemanticMarkdown(imported.doc);
+  if (markdown !== canonical && normalized
     !== tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(canonical).doc)) {
     throw new Error(failure);
   }
