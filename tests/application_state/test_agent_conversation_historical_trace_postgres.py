@@ -208,3 +208,67 @@ def test_current_attempt_fence_precedes_historical_lookup(historical_pair, appli
     with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
         service.append_context_trace(**identity, observation=_snapshot(ref))
     assert service.list_context_trace_attempts(world_id=ref.world_id, turn_id=current.turn_id)[0].capture_status == "recording"
+
+
+@pytest.mark.parametrize("invalid", [None, "route", "passage"])
+def test_shared_trace_read_checks_each_material(historical_pair, monkeypatch, invalid):
+    service, _, _, _, identity, ref, passage = historical_pair
+    snapshot = _snapshot(ref, TraceRoute(world_id=ref.world_id, route_id="original", graph_revision=passage.graph_revision))
+    for index in range(1, 10):
+        last = index == 9
+        snapshot.materials.append(TraceContextMaterial(
+            item_id=f"restored-{index}", state="model_context", role="source",
+            historical_source_reads=[ref.model_copy(update={"content_sha256": "b" * 64})
+                                     if last and invalid == "passage" else ref],
+            route=TraceRoute(world_id=ref.world_id, route_id=f"route-{index}", graph_revision=(
+                "wrong-revision" if last and invalid == "route" else passage.graph_revision)),
+        ))
+    reads = 0
+    execute = psycopg.Connection.execute
+
+    def count_reads(conn, query, *args, **kwargs):
+        nonlocal reads
+        if "SELECT historical.payload" in query:
+            reads += 1
+        return execute(conn, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Connection, "execute", count_reads)
+    saved = service.append_context_trace(**identity, observation=snapshot)
+    assert saved.capture_status == ("incomplete" if invalid else "recording")
+    assert saved.observations == ([] if invalid else [snapshot])
+    assert reads == 1
+
+
+def test_shared_attempt_does_not_share_same_turn_permission(historical_pair, application_state_dsn, monkeypatch):
+    from application_state.agent_conversation.authored_graph_references import POLICY
+    from application_state.agent_conversation.context_trace_store import _historical_sources_available
+
+    service, _, original, _, _, ref, _ = historical_pair
+    prior = service.list_context_trace_attempts(world_id=ref.world_id, turn_id=original.turn_id)[0]
+    retry = prior.model_copy(update={"attempt": prior.attempt + 1, "trace_id": uuid4()})
+    snapshot = _snapshot(ref).model_copy(update={"snapshot_kind": "provider_input"})
+    writer = {"provider": "test", "model": "test", "api_mode": "test"}
+    attempt = {"provider_attempt_id": str(uuid4()), "envelope_sha256": "a" * 64}
+    execution = {
+        "policy": {"authored_graph_reference_policy": POLICY, "provider_roles": {"writer": writer}},
+        "events": [
+            {**writer, **attempt, "kind": "provider_attempt_authorized_v3", "sequence": retry.execution_start_sequence},
+            {**attempt, "kind": "build_authored_provider_inclusion_v1",
+             "source_read_event_ids": [str(ref.source_read_event_id)]},
+        ],
+    }
+    execute = psycopg.Connection.execute
+    permissions = []
+
+    def observe(conn, query, params=None, **kwargs):
+        if "SELECT historical.payload" in query:
+            permissions.append(params[6])
+        return execute(conn, query, params, **kwargs)
+
+    with psycopg.connect(application_state_dsn) as conn:
+        monkeypatch.setattr(psycopg.Connection, "execute", observe)
+        assert _historical_sources_available(conn, retry, snapshot, original.sequence, execution)
+        permissions.clear()
+        snapshot.materials[0].historical_source_reads.append(ref.model_copy(update={"source_read_event_id": uuid4()}))
+        assert not _historical_sources_available(conn, retry, snapshot, original.sequence, execution)
+        assert permissions == [True, False]

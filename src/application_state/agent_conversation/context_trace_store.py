@@ -703,8 +703,13 @@ def _same_turn_input_reference(
 def _historical_sources_available(conn, trace: TurnContextTraceV1,
                                   snapshot: TraceContextSnapshot, current_sequence: int, execution=None) -> bool:
     """Validate observational references without creating Graph/read authority."""
-    for material in snapshot.materials:
-        matched_passages = []
+    # Group only within this append. Same-turn permission is passage-specific,
+    # so two references to the same attempt may require different SQL predicates.
+    groups: dict[tuple[UUID, int, UUID, bool], list[tuple[int, TraceHistoricalSourceReferenceV1]]] = {}
+    unmatched_routes = set()
+    for index, material in enumerate(snapshot.materials):
+        if material.historical_source_reads and material.route is not None:
+            unmatched_routes.add(index)
         for ref in material.historical_source_reads:
             if ref.world_id != trace.world_id or ref.conversation_id != trace.conversation_id:
                 return False
@@ -723,26 +728,31 @@ def _historical_sources_available(conn, trace: TurnContextTraceV1,
                         and e.get('provider_attempt_id') in current_providers
                         and e.get('envelope_sha256')==current_providers[e['provider_attempt_id']].get('envelope_sha256')
                         for e in events))
-            row = conn.execute(
-                "SELECT historical.payload FROM agent.turn source "
-                "JOIN agent.turn_context_trace historical ON historical.turn_id=source.turn_id "
-                "WHERE source.world_id=%s AND source.conversation_id=%s "
-                "AND source.turn_id=%s AND (source.sequence < %s OR "
-                "(source.turn_id=%s AND historical.attempt < %s AND %s)) "
-                "AND historical.attempt=%s AND historical.trace_id=%s",
-                (trace.world_id, trace.conversation_id, ref.turn_id, current_sequence,
-                 trace.turn_id,trace.attempt,same_turn,ref.attempt,ref.trace_id),
-            ).fetchone()
-            if row is None:
-                return False
-            try:
-                source_trace = _load_trace(row[0])
-            except ApplicationStateValidationError:
-                return False
-            if (source_trace.world_id != ref.world_id or source_trace.conversation_id != ref.conversation_id
-                    or source_trace.turn_id != ref.turn_id or source_trace.attempt != ref.attempt
-                    or source_trace.trace_id != ref.trace_id):
-                return False
+            key = (ref.turn_id, ref.attempt, ref.trace_id, same_turn)
+            groups.setdefault(key, []).append((index, ref))
+
+    for (turn_id, attempt, trace_id, same_turn), references in groups.items():
+        row = conn.execute(
+            "SELECT historical.payload FROM agent.turn source "
+            "JOIN agent.turn_context_trace historical ON historical.turn_id=source.turn_id "
+            "WHERE source.world_id=%s AND source.conversation_id=%s "
+            "AND source.turn_id=%s AND (source.sequence < %s OR "
+            "(source.turn_id=%s AND historical.attempt < %s AND %s)) "
+            "AND historical.attempt=%s AND historical.trace_id=%s",
+            (trace.world_id, trace.conversation_id, turn_id, current_sequence,
+             trace.turn_id,trace.attempt,same_turn,attempt,trace_id),
+        ).fetchone()
+        if row is None:
+            return False
+        try:
+            source_trace = _load_trace(row[0])
+        except ApplicationStateValidationError:
+            return False
+        if (source_trace.world_id != trace.world_id or source_trace.conversation_id != trace.conversation_id
+                or source_trace.turn_id != turn_id or source_trace.attempt != attempt
+                or source_trace.trace_id != trace_id):
+            return False
+        for index, ref in references:
             passages = [
                 item for item in source_trace.observations
                 if isinstance(item, TraceSourcePassage)
@@ -752,15 +762,14 @@ def _historical_sources_available(conn, trace: TurnContextTraceV1,
             ]
             if len(passages) != 1:
                 return False
-            matched_passages.extend(passages)
-        if material.historical_source_reads and material.route is not None and not any(
-            all(getattr(material.route, key) in (None, getattr(passage, key))
+            route = snapshot.materials[index].route
+            if index in unmatched_routes and all(
+                getattr(route, key) in (None, getattr(passages[0], key))
                 for key in ("world_id", "graph_revision", "anchor_id", "evidence_ref_id",
-                            "source_artifact_id", "source_revision_id", "content_sha256"))
-            for passage in matched_passages
-        ):
-            return False
-    return True
+                            "source_artifact_id", "source_revision_id", "content_sha256")
+            ):
+                unmatched_routes.remove(index)
+    return not unmatched_routes
 
 
 def _validate_graph_tool_observation(observation: TraceGraphTool, execution: object) -> None:
