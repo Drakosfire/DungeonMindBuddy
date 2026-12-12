@@ -5,13 +5,13 @@ import type {
   GraphProjectionSuggestedExpansion,
 } from "../../api/types";
 import {
+  adjacencyThreadLabel,
   buildRecapNodePresentation,
   DEFAULT_SUGGESTED_EXPANSION_DISPLAY_CAP,
-  expansionPresentationLabel,
   expansionRankReasonLabel,
-  evidencePlanningText,
-  roleClass,
 } from "./recapNodePresentation";
+import { evidencePlanningText } from "../../graphReference/nodeGlancePresentation";
+import { roleClass } from "../../graphReference/presentation";
 
 function PlanningScanSection({
   title,
@@ -77,7 +77,8 @@ function SuggestedExpansionChip({
   targetNode?: GraphProjectionNodeView;
   onSelect: (nodeId: string) => void;
 }) {
-  const targetPresentation = targetNode ? buildRecapNodePresentation(targetNode) : null;
+  const focus = targetNode?.evidence_badges.find((badge) => badge.is_focus_session_evidence);
+  const whyNow = focus && evidencePlanningText(focus);
   const role = targetNode?.role || targetNode?.kind || "node";
   return (
     <li className="graph-explorer-expansion-item" data-focus={expansion.anchored_to_focus_session}>
@@ -89,13 +90,13 @@ function SuggestedExpansionChip({
         <span className="graph-explorer-expansion-rank">{expansion.rank}</span>
         <span className="graph-explorer-expansion-body">
           <strong>{expansion.label}</strong>
-          <span>{expansionPresentationLabel(expansion)}</span>
+          <span>{adjacencyThreadLabel(expansion)}</span>
           <em className="graph-explorer-expansion-reason">
             {expansionRankReasonLabel(expansion.rank_reason)}
           </em>
         </span>
-        {targetPresentation?.whyNow ? (
-          <small className="graph-explorer-expansion-why">{targetPresentation.whyNow}</small>
+        {whyNow ? (
+          <small className="graph-explorer-expansion-why">{whyNow}</small>
         ) : null}
       </button>
     </li>
@@ -123,20 +124,18 @@ export function GraphNodeExplorer({
 }) {
   const [showAllExpansions, setShowAllExpansions] = useState(false);
   const presentation = buildRecapNodePresentation(node);
-  const focusEvidence = node.evidence_badges.filter((badge) => badge.is_focus_session_evidence);
-  const contextEvidence = node.evidence_badges.filter((badge) => !badge.is_focus_session_evidence);
-  const expansions =
-    node.suggested_expansions?.length
-      ? node.suggested_expansions
-      : node.adjacency.map((candidate, index) => ({
-          ...candidate,
-          rank: index + 1,
-          rank_reason: candidate.anchored_to_focus_session ? "current session" : "connected thread",
-        }));
-  const visibleExpansions = showAllExpansions
-    ? expansions
-    : expansions.slice(0, DEFAULT_SUGGESTED_EXPANSION_DISPLAY_CAP);
-  const hiddenCount = expansions.length - DEFAULT_SUGGESTED_EXPANSION_DISPLAY_CAP;
+  const { focusEvidence, contextEvidence } = presentation;
+  const suggestions = node.suggested_expansions;
+  const cap = showAllExpansions ? undefined : DEFAULT_SUGGESTED_EXPANSION_DISPLAY_CAP;
+  const visibleExpansions = suggestions?.length
+    ? suggestions.slice(0, cap)
+    : node.adjacency.slice(0, cap).map((candidate, index) => ({
+        ...candidate,
+        rank: index + 1,
+        rank_reason: candidate.anchored_to_focus_session ? "current session" : "connected thread",
+      }));
+  const total = suggestions?.length || node.adjacency.length;
+  const hiddenCount = total - visibleExpansions.length;
 
   return (
     <aside
@@ -231,7 +230,7 @@ export function GraphNodeExplorer({
         </section>
       ) : null}
 
-      {expansions.length ? (
+      {total ? (
         <section className="graph-explorer-expansions" aria-label="Suggested expansions">
           <h4>Suggested expansions</h4>
           <ul className="graph-explorer-expansion-list">
@@ -250,7 +249,7 @@ export function GraphNodeExplorer({
               className="graph-explorer-show-all"
               onClick={() => setShowAllExpansions(true)}
             >
-              Show all {expansions.length} connections
+              Show all {total} connections
             </button>
           ) : null}
         </section>

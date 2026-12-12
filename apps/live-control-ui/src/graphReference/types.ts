@@ -1,17 +1,9 @@
 import type {Editor} from "@tiptap/core";
-import type { GraphProjectionNodeView, RecapGraphChip } from "../api/types";
+import type { GraphProjectionNodeView } from "../api/types";
 import type { GraphObjectCardViewModel } from "../graphObjectCard";
 import type { RunbookReferenceAttrs } from "../tiptap/references/runbookReferences";
 
 /** Surface-agnostic glance model for CSS hover cards on graph chips. */
-export interface GraphNodeGlanceThreadHint {
-  nodeId: string;
-  label: string;
-  edgeLabel: string;
-  anchoredToFocusSession: boolean;
-  rankReason?: string;
-}
-
 export interface GraphNodeGlancePresentation {
   nodeId: string;
   label: string;
@@ -19,9 +11,7 @@ export interface GraphNodeGlancePresentation {
   role: string;
   summary: string | null;
   whyNow: string | null;
-  knownBefore: string | null;
-  planningChips: RecapGraphChip[];
-  threadHints: GraphNodeGlanceThreadHint[];
+  focusSession: boolean;
 }
 
 export interface GraphNodeChipDeltaPresentation {
