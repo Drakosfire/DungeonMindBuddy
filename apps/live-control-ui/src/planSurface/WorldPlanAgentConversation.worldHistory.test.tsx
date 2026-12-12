@@ -1,3 +1,4 @@
+import * as attempts from "../agentInteraction/conversationAttemptGroups";
 import { canonicalPendingKey, legacyPendingKey } from '../agentInteraction/pendingTurnSlot';
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import {writeComposerReferences,readComposerReferences} from '../agentInteraction/authoredGraphReferences';
@@ -6808,14 +6809,14 @@ it.each(['foreign-world','invalid-object','unknown-surface'] as const)('rejects 
  expect(screen.queryByText('@Selected Play passage')).not.toBeInTheDocument();
 });
 
-it('retains mixed references through Play submission and pending-request reload',async()=>{
+it.each([true, false])('retains mixed references through Play submission and pending-request reload, open=%s',async(open)=>{
  const {default:wire}=await import('../test/surface-native-play-http.json');
  const runId=wire.request.primary_work.object_id;
  const source={...structuredClone(wire.request.authored_references.references[0]!),managed_world_id:worldId};
  const object:import('../api/types').AuthoredGraphReferenceV1={schema:'dmb_authored_graph_reference_v1',managed_world_id:worldId,native_world_id:source.native_world_id,binding_version:source.binding_version,graph_revision:source.knowledge_revision,node_id:'node:selected',label:'Selected Play object'};
  const refs=[source,object];
  writeComposerReferences(sessionStorage,worldId,runId,null,refs,null,'play');
- const api=setupApi(history('conversation-a',4,[]),false);
+ const api=setupApi(history('be7a8094-0e68-4abc-ab94-eb46074048bb',4,[]),false);
  const post=vi.spyOn(liveApi,'postWorldPlayAgentTurn').mockImplementation(()=>new Promise(()=>{}));
  const playMode={admittedRun:{worldId,runId,runRevision:wire.request.primary_work.expected_revision,
   contentBasis:wire.request.primary_work.play_content_basis,surfaceInstanceId:wire.request.surface.instance_id,
@@ -6833,9 +6834,17 @@ it('retains mixed references through Play submission and pending-request reload'
  expect(post.mock.calls[0]![0].authored_references).toEqual({schema:'dmb_authored_references_v2',references:refs});
  const id=post.mock.calls[0]![0].turn_id,key=canonicalPendingKey(worldId,id),saved=localStorage.getItem(key);
  expect(saved).not.toBeNull();
- view.unmount();render(conversationElement({playMode}));await waitForConversationReady(false);
+ view.unmount();
+ harness.agent.paneState.isOpen=open;
+ const reloaded=render(conversationElement({playMode}));
  const retainedKey=`${legacyPendingKey(worldId)}:retained:${id}`;
  await waitFor(()=>expect(localStorage.getItem(retainedKey)).toBe(saved));
+ if(!open){
+   expect(screen.queryByLabelText('Message DungeonBuddy')).toBeNull();
+   harness.agent.paneState.isOpen=true;
+   reloaded.rerender(conversationElement({playMode}));
+ }
+ await waitForConversationReady(false);
  fireEvent.click(screen.getByTitle('Conversation options'));
  const kept=await screen.findByLabelText('Requests kept for later');
  fireEvent.click(within(kept).getByText(/Kept for later/));
@@ -6884,4 +6893,23 @@ it.each([true, false])('uses the reviewed statblock entry point on lightweight r
   expect(screen.getByText(displayed)).toBeInTheDocument();
   expect(screen.queryByText(suppressed)).not.toBeInTheDocument();
   expect(api.getHistory).not.toHaveBeenCalled();
+});
+
+it("skips transcript grouping in a closed Run and shows saved history on reopening", async () => {
+  setupApi(history("conversation-a", 4, [makeTurn(1, "old", "Old message", "Old reply")]), false);
+  const groups = vi.spyOn(attempts, "groupConversationAttempts");
+  const props = { playMode: { admittedRun: null } };
+  harness.agent.paneState.isOpen = false;
+  const view = render(conversationElement(props));
+  expect(groups).not.toHaveBeenCalled();
+  harness.agent.paneState.isOpen = true;
+  view.rerender(conversationElement(props));
+  await waitForConversationReady(false);
+  expect(await screen.findByText("Old reply")).toBeInTheDocument();
+  expect(groups).toHaveBeenCalled();
+  groups.mockClear();
+  harness.agent.paneState.isOpen = false;
+  view.rerender(conversationElement(props));
+  expect(groups).not.toHaveBeenCalled();
+  expect(screen.queryByText("Old reply")).toBeNull();
 });
