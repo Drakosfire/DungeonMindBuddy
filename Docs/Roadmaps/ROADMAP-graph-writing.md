@@ -1,10 +1,11 @@
 # Graph writing and automatic corpus ingestion
 
-**Delivery checkpoint, 2026-12-11.** Graph writing, chat receipt recovery, and
-automatic Markdown and recap publication are deployed. C6 still needs
-signed-in recap publication evidence in a disposable World. C7 is merged and
-its production release is in progress. C8–C10 remain open.
-[Delivery evidence](#delivery-evidence-through-2026-12-11)
+**Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
+automatic Markdown and recap publication, and explicit private depictions are
+deployed. C6 still needs signed-in recap publication evidence in a disposable
+World with registered campaigns. C7 is verified. C8 is merged and its production
+release is in progress. C9 and C10 remain open.
+[Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
@@ -28,7 +29,7 @@ below before selecting the next slice.
 | [C7–C9](../Plans/PLAN-automatic-corpus.md#images-and-maps) | Visual sources | A depiction and a map region open from that object's evidence. |
 | [C10](../Plans/PLAN-automatic-corpus.md#retirement) | Simplification | Retire redundant entry points individually after replacement and recovery proof. |
 
-### Delivery evidence through 2026-12-11
+### Delivery evidence through 2026-12-12
 
 | Slice | Verified progress |
 | --- | --- |
@@ -42,8 +43,9 @@ below before selecting the next slice.
 | C5 | Signed-in Graph reload showed a cited fact and relationship from imported Markdown. Editing that source withdrew its fact and relationship while preserving the other import's relationship. Eligible authored prose uses the same reader. When a passage already has an incompatible evidence role, the affected candidate is skipped and independent groups can publish. [Authored prose #6590](https://github.com/Drakosfire/DungeonMindBuddy/pull/6590) · [Production acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/6594#issuecomment-7639101190) |
 | C6 source settings | Live and verified. Signed-in Build denied a campaign outside the selected World and restored saved campaign and session settings after reload. Verified with App 0237. [Saved settings #6599](https://github.com/Drakosfire/DungeonMindBuddy/pull/6599) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48903647640) · [Native campaign check #6605](https://github.com/Drakosfire/DungeonMindBuddy/pull/6605) |
 | C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Signed-in acceptance still needs a disposable World with registered campaigns. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
-| C7 visual originals and depictions | Merged. Focused checks cover private import, repeated use of the same asset, Graph readback, replacement, removal, and foreign-owner denial. Production deployment and signed-in acceptance are pending. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) |
-| C8–C10 | Open. C8 adds a versioned visual reader, followed by addressable map regions and one retirement PR per redundant workflow. See the [delivery plan](../Plans/PLAN-automatic-corpus.md). |
+| C7 visual originals and depictions | Verified with App 0239. In the signed-in disposable World, a private generated portrait opened on its selected Graph object after reload. Replacement rendered a different image and kept one link. Removing the link left both originals available in the picker. Focused hosted tests cover private file import, byte-identical reuse, original readback, and foreign-owner denial. The live file chooser did not complete. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48911189289) |
+| C8 visual evidence | Merged. Focused checks cover revision and geometry validation, private dispatch, transparent pixels, reused work, interrupted leases, and original access after failure. Production deployment and signed-in visual reading remain pending. [Automatic visual reader #6624](https://github.com/Drakosfire/DungeonMindBuddy/pull/6624) |
+| C9–C10 | Open. C9 will deliver addressable map regions and automatic supported place links, followed by one retirement PR per redundant workflow in C10. See the [delivery plan](../Plans/PLAN-automatic-corpus.md). |
 
 Update this table as each slice closes. Record its merged PR, applicable
 production evidence, remaining limitations, and the next open slice. Track
