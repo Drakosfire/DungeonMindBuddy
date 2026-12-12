@@ -82,3 +82,11 @@ Before activation, require a terminal refusal path that proves the original
 operation cannot commit, including concurrent retries. A missing receipt,
 a timeout or a stale preview alone cannot release the claim. Until that
 proof is available, retain the claim for operator reconciliation.
+
+Bind the authenticated actor and original operation UUID to
+`world_catalog.purge_journal.pin_receipt_sha256` for every WorldKeeper
+adapter. Commit the claim first and release the journal row lock before
+calling the adapter. The callback commits the first validated acknowledgement
+digest independently and returns it on every retry. A conflicting readback
+must stop recovery. Only subsequent independent receipt verification permits
+recording the receipt. The digest alone never permits cleanup.

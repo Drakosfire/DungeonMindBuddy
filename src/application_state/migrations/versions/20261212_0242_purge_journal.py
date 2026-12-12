@@ -23,6 +23,7 @@ def upgrade():
             preview_sha256 text NOT NULL CHECK (preview_sha256 ~ '^[0-9a-f]{64}$'),
             purge_id text NOT NULL UNIQUE CHECK (purge_id ~ '^purge:[0-9a-f]{64}$'),
             confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+            acknowledgement_sha256 text CHECK (acknowledgement_sha256 ~ '^[0-9a-f]{64}$'),
             receipt jsonb,
             phase_xid xid8 NOT NULL,
             cleaned_at timestamptz,
@@ -47,13 +48,16 @@ def upgrade():
         BEGIN
             IF TG_OP = 'INSERT' THEN
                 NEW.phase_xid := pg_current_xact_id();
-                IF NEW.receipt IS NOT NULL OR NEW.cleaned_at IS NOT NULL THEN
+                IF NEW.acknowledgement_sha256 IS NOT NULL OR NEW.receipt IS NOT NULL OR NEW.cleaned_at IS NOT NULL THEN
                     RAISE EXCEPTION 'Purge must start pending';
                 END IF;
             ELSIF OLD.phase_xid = pg_current_xact_id()
                 OR OLD.cleaned_at IS NOT NULL
-                OR (to_jsonb(OLD) - 'receipt' - 'cleaned_at') IS DISTINCT FROM
-                   (to_jsonb(NEW) - 'receipt' - 'cleaned_at')
+                OR (to_jsonb(OLD) - 'receipt' - 'cleaned_at' - 'acknowledgement_sha256') IS DISTINCT FROM
+                   (to_jsonb(NEW) - 'receipt' - 'cleaned_at' - 'acknowledgement_sha256')
+                OR (OLD.acknowledgement_sha256 IS NOT NULL AND
+                    NEW.acknowledgement_sha256 IS DISTINCT FROM OLD.acknowledgement_sha256)
+                OR (OLD.acknowledgement_sha256 IS NULL AND NEW.receipt IS NOT NULL)
                 OR (OLD.receipt IS NOT NULL AND NEW.receipt IS DISTINCT FROM OLD.receipt)
                 OR (OLD.receipt IS NULL AND NEW.cleaned_at IS NOT NULL) THEN
                 RAISE EXCEPTION 'Invalid purge operation transition';
@@ -68,7 +72,7 @@ def upgrade():
 
         DO $$ BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime') THEN
-                GRANT SELECT, INSERT, UPDATE (receipt, cleaned_at)
+                GRANT SELECT, INSERT, UPDATE (acknowledgement_sha256, receipt, cleaned_at)
                     ON workspace.purge_operation TO dmb_app_runtime;
             END IF;
         END $$;

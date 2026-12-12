@@ -42,6 +42,9 @@ def test_recovery_requires_matching_immutable_receipt_before_cleanup(application
         update = "UPDATE workspace.purge_operation SET "
         receipt = """receipt=jsonb_build_object('request_sha256',request_sha256,
             'preview_sha256',preview_sha256,'purge_id',purge_id)"""
+        with pytest.raises(psycopg.errors.RaiseException):
+            conn.execute(update + receipt)
+        conn.execute(update + "acknowledgement_sha256=repeat('a',64)")
         with pytest.raises(psycopg.errors.CheckViolation):
             conn.execute(update + "receipt='{}'")
         for change in ("owner_subject='other'", "cleaned_at=now()", receipt+", cleaned_at=now()"):
@@ -60,3 +63,42 @@ def test_recovery_requires_matching_immutable_receipt_before_cleanup(application
         with pytest.raises(psycopg.errors.RaiseException):
             conn.execute(update + "cleaned_at=NULL")
         _insert(conn)
+
+
+def test_acknowledgement_survives_conflicting_readback(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from functools import partial
+    from threading import Barrier
+
+    from application_state.errors import ApplicationStateNotFoundError
+    from application_state.world_catalog.purge_journal import pin_receipt_sha256
+
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn)
+        operation, purge = conn.execute(
+            "SELECT operation_id, purge_id FROM workspace.purge_operation"
+        ).fetchone()
+    pin = partial(pin_receipt_sha256, actor_subject="owner", operation_id=operation)
+    for overrides in (dict(actor_subject="other"), dict(operation_id=uuid4())):
+        with pytest.raises(ApplicationStateNotFoundError):
+            pin(purge, "a"*64, **overrides)
+    with pytest.raises(ApplicationStateNotFoundError):
+        pin("purge:"+"0"*64, "a"*64)
+
+    barrier = Barrier(2)
+
+    def race(digest):
+        barrier.wait(timeout=5)
+        return pin(purge, digest)
+
+    candidates = ["b"*64, "c"*64]
+    with ThreadPoolExecutor(2) as pool:
+        first, second = pool.map(race, candidates)
+    assert first == second and first in candidates
+    assert pin(purge, "d"*64) == first
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute(
+            "SELECT acknowledgement_sha256, receipt, cleaned_at FROM workspace.purge_operation"
+        ).fetchone() == (first, None, None)
+        with pytest.raises(psycopg.errors.RaiseException):
+            conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=NULL")
