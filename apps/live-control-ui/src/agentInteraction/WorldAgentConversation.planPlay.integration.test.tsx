@@ -696,6 +696,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(screen.getByRole('button', {name: 'Switch to Build'}));
     await act(async () => release());
     expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
+    expect(Object.keys(localStorage).filter(key => key.startsWith("dmb:world-plan-pending-ask:v1:"))).toEqual([]);
     const notice = 'Message not sent. Review this draft before sending again.';
     expect(screen.queryByText(notice)).toBeNull();
     expect(screen.queryByText(/recovery envelope could not be saved/)).toBeNull();
@@ -1079,6 +1080,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
     await act(async()=>release());
     expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]);
+    expect(Object.keys(localStorage).filter(key => key.startsWith("dmb:world-plan-pending-ask:v1:"))).toEqual([]);
   }, 6000);
 
   it('does not save or send a Build request when the page changes while waiting for the World lock',async()=>{
