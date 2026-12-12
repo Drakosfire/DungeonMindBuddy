@@ -162,6 +162,13 @@ def require_binding(view):
 
 
 def require_target(target, view, *, head=False):
+    actual = match_target(target, view, head=head)
+    require_binding(view)
+    return actual
+
+
+def match_target(target, view, *, head=False):
+    """Check identity within a catalog. Batch callers must recheck its binding before save."""
     if (
         (
             target.managed_world_id,
@@ -198,5 +205,4 @@ def require_target(target, view, *, head=False):
         raise ApplicationStateConflictError(
             "Selected creature identity is not valid in this World"
         )
-    require_binding(view)
     return actual

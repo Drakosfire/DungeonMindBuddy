@@ -72,6 +72,37 @@ def test_preview_and_save_only_load_selected_creatures(combat, monkeypatch):
     assert loaded == [selected, selected]
 
 
+def test_save_checks_binding_per_view_after_exact_read_for_all_copies(combat, monkeypatch):
+    snapshot = preview(combat).json()
+    checks = []
+    binding = graph.native.binding
+
+    def track(world):
+        checks.append(combat.dms.calls)
+        return binding(world)
+
+    monkeypatch.setattr(graph.native, "binding", track)
+    combat.dms.calls = 0
+    saved = combat.client.put(combat.url, json=body(combat, snapshot, count=20))
+    assert saved.status_code == 200, saved.text
+    assert checks == [0, 1]
+
+
+def test_binding_change_during_exact_read_refuses_even_one_actor(combat, monkeypatch):
+    snapshot = preview(combat).json()
+    original = combat.dms.get_exact_revision
+
+    def change_mapping(*args):
+        result = original(*args)
+        combat.binding.binding_version += 1
+        return result
+
+    monkeypatch.setattr(combat.dms, "get_exact_revision", change_mapping)
+    refused = combat.client.put(combat.url, json=body(combat, snapshot, count=1))
+    assert refused.status_code == 422, refused.text
+    assert combat.client.get(combat.url).json()["draft"]["entities"] == []
+
+
 def test_preview_save_copies_offline_reopen_and_independent_tracking(combat,monkeypatch):
     p=combat;r=preview(p);assert r.status_code==200,r.text
     assert associations.list_current(world_id='elderwyld')==[p.record]
