@@ -191,3 +191,17 @@ it.each([false, true])('explains pending publication and retries in compact mode
  expect(await screen.findByRole('button', {name: compactPicker ? 'Add Object 0' : 'Object 0 e0'})).toBeVisible();
  expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it('reuses names while filtering and replaces them on catalog refresh', async () => {
+ const readName = vi.fn(() => 'dnd5e:name');
+ const first = {...record(0), get predicate() { return readName(); }};
+ vi.mocked(getNativeGraphCatalog).mockResolvedValueOnce({...packet, assertions: [first]});
+ render(<NativeGraphInspection worldId="w" />);
+ await screen.findByRole('button', {name:'Object 0'});
+ const reads = readName.mock.calls.length;
+ fireEvent.change(screen.getByRole('searchbox'), {target:{value:'Object'}});
+ expect(readName).toHaveBeenCalledTimes(reads);
+ expect(screen.queryByRole('button', {name:'Object 1'})).toBeNull();
+ fireEvent.click(screen.getByRole('button', {name:'Refresh reviewed Graph'}));
+ expect(await screen.findByRole('button', {name:'Object 1'})).toBeVisible();
+});
