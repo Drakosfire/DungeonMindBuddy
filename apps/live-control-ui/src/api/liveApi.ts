@@ -4518,9 +4518,9 @@ export type NativeNamedClasses = Pick<NativeGraphObjectIndex, "scope" | "identit
   objects: {id: string; names: string[]; classes: string[]}[];
 };
 
-export function getNativeNamedClasses(worldId: string): Promise<NativeNamedClasses> {
+export function getNativeNamedClasses(worldId: string, signal?: AbortSignal): Promise<NativeNamedClasses> {
   return apiFetch('/api/live/native-graph-inspection/catalog', {
-    method: 'POST',
+    method: 'POST', signal,
     body: JSON.stringify({managed_world_id: worldId, scope_mode: 'world', campaign_id: null, view: 'named-classes'}),
   });
 }
