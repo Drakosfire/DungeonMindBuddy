@@ -15,6 +15,10 @@ export interface Recovery {schema:'dmb_native_manual_recovery_v1';scope:Scope;op
 export interface Located {key:string;raw:string;value:Recovery}
 export interface LegacyLocated {key:string;raw:string;value:ManualKnowledgeRecovery}
 const PREFIX='dmb.nativeManualKnowledge.v1:',OLD='dmb.buildManualKnowledge.v1:';
+export function affectsManualRecovery({key,oldValue,newValue}:StorageEvent):boolean{
+  // Clear, insert and removal can change the total discovery budget.
+  return key===null||oldValue===null||newValue===null||key.startsWith(PREFIX)||key.startsWith(OLD);
+}
 export const worldLockKey=(world:string)=>'dmb.nativeManualKnowledge.coord.v1:'+world;
 export const recoveryKey=(s:Scope)=>PREFIX+JSON.stringify([s.worldId,s.documentId]);
 function refuse(message='Saved manual authoring is invalid or conflicts. It is retained; no request was sent.'):never{throw new Error(message);}
