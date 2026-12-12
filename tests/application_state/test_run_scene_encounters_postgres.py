@@ -411,3 +411,43 @@ def test_cancel_authorization_denial_leaves_no_rows(scene_case):
         for table in ("session_creation_cancellation", "session_preparation", "run"):
             assert conn.execute(f"SELECT count(*) FROM play.{table} WHERE run_id=%s", (run_id,)).fetchone() == (0,)
     assert service.cancel_creation(world_id="elderwyld", run_id=run_id, request=request)["state"] == "canceled"
+
+
+def test_preparation_locks_all_template_heads_once_per_phase(scene_case, monkeypatch):
+    from application_state.play.session_encounter_types import WorldSessionSourceRequest
+
+    p = scene_case
+    template_for(p)
+    markdown = V2_SOURCE_MARKDOWN + (
+        "\n<!-- dmb-playable-element:v2 kind=beat id=beat:later -->\n## Later\n"
+        "<!-- dmb-playable-element:v2 kind=scene id=scene:alpha -->\n### Camp\n"
+    )
+    _, revision = commit_plan(str(p.obj.work_object_id), markdown,
+        expected_world_id='elderwyld', expected_revision=p.obj.object_revision)
+    body = deepcopy(p.body)
+    body['operation_id'] = str(uuid4())
+    body['pin'].update(scene_id='scene:alpha', revision_n=revision.revision_n,
+                       work_revision_id=str(revision.work_revision_id), content_sha256=revision.content_sha256)
+    body['encounter']['title'] = 'Camp guards'
+    scene_templates.create(world_id='elderwyld', request=CreateSceneTemplateRequest.model_validate(body))
+    source = WorldSessionSourceRequest(playable_artifact_id=p.obj.work_object_id,
+        expected_playable_revision=revision.revision_n, expected_playable_work_revision_id=revision.work_revision_id,
+        expected_playable_content_sha256=revision.content_sha256)
+    locks = []
+    execute = psycopg.Cursor.execute
+
+    def count(cursor, query, *args, **kwargs):
+        sql = ' '.join(str(query).lower().split())
+        if 'combat.encounter' in sql and 'for share' in sql:
+            locks.append(sql)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, 'execute', count)
+    preview = service.preparation_preview(world_id='elderwyld', request=source)
+    assert [scene['encounter_name'] for scene in preview['scenes']] == ['Gate guardians', 'Camp guards']
+    assert len(locks) == 1
+    locks.clear()
+    result = service.create_session(world_id='elderwyld', run_id=uuid4(),
+        request=WorldSessionCreateRequest.model_validate(preview['request']))
+    assert [scene['title'] for scene in result.receipt['preparation']['scenes']] == ['Camp guards', 'Gate guardians']
+    assert len(locks) == 1

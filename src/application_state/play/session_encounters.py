@@ -81,6 +81,19 @@ def _canceled(conn, world_id, run_id, request=None):
             'request_digest': row['request_digest'], 'request': stored.model_dump(mode='json')}
 
 
+def _lock_template_heads(conn, world_id, document_id):
+    # Both phases lock in the same order before reading any saved versions.
+    with conn.cursor() as cur:
+        cur.execute("""
+            SELECT t.scene_id, e.encounter_id
+            FROM combat.scene_template AS t
+            JOIN combat.encounter AS e USING (encounter_id, world_id)
+            WHERE t.world_id = %s AND t.document_id = %s
+            ORDER BY e.encounter_id FOR SHARE OF e
+        """, (world_id, document_id))
+        return dict(cur.fetchall())
+
+
 def capture(conn, *, world_id, request):
     """Lock the exact source, then template heads in deterministic order."""
     admitted = admit_playable_revision(
@@ -100,12 +113,7 @@ def capture(conn, *, world_id, request):
         raise ApplicationStateConflictError('Choose an encounter or explicit none for every source scene')
     if (ids and request.entry_scene_id not in ids) or (not ids and request.entry_scene_id is not None):
         raise ApplicationStateConflictError('Choose a source scene as the session entry')
-    with conn.cursor() as cur:
-        cur.execute('SELECT encounter_id FROM combat.scene_template WHERE world_id=%s AND document_id=%s ORDER BY encounter_id',
-                    (world_id, request.playable_artifact_id))
-        template_ids = [row[0] for row in cur.fetchall()]
-    for encounter_id in template_ids:
-        conn.execute('SELECT encounter_id FROM combat.encounter WHERE encounter_id=%s FOR SHARE', (encounter_id,))
+    _lock_template_heads(conn, world_id, request.playable_artifact_id)
     snapshots = []
     for choice in request.encounters:
         if choice.template is None:
@@ -418,12 +426,7 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
         ids = {scene['scene_id'] for scene in scenes}
         if set(labels) != ids:
             raise ApplicationStateIntegrityError('Source scene order disagrees with admitted membership')
-        with conn.cursor() as cur:
-            cur.execute('SELECT scene_id,encounter_id FROM combat.scene_template WHERE world_id=%s AND document_id=%s ORDER BY encounter_id',
-                        (world_id, request.playable_artifact_id))
-            bindings = dict(cur.fetchall())
-        for encounter_id in sorted(bindings.values()):
-            conn.execute('SELECT encounter_id FROM combat.encounter WHERE encounter_id=%s FOR SHARE', (encounter_id,))
+        bindings = _lock_template_heads(conn, world_id, request.playable_artifact_id)
         choices = []; display = []
         for scene in scenes:
             scene_id = scene['scene_id']; pin = None; encounter = None
