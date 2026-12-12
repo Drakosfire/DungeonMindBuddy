@@ -9,8 +9,9 @@ export function worldSelectionHref(locationSnapshot: string, worldId: string | n
   const pathname = normalizeAppPathname(current.pathname);
   const route = isPrimaryAppPathname(pathname) ? pathname : "/";
   const world = worldId?.trim();
-  if (route === "/adventure") {
-    return adventureHref(current.searchParams.get("mode") === "run" ? "run" : "prep",
+  if (route === "/adventure" || route === "/plan" || route === "/play") {
+    const run = route === "/play" || (route === "/adventure" && current.searchParams.get("mode") === "run");
+    return adventureHref(run ? "run" : "prep",
       new URLSearchParams(world ? { world } : {}));
   }
   return world ? `${route}?world=${encodeURIComponent(world)}` : route;

@@ -16,7 +16,7 @@ export function WorldSelector({
   homeActions = false,
   inline = false,
   selectionPath,
-  creationPath = "/plan",
+  creationPath = "/adventure",
   openForCreation = false,
 }: { compact?: boolean; homeActions?: boolean; inline?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
   const auth = useHostedAuthStatus();
@@ -256,7 +256,7 @@ export function WorldSelector({
               <input ref={createInput} value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
             </label>
             <button type="submit" disabled={!newWorldName.trim() || creatingWorld}>
-              {creatingWorld ? "Creating…" : creationPath === "/build" ? "Create World and open Build" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/plan" ? "Create World and open Plan" : "Create World"}
+              {creatingWorld ? "Creating…" : creationPath === "/build" ? "Create World and open Build" : creationPath === "/graph" ? "Create World and open Graph" : creationPath === "/adventure" ? "Create World and open Adventure" : "Create World"}
             </button>
             {error && status !== "error" ? <p role="alert">{error}</p> : null}
           </form> : null}
