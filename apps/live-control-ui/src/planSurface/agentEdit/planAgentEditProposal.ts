@@ -1,4 +1,4 @@
-import {exportPlanCardMarkdown, planCardScopeKey} from "../planCardEditing";
+import {exportPlanCardMarkdown, planCardRange, planCardScopeKey, planCardSelectionAllowed} from "../planCardEditing";
 import {planRootBoundaryPosition} from './planPlacementCatalog';
 import { isTableCaptionAt } from '../../tiptap/markdown/tableCaption';
 import type {PlanAuthoringCapture, PlanOriginalAuthoringCapture, PlanPlacementCatalog, PlanReviewApplication, PlanAuthoringReview} from "../../api/planAuthoringReviewApi";
@@ -28,7 +28,7 @@ import {
   validatePlayableOptionItemAttrs,
 } from "../../tiptap/playable/playableElementIdentity";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../../tiptap/MarkdownEditorCore";
-import { planSectionTargetForSelection, type PlanSectionTarget } from "./planSectionTarget";
+import { planSectionTargetForSelection, planSectionTargets, type PlanSectionTarget } from "./planSectionTarget";
 import {
   playableBodyProtectedStructureMatches,
   resolvePlayableBodyTarget,
@@ -542,6 +542,18 @@ export function worldPlanSectionRoundTripUnavailableReason(rootContent: JSONCont
   return null;
 }
 
+/** Only offer whole sections the current editor can replace without crossing a card boundary. */
+export function editablePlanSections(editor: Editor) {
+  const scope = planCardScopeKey.getState(editor.state);
+  const targets = planSectionTargets(editor);
+  if (!scope?.active) return {targets, scoped: false};
+  const range = planCardRange(editor.state.doc, scope.sceneId);
+  return {
+    targets: range ? targets.filter(target => target.from >= range.from && target.to <= range.to) : [],
+    scoped: true,
+  };
+}
+
 export function worldPlanSectionUnavailableReason(
   editor: Editor,
   target: PlanSectionTarget,
@@ -595,6 +607,9 @@ export async function captureWorldPlanEditTarget(
   let selectedText = playableTarget ? "" : editorSelectedText;
   let sectionTarget: CapturedWorldPlanSectionTarget | undefined;
   if (matchedSection) {
+    if (!planCardSelectionAllowed(editor)) {
+      throw new PlanEditGuardError("Select a section inside the current scene before requesting an edit.");
+    }
     const sectionSlice = rootNodesOverlappingSelection(editor, from, to, matchedSection);
     const sectionRootContent = sectionSlice.rootContent;
     selectedText = canonicalSectionMarkdownFromDraft(draftMarkdown, sectionRootContent);
