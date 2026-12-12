@@ -3,8 +3,8 @@
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. C6 still needs signed-in recap publication evidence in a disposable
-World with registered campaigns. C7, C8, and C9's region viewer are verified.
-Automatic place links and C10 remain open.
+World with registered campaigns. C7–C9 are verified. C10 is retiring
+redundant workflows one at a time.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -46,7 +46,10 @@ below before selecting the next slice.
 | C7 visual originals and depictions | Verified with App 0239. In the signed-in disposable World, a private generated portrait opened on its selected Graph object after reload. Replacement rendered a different image and kept one link. Removing the link left both originals available in the picker. Focused hosted tests cover private file import, byte-identical reuse, original readback, and foreign-owner denial. The live file chooser did not complete. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48911189289) |
 | C8 visual evidence | Verified with App 0240. A signed-in Graph link started reading a retained private portrait automatically. After reload, Graph rendered the same portrait and showed the visible nameplate text alongside separate observations about clothing and background. Focused checks cover oriented pixels, transparency, interrupted work, repeated use and original access after reader failure. [Automatic visual reader #6624](https://github.com/Drakosfire/DungeonMindBuddy/pull/6624) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998135283) |
 | C9 addressable regions | Verified. Signed-in Graph opened the **HARROW GATE** label on an authorized retained map and zoomed to its cited pixels. After the map was detached and Graph reloaded, the old citation stayed unavailable. Focused tests cover oriented raster coordinates and authenticated original retrieval. [Region viewer #6774](https://github.com/Drakosfire/DungeonMindBuddy/pull/6774) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998952728) |
-| C9 automatic place links and C10 | Open. Publish supported map labels through the shared writer, then retire redundant workflows individually after parity and recovery checks. See the [delivery plan](../Plans/PLAN-automatic-corpus.md). |
+| C9 automatic place links | Verified with App 0241. A private map linked to Harrow Gate published its visible label without review. The Graph citation opened and zoomed to the original pixels. Removing the map withdrew the label after reload and preserved Rowan Testvale's separate relationship. Focused checks cover campaign namesakes, import reuse, owner visibility, and commit receipt recovery. [Map publication #6778](https://github.com/Drakosfire/DungeonMindBuddy/pull/6778) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49001168347/attempts/2) |
+| C10 routine text controls | Merged. Automatically owned revisions show processing status and retain explicit Gazetteer and saved-request recovery. Production verification is pending. [Text controls #6780](https://github.com/Drakosfire/DungeonMindBuddy/pull/6780) |
+| C10 automatic text review | Merged. Reopening an automatic run by exact ID retains its evidence without exposing routine manual review. Production verification is pending. [Automatic review entry #6784](https://github.com/Drakosfire/DungeonMindBuddy/pull/6784) |
+| C10 duplicate publication preparation | Open. Keep the shared automatic publisher as the path for new supported claims while retaining old exact receipt recovery. See the [delivery plan](../Plans/PLAN-automatic-corpus.md). |
 
 Update this table as each slice closes. Record its merged PR, applicable
 production evidence, remaining limitations, and the next open slice. Track
