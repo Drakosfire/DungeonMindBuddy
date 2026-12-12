@@ -240,7 +240,7 @@ function ProposalFixture() {
 function NewerPendingFixture() {
   const state = useWorldAgentConversationState();
   return <><button type="button" onClick={() => state?.setPendingTurn({ surface: "plan", turnId: "newer-client-request" })}>Seed newer pending request</button>
-    <button type="button" onClick={() => state?.setHistoryRefreshNonce(value => value + 1)}>Refresh shared history fixture</button>
+    <button type="button" data-verified-count={state?.history?.turns.length} onClick={() => state?.setHistoryRefreshNonce(value => value + 1)}>Refresh shared history fixture</button>
     <button type="button" onClick={() => {
       const conversationId = "22222222-2222-4222-8222-222222222222";
       state?.setHistory(current => current ? {...current, turns: [], conversation_id: conversationId,
@@ -5887,6 +5887,43 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await act(async()=>{if(change.startsWith('read-'))rejectRead(error);else finishCapture(insertionCapture());});
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
     if(change.startsWith('read-'))expect(bridge.capture).not.toHaveBeenCalled();
+  });
+
+  it("refreshes a lightweight page without revisiting previous revisions", async () => {
+    const page = await readActiveConversationMessages(WORLD);
+    const revision = vi.fn(() => 1);
+    Object.defineProperty(page.messages[0]!, "revision", { get: revision, enumerable: true });
+    vi.mocked(readActiveConversationMessages).mockResolvedValueOnce(page);
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    await screen.findByText("Original Plan answer");
+    revision.mockClear();
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([turn("plan", 1, "Updated answer")]));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh shared history fixture" }));
+    expect(await screen.findByText("Updated answer")).toBeVisible();
+    expect(revision).not.toHaveBeenCalled();
+  });
+
+  it.each(["same", "revision", "text", "pointer"])("retains verified details only on an exact refresh: %s", async change => {
+    const row = { ...turn("plan", 1, "Verified answer"), idempotency_key: "11111111-1111-4111-8111-000000000001" };
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({ ...history([row]), schema: "dmb_agent_conversation_history_v3", turns: [row] });
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    const refresh = screen.getByRole("button", { name: "Refresh shared history fixture" });
+    fireEvent.click(await screen.findByText("Trace", { selector: "summary" }));
+    await waitFor(() => expect(refresh).toHaveAttribute("data-verified-count", "1"));
+    const next = await readActiveConversationMessages(WORLD);
+    // An open Trace may request replacement details. Do not let that mask stale reuse.
+    vi.mocked(getWorldAgentConversationHistory).mockRejectedValue(new Error("Replacement details unavailable"));
+    if (change === "revision") next.messages[0]!.revision++;
+    if (change === "pointer") next.pointer_revision++;
+    if (change === "text") next.messages[0]!.assistant_text = "Updated answer";
+    const second = { ...next.messages[0]!, turn_id: "turn-2", sequence: 2, assistant_text: "Refresh complete",
+      idempotency_key: "11111111-1111-4111-8111-000000000002" };
+    vi.mocked(readActiveConversationMessages).mockResolvedValueOnce({ ...next, messages: [...next.messages, second] });
+    fireEvent.click(refresh);
+    await screen.findByText("Refresh complete");
+    expect(refresh).toHaveAttribute("data-verified-count", change === "same" ? "1" : "0");
   });
 
   it("renders Build composer changes without rescanning saved messages for each turn", async () => {
