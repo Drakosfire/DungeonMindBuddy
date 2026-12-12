@@ -99,3 +99,9 @@ def test_option_range_retains_nested_list_and_rejects_mixed_siblings():
     for target in (first, choice):
         with pytest.raises(PlayableBodyTargetError):
             resolve_playable_body_target(mixed, target)
+
+
+def test_option_paragraph_limit_precedes_markup_error():
+    source = "<!-- dmb-playable-element:v2 kind=option id=option:first -->\n- First\n\n  Second <b>detail</b>\n"
+    with pytest.raises(PlayableBodyTargetError, match="multiple paragraphs"):
+        resolve_playable_body_target(source, PlayableTarget("option", "option:first"))
