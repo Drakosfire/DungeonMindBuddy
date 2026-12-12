@@ -7,10 +7,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.live_control_server.config import SESSION_DIR_ENV, repo_root
+from apps.live_control_server.config import SESSION_DIR_ENV
 from apps.live_control_server.main import create_app
 from apps.live_control_server.services.recap_artifacts import (
-    RECAP_ARTIFACTS_ENV,
     RecapArtifactRecord,
     list_recap_artifact_records,
     normalize_session_id,
@@ -18,6 +17,8 @@ from apps.live_control_server.services.recap_artifacts import (
     sync_recap_artifacts_registry,
     upsert_recap_artifact_record,
 )
+
+from tests.recap_preview_fixture import registry_path  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED_SESSION = ROOT / "evals/c2_live_prep/live/session_22"
@@ -36,15 +37,8 @@ def isolated_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def client(isolated_session: Path) -> TestClient:
-    return TestClient(create_app())
-
-
-@pytest.fixture
-def registry_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    path = tmp_path / "registries" / "recap_artifacts.json"
-    monkeypatch.setenv(RECAP_ARTIFACTS_ENV, str(path))
-    return path
+def client(isolated_session: Path, registry_path: Path) -> TestClient:
+    return TestClient(create_app(), client=("127.0.0.1", 50000))
 
 
 def test_normalize_session_id() -> None:
@@ -54,7 +48,7 @@ def test_normalize_session_id() -> None:
 
 
 def test_sync_builds_session_22_record(registry_path: Path) -> None:
-    document = sync_recap_artifacts_registry(ROOT)
+    document = sync_recap_artifacts_registry(registry_path.parent)
     assert document.records
     record = next((r for r in document.records if r.session_id == "session-22"), None)
     assert record is not None
@@ -66,7 +60,7 @@ def test_sync_builds_session_22_record(registry_path: Path) -> None:
 
 
 def test_registry_contains_locators_not_bodies(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     payload = json.loads(registry_path.read_text(encoding="utf-8"))
     serialized = json.dumps(payload)
     assert "candidate_graph" not in serialized
@@ -75,9 +69,9 @@ def test_registry_contains_locators_not_bodies(registry_path: Path) -> None:
 
 
 def test_resolve_by_campaign_and_session(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     record = resolve_recap_artifact_record(
-        ROOT,
+        registry_path.parent,
         campaign_id="longmont-c2",
         session_id="session-22",
     )
@@ -86,9 +80,9 @@ def test_resolve_by_campaign_and_session(registry_path: Path) -> None:
 
 
 def test_resolve_session_21_record(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     record = resolve_recap_artifact_record(
-        ROOT,
+        registry_path.parent,
         campaign_id="longmont-c2",
         session_id="session-21",
     )
@@ -98,7 +92,7 @@ def test_resolve_session_21_record(registry_path: Path) -> None:
 
 
 def test_upsert_explicit_record(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     now = "2026-06-27T00:00:00Z"
     record = RecapArtifactRecord(
         artifact_id="longmont-c2/session-99",
@@ -112,18 +106,19 @@ def test_upsert_explicit_record(registry_path: Path) -> None:
         updated_at=now,
         registry_source="explicit",
     )
-    upsert_recap_artifact_record(ROOT, record)
-    records = list_recap_artifact_records(ROOT, campaign_id="longmont-c2")
+    upsert_recap_artifact_record(registry_path.parent, record)
+    records = list_recap_artifact_records(registry_path.parent, campaign_id="longmont-c2")
     assert any(r.artifact_id == "longmont-c2/session-99" for r in records)
 
 
 def test_sync_merges_session_1_eval_projection_dogfood(registry_path: Path) -> None:
-    document = sync_recap_artifacts_registry(ROOT)
+    document = sync_recap_artifacts_registry(registry_path.parent)
     record = next(
         (r for r in document.records if r.campaign_id == "longmont-c1" and r.session_id == "session-1"),
         None,
     )
     assert record is not None
+    assert record.registry_source == "scan"
     assert record.run_manifest_uri.endswith(
         "session_1_vocabulary_ablation_projection_dogfood/graph_ingest_run_manifest.json"
     )
