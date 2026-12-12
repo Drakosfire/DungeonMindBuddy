@@ -156,7 +156,7 @@ describe("BuildIngestToolbar", () => {
       expect(menu.open).toBe(true);
       await waitFor(() => expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledWith(DOC_ID, 2));
       await user.selectOptions(screen.getByLabelText("Extraction approach"), "gazetteer");
-      expect(await screen.findByTestId("build-native-source-status")).toHaveTextContent("It isn’t ready to use as evidence in World reviews yet.");
+      expect(await screen.findByText(/It isn’t ready to use as evidence in World reviews yet/)).toBeVisible();
       await user.click(screen.getByText("Extraction", { exact: true }));
       expect(menu.open).toBe(false);
       await user.click(screen.getByText("Extraction", { exact: true }));
@@ -200,9 +200,7 @@ describe("BuildIngestToolbar", () => {
   it("shows saved-but-pending native admission and retries the exact selected revision", async () => {
     const user = userEvent.setup();
     render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
-    expect(await screen.findByTestId("build-native-source-status")).toHaveTextContent(
-      "Source saved. It isn’t ready to use as evidence in World reviews yet.",
-    );
+    expect(await screen.findByText("Source saved. It isn’t ready to use as evidence in World reviews yet.")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Retry source preparation" }));
     await waitFor(() => {
       expect(liveApi.admitNativeWorldSource).toHaveBeenCalledWith(
