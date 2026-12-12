@@ -39,9 +39,9 @@ export function planCardRange(doc: PMNode, sceneId: string | null) {
   });
   return matches.length === 1 ? matches[0]! : null;
 }
-function anchors(doc: PMNode) {
+function anchors(doc: PMNode, from: number, to: number) {
   const result: unknown[] = [];
-  doc.descendants(node => {
+  doc.nodesBetween(from, to, node => {
     if (node.attrs.playableElementKind || node.attrs.playableElementId) result.push([node.type.name, node.attrs]);
   });
   return JSON.stringify(result);
@@ -53,7 +53,9 @@ export function planCardChangeAllowed(before: PMNode, after: PMNode, sceneId: st
     && (!rename || (before.slice(old.from, old.to).eq(after.slice(next.from, next.to))
       && Boolean(after.nodeAt(next.heading)?.textContent.trim())))
     && before.slice(old.to).eq(after.slice(next.to))
-    && anchors(before) === anchors(after));
+    // The slices above already protect every node outside the edited body or title.
+    && anchors(before, rename ? old.heading : old.from, rename ? old.from : old.to)
+      === anchors(after, rename ? next.heading : next.from, rename ? next.from : next.to));
 }
 const cardTitleEdit = new PluginKey("planCardTitleEdit");
 
