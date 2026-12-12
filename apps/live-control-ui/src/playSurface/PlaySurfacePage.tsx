@@ -394,11 +394,13 @@ function PlaySurfacePublisher({
 }
 
 function PlayChooser({
+  lookupActiveRun,
   continuityWarning,
   initialPlanId: requestedPlanId,
   recoveryRunId,
   initialPlanRevisionPin,
 }: {
+  lookupActiveRun: boolean;
   continuityWarning?: string | null;
   recoveryRunId: string | null;
   initialPlanId: string | null;
@@ -457,13 +459,13 @@ function PlayChooser({
           .map(record => [record.document_id, record.title])));
       }).catch(() => { /* Session links retain their fallback title. */ });
     }
-    void Promise.resolve(continuityWarning || selectedWorldId ? null : getPlayActiveRun())
-      .then(active => {
-        if (cancelled || !active) return;
-        setActiveId(active.run_id);
+    if (lookupActiveRun) {
+      void getPlayActiveRun().then(active => {
+        if (!cancelled) setActiveId(active.run_id);
       }).catch(() => { /* The list remains usable without Resume metadata. */ });
+    }
     return () => { cancelled = true; };
-  }, [selectedWorldId, continuityWarning, trashInventoryVersion]);
+  }, [selectedWorldId, lookupActiveRun, trashInventoryVersion]);
 
   useEffect(() => {
     if (selectedWorldId && !requestedPlanId && !checkGuestExample) {
@@ -1309,6 +1311,7 @@ function PlayRuntimePage() {
       {loadStatus === "chooser" && !runQuery ? (
         <PlayChooser
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "all"}`}
+          lookupActiveRun={chooserQuery && !selectedWorldId && !initialPlanId}
           continuityWarning={detail}
           recoveryRunId={new URLSearchParams(locationSearch).get("recoveryRun")}
           initialPlanId={initialPlanId}
