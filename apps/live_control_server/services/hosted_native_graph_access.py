@@ -606,11 +606,13 @@ async def resolve_hosted_build_page_metadata(request: Request) -> str:
     if set(body) == {"title", "expected_revision"}:
         if not isinstance(body["title"], str) or not body["title"].strip():
             raise _denied()
-    elif set(body) == {"recap_campaign_id", "recap_session", "expected_revision"}:
+    elif set(body) in ({"recap_campaign_id", "recap_session", "expected_revision"},
+                       {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"}):
         session = body["recap_session"]
         campaign = body["recap_campaign_id"]
         if (not isinstance(campaign, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", campaign)
-                or type(session) is not int or not 1 <= session <= 2147483647):
+                or type(session) is not int or not 1 <= session <= 2147483647
+                or ("register_recap_campaign" in body and body["register_recap_campaign"] is not True)):
             raise _denied()
     else:
         raise _denied()

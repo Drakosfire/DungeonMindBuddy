@@ -2811,6 +2811,7 @@ export interface CreateWorkspaceDocumentRequest {
 
 export interface UpdateWorkspaceDocumentMetadataRequest {
   recap_campaign_id?: string;
+  register_recap_campaign?: true;
   recap_session?: number;
   title?: string | null;
   target_session?: number | null;

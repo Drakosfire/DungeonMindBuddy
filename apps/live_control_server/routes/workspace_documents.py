@@ -643,7 +643,7 @@ def patch_workspace_document_metadata(
     from apps.live_control_server.services import hosted_auth
 
     from apps.live_control_server.services.recap_ingest_context import (
-        RecapIngestContextError, resolve_verified_recap_campaign,
+        RecapIngestContextError, register_recap_campaign, resolve_verified_recap_campaign,
     )
     from apps.live_control_server.services.managed_world_graph_projection import (
         WorldGraphProjectionServiceError, resolve_managed_world_binding,
@@ -652,35 +652,51 @@ def patch_workspace_document_metadata(
     record = _require_campaign_workspace_document(document_id)
     hosted = hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT
     fields_set = body.model_fields_set
+    registering = body.register_recap_campaign is True
+    if registering and (fields_set != {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"}
+                         or record.kind != "worldbuilding_source" or record.status != "active"
+                         or not body.recap_campaign_id or len(body.recap_campaign_id) > 128
+                         or body.recap_session is None
+                         or record.campaign_id not in {None, record.world_id, body.recap_campaign_id}):
+        raise HTTPException(status_code=422, detail="Campaign creation requires an active World page and a valid recap session")
     if hosted:
         if record.kind != "worldbuilding_source" or fields_set not in (
             {"title", "expected_revision"}, {"recap_campaign_id", "recap_session", "expected_revision"},
+            {"recap_campaign_id", "recap_session", "expected_revision", "register_recap_campaign"},
         ):
             raise HTTPException(status_code=403, detail="Hosted Build allows a title or recap session update")
+        if registering and getattr(request.state, "guest_build_world", None) is not None:
+            raise HTTPException(status_code=403, detail="Only the World owner can create a campaign")
         require_hosted_build_page_world(request, record.world_id)
     recap_context = None
     if body.recap_campaign_id is not None or body.recap_session is not None:
         if not record.world_id or not body.recap_campaign_id or body.recap_session is None:
             raise HTTPException(status_code=422, detail="Recap requires a World, campaign and session")
-        try:
-            recap_context = resolve_verified_recap_campaign(
-                managed_world_id=record.world_id, campaign_id=body.recap_campaign_id,
-            )
-        except RecapIngestContextError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        if not registering:
+            try:
+                recap_context = resolve_verified_recap_campaign(
+                    managed_world_id=record.world_id, campaign_id=body.recap_campaign_id,
+                )
+            except RecapIngestContextError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     def authorize_update(world):
         if hosted:
             require_hosted_build_page_world(request, world)
-        if recap_context is not None:
+        if recap_context is not None or registering:
             try:
                 binding = resolve_managed_world_binding(world)
             except WorldGraphProjectionServiceError as exc:
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-            if (binding.managed_world_id, binding.native_world_id, binding.binding_version) != (
+            if recap_context is not None and (binding.managed_world_id, binding.native_world_id, binding.binding_version) != (
                 recap_context.managed_world_id, recap_context.native_world_id, recap_context.binding_version,
             ):
                 raise HTTPException(status_code=409, detail="World Graph binding changed while saving recap settings")
+            if registering:
+                try:
+                    register_recap_campaign(binding, body.recap_campaign_id)
+                except RecapIngestContextError as exc:
+                    raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     try:
         record = update_workspace_document_metadata(

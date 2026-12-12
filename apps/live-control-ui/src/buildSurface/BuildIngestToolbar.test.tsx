@@ -21,6 +21,7 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     admitNativeWorldSource: vi.fn(),
     launchExtractionRun: vi.fn(),
     getExtractionRunStatus: vi.fn(),
+    updateWorkspaceDocumentMetadata: vi.fn(),
   };
 });
 
@@ -146,6 +147,33 @@ describe("BuildIngestToolbar", () => {
     expect(screen.getByRole("button", { name: "Save recap session" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Extract", exact: true })).not.toBeInTheDocument();
     expect(screen.queryByText("Review extracted knowledge")).not.toBeInTheDocument();
+  });
+
+  it("creates a campaign only after the explicit action for a missing campaign", async () => {
+    const user = userEvent.setup();
+    const saved = snapshot(DOC_ID, 2, "sha-2");
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
+      ...saved, record: { ...saved.record, world_id: "eldyrwild" },
+    });
+    vi.mocked(liveApi.updateWorkspaceDocumentMetadata)
+      .mockRejectedValueOnce(new liveApi.LiveApiError("Campaign is absent from this World.", 404))
+      .mockResolvedValueOnce({ ...saved.record, world_id: "eldyrwild", revision: 3,
+        recap_campaign_id: "new-campaign", recap_session: 1 });
+    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
+    await user.selectOptions(await screen.findByRole("combobox", {name: "Run mode"}), "recap");
+    const campaign = await screen.findByLabelText("Recap source campaign");
+    await user.clear(campaign);
+    await user.type(campaign, "new-campaign");
+    await user.type(screen.getByLabelText("Recap source session"), "1");
+    expect(screen.queryByRole("button", {name: "Create campaign and save recap session"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", {name: "Save recap session"}));
+    expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenNthCalledWith(1, DOC_ID, {
+      expected_revision: 2, recap_campaign_id: "new-campaign", recap_session: 1,
+    });
+    await user.click(await screen.findByRole("button", {name: "Create campaign and save recap session"}));
+    expect(liveApi.updateWorkspaceDocumentMetadata).toHaveBeenNthCalledWith(2, DOC_ID, {
+      expected_revision: 2, recap_campaign_id: "new-campaign", recap_session: 1, register_recap_campaign: true,
+    });
   });
 
   it("offers Recap source configuration without changing the existing document",async()=>{

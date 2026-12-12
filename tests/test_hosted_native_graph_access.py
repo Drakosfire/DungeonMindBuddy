@@ -2842,6 +2842,31 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
     assert reopened.json()["record"]["recap_session"] == 8
     assert reopened.json()["markdown"] == previous["markdown"]
 
+    registrations = []
+    def register(target, campaign):
+        assert target == resolve_locked_binding("managed")
+        if (target.native_world_id, campaign) not in registrations:
+            registrations.append((target.native_world_id, campaign))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(recap_ingest_context, "register_recap_campaign", register)
+        request = {**recap, "register_recap_campaign": True, "recap_campaign_id": "test-new-campaign",
+                   "expected_revision": reopened.json()["record"]["revision"]}
+        assert hosted.client.request("PATCH", document, json=request, session="other-session").status_code == 403
+        assert hosted.client.request("PATCH", document, json={**request, "expected_revision": recap["expected_revision"]}).status_code == 409
+        assert registrations == []
+        registered = hosted.client.request("PATCH", document, json=request)
+        assert registered.status_code == 200, registered.text
+        assert registered.json()["recap_campaign_id"] == "test-new-campaign"
+        repeated = hosted.client.request("PATCH", document, json={**request, "expected_revision": registered.json()["revision"]})
+        assert repeated.status_code == 200, repeated.text
+        assert repeated.json()["revision"] == registered.json()["revision"]
+        assert registrations == [("managed-native", "test-new-campaign")]
+
+    restored = hosted.client.request("PATCH", document, json={**recap, "expected_revision": registered.json()["revision"]})
+    assert restored.status_code == 200, restored.text
+    reopened = hosted.client.request("GET", f"{document}/snapshot")
+
     from apps.live_control_server.services import graph_preview_runner, graph_run_registry
 
     runs = {}
@@ -2850,6 +2875,7 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
         run_id = str(uuid4())
         run = SimpleNamespace(
             run_id=run_id, source_artifact_id=source_artifact_id, source_domain="worldbuilding",
+            lineage={},
             model_dump=lambda **kwargs: {"run_id": run_id},
         )
         runs[run_id] = run

@@ -107,6 +107,26 @@ def resolve_verified_recap_campaign(*, managed_world_id: str, campaign_id: str):
     return binding
 
 
+def register_recap_campaign(binding, campaign_id: str) -> None:
+    """Register an explicitly requested campaign under an already locked World binding."""
+    from datetime import UTC, datetime
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+    from dungeonmind.infrastructure.postgres.database import ensure_campaign
+
+    from apps.live_control_server import config
+
+    database_url = config.world_graph_authority_database_url()
+    if not database_url:
+        raise RecapIngestContextError("Core campaign authority is unavailable.", code="campaign_authority_unavailable")
+    try:
+        with PostgresDatabase(database_url).transaction() as conn:
+            conn.execute("SET LOCAL statement_timeout = '5s'")
+            ensure_campaign(conn, binding.native_world_id, campaign_id, created_at=datetime.now(UTC))
+    except (PersistenceIntegrityError, PersistenceUnavailableError) as exc:
+        raise RecapIngestContextError("Core campaign authority is unavailable.", code="campaign_authority_unavailable") from exc
+
+
 def read_recap_ingest_context(
     *, managed_world_id: str, campaign_id: str, client: httpx.Client | None = None
 ) -> RecapContextSnapshot:
