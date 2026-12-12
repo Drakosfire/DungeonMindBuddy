@@ -1362,7 +1362,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await act(async()=>rejectSecond(new Error('Retry ended')));
   });
 
-  it('preserves an interrupted request when New conversation is clicked while automatic saving waits', async () => {
+  it('preserves an interrupted request when New conversation is clicked while automatic saving waits', async ({ onTestFinished }) => {
     let rejectFirst!:(reason:Error)=>void;
     vi.mocked(postWorldPlayAgentTurn).mockImplementationOnce(()=>new Promise((_resolve,reject)=>{rejectFirst=reject;}));
     vi.mocked(postWorldAgentNewConversation).mockImplementation(async (worldId, command)=>({schema:'dmb_agent_new_conversation_response_v1',world_id:worldId,
@@ -1372,9 +1372,17 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input,{target:{value:'Uncertain question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
     const request=vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0],key=canonicalPendingKey(WORLD,request.turn_id),bytes=localStorage.getItem(key);
-    let release!:()=>void;void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
-    await waitFor(()=>expect(release).toBeDefined());await act(async()=>rejectFirst(new Error('Connection lost')));
-    await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'New conversation'}));
+    const slot = `dmb:world-pending-turn:${encodeURIComponent(WORLD)}`;
+    let release!: () => void;
+    void navigator.locks.request(slot, () => new Promise<void>(resolve => { release = resolve; }));
+    await waitFor(() => expect(release).toBeDefined());
+    const locks = vi.spyOn(navigator.locks, "request");
+    onTestFinished(() => { locks.mockRestore(); release(); });
+    await act(async () => rejectFirst(new Error("Connection lost")));
+    await waitFor(() => expect(locks.mock.calls.some(([name]) => name === slot)).toBe(true));
+    const button = screen.getByRole("button", { name: "New conversation" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
     await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toHaveAttribute('title','A new conversation is already starting.'));
     openConversationOptions();
     const recovery=await screen.findByRole('region',{name:'Saved turn recovery'});
