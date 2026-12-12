@@ -1,9 +1,11 @@
 """Durable Run-local editions. All operations serialize through the Run lock."""
 
+from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
 import hashlib
 import json
+from threading import Lock
 from typing import NamedTuple
 from uuid import uuid4
 
@@ -68,6 +70,25 @@ def _validate_structure(structure, candidate, *, persisted=False):
             else ApplicationStateValidationError
         )
         raise error(str(exc)) from exc
+
+
+# Process-local successes only. No Markdown, Run identity or access decision is retained.
+_verified_structures: OrderedDict[tuple[str, str], None] = OrderedDict()
+_structure_lock = Lock()
+_STRUCTURE_LIMIT = 2048
+
+
+def _check_stored_structure(structure, markdown: str, verified_sha: str) -> None:
+    key = (structure.digest, verified_sha)
+    with _structure_lock:
+        if key in _verified_structures:
+            _verified_structures.move_to_end(key)
+            return
+    _validate_structure(structure, markdown, persisted=True)
+    with _structure_lock:
+        _verified_structures[key] = None
+        if len(_verified_structures) > _STRUCTURE_LIMIT:
+            _verified_structures.popitem(last=False)
 
 
 def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
@@ -139,7 +160,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
             raise ApplicationStateIntegrityError(
                 "Run edition command digest is corrupt"
             )
-        _validate_structure(structure, row["markdown"], persisted=True)
+        _check_stored_structure(structure, row["markdown"], row["content_sha256"])
         previous_sha = row["content_sha256"]
     if edition["created_at"] != history[0]["committed_at"]:
         raise ApplicationStateIntegrityError("Run edition creation time is corrupt")
