@@ -1431,9 +1431,9 @@ it("binds Ask to the exact committed revision and complete current working draft
   expect(renderedTurns[1]).toHaveTextContent("And what is its saved revision?");
   for (const details of within(conversation).queryAllByText("Trace", {selector: "summary"})) if (!details.closest("details")?.open) fireEvent.click(details);
   await waitFor(() => expect(renderedTurns.every((turn) => turn.textContent?.includes(`plan ${savedAgentPlanId} · revision 4`))).toBe(true));
-  expect(conversationLibraryApi.readActiveConversationMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal));
+  expect(conversationLibraryApi.readActiveConversationMessages).toHaveBeenCalledWith(worldId, undefined, expect.any(AbortSignal), undefined);
   expect(vi.mocked(liveApi.getWorldAgentConversationHistory).mock.calls.every(([, options]) => options?.limit === 1)).toBe(true);
-  expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(3);
+  expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledTimes(2);
   expect(serverHistoryTurns.map((turn) => turn.user_text)).toEqual([
     "What Plan metadata can you see?", "And what is its saved revision?",
   ]);
