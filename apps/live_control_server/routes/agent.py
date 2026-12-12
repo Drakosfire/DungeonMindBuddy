@@ -3113,20 +3113,30 @@ def list_pdf_statblock_reviews(world_id: str, request: Request):
     world_id = _verified_world_id(world_id)
     try:
         binding = _source_world_binding(None, world_id)
-        repository = _repository()
-        retained = {}
-        after = ""
-        while True:
-            page = repository.list_public_native_pdf_revisions(binding.native_world_id, after_revision_id=after)
-            retained.update((entry.source_revision_id, entry.content_sha256) for entry in page)
-            if len(page) < 100:
-                break
-            after = page[-1].source_revision_id
+        candidates = [
+            (review_id, name, regions)
+            for review_id, name, regions in list_reviews(world_id=world_id)
+            if name and regions
+        ]
+        needed = {region["source_revision_id"] for _, _, regions in candidates for region in regions}
+        retained = set()
+        if needed:
+            repository = _repository()
+            after = ""
+            while needed:
+                page = repository.list_public_native_pdf_revisions(binding.native_world_id, after_revision_id=after)
+                for entry in page:
+                    if entry.source_revision_id in needed:
+                        retained.add((entry.source_revision_id, entry.content_sha256))
+                        needed.remove(entry.source_revision_id)
+                if len(page) < 100:
+                    break
+                after = page[-1].source_revision_id
         reviews = [
             {"review_id": str(review_id), "name": name, "draft_id": str(_pdf_review_creature_draft_id(world_id, review_id))}
-            for review_id, name, regions in list_reviews(world_id=world_id)
-            if name and regions and all(
-                retained.get(region["source_revision_id"]) == region["content_sha256"] for region in regions
+            for review_id, name, regions in candidates
+            if all(
+                (region["source_revision_id"], region["content_sha256"]) in retained for region in regions
             )
         ]
         if _source_world_binding(None, world_id) != binding:

@@ -174,3 +174,15 @@ exclude HTTP and rendering.
 
 The statement count is the regression check. Small timing changes can reflect
 local noise. The response and retained bytes still scale with history size.
+
+### Build PDF statblock reviews
+
+The review picker previously read the entire public PDF catalog before
+checking whether a World had reviews. Read the local review list first and
+retain only referenced revision and digest pairs. The picker still checks
+access and binding before and after the lookup. On the 201-document route
+fixture the catalog page count falls from three to zero for an empty picker,
+one for references on the first page and two for references spanning pages
+one and two. A missing revision still takes three reads and is excluded.
+Review reads, listing and saves now check the APP schema on the operation's
+own connection instead of opening a second connection for that check.

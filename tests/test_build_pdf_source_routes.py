@@ -280,3 +280,49 @@ def test_saved_pdf_review_creature_draft_replays_at_exact_revision(monkeypatch, 
         assert created.status_code == 200, created.text
         replay = client.post(route, params={"expected_revision": 2}, headers=auth)
         assert replay.status_code == 200 and replay.json() == created.json()
+
+
+def test_review_picker_only_scans_until_requested_revisions_are_known(monkeypatch):
+    from uuid import uuid4
+
+    from application_state import pdf_statblock_review
+    from apps.live_control_server.services import hosted_native_graph_access
+
+    accesses, scans, rows = [], [], []
+    binding = SimpleNamespace(native_world_id="native-a")
+    monkeypatch.setattr(hosted_native_graph_access, "require_build_pdf_access",
+                        lambda request, world: accesses.append(world))
+    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
+    monkeypatch.setattr(native_world_source_admission, "_source_world_binding", lambda root, world: binding)
+    monkeypatch.setattr(pdf_statblock_review, "list_reviews", lambda *, world_id: rows)
+
+    def page(space, *, after_revision_id):
+        assert space == "native-a"
+        scans.append(after_revision_id)
+        start = int(after_revision_id or 0)
+        return [SimpleNamespace(source_revision_id=str(n), content_sha256="digest")
+                for n in range(start + 1, min(start + 101, 202))]
+
+    monkeypatch.setattr(native_world_source_admission, "_repository",
+                        lambda: SimpleNamespace(list_public_native_pdf_revisions=page))
+    app = FastAPI()
+    app.include_router(agent.router)
+    route = "/agent/worlds/world-a/build-pdf-sources/statblock-reviews"
+    with TestClient(app) as client:
+        assert client.get(route).json() == {"reviews": []}
+        assert not scans and accesses == ["world-a", "world-a"]
+        first = dict(source_revision_id="1", content_sha256="digest")
+        rows.extend([(uuid4(), "Saved", [first]), (uuid4(), "Stale", [dict(first, content_sha256="other")])])
+        assert [r["name"] for r in client.get(route).json()["reviews"]] == ["Saved"]
+        assert scans == [""]
+        scans.clear()
+        rows.append((uuid4(), "Two pages", [first, dict(first, source_revision_id="101")]))
+        assert [r["name"] for r in client.get(route).json()["reviews"]] == ["Saved", "Two pages"]
+        assert scans == ["", "100"]
+        scans.clear()
+        rows.append((uuid4(), "Missing", [first, dict(first, source_revision_id="999")]))
+        assert len(client.get(route).json()["reviews"]) == 2
+        assert scans == ["", "100", "200"]
+        bindings = iter([binding, SimpleNamespace(native_world_id="changed")])
+        monkeypatch.setattr(native_world_source_admission, "_source_world_binding", lambda *_: next(bindings))
+        assert client.get(route).status_code == 409
