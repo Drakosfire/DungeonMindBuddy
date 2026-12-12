@@ -2839,10 +2839,17 @@ export function WorldPlanAgentConversation({
   const sharedConversation = useWorldAgentConversationState();
   const [localHistory, setLocalHistory] = useState<WorldAgentConversationHistoryResponse | null>(null);
   const history = sharedConversation?.worldId === worldId ? sharedConversation.history : localHistory;
-  const [messagePage, setMessagePage] = useState<ActiveConversationMessages | null>(null);
-  const messagePageRef = useRef<ActiveConversationMessages | null>(null);
+  // Keep validated turns paired by index with the source rows used by display and retry.
+  type MessageSnapshot = { source: ActiveConversationMessages; history: WorldAgentConversationHistoryResponseV3 };
+  const [messagesSnapshot, setMessagesSnapshot] = useState<MessageSnapshot | null>(null);
+  const messagesRef = useRef<MessageSnapshot | null>(null);
+  function publishMessages(next: MessageSnapshot | null) {
+    messagesRef.current = next;
+    setMessagesSnapshot(next);
+  }
   const historyReadBusy = useRef<number | null>(null);
-  const messageHistory = useMemo(() => messagePage ? messagePresentation(messagePage) : null, [messagePage]);
+  const messagePage = messagesSnapshot?.source ?? null;
+  const messageHistory = messagesSnapshot?.history ?? null;
   const { displayHistory, savedMessages, fullTurns } = useMemo(() => {
     const savedMessages = new Map<WorldAgentConversationHistoryTurn, ActiveConversationMessages["messages"][number]>();
     const fullTurns = new Map<string, WorldAgentConversationHistoryTurn>();
@@ -3876,7 +3883,7 @@ export function WorldPlanAgentConversation({
     if (!sameHistoryScope) {
       historySnapshotRef.current = null;
       setHistory(null);
-      messagePageRef.current = null; setMessagePage(null);
+      publishMessages(null);
       setHistoryError(null);
     }
     setOlderLoading(false);
@@ -3928,10 +3935,10 @@ export function WorldPlanAgentConversation({
         const reset = confirmedResetRef.current;
         if (reset?.worldId === verifiedWorldId && (metadata.pointer_revision < reset.pointerRevision
           || metadata.pointer_revision === reset.pointerRevision && metadata.conversation_id !== reset.conversationId)) throw new Error('The refreshed transcript has not reached the confirmed new conversation. Refresh history again.');
-        const previousRevisions = new Map(messagePageRef.current?.messages.map(row => [row.turn_id, row.revision]) ?? []);
+        const previousRevisions = new Map(messagesRef.current?.source.messages.map(row => [row.turn_id, row.revision]) ?? []);
         const revisions = new Map(light.messages.map(row => [row.turn_id, row.revision]));
         observePublication(light, "active-messages");
-        messagePageRef.current = light; setMessagePage(light);
+        publishMessages({ source: light, history: metadata });
         const current = historySnapshotRef.current;
         // The verified aggregate accepts every current full-turn variant, including
         // mixed rules/source turns. Message-only rows remain in the separate view.
@@ -5083,7 +5090,7 @@ export function WorldPlanAgentConversation({
 
   function needsContextualQueryClarification(turn: WorldAgentConversationHistoryTurn) {
     return turn.retry_context?.author_interaction === 'clarify_query'
-      || messagePageRef.current?.messages.some(message =>
+      || messagesRef.current?.source.messages.some(message =>
         message.turn_id === turn.turn_id && message.author_interaction === 'clarify_query');
   }
 
@@ -5949,8 +5956,8 @@ export function WorldPlanAgentConversation({
     JSON.stringify([scopeKey, conversationId, turn.turn_id, turn.lifecycle_status, revision]);
 
   async function retrySavedMessage(row: WorldAgentConversationHistoryTurn, originalRequest?: "resume" | "selection") {
-    const messages = messagePageRef.current;
-    const snapshot = messages ? messagePresentation(messages) : null;
+    const messages = messagesRef.current?.source;
+    const snapshot = messagesRef.current?.history;
     const generation = historyGenerationRef.current, fence = askPresentationFenceKey;
     const placementEpoch = buildPlacementEpoch, placementFence = buildPlacementFenceKey;
     const index = snapshot?.turns.findIndex(item => sameSavedMessage(item, row));
@@ -6039,7 +6046,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function inspectSavedMessage(row: WorldAgentConversationHistoryTurn, signal: AbortSignal) {
-    const snapshot = messagePageRef.current ? messagePresentation(messagePageRef.current) : null, generation = historyGenerationRef.current;
+    const snapshot = messagesRef.current?.history, generation = historyGenerationRef.current;
     if (!snapshot || !snapshot.turns.some(item => sameSavedMessage(item, row))) throw new Error('This message is no longer selected.');
     const full = await readExactMessageTurn(snapshot, row, signal);
     const current = historySnapshotRef.current;
@@ -6056,8 +6063,7 @@ export function WorldPlanAgentConversation({
     try {
       let original = snapshot.turns.find(row => row.turn_id === reference.turn_id);
       if (!original) {
-        const messages = messagePageRef.current;
-        const row = messages && messagePresentation(messages).turns.find(item => item.turn_id === reference.turn_id);
+        const row = messagesRef.current?.history.turns.find(item => item.turn_id === reference.turn_id);
         if (!row) throw new Error('The original lore review is outside the loaded conversation history.');
         await inspectSavedMessage(row, new AbortController().signal);
         original = historySnapshotRef.current?.turns.find(item => item.turn_id === reference.turn_id);
@@ -6114,11 +6120,17 @@ export function WorldPlanAgentConversation({
         ...latest,
         next_before_sequence: page.next_before_sequence,
       };
-      const previous = messagePageRef.current;
-      if (!previous || !sameHistoryPointer(messagePresentation(previous), page)) throw new Error('Message history changed during pagination.');
-      const rows = new Map([...light.messages, ...previous.messages].map(row => [row.turn_id, row]));
-      const combined = { ...light, messages: [...rows.values()].sort((a,b) => a.sequence-b.sequence) };
-      messagePageRef.current = combined; setMessagePage(combined);
+      const previous = messagesRef.current;
+      if (!previous || !sameHistoryPointer(previous.history, page)) throw new Error('Message history changed during pagination.');
+      const rows = new Map<string, { message: ActiveConversationMessages["messages"][number]; turn: typeof page.turns[number] }>();
+      for (const { source, history } of [{ source: light, history: page }, previous]) {
+        source.messages.forEach((message, index) => rows.set(message.turn_id, { message, turn: history.turns[index]! }));
+      }
+      const ordered = [...rows.values()].sort((a, b) => a.message.sequence - b.message.sequence);
+      publishMessages({
+        source: { ...light, messages: ordered.map(row => row.message) },
+        history: { ...page, turns: ordered.map(row => row.turn) },
+      });
       historySnapshotRef.current = merged;
       const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
       if (viewport) {
@@ -7857,7 +7869,7 @@ export function WorldPlanAgentConversation({
           }}
           onAdd={text => {
             const pointer = historySnapshotRef.current;
-            const messages = messagePageRef.current;
+            const messages = messagesRef.current?.source;
             if (!latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.buildSurface
               || latestRef.current.verifiedWorldId !== verifiedWorldId
               || latestRef.current.buildDocumentId !== turn.provenance.primary_work.object_id
