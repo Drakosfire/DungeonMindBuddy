@@ -118,6 +118,28 @@ def read(lane, pin, selection):
     )
 
 
+@pytest.mark.parametrize("campaign", [False, True])
+def test_object_index_matches_admitted_catalog_without_serializing_records(inspection, monkeypatch, campaign):
+    scope = {"scope_mode": "campaign", "campaign_id": inspection.lane.run.campaign_id} if campaign else {}
+    full = catalog(inspection, **scope)
+    names = {entity["entity_id"]: [] for entity in full["catalogue"]["entities"]}
+    for claim in full["assertions"]:
+        if claim["predicate"] == "dnd5e:name":
+            names[claim["subject_entity_id"]].append(claim["value"]["value"])
+    monkeypatch.setattr(service, "_wire_assertion", lambda *_: pytest.fail("serialized full assertions"))
+    index = catalog(inspection, view="objects", **scope)
+    assert index == {
+        "schema": "dmb_native_graph_objects_v1",
+        "scope": full["scope"],
+        "identity": full["catalogue"]["identity"],
+        "completeness": full["catalogue"]["completeness"],
+        "connections": 1,
+        "objects": [{"id": key, "names": values} for key, values in names.items()],
+    }
+    assert names[inspection.objects["endpoint"]] == []
+    assert (inspection.objects["other-campaign"] in names) is not campaign
+
+
 def test_actual_catalogue_and_selected_details_preserve_native_records_without_body_prefetch(
     inspection, monkeypatch
 ):
@@ -434,8 +456,9 @@ def test_missing_head_is_not_a_successful_empty_catalogue(inspection, monkeypatc
     )
 
 
+@pytest.mark.parametrize("view", [{}, {"view": "objects"}])
 def test_current_binding_drift_refuses_instead_of_returning_an_old_packet(
-    inspection, monkeypatch
+    inspection, monkeypatch, view
 ):
     x = inspection
     first = x.binding("managed")
@@ -443,7 +466,7 @@ def test_current_binding_drift_refuses_instead_of_returning_an_old_packet(
     monkeypatch.setattr(service.native, "binding", lambda *_: next(calls))
     response = x.client.post(
         "/api/live/native-graph-inspection/catalog",
-        json={"managed_world_id": "managed"},
+        json={"managed_world_id": "managed", **view},
     )
     assert response.status_code == 409
     assert response.json()["detail"]["code"] == "native_inspection_binding_changed"

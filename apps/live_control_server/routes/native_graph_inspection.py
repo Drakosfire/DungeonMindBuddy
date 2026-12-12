@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from dungeonmind.domain.errors import DungeonMindError
 from apps.live_control_server.models.native_graph_inspection import (
+    CatalogRequest,
     InspectionPin,
     InspectionRead,
     InspectionScope,
@@ -45,7 +46,7 @@ def _call(fn, body, principal):
 
 
 @router.post("/catalog")
-def catalog(body: InspectionPin | InspectionScope, principal=Depends(native_graph_explorer_dependency)):
+def catalog(body: CatalogRequest, principal=Depends(native_graph_explorer_dependency)):
     try:
         with hosted_response_binding(principal, body.managed_world_id):
             return _call(service.catalog, body, principal)
