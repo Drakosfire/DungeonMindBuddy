@@ -345,7 +345,6 @@
       "apps/live-control-ui/src/planSurface/edit/editCapability.test.tsx",
       "apps/live-control-ui/src/planSurface/graphGoldReview/GraphGoldReviewModule.test.tsx",
       "apps/live-control-ui/src/planSurface/graphGoldReview/graphGoldReviewUtils.test.ts",
-      "apps/live-control-ui/src/planSurface/graphPreview/GraphIngestProjectionPanel.test.tsx",
       "apps/live-control-ui/src/planSurface/graphPreview/RecapGraphModule.test.tsx",
       "apps/live-control-ui/src/planSurface/graphPreview/WorldGraphRecapProjection.test.tsx",
       "apps/live-control-ui/src/planSurface/graphPreview/graphPreviewUtils.test.ts",

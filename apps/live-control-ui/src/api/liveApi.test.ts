@@ -28,7 +28,6 @@ import {
   getGraphIngestRuns,
   getNativeWorldSourceAdmissionStatus,
   getGoldGraphProjection,
-  getLatestGraphIngestRun,
   LiveApiError,
   isValidWorldPlanGraphContextFailure,
   NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT,
@@ -1524,19 +1523,6 @@ describe("liveApi artifact/capability helpers", () => {
     expect(String(url)).toContain("session_id=session-22");
     expect(String(url)).toContain("status=preview_union_store_ready");
     expect(String(url)).toContain("require_preview_union_store=true");
-  });
-
-  it("getLatestGraphIngestRun calls expected endpoint", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ schema_version: "dmb_graph_ingest_run_registry_v1", version: "1", run: null }),
-    );
-
-    await getLatestGraphIngestRun("c2", "session-22", "corpus/recap.md", "sha256:abc");
-
-    const [url] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe(
-      "/api/live/graph-preview/graph-ingest/latest?campaign_id=c2&session_id=session-22&source_recap_path=corpus%2Frecap.md&source_recap_sha256=sha256%3Aabc",
-    );
   });
 
   it("postWorldGraphProjection posts only the World Graph request contract", async () => {

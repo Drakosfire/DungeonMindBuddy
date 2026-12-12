@@ -17,7 +17,6 @@ import { deferredComponent } from "../../ui/deferredComponent";
 
 const PartyRegistryModule = deferredComponent(() => import("../../modules/PartyRegistryModule").then(module => ({ default: module.PartyRegistryModule })), "party");
 const StatblockWorkbenchModule = deferredComponent(() => import("../../surface/modules/StatblockWorkbenchModule").then(module => ({ default: module.StatblockWorkbenchModule })), "statblocks");
-const GraphPreviewModule = deferredComponent(() => import("../graphPreview/GraphPreviewModule").then(module => ({ default: module.GraphPreviewModule })), "graph preview");
 const GraphGoldReviewModule = deferredComponent(() => import("../graphGoldReview/GraphGoldReviewModule").then(module => ({ default: module.GraphGoldReviewModule })), "graph review");
 const ManualReviewModule = deferredComponent(() => import("../manualReview/ManualReviewModule").then(module => ({ default: module.ManualReviewModule })), "manual review");
 const RecapGraphModule = deferredComponent(() => import("../graphPreview/RecapGraphModule").then(module => ({ default: module.RecapGraphModule })), "recaps");
@@ -52,13 +51,6 @@ export const PLAN_PROJECTION_DEFINITIONS: readonly PlanProjectionDefinition[] = 
     preferredSize: "wide",
     requiredBindingIds: [],
     render: () => <StatblockWorkbenchModule />,
-  },
-  {
-    projectionId: "graph-preview",
-    kind: "tool",
-    preferredSize: "wide",
-    requiredBindingIds: [PLAN_CONTEXT_BINDING_ID],
-    render: ({ bindings }) => <GraphPreviewModule context={readPlanContextBinding(bindings)} />,
   },
   {
     projectionId: "graph-gold-review",
