@@ -61,7 +61,6 @@ import {
   commitWorldOwnedPlanMarkdownWrite,
   createWorldOwnedPlan,
   getManagedWorldPlanContext,
-  LiveApiError,
   getWorldOwnedPlanCommittedRevision,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
@@ -1647,38 +1646,32 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         : pendingWriteRef.current;
       if (previousPending) {
         const snapshot = await getWorldOwnedPlanSnapshot(exactId);
-        if (snapshot.record.document_id !== exactId || snapshot.record.world_id !== worldId || snapshot.record.campaign_id !== null) {
-          throw new Error("Pending write recovery resolved outside the selected World.");
+        if (snapshot.record.document_id !== exactId || snapshot.record.world_id !== worldId
+          || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan"
+          || snapshot.record.status !== "active" || snapshot.record.revision !== snapshot.loaded_revision) {
+          throw new Error("Pending write recovery could not verify the selected World Plan.");
         }
-        let committedMarkdown: string | null = null;
-        let committedReadMatchesSnapshot = false;
-        try {
-          const committedRevision = await getWorldOwnedPlanCommittedRevision(exactId);
-          if (committedRevision.document_id !== exactId || committedRevision.world_id !== worldId || committedRevision.campaign_id !== null) {
-            throw new Error("Committed revision recovery resolved outside the selected World.");
-          }
-          committedMarkdown = committedRevision.markdown;
-          committedReadMatchesSnapshot = committedRevision.object_revision === snapshot.loaded_revision
-            && committedRevision.content_sha256 === snapshot.content_sha256
-            && !committedRevision.has_divergent_working_copy;
-        } catch (reason) {
-          if (!(reason instanceof LiveApiError && (reason.status === 404 || reason.status === 409))) {
-            throw reason;
-          }
-        }
-
         const snapshotPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
         const snapshotFingerprint = presentationFingerprint(snapshotPresentation);
         const layoutWrite = previousPending.page_presentation_sha256 != null;
         const priorLayoutMatches = snapshotFingerprint === (previousPending.base_page_presentation_sha256 ?? null);
         const layoutWriteWasNoOp = priorLayoutMatches && previousPending.markdown === previousPending.base_markdown
           && previousPending.title === previousPending.base_title;
-        const committed = committedMarkdown === previousPending.markdown
+        // A divergent working copy is a draft, even if an older commit matches the pending text.
+        const committed = snapshot.record.content_status === "committed"
+          && snapshot.markdown === previousPending.markdown
           && snapshotFingerprint === (previousPending.page_presentation_sha256 ?? null)
-          && (!layoutWrite || (committedReadMatchesSnapshot
-            && snapshot.loaded_revision === previousPending.base_revision + (layoutWriteWasNoOp ? 0 : 1)
-            && snapshot.markdown === previousPending.markdown && snapshot.record.content_status === "committed"))
+          && (!layoutWrite || snapshot.loaded_revision === previousPending.base_revision + (layoutWriteWasNoOp ? 0 : 1))
           && (previousPending.title === undefined || snapshot.record.title === previousPending.title);
+        if (committed) {
+          const revision = await getWorldOwnedPlanCommittedRevision(exactId);
+          if (revision.document_id !== exactId || revision.world_id !== worldId || revision.campaign_id !== null
+            || revision.kind !== "plan" || revision.status !== "active" || revision.title !== snapshot.record.title
+            || revision.object_revision !== snapshot.loaded_revision || revision.content_sha256 !== snapshot.content_sha256
+            || revision.markdown !== snapshot.markdown || revision.has_divergent_working_copy !== false) {
+            throw new Error("The Plan changed while checking the previous save. Retry to check the latest revision.");
+          }
+        }
         const priorTitleMatches = priorLayoutMatches
           && (previousPending.base_title === undefined || snapshot.record.title === previousPending.base_title);
         const preparedCopy = !layoutWrite && priorTitleMatches && previousPending.prepared_revision !== null
@@ -1708,14 +1701,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         currentRevision = snapshot.loaded_revision;
         revisionRef.current = currentRevision;
         serverTitleRef.current = snapshot.record.title;
-        serverMarkdownRef.current = committed ? committedMarkdown ?? snapshot.markdown : snapshot.markdown;
+        serverMarkdownRef.current = snapshot.markdown;
         serverPresentationRef.current = snapshotPresentation;
         serverDigestRef.current = snapshot.content_sha256;
-        if (committed && snapshot.record.content_status === "committed") {
+        if (committed) {
           setLastSavedAt(durableTimestamp(snapshot.record.updated_at));
         }
         if (isCurrent()) {
-          setSavedBasis(committed && snapshot.record.content_status === "committed"
+          setSavedBasis(committed
             ? worldPlanCardBasisFromSnapshot(snapshot)
             : { status: "unavailable" });
         }
