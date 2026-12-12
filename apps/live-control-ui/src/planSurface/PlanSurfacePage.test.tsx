@@ -3933,7 +3933,8 @@ it.each(["append","promote","decision"])("authors playable structure through Pla
 });
 
 
-it.each(["ordinary", "lost", "newer", "conflict", "legacy"] as const)("persists Plan title intent through %s save recovery", async (mode) => {
+it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "legacy"] as const)("persists Plan title intent through %s save recovery", async (mode) => {
+  const conflict = mode === "conflict" || mode === "conflict after reload";
   const record = mockSavedPlanForAgent();
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
   let serverRecord = record;
@@ -3957,8 +3958,8 @@ it.each(["ordinary", "lost", "newer", "conflict", "legacy"] as const)("persists 
   let resolveCommit!: () => void;
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockImplementation(async request => {
     if (mode === "newer") await new Promise<void>(resolve => { resolveCommit = resolve; });
-    serverRecord = { ...record, title: mode === "conflict" ? "Another writer title" : request.title!, revision: 9 };
-    if (mode === "lost" || mode === "conflict") throw new Error("rename response lost");
+    serverRecord = { ...record, title: conflict ? "Another writer title" : request.title!, revision: 9, updated_at: "2026-10-18T16:45:00Z" };
+    if (mode === "lost" || conflict) throw new Error("rename response lost");
     return { schema_version: "dmb_tiptap_markdown_write_commit_v2", scope_mode: "world", world_id: worldId,
       document_id: savedAgentPlanId, title: serverRecord.title, target_relpath: record.target_relpath!,
       target_display_path: record.target_relpath!, registry_revision: 9, committed_revision: 9,
@@ -3991,15 +3992,22 @@ it.each(["ordinary", "lost", "newer", "conflict", "legacy"] as const)("persists 
     fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Newer local title" } });
     await act(async () => resolveCommit());
   }
-  if (mode === "lost" || mode === "conflict") {
+  if (mode === "lost" || conflict) {
     await screen.findByText("rename response lost");
-    mounted.unmount(); mounted = render(tree);
-    await screen.findByTestId("world-owned-plan");
+    if (mode !== "conflict") {
+      mounted.unmount(); mounted = render(tree);
+      await screen.findByTestId("world-owned-plan");
+    }
     await waitFor(() => expect(screen.getByRole("button", { name: "Retry save" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
-    if (mode === "conflict") {
+    if (conflict) {
       await screen.findByText(/previous save outcome cannot be proven/);
       expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan" } });
+      fireEvent.click(screen.getByRole("button", { name: "Use saved Plan version" }));
+      expect(screen.getByLabelText("Plan title")).toHaveValue(serverRecord.title);
+      expect(document.querySelector(".durable-save-status time")).toHaveAttribute("dateTime", "2026-10-18T16:45:00.000Z");
+      expect(screen.getByRole("option", { name: serverRecord.title })).toBeInTheDocument();
+      expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ revision: 9, title: serverRecord.title, pending_write: null });
       expect(commit).toHaveBeenCalledOnce();
       return;
     }
