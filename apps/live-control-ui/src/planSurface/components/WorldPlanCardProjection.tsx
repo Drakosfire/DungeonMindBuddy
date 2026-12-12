@@ -5,7 +5,8 @@ import { ReadOnlyBodyContent } from "../../markdownReader/ReadOnlyBodyContent";
 import { SceneCard, type SceneCardChoice, type SceneCardElement } from "../../shared/SceneCard";
 import {
   indexPlayableStructureV2,
-  type PlayableStructureElementV2,
+  type PlayableStructureIndexV2,
+  type PlayableStructureIndexV2Result,
 } from "../../tiptap/playable/playableStructureIndex";
 import {
   parsePlayableHtmlComment,
@@ -169,7 +170,7 @@ function scanSourceMarkers(markdown: string): { versions: Set<string>; diagnosti
 }
 
 function createNodes(
-  elements: readonly PlayableStructureElementV2[],
+  { elements, options }: PlayableStructureIndexV2,
   document: JSONContent,
 ): { roots: WorldPlanCardNode[]; diagnostics: ProjectionDiagnostic[] } {
   const slices = slicePlayableBodies(document);
@@ -204,16 +205,11 @@ function createNodes(
     nodes.set(element.id, node);
   }
 
-  {
-    const indexed = indexPlayableStructureV2(document);
-    if (indexed.status === "ready") {
-      for (const option of indexed.index.options) {
-        const node = nodes.get(option.optionId);
-        if (!node) continue;
-        node.activates = option.activates;
-        node.suppresses = option.suppresses;
-      }
-    }
+  for (const option of options) {
+    const node = nodes.get(option.optionId);
+    if (!node) continue;
+    node.activates = option.activates;
+    node.suppresses = option.suppresses;
   }
 
   const roots: WorldPlanCardNode[] = [];
@@ -238,11 +234,22 @@ function createNodes(
   return { roots, diagnostics };
 }
 
-export function buildWorldPlanCardProjectionModel(input: {
+type ProjectionInput = {
   document: JSONContent;
   markdown: string;
   sourceWarnings?: readonly string[];
-}): WorldPlanCardProjectionModel {
+};
+
+export function projectWorldPlanDocument(input: ProjectionInput) {
+  const structure = indexPlayableStructureV2(input.document);
+  return { structure, model: projectCards(input, structure) };
+}
+
+export function buildWorldPlanCardProjectionModel(input: ProjectionInput): WorldPlanCardProjectionModel {
+  return projectCards(input);
+}
+
+function projectCards(input: ProjectionInput, structure?: PlayableStructureIndexV2Result): WorldPlanCardProjectionModel {
   const source = scanSourceMarkers(input.markdown);
   const diagnostics = [...source.diagnostics];
   if (input.sourceWarnings?.length) {
@@ -250,15 +257,14 @@ export function buildWorldPlanCardProjectionModel(input: {
   }
   if (diagnostics.length) return { status: "blocked", diagnostics };
 
-  const v2 = indexPlayableStructureV2(input.document);
+  const indexed = structure ?? indexPlayableStructureV2(input.document);
   if (source.versions.size === 0) {
-    const hasEditorIdentities = v2.status === "blocked" || v2.index.elements.length > 0;
+    const hasEditorIdentities = indexed.status === "blocked" || indexed.index.elements.length > 0;
     return hasEditorIdentities
       ? { status: "blocked", diagnostics: [{ code: "source_mismatch", message: "The editor structure does not match the saved Markdown source." }] }
       : { status: "empty" };
   }
 
-  const indexed = v2;
   if (indexed.status === "blocked") {
     return {
       status: "blocked",
@@ -269,7 +275,7 @@ export function buildWorldPlanCardProjectionModel(input: {
   if (elements.length === 0) {
     return { status: "blocked", diagnostics: [{ code: "source_mismatch", message: "Playable markers were not admitted into the editor document." }] };
   }
-  const projected = createNodes(elements, input.document);
+  const projected = createNodes(indexed.index, input.document);
   if (projected.diagnostics.length) return { status: "blocked", diagnostics: projected.diagnostics };
   return { status: "ready", version: "v2", roots: projected.roots };
 }

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import * as playable from "../tiptap/playable/playableStructureIndex";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import { buildWorldPlanCardProjectionModel } from "./components/WorldPlanCardProjection";
 
@@ -19,6 +20,7 @@ describe("buildWorldPlanCardProjectionModel", () => {
   });
 
   it("projects v2 Beat-first hierarchy and displays authored edges without interpreting them", () => {
+    const indexDocument = vi.spyOn(playable, "indexPlayableStructureV2");
     const model = project([
       "<!-- dmb-playable-element:v2 kind=beat id=beat:arrival beat_kind=spine -->",
       "## Arrival",
@@ -37,6 +39,9 @@ describe("buildWorldPlanCardProjectionModel", () => {
       "## GM Notes",
       "These instructions stay in Document.",
     ].join("\n"));
+    const calls = indexDocument.mock.calls.length;
+    indexDocument.mockRestore();
+    expect(calls).toBe(1);
 
     expect(model.status).toBe("ready");
     if (model.status !== "ready") return;
