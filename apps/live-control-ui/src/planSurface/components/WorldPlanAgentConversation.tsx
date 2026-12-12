@@ -5952,7 +5952,7 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       const result = await deliverWorldQuestion(account, {
-        schema:"dmb_agent_turn_request_v1", client_thread_id:crypto.randomUUID(), turn_id:turn,
+        schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
         surface:{surface_id:surface,instance_id:turn},
@@ -9068,10 +9068,13 @@ export function WorldPlanAgentConversation({
       {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
         <span role="alert">{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
           : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
+          : questionRecovery.pending.status === "graph" ? "The Graph change is unverified. Retry checks the original operation."
           : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
           : "Your last question has no completed reply. It was not sent again."}</span>
         <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null) refreshWorldHistory(); })}>Check reply</button>
-        {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending"
+        {questionRecovery.pending !== "error" && questionRecovery.pending.status === "graph"
+          && <button type="button" onClick={() => void questionRecovery.retryGraph()}>Retry Graph change</button>}
+        {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending" && questionRecovery.pending.status !== "graph"
           && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
       <form onSubmit={worldOnly ? submitWorldQuestion : isReadOnly ? submitReadOnlyComposer : submitComposer}>

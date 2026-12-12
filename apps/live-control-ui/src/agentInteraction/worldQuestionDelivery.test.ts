@@ -101,3 +101,22 @@ it('keeps uncertain delivery until explicit dismissal and preserves a newer requ
   expect(await forgetWorldQuestion('gm',request)).toBe(false);
   expect(localStorage.length).toBe(1);
 });
+
+it('recovers an acknowledged Graph operation by its turn identity and refuses a different root', async () => {
+  const command = {...request,turn_id:id,client_thread_id:id,surface:{...request.surface,instance_id:id},
+    message:'Create a person named Witness and connect it to Tower as located in.'};
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('offline'));
+  await expect(deliverWorldQuestion('gm', command, vi.fn())).rejects.toThrow('offline');
+  const saved = {schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,
+    client_turn_id:id,user_text:command.message,status:'completed',assistant_text:'Created Witness.',
+    graph_write_receipt:{node_id:'witness',assertion_id:'edge'},provenance:{world_id:world,surface_id:'build',
+      surface_instance_id:id,primary_work:{resolution:'absent'},direct_graph_write:true,graph_write_root_turn_id:conversation}};
+  for (const change of [{provenance:{...saved.provenance,graph_write_root_turn_id:id}},
+    {graph_write_receipt:{node_id:'witness'}}]) {
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{...saved,...change}});
+    await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('Graph operation');
+  }
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
+  expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',turnId:conversation});
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+});

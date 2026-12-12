@@ -458,11 +458,6 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
-    if surface == "build" and published:
-        discussion = request
-        request = discussion.model_copy(update={"message": "Create a person named Witness and connect it to Tower as located in."})
-        assert asyncio.run(post()).status_code == 422
-        request = discussion
     first = asyncio.run(post(stream=True))
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]

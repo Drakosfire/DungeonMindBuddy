@@ -1,3 +1,4 @@
+import {isConversationGraphWriteReceipt} from '../api/conversationLibraryApi';
 import {matchesTerminalReply} from '../api/buildConstructionStream';
 import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
 import type {WorldQuestionRequest, SurfaceNativeWorkContextV1} from '../api/types';
@@ -41,6 +42,11 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
       || !record(reply.answer) || reply.answer.status !== 'ok' || !text(reply.answer.text)) return null;
   const conversationId = reply.conversation.conversation_id;
   const answer = reply.answer.text;
+  if (reply.schema === 'dmb_agent_turn_response_v1') {
+    if (!uuid(reply.graph_write_root_turn_id) || !record(reply.graph) || reply.graph.status !== 'not_requested'
+        || (reply.graph_write_receipt !== undefined && !isConversationGraphWriteReceipt(reply.graph_write_receipt))) return null;
+    return {conversationId, answer};
+  }
   const valid = (value: unknown) => isSurfaceNativeContext(value, work, isWorldPlanGraphExecution);
   let context: unknown;
   if (reply.schema === 'dmb_agent_rules_turn_response_v1') {
@@ -102,7 +108,16 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
     if (localStorage.getItem(key) !== null) throw new Error('Check the previous question before sending another.');
     saveConversationRequest(localStorage, key, bytes);
   });
-  const result = await checkedWorldReply(original, await postWorldQuestion(original, ...observers));
+  return sendStoredQuestion(account, original, ...observers);
+}
+
+async function sendStoredQuestion(account: string, request: WorldQuestionRequest,
+  ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
+  const world = request.owner_scope.world_id;
+  const key = slot(account, world);
+  const bytes = JSON.stringify(request);
+  if (localStorage.getItem(key) !== bytes) throw new Error('The saved request changed.');
+  const result = await checkedWorldReply(request, await postWorldQuestion(request, ...observers));
   if (!result) throw new Error('The reply could not be verified. Check the saved turn.');
   await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));
   return result;
@@ -122,16 +137,34 @@ export async function recoverWorldQuestion(account: string, world: string) {
   const turn = record(result) && result.status === 'found' ? result.saved_turn : null;
   if (!record(turn) || turn.schema !== 'dmb_saved_turn_v1' || turn.world_id !== world
       || !sameConversation(request, turn.conversation_id) || turn.client_turn_id !== request.turn_id
-      || turn.client_thread_id !== request.client_thread_id || turn.user_text !== request.message || !uuid(turn.turn_id)
+      || turn.user_text !== request.message || !uuid(turn.turn_id)
       || !record(turn.provenance) || turn.provenance.world_id !== world
       || turn.provenance.surface_id !== request.surface.surface_id
       || turn.provenance.surface_instance_id !== request.surface.instance_id
       || !record(turn.provenance.primary_work) || turn.provenance.primary_work.resolution !== 'absent')
     throw new Error('The saved reply does not match this World question.');
+  if (turn.provenance.direct_graph_write === true) {
+    // Local commands have no provider execution. The stored instance binds
+    // the per-message client thread, and the durable turn owns both records.
+    if (turn.provenance.graph_write_root_turn_id !== turn.turn_id
+        || request.client_thread_id !== turn.provenance.surface_instance_id
+        || request.turn_id !== request.client_thread_id
+        || (turn.graph_write_receipt !== undefined && !isConversationGraphWriteReceipt(turn.graph_write_receipt)))
+      throw new Error('The saved Graph operation does not match this command.');
+    if (turn.status !== 'completed') return {status:'graph', request} as const;
+  } else if (turn.client_thread_id !== request.client_thread_id) {
+    throw new Error('The saved reply does not match this World question.');
+  }
   if (turn.status === 'failed' || turn.status === 'interrupted') return {status: 'failed', request} as const;
   if (turn.status !== 'completed' || !text(turn.assistant_text)) return {status: 'pending', request} as const;
   await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));
   return {status: 'completed', conversationId: turn.conversation_id, turnId: turn.turn_id, answer: turn.assistant_text} as const;
+}
+
+/** Only a deliberate retry of the exact verified command may re-enter the writer. */
+export async function retryWorldGraphCommand(account: string,
+  outcome: Extract<Awaited<ReturnType<typeof recoverWorldQuestion>>, {status:'graph'}>) {
+  return sendStoredQuestion(account, outcome.request, () => undefined);
 }
 
 export function forgetWorldQuestion(account: string, request: WorldQuestionRequest) {
