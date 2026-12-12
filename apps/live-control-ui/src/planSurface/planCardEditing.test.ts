@@ -136,6 +136,15 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   expect(result.slice(0,result.indexOf("### Scene A")+11)).toBe(source.slice(0,source.indexOf("### Scene A")+11));
   expect(result).toContain("Edited Alpha body.");
 });
+it("compares a rename against the exact source when the rendered import lags", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  const markdown = source.replace("Scene A", "Bridge");
+  const stale = { markdown, imported: markdownToTiptapDoc(markdown) };
+  expect(renameFocusedPlanCard(ed, "scene:a", "Bridge")).toBe(true);
+  const canonical = tiptapJsonToSemanticMarkdown(ed.getJSON());
+  expect(exportPlanCardMarkdown(ed, source, canonical, undefined, stale).markdown).toContain("### Bridge");
+});
 it("ends the last scene with the writer's single newline while preserving its prefix", () => {
   const ed = setup();
   setPlanCardScope(ed, { active: true, sceneId: "scene:b" });

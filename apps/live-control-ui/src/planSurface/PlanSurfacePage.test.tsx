@@ -4857,12 +4857,15 @@ Second body.
   let bodyPosition=a.from+1;editor.state.doc.descendants((node,pos)=>{if(node.type.name==="paragraph" && node.textContent==="First body.") bodyPosition=pos+1;});
   const scans = vi.spyOn(markdownSafety, "semanticMarkdownSerializationDiagnostics");
   const serialize = vi.spyOn(defaultMarkdownDocumentAdapter, "exportMarkdown");
+  const previous = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!);
   const imports = vi.spyOn(markdownImporter, "markdownToTiptapDoc");
   await act(async()=>{editor.commands.insertContentAt(bodyPosition,"Card edit. ");});
   const draft = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!);
   expect(draft.markdown).toContain("Card edit.");
   const editedDocument = serialize.mock.calls[0]![0];
   expect(scans.mock.calls.filter(([doc]) => doc === editedDocument)).toHaveLength(1);
+  expect(previous.markdown).toContain("First body.");
+  expect(imports.mock.calls.filter(([source]) => source === previous.markdown)).toHaveLength(0);
   expect(imports.mock.calls.filter(([source]) => source === draft.markdown)).toHaveLength(1);
   const safe=editor.getJSON();
   await act(async()=>{editor.view.dispatch(editor.state.tr.insertText("outside",editor.state.doc.content.size-1));});
