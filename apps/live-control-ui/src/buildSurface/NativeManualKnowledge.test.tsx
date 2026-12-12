@@ -173,6 +173,22 @@ it('invalidates endpoint hints after publication/context refresh so a new object
  const view=mount();await screen.findByLabelText('Declare');fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'relationship'}});await waitFor(()=>expect(live.getNativeAuthoringIdentities).toHaveBeenCalledTimes(1));fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'object'}});await preview();fireEvent.click(screen.getByRole('button',{name:'Confirm World change'}));await screen.findByText('Native World knowledge publication confirmed.');
  context.parentRevisionId='rev:new-child';context.sourceAuthorityEpoch++;vi.mocked(live.getNativeAuthoringIdentities).mockResolvedValue([{node_id:'ent:new',label:'New object',kind:'npc',role:'npc',summary:null,selectable:true}]);fireEvent.click(screen.getByRole('button',{name:'Continue with a fresh source review'}));await screen.findByLabelText('Declare');fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'relationship'}});expect(await screen.findAllByRole('option',{name:'New object · npc'})).toHaveLength(2);fireEvent.change(screen.getByLabelText('From'),{target:{value:'ent:new'}});expect(screen.getByLabelText('From')).toHaveValue('ent:new');expect(live.getNativeAuthoringIdentities).toHaveBeenCalledTimes(2);view.unmount();
 });
+it('keeps the verified passage paired with its source after a failed refresh',async()=>{
+ mount();await choose();
+ const original=markdown.slice(1);
+ markdown=markdown.replace('Elderwyld','Riverwood');
+ context.source.documentRevision++;
+ context.source.bodySha256=await api.sha256(markdown);
+ context.nativeSource.body_sha256=context.source.bodySha256;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh exact source context'}));
+ await screen.findByText('Frozen source interval does not match the saved bytes.');
+ fireEvent.change(screen.getByLabelText('Exact witness or subrange'),{target:{value:''}});
+ await choose();
+ expect(screen.getByLabelText('Exact witness or subrange')).toHaveValue(original);
+ fireEvent.click(screen.getByRole('button',{name:'Preview World change'}));
+ await screen.findByText(/source changed.*refresh/i);
+ expect(api.prepareManual).not.toHaveBeenCalled();
+});
 it('handles same-run revision changes with explicit readonly refresh, no unstable-function duplicate reads',async()=>{
  const view=mount();await choose();view.rerender(<NativeManualKnowledge scope={scope} initial={null} getFresh={()=>getFresh()} isCurrent={isCurrent} onRetained={vi.fn()}/>);await act(async()=>{});expect(api.readManualContext).toHaveBeenCalledTimes(1);
  context.source.runRevision++;fireEvent.click(screen.getByRole('button',{name:'Preview World change'}));await screen.findByText(/source changed.*refresh/i);expect(api.prepareManual).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Refresh exact source context'}));await waitFor(()=>expect(api.readManualContext).toHaveBeenCalledTimes(2));expect(screen.getByLabelText('Name')).toHaveValue('Ari');
