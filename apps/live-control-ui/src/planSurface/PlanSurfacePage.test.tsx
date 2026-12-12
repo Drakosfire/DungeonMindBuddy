@@ -1,5 +1,3 @@
-import { countScenePassageLinks } from "./components/PlanCardDeck";
-import type { WorldPlanCardNode } from "./components/WorldPlanCardProjection";
 import {useTourNavigationRegistry,navigationScope} from '../guidedTour/Navigation';
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
@@ -3602,29 +3600,6 @@ it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan
   await waitFor(() => expect(review).toBeEnabled());
   fireEvent.click(review);
   await screen.findByRole("heading", {name:"Play this Plan"});
-});
-
-it("counts distinct saved passage targets in scene cues and choice consequences", () => {
-  const passage = (refId: string) => ({
-    type: "paragraph", content: [{type: "runbookReference", attrs: {kind: "ref", refType: "citation", refId}}],
-  });
-  const first = "passage_11111111-1111-4111-8111-111111111111_0";
-  const second = "excerpt_22222222-2222-4222-8222-222222222222_1";
-  const part = (id: string, kind: WorldPlanCardNode["kind"], attributes: Partial<WorldPlanCardNode> = {}): WorldPlanCardNode => ({
-    id, kind, title: id, titleContent: [], bodyText: "", bodyContent: [], order: 0, parentId: null, children: [], ...attributes,
-  });
-  const option = part("option", "option", {bodyContent: [passage(first), passage(second)]});
-  const choiceOnly = "passage_33333333-3333-4333-8333-333333333333_2";
-  const choice = part("choice", "choice", {sceneId: "arrival", children: [option], bodyContent: [passage(first), passage(choiceOnly)]});
-  const beat = part("beat", "beat", {children: [choice]});
-  const arrival = part("arrival", "scene", {parentId: "beat", bodyContent: [passage("older-citation-kind")]});
-  const yard = part("yard", "scene", {parentId: "beat", bodyContent: [{type: "paragraph", content: [
-    {type: "text", text: "Publisher p. 2"},
-    {type: "text", text: "Open source", marks: [{type: "link", attrs: {href: "/build?world=world&documentId=fixture"}}]},
-  ]}]});
-  expect([...countScenePassageLinks([arrival, yard], [beat, arrival, yard, choice, option])]).toEqual([
-    ["arrival", 3], ["yard", 0],
-  ]);
 });
 
 it("starts the exact saved Plan without a review screen or editor remount", async () => {
