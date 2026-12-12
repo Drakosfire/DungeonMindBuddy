@@ -4177,7 +4177,7 @@ it("keeps edits made during an in-flight autosave dirty and saves them afterward
   );
 });
 
-it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"])("keeps Plan selection fenced during autosave - %s", async scenario => {
+it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save", "wrong receipt"])("keeps Plan selection fenced during autosave - %s", async scenario => {
   const firstId = "autosave-switch-a";
   const secondId = "autosave-switch-b";
   const firstRecord = worldPlanRecord(firstId, worldId, 7);
@@ -4282,7 +4282,7 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     schema_version: "dmb_tiptap_markdown_write_commit_v2",
     scope_mode: "world",
     world_id: worldId,
-    document_id: firstId,
+    document_id: scenario === "wrong receipt" ? secondId : firstId,
     title: "Of Conks Session Plan",
     target_relpath: firstRecord.target_relpath!,
     target_display_path: firstRecord.target_relpath!,
@@ -4294,6 +4294,14 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     writer_phase: "commit",
     diagnostics: [],
   }));
+  if (scenario === "wrong receipt") {
+    expect(screen.getByText(/Commit receipt did not preserve/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Plan document")).toHaveValue(firstId);
+    const retained = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null");
+    expect(retained.document_id).toBe(firstId);
+    expect(retained.pending_write.markdown).toContain("First Plan edited before switching.");
+    return;
+  }
   if (scenario === "new Plan") {
     expect(screen.getByLabelText("Plan title")).toHaveValue("Plan");
     return;

@@ -1797,7 +1797,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       });
       if (!prepared.writer_ok || !prepared.writer_confirm_token || prepared.world_id !== worldId || prepared.title !== submittedTitle
         || (prepared.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
-        || (submittedPresentation && (prepared.document_id !== exactId || prepared.registry_revision !== baseRevision))) {
+        || prepared.document_id !== exactId || (submittedPresentation && prepared.registry_revision !== baseRevision)) {
         throw new Error(prepared.warnings.join(" ") || "Plan write could not be prepared.");
       }
       currentRevision = prepared.registry_revision;
@@ -1832,12 +1832,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       });
       const layoutWriteWasNoOp = submittedMarkdown === baseMarkdown && submittedTitle === preparing.base_title
         && submittedPresentationFingerprint === preparing.base_page_presentation_sha256;
-      if (committed.world_id !== worldId || committed.committed_record.schema_version !== "dmb_world_owned_plan_record_v2"
+      if (!committed.writer_ok || committed.world_id !== worldId || committed.committed_record.schema_version !== "dmb_world_owned_plan_record_v2"
         || committed.title !== submittedTitle || committed.committed_record.title !== submittedTitle
         || (committed.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
-        || (submittedPresentation && (committed.document_id !== exactId || committed.committed_record.document_id !== exactId
-          || committed.committed_record.world_id !== worldId || committed.committed_record.campaign_id !== null
-          || committed.registry_revision !== baseRevision + (layoutWriteWasNoOp ? 0 : 1)
+        || committed.document_id !== exactId || committed.committed_record.document_id !== exactId
+        || committed.committed_record.world_id !== worldId || committed.committed_record.campaign_id !== null
+        || (submittedPresentation && (committed.registry_revision !== baseRevision + (layoutWriteWasNoOp ? 0 : 1)
           || committed.committed_revision !== committed.registry_revision
           || committed.normalized_content_sha256 !== submittedPresentation.markdown_sha256))) {
         throw new Error("Commit receipt did not preserve World-owned Plan scope.");
