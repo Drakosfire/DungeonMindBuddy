@@ -72,6 +72,30 @@ it('offers all13/45 controls and preserves role, case-distinct aliases and descr
  fireEvent.click(screen.getByRole('button',{name:'Preview World change'}));await screen.findByRole('button',{name:'Confirm World change'});
  expect(vi.mocked(api.prepareManual).mock.calls[0][0].operation).toMatchObject({role:'keeper',aliases:['A','a'],description:'É description 🐉'});expect(screen.getByText('A, a')).toBeInTheDocument();
 });
+it('shows byte-exact overlapping passages and inclusive lines without re-encoding the source',async()=>{
+ markdown='Élan 🐉\n\nOak\nReed';
+ const bytes=new TextEncoder().encode(markdown);
+ context.source.bodySha256=await api.sha256(bytes);
+ context.nativeSource.body_sha256=context.source.bodySha256;
+ const oak=bytes.indexOf(79);
+ context.spans=await Promise.all([[oak,bytes.length],[0,oak-1],[0,bytes.length]].map(async([startByte,endByte],i)=>({
+  sourceSpanRefId:'span:'+i,startByte,endByte,sliceSha256:await api.sha256(bytes.slice(startByte,endByte)),
+ })));
+ mount();
+ const picker=await screen.findByLabelText('Frozen passage');
+ const encode=vi.spyOn(TextEncoder.prototype,'encode');
+ const details=picker.closest('fieldset')!.querySelector('details')!;
+ details.open=true;
+ fireEvent(details,new Event('toggle'));
+ const first=await screen.findByRole('button',{name:'Use passage · lines 3–4'});
+ expect(screen.getByRole('button',{name:'Use passage · lines 1–1'})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Use passage · lines 1–4'})).toBeVisible();
+ fireEvent.click(first);
+ expect(screen.getByLabelText('Exact witness or subrange')).toHaveValue('Oak\nReed');
+ fireEvent.change(picker,{target:{value:'span:1'}});
+ expect(screen.getByLabelText('Exact witness or subrange')).toHaveValue('Élan 🐉\n');
+ expect(encode.mock.calls.filter(([text])=>text===markdown)).toHaveLength(0);
+});
 it('uses exact selected text rather than whitespace-normalized proof and lazily renders passages',async()=>{
  mount();await screen.findByLabelText('Frozen passage');expect(screen.queryByRole('button',{name:/Use passage/})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Use selected document text'}));await waitFor(()=>expect(screen.getByLabelText('Name')).toHaveValue('Elderwyld'));
