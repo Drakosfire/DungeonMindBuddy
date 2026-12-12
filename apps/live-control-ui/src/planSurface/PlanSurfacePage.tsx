@@ -508,12 +508,24 @@ function persistWorldPlanLocalDraft(
       const key = planDocumentDraftKey(worldKey, id);
       const raw = localStorage.getItem(key);
       const old = parseWorldPlanLocalDraft(worldId, raw);
-      if (old?.document_id === id && old.history_scope === scope && old.clean
-        && !old.pending_write && !old.create_uncertain && !old.uncertain_create_draft
-        && localStorage.getItem(key) === raw) localStorage.removeItem(key);
+      if (old?.document_id !== id || old.history_scope !== scope || localStorage.getItem(key) !== raw) return;
+      // Transfer the same quarantined creation only after the new owner was persisted.
+      const transferred = old.uncertain_create_draft && JSON.stringify(old.uncertain_create_draft)
+        === JSON.stringify(next.uncertain_create_draft);
+      if (old.clean && !old.pending_write && !old.create_uncertain && (!old.uncertain_create_draft || transferred)) {
+        localStorage.removeItem(key);
+      } else if (transferred) {
+        localStorage.setItem(key, JSON.stringify({ ...old, uncertain_create_draft: null }));
+      }
     }
   } catch {
     // Browser-local recovery is best effort; durable Save remains server-owned.
+  }
+}
+
+function assertGuidedDraftReady(draft: WorldPlanLocalDraftV2 | null) {
+  if (draft && (!draft.clean || draft.pending_write)) {
+    throw new Error("Open the Plan directly to resolve its retained draft before taking the tour.");
   }
 }
 
@@ -1252,8 +1264,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           if(requestedPin)await verifyGuidedPlanSelection(snapshot,requestedPin);
           if (cancelled) return;
           assertDestinationCurrent();
+          const targetDraft = readDocumentDraft(worldId, draftScope, initialDocumentId) ?? initialLocalDraft;
+          if (requestedPin) assertGuidedDraftReady(targetDraft);
           destination?.complete();
-          adoptPlan(snapshot, readDocumentDraft(worldId, draftScope, initialDocumentId) ?? initialLocalDraft);
+          adoptPlan(snapshot, targetDraft);
           if (!new URLSearchParams(window.location.search).has("documentId")) {
             const url = new URL(window.location.href);
             url.searchParams.set("world", worldId);
@@ -1269,7 +1283,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           const draftPresentation = checkedPlanPresentation(localDraft.markdown, localDraft);
           updatePresentation(draftPresentation);
           setComposing(Boolean(draftPresentation));
-          persistDraft(localDraft);
+          persistDraft(localDraft, localDraft, true);
         }
         if (!cancelled) {
           setRetryTarget(null);
@@ -1378,9 +1392,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         setError('Guided selection canceled. Your current Plan and draft are retained.');return;
       }
       const targetDraft = readDocumentDraft(worldId, draftScope, nextDocumentId);
-      if (expectedPin && targetDraft && (!targetDraft.clean || targetDraft.pending_write)) {
-        throw new Error("Open the Plan directly to resolve its retained draft before taking the tour.");
-      }
+      if (expectedPin) assertGuidedDraftReady(targetDraft);
       adoptPlan(snapshot, targetDraft);
       const url = new URL(window.location.href);
       url.searchParams.set("world", worldId);

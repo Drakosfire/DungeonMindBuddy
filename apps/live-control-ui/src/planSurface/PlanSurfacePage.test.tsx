@@ -371,8 +371,14 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
+  const historyKey = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
+  const displaced = { ...JSON.parse(readSelectedPlanDraft(historyKey)!), document_id: "pre-split",
+    clean: false, pending_write: { phase: "prepare", base_revision: 1, base_markdown: "old", markdown: "keep", edit_generation: 1 } };
+  localStorage.setItem(historyKey, JSON.stringify(displaced));
   act(() => window.history.back());
   await screen.findByText("Notes for the next game.");
+  expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(historyKey, displaced.document_id))!))
+    .toMatchObject({ pending_write: displaced.pending_write });
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
   if (explicitWorld) {
     const key = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
@@ -4631,6 +4637,28 @@ it("drops a validated Plan parse on fidelity rejection and ignores the retired e
   expect(prepare).not.toHaveBeenCalled();
 });
 
+it("does not resurrect discarded recovery when returning to the first Plan", async () => {
+  const a = mockSavedPlanForAgent();
+  const b = { ...a, document_id: "second-recovery", title: "Second Plan" };
+  const original = await liveApi.getWorldOwnedPlanSnapshot(a.document_id);
+  vi.mocked(liveApi.listWorldOwnedPlans).mockResolvedValue({ schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: worldId, records: [a,b] });
+  vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockImplementation(async id => ({ ...original, record: id === b.document_id ? b : a }));
+  localStorage.setItem(worldPlanLocalDraftKey(worldId), JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: a.document_id, title: a.title, markdown: original.markdown, revision: a.revision,
+    uncertain_create_draft: { title: "Lost", markdown: "Keep until discarded", edit_generation: 1 },
+  }));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await screen.findByRole("button", { name: "Discard recovered draft" });
+  await screen.findByRole("option", { name: b.title });
+  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: b.document_id } });
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(b.title));
+  fireEvent.click(screen.getByRole("button", { name: "Discard recovered draft" }));
+  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: a.document_id } });
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(a.title));
+  expect(screen.queryByRole("button", { name: "Discard recovered draft" })).not.toBeInTheDocument();
+});
+
 it("imports the new Plan after switching identity and refuses the previous validated editor", async () => {
   const bodyA = savedAgentPlanText.replace("\n", "\n\n");
   const a = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, bodyA); const b = { ...worldPlanRecord("parse-reuse-plan-b", worldId, 3), title: "Second Plan" };
@@ -5766,6 +5794,21 @@ it('rejects a changed bound Plan before replacing the current editor and URL thr
  expect(screen.getByLabelText('Plan document')).toHaveValue(savedAgentPlanId);expect(new URLSearchParams(window.location.search).get('documentId')).toBe(savedAgentPlanId);
  expect(readWalkthrough(localStorage,worldId)?.record.bindings.plan?.objectId).toBe(otherId);
 });
+it("blocks a retained exact draft on guided route entry", async () => {
+ await resumedPlanFixture();
+ const old = readWalkthrough(localStorage,worldId)!;
+ writeWalkthrough(localStorage,{...old.record,index:2},old);
+ const key = planDocumentDraftKey(worldPlanLocalDraftKey(worldId), savedAgentPlanId);
+ const draft = JSON.stringify({ schema_version:"dmb_plan_promotion_recovery_v2", scope_mode:"world", world_id:worldId,
+   history_scope: "local_operator", document_id:savedAgentPlanId, title:"Unsaved", markdown:"Private", revision:7 });
+ localStorage.setItem(key,draft);
+ function MarkRoute(){const registry=useTourNavigationRegistry();useLayoutEffect(()=>{registry?.beginDestination(navigationScope(readWalkthrough(localStorage,worldId)!.record,0)!);},[registry]);return null;}
+ render(<SelectedWorldProvider locationSnapshot={window.location.pathname+window.location.search}><GuidedTourProvider worldId={worldId}><MarkRoute/><VerifiedPlanPage/></GuidedTourProvider></SelectedWorldProvider>);
+ await screen.findByText(/Open the Plan directly/);
+ expect(localStorage.getItem(key)).toBe(draft);
+ expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
+});
+
 it('refuses an unavailable exact Plan version on guided route entry before admitting a newer snapshot',async()=>{
  const {committed}=await resumedPlanFixture();const old=readWalkthrough(localStorage,worldId)!;
  const walk={...old.record,index:2,bindings:{plan:{...old.record.bindings.plan!,revision:committed.revision_n-1}}};writeWalkthrough(localStorage,walk,old);
