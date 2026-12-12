@@ -82,11 +82,12 @@ def insert_encounter(conn: psycopg.Connection, record: CombatEncounterRecord) ->
 
 
 def get_encounter(
-    conn: psycopg.Connection, *, encounter_id: UUID, world_id: str
+    conn: psycopg.Connection, *, encounter_id: UUID, world_id: str, for_share: bool = False
 ) -> CombatEncounterRecord | None:
+    lock = " FOR SHARE" if for_share else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            f"SELECT {_COLUMNS} FROM combat.encounter WHERE encounter_id = %s AND world_id = %s",
+            f"SELECT {_COLUMNS} FROM combat.encounter WHERE encounter_id = %s AND world_id = %s{lock}",
             (encounter_id, world_id),
         )
         row = cur.fetchone()
