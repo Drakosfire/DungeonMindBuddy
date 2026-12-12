@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
@@ -40,7 +40,7 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     }).catch(() => undefined);
     return () => abort.abort();
   }, [inventoryScope, worldId]);
-  const { maps, sources } = worldContextMaterial(content ?? []);
+  const { maps, sources } = useMemo(() => worldContextMaterial(content ?? []), [content]);
   return (
     <aside className="world-context-panel" aria-label={title}>
       <h3>{title}</h3>

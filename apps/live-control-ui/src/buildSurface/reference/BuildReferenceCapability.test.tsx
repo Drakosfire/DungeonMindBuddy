@@ -238,3 +238,24 @@ it('refreshes direct layout availability without document writes and hides it in
     view.rerender(<Harness />);
     expect(screen.queryByText('Page layout', { selector: 'summary' })).not.toBeInTheDocument();
 });
+it('reuses document context across cursor moves and refreshes on content changes', async () => {
+    const editor = current.editor!;
+    editor.commands.setContent('<p>Keep this paragraph.</p>');
+    const view = render(<Harness />);
+    const serialize = vi.spyOn(editor.state.doc, 'toJSON');
+    for (let pos = 2; pos <= 11; pos++) {
+        act(() => { editor.commands.setTextSelection(pos); });
+    }
+    expect(serialize).not.toHaveBeenCalled();
+    await act(async () => {
+        editor.commands.setContent({ type: 'doc', content: [{ type: 'paragraph', content: [
+            { type: 'text', text: 'Location: ' },
+            { type: 'runbookReference', attrs: { kind: 'ref', refType: 'graph-node', refId: 'ent:edge', label: 'Edge' } },
+        ] }] }, { emitUpdate: false });
+    });
+    const remove = { name: 'Remove Edge from location' };
+    expect(screen.getByRole('button', remove)).toBeVisible();
+    selection = { kind: 'managed', worldId: 'other' };
+    view.rerender(<Harness />);
+    expect(screen.queryByRole('complementary', { name: 'Document context' })).toBeNull();
+});
