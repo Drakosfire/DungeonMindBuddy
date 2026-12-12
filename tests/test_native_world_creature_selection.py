@@ -31,7 +31,7 @@ def selected(request, monkeypatch):
         return copy.deepcopy(bound)
 
     monkeypatch.setattr(creatures.native, "binding", binding)
-    monkeypatch.setattr(creatures.native, "read_repository", lambda: lane.repo)
+    monkeypatch.setattr(creatures.native, "read_repository", lambda *, verification_cache: lane.repo)
     meta = wk.AssertionMetadata(
         scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, lane.run.campaign_id),),
         visibility=wk.Visibility("labels_any", (GM_LABEL,)),
@@ -321,3 +321,29 @@ def test_catalog_reuses_verified_parse_but_reopens_sources(selected, monkeypatch
     assert creatures.catalog("managed", revision_id=first.revision_id) == first
     assert source.call_count == 2
     assert parse.call_count == 1
+
+
+def test_catalog_checks_current_visibility_with_shared_head_and_distinct_pinned_proofs(selected, monkeypatch):
+    lane = selected.lane
+    space = lane.bound["native_world_id"]
+    owners = []
+
+    def repository(*, verification_cache):
+        owners.append(verification_cache)
+        return lane.repo
+
+    monkeypatch.setattr(creatures.native, "read_repository", repository)
+    first = creatures.catalog("managed")
+    assert first.targets
+    assert creatures.catalog("managed", revision_id=first.revision_id) == first
+    lane.repo.withdraw_native_source(
+        space_id=space, source_artifact_id=lane.receipt.source_artifact_id,
+        source_revision_id=lane.receipt.source_revision_id,
+    )
+    assert not creatures.catalog("managed").targets
+    assert not creatures.catalog("managed", revision_id=first.revision_id).targets
+    pool = creatures.native.source_verification_caches
+    head = pool.for_scope(space, None)
+    pinned = pool.for_scope(space, first.revision_id)
+    assert head is not pinned
+    assert owners == [head, pinned, head, pinned]
