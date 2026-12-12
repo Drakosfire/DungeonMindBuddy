@@ -132,3 +132,72 @@ def test_acknowledgement_only_rejects_different_child_then_recovers(application_
         assert conn.execute("SELECT receipt, cleaned_at FROM workspace.purge_operation").fetchone() == (None, None)
     result = recover_purge(Native(request, receipt), actor_subject="owner", operation_id=operation)
     assert result.recovered and result.authority_version_after == "child"
+
+
+def test_pdf_cleanup_requires_verified_receipt_and_preserves_exact_fence(
+    application_state_dsn, monkeypatch, tmp_path,
+):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.pdf_statblock_review import save_review
+    from application_state.world_catalog.service import save_world
+    from apps.live_control_server.config import ArtifactDataRootError
+    from apps.live_control_server.integrations.dungeonmind.purge_recovery import finish_pdf_purge
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    binding = _catalog().records[0].native_graph_binding.model_copy(
+        update={"native_world_id": "space", "binding_version": 1}
+    )
+    record = _world("world", owner="owner", binding=binding).model_copy(update={"access_grants": []})
+    save_world(record, expected_revision=0)
+    operation, request, receipt = _fixture(application_state_dsn, "pdf_revision")
+    keys = dict(actor_subject="owner", operation_id=operation)
+    native = Native(request, receipt)
+
+    def review(key):
+        save_review(world_id="world", review_id=uuid4(), expected_revision=0, definition={},
+                    regions=[{"source_revision_id": key}])
+
+    with pytest.raises(PurgeOutcomeUnknown):
+        finish_pdf_purge(Native(request, None), **keys)
+    with pytest.raises(ApplicationStateNotFoundError):
+        finish_pdf_purge(native, actor_subject="other", operation_id=operation)
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path / "offline"))
+    with pytest.raises(ArtifactDataRootError):
+        finish_pdf_purge(native, **keys)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT receipt, cleaned_at FROM workspace.purge_operation").fetchone() == (receipt, None)
+    with pytest.raises(ApplicationStateConflictError):
+        review("sibling")
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        late = uuid4()
+        conn.execute(
+            "INSERT INTO public.pdf_statblock_review(world_id,review_id,revision,payload) VALUES ('world',%s,1,%s)",
+            (late, Jsonb({"regions": [{"source_revision_id": "pdf"}]})),
+        )
+        with pytest.raises(ApplicationStateConflictError, match="dependencies"):
+            finish_pdf_purge(native, **keys)
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (None,)
+        assert conn.execute("DELETE FROM public.pdf_statblock_review WHERE review_id=%s", (late,)).rowcount == 1
+        conn.execute("UPDATE workspace.world_native_binding SET binding_version=2")
+        with pytest.raises(ApplicationStateConflictError, match="binding"):
+            finish_pdf_purge(native, **keys)
+        conn.execute("UPDATE workspace.world_native_binding SET binding_version=1")
+        result = finish_pdf_purge(native, **keys)
+        stamp = conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone()[0]
+        assert stamp is not None
+        review("sibling")
+        with pytest.raises(ApplicationStateConflictError):
+            review("pdf")
+        monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path / "offline"))
+        assert finish_pdf_purge(native, **keys) == result
+        assert conn.execute("SELECT cleaned_at FROM workspace.purge_operation").fetchone() == (stamp,)
+
+
+def test_pdf_cleanup_cannot_release_a_world_claim(application_state_dsn):
+    from apps.live_control_server.integrations.dungeonmind.purge_recovery import finish_pdf_purge
+
+    operation, _, _ = _fixture(application_state_dsn, "world")
+    with pytest.raises(ApplicationStateNotFoundError):
+        finish_pdf_purge(None, actor_subject="owner", operation_id=operation)
