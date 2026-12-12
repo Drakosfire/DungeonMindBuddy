@@ -81,6 +81,7 @@ function ExistingWorldPublication(props: Props & {managedWorldId: string; onRese
   // Even an unsubmitted classic packet keeps its original protocol. New work
   // never selects that protocol, and native errors cannot fall back to it.
   if (saved.classic) return <Publication {...props}/>;
+  if (props.review.reviewAuthority === "automatic" || props.review.reviewAuthority === "unavailable") return null;
   return <FreshPublication {...props}/>;
 }
 

@@ -4775,6 +4775,7 @@ export interface ExactRunReviewPackage {
   sourceProse: string;
   assertions: ExactRunReviewAssertion[];
   inspectionStatus?: "ready" | "blocked" | "invalid_evidence";
+  reviewAuthority?: "manual" | "automatic" | "unavailable" | null;
   invalidEvidenceCount?: number;
   diagnostics: string[];
   /** False for worldbuilding_draft inspect-only runs (BLD-07 narrowed). */
