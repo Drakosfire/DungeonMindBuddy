@@ -696,7 +696,14 @@
   }
 }
 
-.build-run-review-host:has(> :not([hidden])) { max-height: 60vh; min-height: 12rem; overflow: auto; border-top: 1px solid #59616f; }
+/* Reserve the review's opening position while evidence loads. The surrounding
+   document reader owns scrolling for both the page and its review. */
+.build-run-review-host:not(:has(> :not([hidden]))) { display: none; }
+.build-run-review-host:has(> :not([hidden])) {
+  min-height: 60vh;
+  overflow-wrap: anywhere;
+  border-top: 1px solid #59616f;
+}
 .build-run-review { padding: 1rem; }
 .build-run-review > header { display: flex; gap: 1rem; align-items: center; justify-content: space-between; }
 .build-run-review > header h2 { margin: 0; font-size: 1.1rem; }
