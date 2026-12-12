@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A1a.2 live, A1a.3 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A1a.3 live, A1b in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -205,6 +205,27 @@ Removed a redundant surface allowlist from source navigation and shared
 the execution validator with saved Plan. The composer switches to this
 delivery path in A1b, including visible timing and citation checks.
 
+[#6851](https://github.com/Drakosfire/DungeonMindBuddy/pull/6851) shipped
+`5b0d74b7ff5` in [49033715253](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49033715253).
+Seven service and 56 client checks passed, including the hosted GET
+allowlist and ordered reply preview before terminal delivery. Reopened
+the saved Adventure and its transcript after cutover.
+
+### A1b first message
+
+Removed the Build source picker prompt, Adventure save prompt and saved
+Plan history prerequisite. Both use the existing transcript, Send and
+Enter. Context describes the World and excludes unsaved text. Run admission,
+saved editing and guest access retain their own checks.
+
+In focused composer tests both surfaces issued one World request and
+zero document creates, snapshots, saved-turn submissions or history reads
+before the reply. No draft or authoring capture enters the payload.
+Switching Build back to empty removed the previous source. A lost Adventure
+reply resolved with one outcome read and no second send. Six service cases
+now include the captured pointer and both Graph follow-ups use the original
+conversation. Signed-in timing and citation navigation remain release checks.
+
 ## Evidence and closeout
 
 For each row, update this file in the delivery PR or its immediate evidence
@@ -228,7 +249,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a.1 |
 | 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline cleanup pending. | A1a.2 |
 | 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
-| 2026-12-12 | A1a.3 | [Delivery checks](#a1a3-delivery-evidence). Release pending. | A1b after release |
+| 2026-12-12 | A1a.3 | [Live delivery and recovery](#a1a3-delivery-evidence). | A1b |
+| 2026-12-12 | A1b | [Composer verification](#a1b-first-message). Release pending. | A1c after release |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

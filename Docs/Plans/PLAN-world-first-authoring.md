@@ -126,8 +126,11 @@ readiness into one decision for typing, Send, Enter, evidence actions and the
 readiness explanation. It receives values only. The editor still checks the
 actual selection and generation at apply time. Adventure’s toolbar and chat
 share the same save eligibility, while starting a Run uses the existing
-verified-edition check. A1a.1 retains the saved-work prerequisite until
-World-only requests can be recovered end to end.
+verified-edition check. For an unsaved Build page or Adventure, the composer uses
+the World decision directly. Bind the message to the observed conversation
+pointer and refresh the active messages once on success. Read the saved
+outcome on interrupted delivery. Keep draft text and editing tools out of
+this request until their separate capabilities are available.
 
 ### World questions without a page
 

@@ -1098,7 +1098,7 @@ it("keeps Plan context available across cards and removes it without changing th
   expect(draft()).toBe(markdown);
 });
 
-it("keeps the local blank Plan out of Agent scope until it has been saved", async () => {
+it("allows World chat on a blank Plan without starting a save", async () => {
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
   vi.spyOn(liveApi, "getManagedWorldPlanContext").mockResolvedValue(managedContext(worldId));
   vi.spyOn(liveApi, "listWorldContainers").mockResolvedValue({
@@ -1126,8 +1126,8 @@ it("keeps the local blank Plan out of Agent scope until it has been saved", asyn
 
   expect(await screen.findByTestId("world-owned-plan")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByTestId("world-plan-context-identity")).not.toHaveTextContent("none"));
-  expect(await screen.findByText("Save this Plan to start an Agent conversation.")).toBeInTheDocument();
-  expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+  expect(await screen.findByLabelText("Message DungeonBuddy")).toBeEnabled();
   expect(postTurn).not.toHaveBeenCalled();
 
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");

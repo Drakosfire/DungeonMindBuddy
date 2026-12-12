@@ -9,6 +9,8 @@ Start with the suite that owns the question you are testing.
   retrieval, streaming and replay without primary work on both authoring surfaces.
   [Client delivery](../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)
   checks terminal identity and read-only recovery across tabs.
+  [Composer checks](../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx)
+  cover first send, lost delivery and clearing saved Build context.
   Keep the [saved request controls](../tests/test_agent_turn_route.py)
   strict when adding operations to this path.
 

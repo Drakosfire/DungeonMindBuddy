@@ -433,10 +433,17 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     app.include_router(conversation_library.router)
     monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
 
+    def capture_pointer():
+        pointer = service.get_world_pointer(world)
+        return dict(expected_active_conversation_id=str(pointer.active_conversation_id) if pointer.active_conversation_id else None,
+                    expected_pointer_revision=pointer.revision)
+
+    baseline = capture_pointer()
     async def post(*, stream=False):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-            return await client.post("/api/live/agent/turn", json=request.model_dump(mode="json", by_alias=True),
+            return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
+                                         "conversation_baseline": baseline},
                                      headers=headers)
 
     async def recover(conversation):
@@ -516,6 +523,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")
     if published:
         request = request.model_copy(update={"turn_id": str(uuid4()), "message": "What did B do again?"})
+        baseline = capture_pointer()
+        assert baseline["expected_active_conversation_id"] == str(conversation)
         history.reset_mock()
         follow = asyncio.run(post())
         assert follow.status_code == 200, follow.text[:500]
