@@ -11,7 +11,7 @@ from tests.test_native_recap_preparation import (
 )
 
 
-def _declare_campaign(lane, count, *, existing_npc=False, alternate_timeline=False):
+def _declare_campaign(lane, count, *, existing_npc=False, alternate_timeline=False, campaign_id=CAMPAIGN_ID):
     head = lane.repo.get_head(SPACE_ID).head_revision_id
     snapshot = lane.repo.get_revision(SPACE_ID, head)
     payload = copy.deepcopy(snapshot.graph_payload)
@@ -27,7 +27,7 @@ def _declare_campaign(lane, count, *, existing_npc=False, alternate_timeline=Fal
             "predicate": "dnd5e:classification",
             "value": {"kind": "term_ref", "term": "dungeonbuddy:campaign"},
             "metadata": copy.deepcopy(META) | {
-                "scope": [{"axis": "dungeonbuddy.scope:campaign", "value": CAMPAIGN_ID}],
+                "scope": [{"axis": "dungeonbuddy.scope:campaign", "value": campaign_id}],
             },
         })
     if existing_npc:

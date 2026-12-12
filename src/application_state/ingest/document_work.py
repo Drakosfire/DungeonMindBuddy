@@ -33,6 +33,7 @@ class DocumentRevisionWork:
     reader_version: str
     markdown_import: bool = False
     authored_markdown: bool = False
+    completed: bool = False
 
     @property
     def is_recap(self) -> bool:
@@ -42,7 +43,7 @@ class DocumentRevisionWork:
 _WORK_FIELDS = """
     work.work_id, work.world_id, work.source_id, work.revision_id,
     work.campaign_id, work.content_sha256, work.context_sha256, work.reader_version,
-    work.markdown_import, work.authored_markdown
+    work.markdown_import, work.authored_markdown, work.completed_at IS NOT NULL AS completed
 """
 _CURRENT_INPUT = """
     input.world_id = work.world_id

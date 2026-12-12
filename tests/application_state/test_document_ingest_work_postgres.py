@@ -143,6 +143,7 @@ def test_recap_campaign_and_session_changes_replace_pending_work(application_sta
     assert first.revision_id == revision.work_revision_id
     assert first.campaign_id == "winter-campaign"
     assert first.reader_version == "buddy-document-recap-v1"
+    assert complete_document_work(first, lambda *_: None)
 
     updated = pages.update_page(
         document, world_id=world, expected_revision=saved.page.object_revision,
@@ -159,6 +160,16 @@ def test_recap_campaign_and_session_changes_replace_pending_work(application_sta
     )
     assert replay == updated
     assert pending_document_work() == [second]
+    assert complete_document_work(second, lambda *_: None)
+
+    restored = pages.update_page(
+        document, world_id=world, expected_revision=updated.page.object_revision,
+        recap_campaign_id="winter-campaign", recap_session=8,
+    )
+    returned, = pending_document_work()
+    assert restored.page.current_revision_id == first.revision_id == returned.revision_id
+    assert returned.work_id not in {first.work_id, second.work_id}
+    assert returned.context_sha256 not in {first.context_sha256, second.context_sha256}
 
 
 def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(application_state_dsn):

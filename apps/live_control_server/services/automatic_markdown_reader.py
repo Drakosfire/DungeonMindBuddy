@@ -20,7 +20,7 @@ from apps.live_control_server.services.build_worldbuilding_launch import (
     reserve_build_worldbuilding,
 )
 from apps.live_control_server.services.automatic_recap_reader import (
-    MAX_RECAP_READER_ATTEMPTS, read_saved_recap_run, recover_recap_reader_run,
+    MAX_RECAP_READER_ATTEMPTS, read_saved_recap_run, recap_reader_can_retry, recover_recap_reader_run,
 )
 from apps.live_control_server.services.graph_run_registry import (
     GraphRunRegistryError,
@@ -96,12 +96,19 @@ def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Pa
             state = "pending"
             break
         if run.status == ExtractionRunStatus.REVIEWABLE:
+            if work.is_recap and not work.completed:
+                state = "pending"
+                break
             state, run_id = "complete", run.run_id
             run_document_revision = run.lineage["build_launch"]["request"]["expected_revision"]
             break
-        if run.status != ExtractionRunStatus.FAILED or run.lineage.get("failure_kind") not in _RETRYABLE_FAILURES:
+        retry = recap_reader_can_retry(run) if work.is_recap else (
+            run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES
+        )
+        if not retry:
             break
-    if current_markdown_reader_work(world_id, document_id) != work:
+    latest = current_markdown_reader_work(world_id, document_id)
+    if latest is None or latest.work_id != work.work_id:
         return {"state": "none"}
     return {
         "state": state, "run_id": run_id, "run_document_revision": run_document_revision,

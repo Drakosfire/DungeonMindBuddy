@@ -346,3 +346,35 @@ def test_recap_chronology_uses_explicit_played_endpoints_and_rejects_cycle():
         )
     with pytest.raises(ValueError, match="precedence_requires_event_occurrences"):
         recap_precedence_operation(edge, endpoints | {"late": ("town", "location")}, None, ())
+
+
+@pytest.mark.parametrize(
+    ("status", "lineage"),
+    [
+        ("failed", {"failure_kind": "model"}),
+        ("failed", {"failure_kind": "schema"}),
+        ("incomplete", {"execution_evidence_state": "needs_reconciliation"}),
+    ],
+)
+def test_recap_reader_does_not_dispatch_after_terminal_or_exhausted_attempt(tmp_path, monkeypatch, status, lineage):
+    from apps.live_control_server.services import automatic_recap_reader
+
+    work = SimpleNamespace(campaign_id="campaign", world_id="world", revision_id="revision", content_sha256="digest")
+    saved = SimpleNamespace(
+        metadata=SimpleNamespace(recap_campaign_id="campaign", recap_session=7),
+        page=SimpleNamespace(status="active"),
+        revision=SimpleNamespace(work_revision_id="revision", content_sha256="digest"),
+    )
+    retained = SimpleNamespace(status=status, lineage=lineage)
+    attempts = []
+
+    def recover(_root, _work, binding_version, attempt):
+        assert binding_version == 3
+        attempts.append(attempt)
+        return retained
+
+    monkeypatch.setattr(automatic_recap_reader, "resolve_verified_recap_campaign", lambda **_: SimpleNamespace(binding_version=3))
+    monkeypatch.setattr(automatic_recap_reader, "recover_recap_reader_run", recover)
+    monkeypatch.setattr(automatic_recap_reader, "launch_build_recap", lambda *args, **kwargs: pytest.fail("unexpected retry"))
+    assert automatic_recap_reader.read_saved_recap_run(tmp_path, work, saved, is_current=lambda: True) is retained
+    assert attempts == ([1, 2, 3] if lineage.get("failure_kind") == "model" else [1])

@@ -12,10 +12,16 @@ from graph_memory.ingestion.extraction_run import ExtractionRunStatus
 
 
 MAX_RECAP_READER_ATTEMPTS = 3
+_RETRYABLE_RECAP_FAILURES = {"interrupted_reader", "model", "extraction", "incomplete"}
 _INTERRUPTED_RECAP_STAGES = {
     ExtractionRunStatus.DRAFT, ExtractionRunStatus.PREPARED,
     ExtractionRunStatus.EXTRACTED, ExtractionRunStatus.VALIDATED,
 }
+
+
+def recap_reader_can_retry(run):
+    # An INCOMPLETE run with uncertain evidence retention requires reconciliation.
+    return run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_RECAP_FAILURES
 
 
 def recap_reader_request_id(work, binding_version, attempt):
@@ -29,7 +35,7 @@ def recover_recap_reader_run(root, work, binding_version, attempt):
     try:
         return recover_build_recap_launch(
             root, request_id=recap_reader_request_id(work, binding_version, attempt),
-            document_id=work.source_id, managed_world_id=work.world_id,
+            document_id=work.source_id, managed_world_id=work.world_id, automatic=True,
         )
     except GraphRunRegistryError as exc:
         if exc.status_code != 404:
@@ -55,7 +61,7 @@ def read_saved_recap_run(root: Path, work, saved, *, is_current):
     for attempt in range(1, MAX_RECAP_READER_ATTEMPTS + 1):
         run = recover_recap_reader_run(root, work, binding_version, attempt)
         if run is not None:
-            if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") == "interrupted_reader":
+            if recap_reader_can_retry(run):
                 continue
             if run.status not in _INTERRUPTED_RECAP_STAGES:
                 return run
@@ -75,10 +81,11 @@ def read_saved_recap_run(root: Path, work, saved, *, is_current):
                 raise GraphRunRegistryError("Saved recap source or World binding changed", status_code=409)
 
         authorize()
-        return launch_build_recap(root, BuildRecapLaunchRequest(
+        run = launch_build_recap(root, BuildRecapLaunchRequest(
             request_id=recap_reader_request_id(work, binding_version, attempt), document_id=work.source_id,
             managed_world_id=work.world_id, campaign_id=campaign, session=session,
             expected_revision=saved.page.object_revision, expected_content_sha256=work.content_sha256,
-        ), authorize=authorize)
+        ), authorize=authorize, automatic=True)
+        return None if attempt < MAX_RECAP_READER_ATTEMPTS and recap_reader_can_retry(run) else run
 
     return run

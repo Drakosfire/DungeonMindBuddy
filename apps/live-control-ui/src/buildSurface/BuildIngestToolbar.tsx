@@ -203,7 +203,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
       <div className="build-ingest-toolbar-row">
         <p data-testid="build-extraction-status">{statusLabel}</p>
         <div className="build-ingest-toolbar-actions">
-          <button
+          {savedRecapSession == null && <button
             type="button"
             data-testid="build-extract-button"
             onClick={() => {
@@ -212,7 +212,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
             disabled={!canLaunch || reviewBusy || (mode==="recap"&&(!worldId||!campaignId.trim()||!Number.isInteger(Number(session))||Number(session)<1))}
           >
             {launching ? "Extracting…" : "Extract"}
-          </button>
+          </button>}
           <button
             type="button"
             data-testid="build-extraction-refresh"
@@ -224,7 +224,8 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
             Refresh run
           </button>
           {target === undefined && reviewAction}
-          {!reviewAction && <span data-testid="build-open-graph-review-disabled">Review extracted knowledge</span>}
+          {!reviewAction && savedRecapSession == null &&
+            <span data-testid="build-open-graph-review-disabled">Review extracted knowledge</span>}
         </div>
       </div>
       {run ? (

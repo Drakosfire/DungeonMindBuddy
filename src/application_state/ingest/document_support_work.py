@@ -38,7 +38,10 @@ def document_origin_is_current(revision_id: str, floor: int | None) -> bool:
     if floor is None:
         return True
     revision = revision_id.removeprefix("registry-revision:")
-    return revision != revision_id and revision.isascii() and revision.isdecimal() and int(revision) >= floor
+    return (
+        revision != revision_id and len(revision) <= 10 and revision.isascii()
+        and revision.isdecimal() and int(revision) >= floor
+    )
 
 
 def current_document_support_policy(

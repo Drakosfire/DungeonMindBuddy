@@ -47,7 +47,10 @@ def upgrade():
                 CASE WHEN m.recap_session IS NULL THEN
                     jsonb_build_array(w.world_id, w.campaign_id, r.content_sha256)
                 ELSE
-                    jsonb_build_array(w.world_id, m.recap_campaign_id, m.recap_session, r.content_sha256)
+                    jsonb_build_array(
+                        w.world_id, m.recap_campaign_id, m.recap_session,
+                        m.recap_source_revision_floor, r.content_sha256
+                    )
                 END::text, 'UTF8'
             )), 'hex') AS context_sha256,
             CASE WHEN m.recap_session IS NULL THEN

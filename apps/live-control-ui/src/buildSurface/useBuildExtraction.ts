@@ -713,20 +713,28 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     };
   },[documentId,handoff,run,sourceContentSha256]);
 
-  const canLaunch = Boolean(committedClean && !launching && currentAutomatic?.phase !== "pending" && pending===null && worldPending===null);
+  const canLaunch = Boolean(
+    committedClean && !launching && document?.recap_session == null
+    && currentAutomatic?.phase !== "pending" && pending === null && worldPending === null
+  );
   const canRefresh = !launching;
   const canOpenGraphReview = Boolean(
     !launching
     && run
     && handoff
-    && run.status === "reviewable",
+    && run.status === "reviewable"
+    && (run.lineage?.build_launch as { automatic_recap?: boolean } | undefined)?.automatic_recap !== true,
   );
 
   let statusLabel = "No extraction run";
   if (launching) statusLabel = "Launching extraction…";
-  else if (!manualRun && currentAutomatic?.phase === "pending") statusLabel = "Automatic extraction in progress…";
-  else if (!manualRun && currentAutomatic?.phase === "failed") statusLabel = "Automatic extraction failed";
-  else if (!manualRun && currentAutomatic?.phase === "complete") statusLabel = "Automatic extraction complete";
+  else if (!manualRun && currentAutomatic?.phase === "pending") {
+    statusLabel = document?.recap_session == null ? "Automatic extraction in progress…" : "Processing recap…";
+  } else if (!manualRun && currentAutomatic?.phase === "failed") {
+    statusLabel = document?.recap_session == null ? "Automatic extraction failed" : "Automatic recap processing failed";
+  } else if (!manualRun && currentAutomatic?.phase === "complete") {
+    statusLabel = document?.recap_session == null ? "Automatic extraction complete" : "Recap processing complete";
+  }
   else if (run && !handoff && error) statusLabel = `Run ${run.run_id} · identity unresolved`;
   else if (run) statusLabel = `Run ${run.run_id} · ${run.status}`;
   else if (!localCleanMatch) statusLabel = "Commit a clean matching source to enable extraction";
