@@ -220,8 +220,9 @@ def _attached_heading(
     tokens: list[object], blocks: list[_Block], markers: list[_Marker], lines: list[str]
 ) -> dict[int, _Marker]:
     attached: dict[int, _Marker] = {}
+    positions = {block.token_index: i for i, block in enumerate(blocks)}
     for marker in markers:
-        marker_position = next((i for i, block in enumerate(blocks) if block.token_index == marker.token_index), None)
+        marker_position = positions.get(marker.token_index)
         if marker_position is None or marker_position + 1 >= len(blocks):
             raise PlayableBodyTargetError("Playable marker is orphaned from its target block.")
         following = blocks[marker_position + 1]
