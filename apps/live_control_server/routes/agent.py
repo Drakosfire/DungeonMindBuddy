@@ -3266,7 +3266,7 @@ def post_pdf_statblock_publication(
         call(
             lambda _root: pdf_portraits.retain(
                 statblock_id=locator.statblock_id, world_id=world_id, draft_id=draft_id,
-                review_id=review_id, artwork=artwork,
+                review_id=review_id, artwork=artwork, regions=review["regions"],
             ),
         )
     result = call(creature.status, draft_id, world_id, principal, authorize_write=recheck_review)

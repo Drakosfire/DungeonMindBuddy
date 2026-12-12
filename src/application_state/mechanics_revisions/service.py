@@ -6,7 +6,10 @@ from application_state.cli import assert_at_head
 from application_state.config import load_runtime_dsn
 from application_state.unit_of_work import unit_of_work
 from application_state.errors import ApplicationStateConflictError,ApplicationStateIntegrityError
-from .types import RevisionOperation,RevisionOperationSummary
+from application_state.pdf_statblock_review import (
+    lock_review_inventory, require_writable_reviews, review_source_ids,
+)
+from .types import PDF_REVIEW_PROVENANCE, RevisionOperation, RevisionOperationSummary
 
 
 def _dsn():
@@ -48,7 +51,27 @@ def list_operations(*,world_id,draft_id,limit=50,offset=0):
             (world_id,draft_id,limit,offset)).fetchall()]
 
 
-def claim(record: RevisionOperation, *, authorize=None):
+def locked_pdf_operations(conn, *, world_id, source_revision_id=None):
+    """Include prior and unresolved intents even when the draft is unavailable."""
+    lock_review_inventory(conn, world_id, source_revision_id)
+    matches = []
+    with conn.cursor(name="pdf_revision_operations") as rows:
+        rows.execute(
+            "SELECT payload FROM mechanics_revision.operation WHERE world_id=%s ORDER BY operation_id",
+            (world_id,),
+        )
+        for row in rows:
+            record = _load(row)
+            review = record.request_body["accepted_through"].get(PDF_REVIEW_PROVENANCE)
+            if review is None:
+                continue
+            ids = review_source_ids(review["regions"])
+            if source_revision_id is None or source_revision_id in ids:
+                matches.append((str(record.operation_id), record.request_digest))
+    return matches
+
+
+def claim(record: RevisionOperation, *, authorize=None, pdf_artwork=None):
     if record.state!='prepared':raise ValueError('Only a new intent may be claimed')
     record=RevisionOperation.model_validate(record.model_dump(mode='json',by_alias=True))
     with unit_of_work(_dsn()) as conn:
@@ -67,6 +90,14 @@ def claim(record: RevisionOperation, *, authorize=None):
         if conn.execute("SELECT 1 FROM mechanics_revision.operation WHERE statblock_id=%s AND state IN ('prepared','outcome_unknown') LIMIT 1",(record.base.statblock_id,)).fetchone():
             raise ApplicationStateConflictError('An unresolved Save must be recovered before a new revision')
         if authorize is not None:authorize()
+        review = record.request_body["accepted_through"].get(PDF_REVIEW_PROVENANCE)
+        if review is not None:
+            require_writable_reviews(conn, record.world_id, review["regions"])
+            if pdf_artwork:
+                from .pdf_portraits import retain_locked
+
+                retain_locked(conn, statblock_id=record.base.statblock_id, world_id=record.world_id,
+                              draft_id=record.draft_id, review_id=UUID(review["review_id"]), artwork=pdf_artwork)
         conn.execute('INSERT INTO mechanics_revision.operation(operation_id,world_id,draft_id,statblock_id,state,created_at,payload) '
             'VALUES(%s,%s,%s,%s,%s,%s,%s)',(record.operation_id,record.world_id,record.draft_id,record.base.statblock_id,
             record.state,record.created_at,Jsonb(record.model_dump(mode='json',by_alias=True))))

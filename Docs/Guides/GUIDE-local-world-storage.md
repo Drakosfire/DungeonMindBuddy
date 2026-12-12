@@ -108,3 +108,28 @@ Completed World or PDF deletions still prevent delayed extraction from
 recreating those references. Other Worlds remain independent. This check
 only covers editable reviews. Account separately for accepted mechanics,
 publications, saved encounters and agent evidence before enabling deletion.
+
+### Saved PDF mechanics revisions
+
+In the same transaction, call
+`mechanics_revisions.service.locked_pdf_operations` for the same World and
+optional exact source revision. It streams the World's operations and
+validates both request and input digests before trusting provenance.
+A removed or damaged reference must stop confirmation. Each pair identifies
+one operation and its immutable request digest, even across outcome changes.
+Treat matches as retained dependencies, including unresolved and refused
+requests that still contain the locators. These are operation counts, not
+counts of published statblocks.
+
+Editable definitions can change while source regions stay fixed. Keep the
+operation evidence independent of the draft's availability. New PDF append
+claims share the draft lock and check durable claims before insert. Replaying
+or settling an existing operation preserves its original references.
+Manual revisions without PDF provenance skip the PDF lock. This inventory
+does not cover initial acceptance, combat snapshots or whole-World write
+exclusion. Keep deletion disabled until those boundaries are covered.
+
+For an append, retain the JPEG and request in one transaction after both
+statblock and PDF admission checks. A rejected append must leave neither
+record. Initial publication also checks the reviewed regions against the
+journal before retaining artwork.

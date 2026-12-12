@@ -46,10 +46,16 @@ def _revision_id(value):
     return value
 
 
-def _region_ids(regions):
+def review_source_ids(regions):
     if not isinstance(regions, list) or any(not isinstance(item, dict) for item in regions):
         raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
     return [_revision_id(item.get("source_revision_id")) for item in regions]
+
+
+def lock_review_inventory(conn, world_id, source_revision_id):
+    if source_revision_id is not None:
+        _revision_id(source_revision_id)
+    _lock_reviews(conn, world_id, writing=False)
 
 
 def locked_review_inventory(conn, *, world_id, source_revision_id=None):
@@ -58,9 +64,7 @@ def locked_review_inventory(conn, *, world_id, source_revision_id=None):
     The caller verifies exclusive native binding and target bytes separately.
     Include unnamed and withdrawn drafts, even when absent from the picker.
     """
-    if source_revision_id is not None:
-        _revision_id(source_revision_id)
-    _lock_reviews(conn, world_id, writing=False)
+    lock_review_inventory(conn, world_id, source_revision_id)
     rows = conn.execute(
         """SELECT review_id, revision, payload->'regions'
            FROM public.pdf_statblock_review WHERE world_id=%s ORDER BY review_id""",
@@ -68,7 +72,7 @@ def locked_review_inventory(conn, *, world_id, source_revision_id=None):
     )
     inventory = []
     for review_id, revision, regions in rows:
-        ids = _region_ids(regions)
+        ids = review_source_ids(regions)
         if not ids:
             raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
         if source_revision_id is None or source_revision_id in ids:
@@ -76,7 +80,7 @@ def locked_review_inventory(conn, *, world_id, source_revision_id=None):
     return inventory
 
 
-def _require_writable_reviews(conn, world_id, regions):
+def require_writable_reviews(conn, world_id, regions):
     _lock_reviews(conn, world_id, writing=True)
     # Recheck after locking. Extraction may have started before confirmation.
     if conn.execute(
@@ -84,7 +88,7 @@ def _require_writable_reviews(conn, world_id, regions):
                cleaned_at IS NULL OR request->>'target_kind'='world'
                OR (request->>'target_kind'='pdf_revision' AND request->>'target_id'=ANY(%s::text[]))
            ) LIMIT 1""",
-        (world_id, _region_ids(regions)),
+        (world_id, review_source_ids(regions)),
     ).fetchone():
         raise ApplicationStateConflictError("World or source is being deleted or no longer available.")
 
@@ -94,7 +98,7 @@ def save_review(*, world_id, review_id, expected_revision, definition, regions, 
     if artwork is not None:
         payload["artwork"] = artwork
     with checked_unit_of_work() as conn:
-        _require_writable_reviews(conn, world_id, regions)
+        require_writable_reviews(conn, world_id, regions)
         if expected_revision == 0:
             row = conn.execute(
                 """INSERT INTO public.pdf_statblock_review (world_id, review_id, revision, payload)
