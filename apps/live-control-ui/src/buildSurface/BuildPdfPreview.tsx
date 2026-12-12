@@ -6,7 +6,7 @@ import { completePdfTextLines, hasClippedPdfTextLine, pdfTextBoundsOverlap } fro
 import { hasRecognizablePdfStatblockStructure, PdfStatblockCandidate } from "./PdfStatblockCandidate";
 import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
-import { pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
+import { PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
@@ -128,14 +128,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
 
   async function retainSource(): Promise<PdfReceipt> {
     if (receipt) return receipt;
-    const path = `/api/live/agent/worlds/${encodeURIComponent(worldId!)}/build-pdf-sources`;
-    const { response } = await authenticatedApiFetch(`${path}?admission_id=${admission.id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/pdf", "X-Pdf-Created-At": admission.createdAt },
-          body: file,
-        });
-        if (!response.ok) throw new Error();
-        const admitted: PdfReceipt = await response.json();
+    const admitted = await uploadPdfSource(worldId!, file, admission);
     setReceipt(admitted);
     return admitted;
   }
@@ -159,8 +152,9 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         if (response.status !== 204) throw new Error();
         onRetained?.(locator);
       }
-    } catch {
-      setSourceError(receipt ? "Could not validate this retained PDF region." : "Could not retain this PDF.");
+    } catch (failure) {
+      setSourceError(failure instanceof PdfUploadError ? failure.message :
+        receipt ? "Could not validate this retained PDF region." : "Could not retain this PDF.");
     } finally {
       setSourcePending(false);
     }
