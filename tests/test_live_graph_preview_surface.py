@@ -16,9 +16,8 @@ from apps.live_control_server.services.graph_preview_surface import (
     build_graph_preview_surface,
     build_latest_graph_preview_surface,
     build_recap_graph_presentation,
-    discover_graph_preview_runs,
 )
-from apps.live_control_server.services.recap_artifacts import sync_recap_artifacts_registry
+from apps.live_control_server.services.recap_artifacts import GraphRunRef, sync_recap_artifacts_registry
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED_SESSION = ROOT / "evals/c2_live_prep/live/session_22"
@@ -46,18 +45,19 @@ def client(isolated_session: Path) -> TestClient:
 
 
 def test_discover_graph_preview_runs_includes_committed_cohort() -> None:
-    runs = discover_graph_preview_runs(repo_root())
+    runs = graph_preview_surface._resolve_recap_artifact(
+        repo_root(), campaign_id="longmont-c2", session_id="session-22",
+    ).graph_run_refs
     assert runs
-    assert any("session_22" in r.run_dir for r in runs)
+    assert any("session_22" in r.run_uri for r in runs)
 
 
 def test_discover_graph_preview_runs_empty_when_session_has_no_graph_runs() -> None:
-    sync_recap_artifacts_registry(repo_root())
-    runs = discover_graph_preview_runs(
+    runs = graph_preview_surface._resolve_recap_artifact(
         repo_root(),
         campaign_id="longmont-c2",
         session_id="session-21",
-    )
+    ).graph_run_refs
     assert runs == []
 
 
@@ -93,23 +93,20 @@ def test_latest_surface_discovers_only_when_unpinned(tmp_path, monkeypatch, pinn
         artifact_id="artifact", campaign_id="campaign", session_id="session",
         run_bundle_uri="bundle", default_graph_run_uri=pinned_uri,
     )
-    discovery = Mock(return_value=[SimpleNamespace(run_dir="discovered-run", canonical_ir_valid=True)])
+    if not pinned_uri:
+        record.graph_run_refs = [GraphRunRef(run_uri="discovered-run", canonical_ir_valid=True)]
+    resolve = Mock(return_value=record)
     build = Mock()
-    monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", Mock(return_value=record))
-    monkeypatch.setattr(graph_preview_surface, "discover_graph_preview_runs", discovery)
+    monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", resolve)
     monkeypatch.setattr(graph_preview_surface, "build_graph_preview_surface", build)
 
     assert build_latest_graph_preview_surface(tmp_path) is build.return_value
     build.assert_called_once_with(
         tmp_path, pinned_uri or "discovered-run", run_bundle_dir=tmp_path / "bundle", artifact_record=record, _loaded_run=None,
     )
-    if pinned_uri:
-        discovery.assert_not_called()
-    else:
-        discovery.assert_called_once_with(
-            tmp_path, artifact_id="artifact", campaign_id="campaign", session_id="session",
-        )
-        discovery.return_value = []
+    resolve.assert_called_once()
+    if not pinned_uri:
+        record.graph_run_refs = []
         with pytest.raises(graph_preview_surface.GraphPreviewSurfaceError) as error:
             build_latest_graph_preview_surface(tmp_path)
         assert error.value.status_code == 404
@@ -125,7 +122,7 @@ def test_latest_surface_discovers_only_when_unpinned(tmp_path, monkeypatch, pinn
     ],
 )
 def test_preview_ranking_probes_only_runs_that_can_win(tmp_path, monkeypatch, canonical, evidence, winner, probed):
-    runs = [SimpleNamespace(run_dir=str(i), canonical_ir_valid=i in canonical) for i in range(4)]
+    runs = [GraphRunRef(run_uri=str(i), canonical_ir_valid=i in canonical) for i in range(4)]
     graph = {"nodes": [{"evidence_refs": [{"source_span_ref_id": "source"}]}]}
     probe = Mock(side_effect=lambda path: ({}, graph if int(path.name) in evidence else None))
     monkeypatch.setattr(graph_preview_surface, "_resolve_run_dir", lambda root, name: root / name)
@@ -136,12 +133,12 @@ def test_preview_ranking_probes_only_runs_that_can_win(tmp_path, monkeypatch, ca
 
 
 def test_preview_ranking_skips_malformed_older_artifact_after_top_tier_match(tmp_path, monkeypatch):
-    older = SimpleNamespace(run_dir="older", canonical_ir_valid=True)
-    newer = SimpleNamespace(run_dir="newer", canonical_ir_valid=True)
+    older = GraphRunRef(run_uri="older", canonical_ir_valid=True)
+    newer = GraphRunRef(run_uri="newer", canonical_ir_valid=True)
     malformed = JSONDecodeError("malformed fixture", "{", 1)
 
     def probe(path):
-        if path.name == older.run_dir:
+        if path.name == older.run_uri:
             raise malformed
         return {}, {"nodes": [{"evidence_refs": [{"source_span_ref_id": "source"}]}]}
 
@@ -167,8 +164,7 @@ def test_latest_surface_decodes_winning_graph_once(tmp_path, monkeypatch, filena
     )
     load = Mock(wraps=graph_preview_surface._load_json)
     monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", lambda *args, **kwargs: record)
-    monkeypatch.setattr(graph_preview_surface, "discover_graph_preview_runs",
-                        lambda *args, **kwargs: [SimpleNamespace(run_dir="run", canonical_ir_valid=True)])
+    record.graph_run_refs = [GraphRunRef(run_uri="run", canonical_ir_valid=True)]
     monkeypatch.setattr(graph_preview_surface, "_resolve_run_dir", lambda root, name: root / name)
     monkeypatch.setattr(graph_preview_surface, "_load_json", load)
     with pytest.raises(graph_preview_surface.GraphPreviewSurfaceError, match="run bundle not found"):
@@ -177,7 +173,7 @@ def test_latest_surface_decodes_winning_graph_once(tmp_path, monkeypatch, filena
 
 
 def test_latest_surface_prefers_resolvable_run() -> None:
-    runs = discover_graph_preview_runs(repo_root())
+    runs = graph_preview_surface._resolve_recap_artifact(repo_root()).graph_run_refs
     if not runs:
         pytest.skip("no graph preview runs discovered")
     payload = build_latest_graph_preview_surface(repo_root())
@@ -187,7 +183,7 @@ def test_latest_surface_prefers_resolvable_run() -> None:
     any_resolvable = False
     for run in runs:
         try:
-            candidate = build_graph_preview_surface(repo_root(), run.run_dir)
+            candidate = build_graph_preview_surface(repo_root(), run.run_uri)
         except Exception:
             continue
         if candidate.health.resolvable_evidence_ref_count > 0:
@@ -197,7 +193,8 @@ def test_latest_surface_prefers_resolvable_run() -> None:
         assert payload.health.resolvable_evidence_ref_count > 0
 
 
-def test_recap_presentation_reuses_preview_source_snapshot(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pinned", [True, False])
+def test_recap_presentation_reuses_preview_source_snapshot(tmp_path, monkeypatch, pinned):
     run = tmp_path / "run"
     run.mkdir()
     (run / "candidate_output.json").write_text(dumps({"nodes": [{"node_id": "npc_mara", "node_type": "npc", "label": "Mara"}]}))
@@ -211,7 +208,11 @@ def test_recap_presentation_reuses_preview_source_snapshot(tmp_path, monkeypatch
                                                 {"span_id": "first", "line_start": 5, "line_end": 6},
                                                 {"span_id": "overlap", "line_start": 6, "line_end": 6},
                                                 {"span_id": "metadata", "line_start": 2, "line_end": 2}]}))
-    record = SimpleNamespace(default_graph_run_uri="run", run_bundle_uri="bundle", source_recap_path=None)
+    record = SimpleNamespace(
+        default_graph_run_uri="run" if pinned else None, run_bundle_uri="bundle", source_recap_path=None,
+        graph_run_refs=[GraphRunRef(run_uri="run", canonical_ir_valid=True)],
+    )
+    resolve = Mock(return_value=record)
     read = Mock(wraps=graph_preview_surface._load_json)
     class CountedRecap(str):
         splits = 0
@@ -222,7 +223,7 @@ def test_recap_presentation_reuses_preview_source_snapshot(tmp_path, monkeypatch
 
     source = CountedRecap("---\r\ntitle: Mara\r\n---\r\n\r\n---\r\nSee Mara.\r\nAsk The Navigator. [Mara](https://example.test/Mara) and `Mara`.\r\n")
     recap = Mock(return_value=(source, "recap.md"))
-    monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", lambda *args, **kwargs: record)
+    monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", resolve)
     monkeypatch.setattr(graph_preview_surface, "_resolve_run_dir", lambda root, name: root / name)
     monkeypatch.setattr(graph_preview_surface, "_load_json", read)
     monkeypatch.setattr(graph_preview_surface, "_recap_text_for_run_bundle", recap)
@@ -234,6 +235,7 @@ def test_recap_presentation_reuses_preview_source_snapshot(tmp_path, monkeypatch
                         lambda *args: ({"npc_mara": seed}, {"npc_mara": ["The Navigator"]}))
 
     payload = build_recap_graph_presentation(tmp_path)
+    resolve.assert_called_once()
 
     assert payload.markdown == "---\nSee [Mara](dmb-node:npc_mara).\nAsk [The Navigator](dmb-node:npc_mara). [Mara](https://example.test/Mara) and `Mara`."
     assert [(link.source_span_ref_id, link.char_start, link.char_end) for link in payload.links] == [("first", 8, 12), ("span", 4, 17)]
@@ -355,3 +357,19 @@ def test_get_recap_graph_presentation(client: TestClient) -> None:
     assert body["schema_version"] == "dmb_recap_graph_presentation_v1"
     assert "markdown" in body
     assert isinstance(body["nodes"], dict)
+
+
+def test_recap_presentation_reuses_selected_recap_without_runs(tmp_path, monkeypatch):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "run_manifest.json").write_text("{}")
+    (tmp_path / "selected.md").write_text("---\ntitle: Mill\n---\nA wheel turns.\n")
+    resolve = Mock(return_value=SimpleNamespace(
+        default_graph_run_uri=None, graph_run_refs=[], run_bundle_uri="bundle", source_recap_path="selected.md",
+    ))
+    monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", resolve)
+    presentation = build_recap_graph_presentation(tmp_path)
+    resolve.assert_called_once()
+    assert presentation.markdown == "A wheel turns."
+    assert presentation.nodes == {}
+    assert presentation.links == []
