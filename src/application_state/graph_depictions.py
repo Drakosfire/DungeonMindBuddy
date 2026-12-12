@@ -31,6 +31,8 @@ class GraphDepiction:
     width: int
     height: int
     visual_state: str | None = None
+    visual_width: int | None = None
+    visual_height: int | None = None
     visual_regions: list[dict] | None = None
 
 
@@ -39,7 +41,9 @@ def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> 
     with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """SELECT asset.asset_id, asset.content_sha256, asset.mime_type AS media_type, asset.width, asset.height,
-                      reading.state AS visual_state, reading.reading -> 'regions' AS visual_regions
+                      reading.state AS visual_state, reading.reading -> 'regions' AS visual_regions,
+                      (reading.reading ->> 'width')::integer AS visual_width,
+                      (reading.reading ->> 'height')::integer AS visual_height
                FROM media.graph_depiction AS depiction
                JOIN workspace.world_native_binding AS binding
                  ON binding.world_id = depiction.world_id

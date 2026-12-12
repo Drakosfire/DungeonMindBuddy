@@ -57,6 +57,14 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
         save(asset_id=unfinished)
     save(other, asset_id=private)
     assert links(other) == [private]
+    from application_state.visual_evidence import claim_visual_reading, settle_visual_reading
+
+    reading = claim_visual_reading()
+    assert reading.asset_id == private
+    region = {"kind": "visible_text", "text": "Gate", "left": 1, "top": 35, "right": 5, "bottom": 70}
+    assert settle_visual_reading(reading, {"width": 8, "height": 80, "regions": [region]})
+    depiction, = list_graph_depictions(other, media_owner=owner)
+    assert (depiction.visual_width, depiction.visual_height, depiction.visual_regions) == (8, 80, [region])
     save(other, previous_asset_id=private)
     save(asset_id=first)
     save(asset_id=first)
@@ -94,6 +102,7 @@ def test_visual_reading_reclaims_work_and_preserves_original(application_state_d
         READER_VERSION,
         admit_visual_reading,
         claim_visual_reading,
+        renew_visual_reading,
         settle_visual_reading,
     )
 
@@ -105,6 +114,7 @@ def test_visual_reading_reclaims_work_and_preserves_original(application_state_d
         admit_visual_reading(conn, image)
     first = claim_visual_reading()
     assert first.asset_id == image
+    assert renew_visual_reading(first)
     assert claim_visual_reading() is None
     with unit_of_work() as conn:
         conn.execute(
@@ -112,6 +122,7 @@ def test_visual_reading_reclaims_work_and_preserves_original(application_state_d
                WHERE asset_id = %s AND reader_version = %s""",
             (image, READER_VERSION),
         )
+    assert not renew_visual_reading(first)
     recovered = claim_visual_reading()
     assert recovered.asset_id == image
     assert recovered.attempt == 2

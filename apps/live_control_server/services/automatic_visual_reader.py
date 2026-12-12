@@ -11,7 +11,7 @@ from generationengine.text_dispatch import TextDispatchGate
 from PIL import Image, ImageOps
 
 from application_state.media import read_staged_bytes
-from application_state.visual_evidence import claim_visual_reading, settle_visual_reading
+from application_state.visual_evidence import claim_visual_reading, renew_visual_reading, settle_visual_reading
 from apps.live_control_server.models.visual_evidence import VisualReadingCandidates, visual_pixel_regions
 from apps.live_control_server.services.build_document_proposal import ProposalWriterProvider, _image_input, _model
 
@@ -37,13 +37,16 @@ def _reader_image(content: bytes) -> tuple[str, int, int]:
     with Image.open(BytesIO(content)) as original:
         display = ImageOps.exif_transpose(original)
         width, height = display.size
-        display.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
+        rgba = display.convert("RGBA")
+        raster = Image.new("RGB", display.size, "white")
+        raster.paste(rgba, mask=rgba.getchannel("A"))
+        raster.thumbnail((2048, 2048), Image.Resampling.LANCZOS)
         encoded = BytesIO()
-        display.convert("RGB").save(encoded, format="JPEG", quality=90)
+        raster.save(encoded, format="JPEG", quality=90)
     return "data:image/jpeg;base64," + b64encode(encoded.getvalue()).decode("ascii"), width, height
 
 
-async def read_visual_evidence(content: bytes, *, transport=None) -> dict:
+async def read_visual_evidence(content: bytes, *, current_work=None, transport=None) -> dict:
     image, width, height = await asyncio.to_thread(_reader_image, content)
     model = _model()
     authorized = None
@@ -54,6 +57,8 @@ async def read_visual_evidence(content: bytes, *, transport=None) -> dict:
         if (authorized is not None or prepared.model != model or body.get("tools")
                 or body.get("input") != _image_input(_PROMPT, image)
                 or body.get("instructions") != _INSTRUCTIONS):
+            return False
+        if current_work is not None and not await asyncio.to_thread(renew_visual_reading, current_work):
             return False
         authorized = prepared
         return True
@@ -93,7 +98,7 @@ async def run_visual_reader(stop: asyncio.Event, *, poll_seconds: float = 15) ->
             if work is not None:
                 try:
                     content = await asyncio.to_thread(read_staged_bytes, work.asset_id, work.owner)
-                    reading = await read_visual_evidence(content)
+                    reading = await read_visual_evidence(content, current_work=work)
                     reading["content_sha256"] = work.content_sha256
                     await asyncio.to_thread(settle_visual_reading, work, reading)
                 except GenerationEngineError as error:

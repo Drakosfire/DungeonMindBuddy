@@ -1,9 +1,11 @@
 """The reader retains only typed, bounded regions on the original raster."""
 
 import asyncio
+from base64 import b64decode
 from io import BytesIO
 import json
 
+from generationengine import GenerationEngineError
 import httpx
 from PIL import Image
 from pydantic import ValidationError
@@ -68,3 +70,28 @@ def test_reader_dispatch_contains_only_the_image_and_bounded_task(monkeypatch):
     assert body["instructions"] == reader._INSTRUCTIONS
     assert not body.get("tools")
     assert body["input"] == reader._image_input(reader._PROMPT, reader._reader_image(original.getvalue())[0])
+
+def test_transparent_pixel_contents_are_excluded_from_reader_input():
+    original = BytesIO()
+    Image.new("RGBA", (12, 9), (220, 0, 25, 0)).save(original, format="PNG")
+    image, width, height = reader._reader_image(original.getvalue())
+    with Image.open(BytesIO(b64decode(image.split(",", 1)[1]))) as raster:
+        assert raster.size == (width, height) == (12, 9)
+        assert set(raster.getdata()) == {(255, 255, 255)}
+
+
+def test_expired_claim_cannot_dispatch_a_model_call(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setattr(reader, "_model", lambda: "gpt-6-luna")
+    claim = object()
+    monkeypatch.setattr(reader, "renew_visual_reading", lambda work: work is not claim)
+    original = BytesIO()
+    Image.new("RGB", (80, 50), "white").save(original, format="PNG")
+
+    def handle(request):
+        pytest.fail("An expired image claim reached the provider transport")
+
+    with pytest.raises(GenerationEngineError):
+        asyncio.run(reader.read_visual_evidence(
+            original.getvalue(), current_work=claim, transport=httpx.MockTransport(handle),
+        ))

@@ -20,6 +20,7 @@ export type VisualEvidenceRegion = {
 export type GraphDepiction = {
  asset_id: string; content_sha256: string; media_type: string; width: number; height: number;
  visual_state?: "pending" | "running" | "complete" | "failed" | null;
+ visual_width?: number | null; visual_height?: number | null;
  visual_regions?: VisualEvidenceRegion[] | null;
 };
 export type NativeGraphEntity={schema:'dmb_native_graph_entity_v1';scope:InspectionPin;tagged_documents?:TaggedDocument[];depictions?:GraphDepiction[];entity:{found:boolean;

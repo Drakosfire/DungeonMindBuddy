@@ -64,6 +64,18 @@ def claim_visual_reading() -> VisualReadingWork | None:
         return VisualReadingWork(asset, owner, digest, lease, attempt + 1)
 
 
+def renew_visual_reading(work: VisualReadingWork) -> bool:
+    """Fence paid dispatch and allow the full request deadline from this point."""
+    with unit_of_work() as conn:
+        result = conn.execute(
+            """UPDATE media.visual_reading SET due_at = clock_timestamp() + interval '3 minutes'
+               WHERE asset_id = %s AND reader_version = %s AND lease_id = %s AND state = 'running'
+                 AND due_at > clock_timestamp()""",
+            (work.asset_id, READER_VERSION, work.lease_id),
+        )
+        return result.rowcount == 1
+
+
 def settle_visual_reading(work: VisualReadingWork, reading: dict | None, *, retryable: bool = False) -> bool:
     state = "complete" if reading is not None else "pending" if retryable and work.attempt < _MAX_ATTEMPTS else "failed"
     with unit_of_work() as conn:
