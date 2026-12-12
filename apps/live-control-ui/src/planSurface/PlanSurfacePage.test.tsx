@@ -1009,6 +1009,7 @@ it("opens exact native World objects and source passages from the card without c
  const owner='elderwyld';
  const record=mockSavedPlanForAgent('saved-plan-graph-activation',7,7,graphActivationMarkdown,owner);
  const {scope,catalog,detail}=nativeGraphActivationFixture();
+ vi.spyOn(liveApi,'inspectCurrentWorldEntity').mockResolvedValue({...detail,entity:{...detail.entity,identity:{...catalog.identity,entity_id:'loc:ironveil-warehouse'}}});
  const projection=vi.spyOn(liveApi,'postManagedWorldGraphProjection');
  const legacy=vi.spyOn(liveApi,'postWorldGraphCompleteObject');
  const lookup=vi.spyOn(liveApi,'getNativeGraphObjects').mockResolvedValue(catalog);

@@ -28,9 +28,15 @@ vi.mock('../../markdownCanvas/MarkdownCanvasSession', () => ({ useOptionalMarkdo
 vi.mock('../../selectedWorld/SelectedWorldContext', () => ({ useSelectedWorldAdmission: () => selection }));
 vi.mock('../../rulesLookup/rulesLookupProjection', async (original) => ({ ...await original<typeof import('../../rulesLookup/rulesLookupProjection')>(), useRulesLookupProjection: () => undefined }));
 vi.mock('../../statblocks/statblockWorkbenchProjection', async (original) => ({ ...await original<typeof import('../../statblocks/statblockWorkbenchProjection')>(), useStatblockWorkbenchProjection: () => undefined }));
-vi.mock('../../api/liveApi', async (original) => ({ ...await original<typeof import('../../api/liveApi')>(), getNativeGraphObjects: vi.fn(), inspectNativeGraph: vi.fn(), listWorldMechanicsAssociations: vi.fn().mockResolvedValue([]), postManagedWorldGraphProjection: vi.fn(), postWorldGraphProjection: vi.fn() }));
+vi.mock('../../api/liveApi', async (original) => ({ ...await original<typeof import('../../api/liveApi')>(), getNativeGraphObjects: vi.fn(), inspectCurrentWorldEntity: vi.fn(), inspectNativeGraph: vi.fn(), listWorldMechanicsAssociations: vi.fn().mockResolvedValue([]), postManagedWorldGraphProjection: vi.fn(), postWorldGraphProjection: vi.fn() }));
 const pin = { managed_world_id: 'w', native_world_id: 'native-w', binding_version: 3, revision_id: 'rev-native', scope_mode: 'world' as const, campaign_id: null };
 const catalog: NativeGraphObjectIndex = { schema: 'dmb_native_graph_objects_v1', scope: pin, identity:{ space_id: 'native-w', revision_id: 'rev-native' },objects:[{id:'ent:fellinor',names:[]}],connections:0,completeness:{ status: 'complete', reason: null } };
+const selected: Awaited<ReturnType<typeof api.inspectCurrentWorldEntity>> = {
+    schema: 'dmb_native_graph_entity_v1', scope: pin, entity: {
+        identity: { ...catalog.identity, entity_id: 'ent:fellinor' }, found: true,
+        assertions: [], evidence: [], completeness: {status: 'complete', reason: null},
+    },
+};
 function makeEditor(content: unknown = { type: 'doc', content: [{ type: 'paragraph' }] }) {
     const editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, ...PAGE_COMPOSER_EXTENSIONS], content: content as never });
     editors.push(editor);
@@ -43,7 +49,7 @@ function Probe() { publication = useAgentInteraction().surfaceInteractionPublica
 function Harness() { return <AgentInteractionProvider><BuildReferenceCapability documentId={current.documentId}><EditorContent editor={current.editor}/><Probe /></BuildReferenceCapability></AgentInteractionProvider>; }
 function binding() { return publication!.projectionBindings.find(b => b.id === BUILD_REFERENCE_CONTEXT_BINDING_ID)!.value as BuildReferenceContextBinding; }
 beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); }; });
-beforeEach(() => { vi.clearAllMocks(); selection = { kind: "legacy" }; current = session(); publication = null; vi.mocked(api.getNativeGraphObjects).mockResolvedValue(catalog); vi.mocked(api.inspectNativeGraph).mockResolvedValue({ schema: 'dmb_native_graph_entity_v1', scope: pin, entity: { found: true, assertions: [], evidence: [], completeness: { status: 'complete', reason: null } } }); });
+beforeEach(() => { vi.clearAllMocks(); selection = { kind: "legacy" }; current = session(); publication = null; vi.mocked(api.getNativeGraphObjects).mockResolvedValue(catalog);vi.mocked(api.inspectCurrentWorldEntity).mockResolvedValue(selected); vi.mocked(api.inspectNativeGraph).mockResolvedValue({ schema: 'dmb_native_graph_entity_v1', scope: pin, entity: { found: true, assertions: [], evidence: [], completeness: { status: 'complete', reason: null } } }); });
 afterEach(() => { cleanup(); for (const editor of editors.splice(0))
     editor.destroy(); __resetGraphNodeChipRuntimeForTests(); });
 it('keeps null-campaign World pages and tools available without eagerly loading either Graph', async () => {
@@ -51,6 +57,7 @@ it('keeps null-campaign World pages and tools available without eagerly loading 
     await waitFor(() => expect(binding().worldId).toBe('w'));
     expect(binding().editorInsertDisabled).toBe(false);
     expect(api.getNativeGraphObjects).not.toHaveBeenCalled();
+    expect(api.inspectCurrentWorldEntity).not.toHaveBeenCalled();
     expect(api.postWorldGraphProjection).not.toHaveBeenCalled();
     expect(api.postManagedWorldGraphProjection).not.toHaveBeenCalled();
 });
@@ -137,21 +144,22 @@ it('does not insert a cross-World pin or route another editor through the portal
     expect(current.editor!.getText()).toBe('');
     act(() => runtime.onSelectEditorNode?.('ent:fellinor', makeEditor()));
     expect(api.getNativeGraphObjects).not.toHaveBeenCalled();
+    expect(api.inspectCurrentWorldEntity).not.toHaveBeenCalled();
 });
 it('discards a delayed object read after document replacement', async () => {
-    let resolve!: (value: NativeGraphObjectIndex) => void;
-    vi.mocked(api.getNativeGraphObjects).mockReturnValueOnce(new Promise(r => { resolve = r; }));
+    let resolve!: (value: typeof selected) => void;
+    vi.mocked(api.inspectCurrentWorldEntity).mockReturnValueOnce(new Promise(r => { resolve = r; }));
     const view = render(<Harness />);
     act(() => runtime.onSelectEditorNode?.('ent:fellinor', current.editor!));
     expect(screen.getByText('Opening object…')).toBeInTheDocument();
     current = session('doc-b', 'other');
     view.rerender(<Harness />);
-    await act(async () => { resolve(catalog); });
+    await act(async () => { resolve(selected); });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(api.inspectNativeGraph).not.toHaveBeenCalled();
 });
 it('reports unavailable links accurately and supports explicit retry without mutation', async () => {
-    vi.mocked(api.getNativeGraphObjects).mockRejectedValueOnce(new Error('Read unavailable'));
+    vi.mocked(api.inspectCurrentWorldEntity).mockRejectedValueOnce(new Error('Read unavailable'));
     render(<Harness />);
     act(() => runtime.onSelectEditorNode?.('ent:fellinor', current.editor!));
     expect(await screen.findByRole('alert')).toHaveTextContent('Read unavailable');
@@ -188,8 +196,8 @@ it('blocks retained selection while a different World is being admitted', () => 
     view.rerender(<Harness />);
     expect(publication!.tools.find(t => t.id === 'build-find-existing-object')?.availability.status).toBe('disabled');
 });
-it('rejects a catalogue whose identity does not match its native pin', async () => {
-    vi.mocked(api.getNativeGraphObjects).mockResolvedValue({ ...catalog, identity: { space_id: 'native-w', revision_id: 'another-revision' } });
+it.each([{revision_id: 'another-revision'}, {entity_id: 'ent:other'}, {space_id: 'other'}])('rejects a mismatched object identity %j', async mismatch => {
+    vi.mocked(api.inspectCurrentWorldEntity).mockResolvedValue({ ...selected, entity: { ...selected.entity, identity: { ...selected.entity.identity, ...mismatch } } });
     render(<Harness />);
     act(() => runtime.onSelectEditorNode?.('ent:fellinor', current.editor!));
     expect(await screen.findByRole('alert')).toHaveTextContent('did not match this World');

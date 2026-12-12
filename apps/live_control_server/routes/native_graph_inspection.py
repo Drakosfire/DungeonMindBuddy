@@ -6,7 +6,7 @@ from dungeonmind.domain.errors import DungeonMindError
 from apps.live_control_server.models.native_graph_inspection import (
     CatalogRequest,
     InspectionPin,
-    InspectionRead,
+    GraphRead,
     InspectionScope,
     NativeCompleteObjectRead,
     NativeRecapPageRequest,
@@ -67,7 +67,7 @@ def authoring_identities(
 
 
 @router.post("/read")
-def inspect(body: InspectionRead, principal=Depends(native_graph_explorer_dependency)):
+def inspect(body: GraphRead, principal=Depends(native_graph_explorer_dependency)):
     try:
         with hosted_response_binding(principal, body.scope.managed_world_id):
             return _call(service.inspect, body, principal)

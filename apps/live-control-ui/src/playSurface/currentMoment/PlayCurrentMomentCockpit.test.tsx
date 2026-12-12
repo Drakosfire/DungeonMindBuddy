@@ -423,7 +423,7 @@ describe("PlayCurrentMomentCockpit", () => {
   it("opens the saved card reference in the run World and keeps the card current when unavailable", async () => {
     HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
     HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
-    const catalog = vi.spyOn(liveApi, "getNativeGraphObjects").mockRejectedValueOnce(new Error("Reviewed object is unavailable."));
+    const lookup = vi.spyOn(liveApi, "inspectCurrentWorldEntity").mockRejectedValueOnce(new Error("Reviewed object is unavailable."));
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     const markdown = MARKDOWN.replace("Tunnel unique body.", "[Lysandra](#dmb-ref:graph-node:ent:lysandra)");
     render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan", markdown)}
@@ -433,14 +433,12 @@ describe("PlayCurrentMomentCockpit", () => {
     fireEvent.click(reference);
     const inspector = screen.getByRole("dialog", { name: "World Graph object" });
     expect(await within(inspector).findByRole("alert")).toHaveTextContent("Reviewed object is unavailable.");
-    expect(catalog).toHaveBeenCalledWith({
-      managed_world_id: run.world_id, scope_mode: "world", campaign_id: null,
-    }, expect.any(AbortSignal));
+    expect(lookup).toHaveBeenCalledExactlyOnceWith(run.world_id, "ent:lysandra", expect.any(AbortSignal));
     fireEvent.click(within(inspector).getByRole("button", { name: "Close object" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByTestId("play-workspace-current")).toBe(card);
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
-    catalog.mockRestore();
+    lookup.mockRestore();
   });
 
   it("keeps empty Plan context discoverable beside the card", () => {

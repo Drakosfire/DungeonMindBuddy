@@ -1948,6 +1948,32 @@ def _create_entity(x):
     return response.json()["created_node_id"]
 
 
+def test_current_document_link_reads_one_entity_without_listing_the_world(hosted, monkeypatch):
+    entity_id = _create_entity(hosted)
+    pinned = _inspection_payload(hosted, entity_id)
+    expected = hosted.client.request("POST", INSPECTION, json=pinned)
+    assert expected.status_code == 200
+    monkeypatch.setattr(inspection_service.EntityReadService, "list_entities_with_assertions",
+                        lambda *_: pytest.fail("Current links must not enumerate the World"))
+    scope = {"managed_world_id": "managed", "scope_mode": "world", "campaign_id": None}
+    body = {"scope": scope, "resolve": "current", "selection": pinned["selection"]}
+    response = hosted.client.request("POST", INSPECTION, json=body)
+    assert response.status_code == 200, response.text
+    assert response.json() == expected.json()
+    assert response.headers["cache-control"] == "no-store"
+    assert hosted.client.request("POST", INSPECTION, session="other-session", json=body).status_code == 403
+    missing = {**body, "selection": {"kind": "entity", "entity_id": "ent:missing"}}
+    assert hosted.client.request("POST", INSPECTION, json=missing).status_code == 409
+    for invalid in (
+        {"scope": scope, "selection": pinned["selection"]},
+        {**body, "scope": pinned["scope"]},
+        {**body, "scope": {**scope, "scope_mode": "campaign", "campaign_id": "other"}},
+        {**body, "selection": {"kind": "source", "assertion_id": "a", "evidence_ref_id": "e"}},
+        {**body, "selection": {**body["selection"], "include_depictions": True}},
+    ):
+        assert hosted.client.request("POST", INSPECTION, json=invalid).status_code == 403
+
+
 def test_owner_inspects_actual_loaded_entity_without_source_body_prefetch(
     hosted, monkeypatch
 ):

@@ -32,7 +32,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
 )
-from apps.live_control_server.models.native_graph_inspection import CatalogRequest, InspectionPin, InspectionRead, InspectionScope, NativeCompleteObjectRead, NativeRecapPageRequest, NativeRelatedRecapsRequest
+from apps.live_control_server.models.native_graph_inspection import CatalogRequest, GraphRead, InspectionPin, InspectionScope, NativeCompleteObjectRead, NativeRecapPageRequest, NativeRelatedRecapsRequest
 from apps.live_control_server.models.native_source_inspection import NativeSourceRead, PublishedRecapObjectsRead, PublishedRecapRead
 from apps.live_control_server.services import hosted_auth
 from apps.live_control_server.services.agent_graph_auth import (
@@ -70,7 +70,7 @@ _REQUESTS = {
     "/api/live/native-source-inspection/catalog": TypeAdapter(InspectionScope),
     "/api/live/native-source-inspection/read": TypeAdapter(NativeSourceRead),
 
-    INSPECTION_READ_PATH: TypeAdapter(InspectionRead),
+    INSPECTION_READ_PATH: TypeAdapter(GraphRead),
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
     f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),
     f"{EXPLORER_PREFIX}/prepare": TypeAdapter(NativeGraphExplorerPrepareRequest),
@@ -221,7 +221,7 @@ async def resolve_hosted_explorer_world(request: Request) -> str:
         if body.read.selection.kind != "source" or body.read.scope.scope_mode != "world":
             raise _denied()
         managed_world_id = body.read.scope.managed_world_id
-    elif isinstance(body, (InspectionRead, NativeSourceRead, NativeRelatedRecapsRequest)):
+    elif isinstance(body, (GraphRead, NativeSourceRead, NativeRelatedRecapsRequest)):
         if body.scope.scope_mode != "world":
             raise _denied()
         managed_world_id = body.scope.managed_world_id
