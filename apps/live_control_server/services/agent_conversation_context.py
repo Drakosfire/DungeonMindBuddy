@@ -50,6 +50,9 @@ def compact_conversation_context(history: Sequence[Mapping[str, Any]]) -> Conver
     sources: dict[tuple[str, str, str], dict[str, Any]] = {}
     messages: list[dict[str, str]] = []
     decisions: list[dict[str, Any]] = []
+    # Keep only each tool's final route per identity. A later message can
+    # replace its metadata, so decide preservation after processing history.
+    tool_routes: dict[int, dict[tuple[bool, str, str, str], dict[str, str]]] = {}
     before_chars = sum(len(str(m.get('content') or '')) for m in history)
 
     def remember(route: Mapping[str, Any], *, source: bool) -> None:
@@ -61,6 +64,8 @@ def compact_conversation_context(history: Sequence[Mapping[str, Any]]) -> Conver
         fields = ('anchor_id', 'evidence_ref_id', 'source_artifact_id', 'source_revision_id') if source else ('node_id', 'label', 'kind')
         safe = {k: route[k] for k in (*fields, 'world_id', 'graph_revision') if isinstance(route.get(k), str)}
         (sources if source else nodes)[(world, revision, identity)] = safe
+        if role == 'tool':
+            tool_routes.setdefault(index, {})[(source, world, revision, identity)] = safe
 
     def collect(result: Any) -> None:
         if not isinstance(result, dict):
@@ -118,6 +123,13 @@ def compact_conversation_context(history: Sequence[Mapping[str, Any]]) -> Conver
             decisions.append({'action': 'compact' if retained != content else 'retain', 'message_index': index,
                 'reason': 'current_turn_supplies_plan_basis' if retained != content else 'visible_conversation_knowledge',
                 'removed_chars': len(content) - len(retained)})
+    for decision in decisions:
+        if decision['reason'] != 'previous_tool_output_replaced_by_recoverable_routes':
+            continue
+        candidates = tool_routes.get(decision['message_index'], {})
+        if not any((sources if source else nodes)[world, revision, identity] == route
+                   for (source, world, revision, identity), route in candidates.items()):
+            decision['reason'] = 'previous_tool_output_without_recoverable_routes'
     routes = {'nodes': list(nodes.values()), 'sources': list(sources.values())}
     if nodes or sources:
         messages.insert(0, {'role': 'user', 'content': ROUTE_MARKER + json.dumps(routes, ensure_ascii=False, separators=(',', ':'))})

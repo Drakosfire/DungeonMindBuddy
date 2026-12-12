@@ -10,7 +10,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.live_control_server.services.agent_conversation_context import (
-    ROUTE_MARKER, ConversationContext, _question, compact_conversation_context,
+    ROUTE_MARKER, ConversationContext, _question,
 )
 
 
@@ -103,6 +103,7 @@ def compaction_report(history: Sequence[Mapping[str, Any]], compacted: Conversat
     actions = {"prune": "pruned", "compact": "compacted", "retain": "retained"}
     reasons = {
         "previous_tool_output_replaced_by_recoverable_routes": "route_preserved",
+        "previous_tool_output_without_recoverable_routes": "unavailable",
         "previous_tool_calls_are_not_current_turn_admission": "superseded",
         "current_turn_supplies_plan_basis": "superseded",
         "visible_conversation_knowledge": "question_relevance",
@@ -110,12 +111,6 @@ def compaction_report(history: Sequence[Mapping[str, Any]], compacted: Conversat
     decisions = []
     for item in compacted.decisions:
         reason = reasons[item["reason"]]
-        if reason == "route_preserved":
-            individual = compact_conversation_context([history[item["message_index"]]])
-            preserved = any(route in compacted.routes.get(kind, [])
-                            for kind, routes in individual.routes.items() for route in routes)
-            if not preserved:
-                reason = "unavailable"
         decisions.append(CompactionDecision(item_id=f"message:{item['message_index']}",
                                              action=actions[item["action"]], reason_code=reason))
     report = ContextCompactionReport(
