@@ -32,7 +32,7 @@ import { PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
-import { clearTrashedPlanRecovery, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
+import { clearTrashedPlanRecovery, planDocumentDraftKey, readSelectedPlanDraft, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
@@ -267,6 +267,7 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   document_id: string | null;
   local_draft_id?: string | null;
   history_scope?: string;
+  clean?: boolean;
   title: string;
   markdown: string;
   revision: number | null;
@@ -352,7 +353,7 @@ function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: str
   try {
     const currentKey = worldPlanLocalDraftKey(worldId, scope);
     const legacyKey = worldPlanLocalDraftKey(worldId);
-    const raw = localStorage.getItem(currentKey)
+    const raw = readSelectedPlanDraft(currentKey)
       ?? (currentKey !== legacyKey && historyId === undefined ? localStorage.getItem(legacyKey) : null);
     const stored = parseWorldPlanLocalDraft(worldId, raw);
     if (stored?.history_scope === undefined || stored.history_scope === scope) latest = stored;
@@ -367,6 +368,14 @@ function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: str
   const retained = parseWorldPlanLocalDraft(worldId, raw);
   return retained?.document_id === null && retained.local_draft_id === historyId
     && retained.history_scope === scope ? retained : null;
+}
+
+function readDocumentDraft(worldId: string, scope: string, id: string) {
+  try {
+    const key = planDocumentDraftKey(worldPlanLocalDraftKey(worldId, scope), id);
+    const saved = parseWorldPlanLocalDraft(worldId, localStorage.getItem(key));
+    return saved?.document_id === id && saved.history_scope === scope ? saved : null;
+  } catch { return null; }
 }
 
 function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPlanLocalDraftV2 | null {
@@ -387,6 +396,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
       document_id: documentId,
       local_draft_id: localDraftId,
       ...(typeof value.history_scope === "string" ? { history_scope: value.history_scope } : {}),
+      clean: value.clean === true,
       title: value.title,
       markdown: value.markdown,
       page_presentation: value.page_presentation,
@@ -438,15 +448,16 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
 
 type PlanDraftWrite = Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "markdown" | "revision">
   & PlanPresentationFields
-  & Partial<Pick<WorldPlanLocalDraftV2, "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
+  & Partial<Pick<WorldPlanLocalDraftV2, "clean" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
 
 function persistWorldPlanLocalDraft(
-  worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null,
+  worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false,
 ): void {
   try {
     // Reuse only a synchronous read of this slot. Null means it was empty.
-    const previous = prior === undefined ? readWorldPlanLocalDraft(worldId, scope,
-      draft.document_id === null ? draft.local_draft_id ?? undefined : undefined) : prior;
+    const previous = prior !== undefined ? prior : draft.document_id
+      ? readDocumentDraft(worldId, scope, draft.document_id)
+      : readWorldPlanLocalDraft(worldId, scope, draft.local_draft_id ?? undefined);
     const uncertainCreateDraft = Object.hasOwn(draft, "uncertain_create_draft")
       ? draft.uncertain_create_draft ?? null
       : previous?.uncertain_create_draft ?? null;
@@ -478,9 +489,46 @@ function persistWorldPlanLocalDraft(
         inMemoryPlanHistory.set(key, value);
       }
     }
-    localStorage.setItem(worldPlanLocalDraftKey(worldId, scope), value);
+    const worldKey = worldPlanLocalDraftKey(worldId, scope);
+    const selection = next.document_id ? `plan:${next.document_id}` : value;
+    const changing = select || (!next.document_id && !previous);
+    let priorSelection = changing ? localStorage.getItem(worldKey) : null;
+    if (priorSelection && !priorSelection.startsWith("plan:")) {
+      // Move a pre-split saved draft before replacing its only recovery copy.
+      const old = parseWorldPlanLocalDraft(worldId, priorSelection);
+      if (old?.document_id && old.document_id !== next.document_id && (!old.history_scope || old.history_scope === scope)) {
+        const key = planDocumentDraftKey(worldKey, old.document_id);
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, JSON.stringify({ ...old, history_scope: scope }));
+          priorSelection = `plan:${old.document_id}`;
+        }
+      }
+    }
+    if (next.document_id) localStorage.setItem(planDocumentDraftKey(worldKey, next.document_id), value);
+    if (select || !next.document_id) localStorage.setItem(worldKey, selection);
+    if (priorSelection?.startsWith("plan:") && priorSelection !== selection) {
+      const id = priorSelection.slice(5);
+      const key = planDocumentDraftKey(worldKey, id);
+      const raw = localStorage.getItem(key);
+      const old = parseWorldPlanLocalDraft(worldId, raw);
+      if (old?.document_id !== id || old.history_scope !== scope || localStorage.getItem(key) !== raw) return;
+      // Transfer the same quarantined creation only after the new owner was persisted.
+      const transferred = old.uncertain_create_draft && JSON.stringify(old.uncertain_create_draft)
+        === JSON.stringify(next.uncertain_create_draft);
+      if (old.clean && !old.pending_write && !old.create_uncertain && (!old.uncertain_create_draft || transferred)) {
+        localStorage.removeItem(key);
+      } else if (transferred) {
+        localStorage.setItem(key, JSON.stringify({ ...old, uncertain_create_draft: null }));
+      }
+    }
   } catch {
     // Browser-local recovery is best effort; durable Save remains server-owned.
+  }
+}
+
+function assertGuidedDraftReady(draft: WorldPlanLocalDraftV2 | null) {
+  if (draft && (!draft.clean || draft.pending_write)) {
+    throw new Error("Open the Plan directly to resolve its retained draft before taking the tour.");
   }
 }
 
@@ -542,6 +590,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const [localDraft] = useState(() => {
     const existing = readWorldPlanLocalDraft(worldId, draftScope, historyDraftId ?? undefined);
     const requestedDocumentId = new URLSearchParams(window.location.search).get("documentId")?.trim();
+    if (requestedDocumentId && existing?.document_id !== requestedDocumentId) {
+      const exact = readDocumentDraft(worldId, draftScope, requestedDocumentId);
+      if (exact) return exact;
+    }
     if (existing) return existing;
     if (requestedDocumentId) return null;
     const fresh: WorldPlanLocalDraftV2 = {
@@ -701,10 +753,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const selectionEpochRef = useRef(0);
   const documentIdRef = useRef(initialDocumentId);
   const localDraftIdRef = useRef(localDraftId);
-  const readDraft = () => readWorldPlanLocalDraft(worldId, draftScope);
+  const readDraft = () => documentIdRef.current
+    ? readDocumentDraft(worldId, draftScope, documentIdRef.current)
+    : readWorldPlanLocalDraft(worldId, draftScope);
   const readMountedBlank = () => readWorldPlanLocalDraft(worldId, draftScope, localDraftIdRef.current);
-  const persistDraft = (draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null) => persistWorldPlanLocalDraft(worldId, draftScope,
-    draft.document_id === null ? { ...draft, local_draft_id: draft.local_draft_id ?? localDraftIdRef.current } : draft, prior);
+  const persistDraft = (draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false) => persistWorldPlanLocalDraft(worldId, draftScope,
+    draft.document_id === null ? { ...draft, local_draft_id: draft.local_draft_id ?? localDraftIdRef.current } : draft, prior, select);
   const revisionRef = useRef<number | null>(initialLocalDraft?.revision ?? null);
   const titleRef = useRef(initialLocalDraft?.title ?? "Plan");
   const markdownRef = useRef(initialLocalDraft?.markdown ?? "");
@@ -1103,6 +1157,83 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     };
   }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive, composing]);
 
+  const adoptPlan = (snapshot: WorldOwnedPlanSnapshotV2, draft: WorldPlanLocalDraftV2 | null) => {
+    const id = snapshot.record.document_id;
+    const recoverLocal = draft?.document_id === id && (!draft.clean || Boolean(draft.pending_write));
+    const recovery = (documentIdRef.current === null ? readMountedBlank()?.uncertain_create_draft : null)
+      ?? draft?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
+    authoringHoldRef.current = readPlanApplicationHold(worldId, id);
+    setLastSavedAt(snapshot.record.content_status === "committed"
+      ? durableTimestamp(snapshot.record.updated_at)
+      : null);
+    const nextTitle = recoverLocal ? draft.title : snapshot.record.title;
+    const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+    // A final scene separator can leave one extra LF locally after the writer removed it.
+    // Only reconcile against the same committed revision outside any recovery operation.
+    const savedWithExtraSeparator = recoverLocal && snapshot.record.content_status === "committed"
+      && markdown === draft.markdown && !fidelityBlocked && navigationScenes.length > 0
+      && draft.revision === snapshot.loaded_revision && nextTitle === snapshot.record.title
+      && !draft.pending_write && !draft.uncertain_create_draft && !draft.create_uncertain
+      && !authoringHoldRef.current && !savedPresentation && !draft.page_presentation
+      && !draft.page_presentation_sha256 && snapshot.markdown.endsWith("\n")
+      && draft.markdown.length === snapshot.markdown.length + 1
+      && !snapshot.markdown.endsWith("\n\n") && !snapshot.markdown.includes("\r")
+      && draft.markdown === snapshot.markdown + "\n";
+    const nextMarkdown = recoverLocal && !savedWithExtraSeparator ? draft.markdown : snapshot.markdown;
+    const localPresentation = recoverLocal
+      ? checkedPlanPresentation(nextMarkdown, draft)
+        ?? (nextMarkdown === snapshot.markdown ? savedPresentation : null)
+      : savedPresentation;
+    const draftMatchesCommit = snapshot.record.content_status === "committed"
+      && nextTitle === snapshot.record.title
+      && nextMarkdown === snapshot.markdown
+      && (draft?.page_presentation_sha256 ?? null) === presentationFingerprint(savedPresentation);
+    const revisionChangedUnderDraft = recoverLocal
+      && draft.revision !== snapshot.loaded_revision
+      && !draft.pending_write
+      && !draftMatchesCommit;
+    serverPresentationRef.current = savedPresentation;
+    updatePresentation(localPresentation);
+    setComposing(Boolean(localPresentation || savedPresentation));
+    documentIdRef.current = id;
+    revisionRef.current = snapshot.loaded_revision;
+    titleRef.current = nextTitle;
+    markdownRef.current = nextMarkdown;
+    serverTitleRef.current = snapshot.record.title;
+    serverMarkdownRef.current = snapshot.markdown;
+    serverDigestRef.current = snapshot.content_sha256;
+    setSavedBasis(worldPlanCardBasisFromSnapshot(snapshot, recoverLocal && Boolean(draft.pending_write)));
+    pendingWriteRef.current = recoverLocal ? draft.pending_write ?? null : null;
+    editGenerationRef.current = draft?.edit_generation ?? 0;
+    uncertainCreateDraftRef.current = recovery;
+    setUncertainCreateDraft(recovery);
+    setDocumentId(id);
+    setCreateUncertain(false);
+    setServerDraft(null);
+    if (localPresentation || savedPresentation) setSourceEditing(false);
+    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null);
+    setTitle(nextTitle);
+    setMarkdown(nextMarkdown);
+    setEditorGeneration((value) => value + 1);
+    if (revisionChangedUnderDraft) {
+      setServerDraft(snapshot);
+      setError("The saved Plan changed since this local draft. Your draft is preserved; choose which version to keep before saving.");
+    }
+    persistDraft({
+      document_id: id,
+      title: nextTitle,
+      markdown: nextMarkdown,
+      page_presentation: localPresentation,
+      page_presentation_sha256: presentationFingerprint(localPresentation),
+      revision: revisionChangedUnderDraft ? draft.revision : snapshot.loaded_revision,
+      edit_generation: editGenerationRef.current,
+      pending_write: pendingWriteRef.current,
+      clean: !recoverLocal || draftMatchesCommit,
+      uncertain_create_draft: recovery,
+      create_uncertain: false,
+    }, draft, true);
+  };
+
   useEffect(() => {
     const controller = new AbortController();
     let cancelled = false;
@@ -1136,75 +1267,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           if(requestedPin)await verifyGuidedPlanSelection(snapshot,requestedPin);
           if (cancelled) return;
           assertDestinationCurrent();
+          const targetDraft = readDocumentDraft(worldId, draftScope, initialDocumentId) ?? initialLocalDraft;
+          if (requestedPin) assertGuidedDraftReady(targetDraft);
           destination?.complete();
-          const recoverLocal = localDraft?.document_id === initialDocumentId;
-          setLastSavedAt(snapshot.record.content_status === "committed"
-            ? durableTimestamp(snapshot.record.updated_at)
-            : null);
-          const nextTitle = recoverLocal ? localDraft.title : snapshot.record.title;
-          const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
-          // A final scene separator can leave one extra LF locally after the writer removed it.
-          // Only reconcile against the same committed revision outside any recovery operation.
-          const savedWithExtraSeparator = recoverLocal && snapshot.record.content_status === "committed"
-            && markdown === localDraft.markdown && !fidelityBlocked && navigationScenes.length > 0
-            && localDraft.revision === snapshot.loaded_revision && nextTitle === snapshot.record.title
-            && !localDraft.pending_write && !localDraft.uncertain_create_draft && !localDraft.create_uncertain
-            && !authoringHoldRef.current && !savedPresentation && !localDraft.page_presentation
-            && !localDraft.page_presentation_sha256 && snapshot.markdown.endsWith("\n")
-            && localDraft.markdown.length === snapshot.markdown.length + 1
-            && !snapshot.markdown.endsWith("\n\n") && !snapshot.markdown.includes("\r")
-            && localDraft.markdown === snapshot.markdown + "\n";
-          const nextMarkdown = recoverLocal && !savedWithExtraSeparator ? localDraft.markdown : snapshot.markdown;
-          const localPresentation = recoverLocal
-            ? checkedPlanPresentation(nextMarkdown, localDraft)
-              ?? (nextMarkdown === snapshot.markdown ? savedPresentation : null)
-            : savedPresentation;
-          const draftMatchesCommit = snapshot.record.content_status === "committed"
-            && nextTitle === snapshot.record.title
-            && nextMarkdown === snapshot.markdown
-            && (localDraft?.page_presentation_sha256 ?? null) === presentationFingerprint(savedPresentation);
-          const revisionChangedUnderDraft = recoverLocal
-            && localDraft.revision !== snapshot.loaded_revision
-            && !localDraft.pending_write
-            && !draftMatchesCommit;
-          serverPresentationRef.current = savedPresentation;
-          updatePresentation(localPresentation);
-          setComposing(Boolean(localPresentation || savedPresentation));
-          documentIdRef.current = initialDocumentId;
-          revisionRef.current = snapshot.loaded_revision;
-          titleRef.current = nextTitle;
-          markdownRef.current = nextMarkdown;
-          serverTitleRef.current = snapshot.record.title;
-          serverMarkdownRef.current = snapshot.markdown;
-          serverDigestRef.current = snapshot.content_sha256;
-          setSavedBasis(worldPlanCardBasisFromSnapshot(snapshot, recoverLocal && Boolean(localDraft.pending_write)));
-          pendingWriteRef.current = recoverLocal ? localDraft.pending_write ?? null : null;
-          authoringHoldRef.current=readPlanApplicationHold(worldId,initialDocumentId);
-          setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null);
-          setTitle(nextTitle);
-          setMarkdown(nextMarkdown);
-          setEditorGeneration((value) => value + 1);
-          if (revisionChangedUnderDraft) {
-            setServerDraft(snapshot);
-            setError("The saved Plan changed since this local draft. Your draft is preserved; choose which version to keep before saving.");
-          }
+          adoptPlan(snapshot, targetDraft);
           if (!new URLSearchParams(window.location.search).has("documentId")) {
             const url = new URL(window.location.href);
             url.searchParams.set("world", worldId);
             url.searchParams.set("documentId", initialDocumentId);
             window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
           }
-          persistDraft({
-            document_id: initialDocumentId,
-            title: nextTitle,
-            markdown: nextMarkdown,
-            page_presentation: localPresentation,
-            page_presentation_sha256: presentationFingerprint(localPresentation),
-            revision: revisionChangedUnderDraft ? localDraft.revision : snapshot.loaded_revision,
-            edit_generation: initialLocalDraft?.edit_generation ?? 0,
-            pending_write: pendingWriteRef.current,
-            create_uncertain: false,
-          });
         }
         else if (localDraft?.document_id === null) {
           documentIdRef.current = null;
@@ -1214,7 +1286,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           const draftPresentation = checkedPlanPresentation(localDraft.markdown, localDraft);
           updatePresentation(draftPresentation);
           setComposing(Boolean(draftPresentation));
-          persistDraft(localDraft);
+          persistDraft(localDraft, localDraft, true);
         }
         if (!cancelled) {
           setRetryTarget(null);
@@ -1322,9 +1394,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         switchingDocumentRef.current=false;setSavedBasis(priorSavedBasis);setStatus('ready');setEditorGeneration(value=>value+1);
         setError('Guided selection canceled. Your current Plan and draft are retained.');return;
       }
-      const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
-      const preservedUncertainDraft = readDraft()?.uncertain_create_draft
-        ?? uncertainCreateDraftRef.current;
+      const targetDraft = readDocumentDraft(worldId, draftScope, nextDocumentId);
+      if (expectedPin) assertGuidedDraftReady(targetDraft);
+      adoptPlan(snapshot, targetDraft);
       const url = new URL(window.location.href);
       url.searchParams.set("world", worldId);
       url.searchParams.set("documentId", nextDocumentId);
@@ -1333,43 +1405,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       url.searchParams.delete("fromRun");
       url.searchParams.delete("keepFork");
       if (!restoreHistory) pushAppHistoryEntry(`${url.pathname}${url.search}`);
-      documentIdRef.current = nextDocumentId;
-      revisionRef.current = snapshot.loaded_revision;
-      titleRef.current = snapshot.record.title;
-      markdownRef.current = snapshot.markdown;
-      serverTitleRef.current = snapshot.record.title;
-      serverMarkdownRef.current = snapshot.markdown;
-      serverPresentationRef.current = savedPresentation;
-      updatePresentation(savedPresentation);
-      setComposing(Boolean(savedPresentation));
-      if (savedPresentation) setSourceEditing(false);
-      serverDigestRef.current = snapshot.content_sha256;
-      setLastSavedAt(snapshot.record.content_status === "committed"
-        ? durableTimestamp(snapshot.record.updated_at)
-        : null);
-      setSavedBasis(worldPlanCardBasisFromSnapshot(snapshot));
-      pendingWriteRef.current = null;
-      authoringHoldRef.current=readPlanApplicationHold(worldId,nextDocumentId);
-      setAutoSavePaused(authoringHoldRef.current!==null);
-      uncertainCreateDraftRef.current = preservedUncertainDraft;
-      setUncertainCreateDraft(preservedUncertainDraft);
-      setDocumentId(nextDocumentId);
-      setTitle(snapshot.record.title);
-      setMarkdown(snapshot.markdown);
-      setEditorGeneration((value) => value + 1);
-      setServerDraft(null);
-      setCreateUncertain(false);
-      persistDraft({
-        document_id: nextDocumentId,
-        title: snapshot.record.title,
-        markdown: snapshot.markdown,
-        page_presentation: savedPresentation,
-        page_presentation_sha256: presentationFingerprint(savedPresentation),
-        revision: snapshot.loaded_revision,
-        edit_generation: editGenerationRef.current,
-        pending_write: null,
-        create_uncertain: false,
-      });
       setMessage(null);
       switchingDocumentRef.current = false;
       setRetryTarget(null);
@@ -1610,7 +1645,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           create_uncertain: false,
           uncertain_create_draft: null,
           pending_write: null,
-        });
+        }, undefined, true);
         uncertainCreateDraftRef.current = null;
         if (isCurrent() && documentIdRef.current === null) {
           uiDocumentId = exactId;
@@ -1639,7 +1674,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         throw new Error("The exact World Plan identity or revision is unavailable.");
       }
 
-      let savedLocal = readDraft();
+      let savedLocal = readDocumentDraft(worldId, draftScope, exactId);
       if (savedLocal?.document_id === exactId) {
         submittedTitle = isCurrent() ? titleRef.current.trim() || "Plan" : savedLocal.title;
         submittedMarkdown = isCurrent() ? markdownRef.current : savedLocal.markdown;
@@ -1708,7 +1743,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             : { status: "unavailable" });
         }
         pendingWriteRef.current = null;
-        const latest = readDraft();
+        const latest = readDocumentDraft(worldId, draftScope, exactId);
         const preserveLatest = latest?.document_id === exactId
           && (latest.edit_generation ?? 0) > previousPending.edit_generation;
         persistDraft({
@@ -1721,7 +1756,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           pending_write: null,
         });
         if (committed && !preserveLatest) {
-          const currentRecovery = readDraft()?.uncertain_create_draft
+          const currentRecovery = latest?.uncertain_create_draft
             ?? uncertainCreateDraftRef.current;
           const recoveryWasSubmitted = currentRecovery?.bound_document_id === exactId
             && currentRecovery.edit_generation <= previousPending.edit_generation
@@ -1736,6 +1771,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             revision: currentRevision,
             edit_generation: submittedGeneration,
             create_uncertain: false,
+            clean: true,
             uncertain_create_draft: remainingRecovery,
             pending_write: null,
           });
@@ -1745,7 +1781,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           }
           return;
         }
-        savedLocal = readDraft();
+        savedLocal = readDocumentDraft(worldId, draftScope, exactId);
         if (savedLocal?.document_id === exactId) {
           submittedTitle = isCurrent() ? titleRef.current.trim() || "Plan" : savedLocal.title;
           submittedMarkdown = isCurrent() ? markdownRef.current : savedLocal.markdown;
@@ -1775,7 +1811,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         edit_generation: submittedGeneration,
       };
       pendingWriteRef.current = preparing;
-      const beforePrepare = readDraft();
+      const beforePrepare = readDocumentDraft(worldId, draftScope, exactId);
       persistDraft({
         document_id: exactId,
         title: beforePrepare?.title ?? submittedTitle,
@@ -1811,7 +1847,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         prepared_revision: prepared.registry_revision,
       };
       pendingWriteRef.current = preparedWrite;
-      const afterPrepare = readDraft();
+      const afterPrepare = readDocumentDraft(worldId, draftScope, exactId);
       persistDraft({
         document_id: exactId,
         title: afterPrepare?.title ?? submittedTitle,
@@ -1862,7 +1898,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         });
       }
       pendingWriteRef.current = null;
-      const latest = readDraft();
+      const latest = readDocumentDraft(worldId, draftScope, exactId);
       const preserveLatest = latest?.document_id === exactId
         && (latest.edit_generation ?? 0) > submittedGeneration;
       const finalTitle = preserveLatest ? latest.title : committed.title;
@@ -1875,6 +1911,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       const remainingRecovery = recoveryWasSubmitted ? null : currentRecovery;
       persistDraft({
         document_id: exactId,
+        clean: !preserveLatest,
         title: finalTitle,
         markdown: finalMarkdown,
         revision: currentRevision,
@@ -1886,7 +1923,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       uncertainCreateDraftRef.current = remainingRecovery;
       if (isCurrent()) {
         setUncertainCreateDraft(remainingRecovery);
-        if (!preserveLatest) {
+        if (!preserveLatest && editGenerationRef.current === submittedGeneration) {
           titleRef.current = committed.title;
           markdownRef.current = submittedMarkdown;
           setTitle(committed.title);
@@ -2082,6 +2119,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setError(null);
     persistDraft({
       document_id: documentIdRef.current,
+      clean: true,
       title: record.title,
       markdown,
       page_presentation: serverPresentationRef.current,
@@ -2170,13 +2208,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       : existingRecovery;
     uncertainCreateDraftRef.current = nextRecovery ?? null;
     setUncertainCreateDraft(nextRecovery ?? null);
+    const layoutDigest = presentationFingerprint(presentationRef.current);
     persistDraft({
+      clean: nextTitle === serverTitleRef.current && nextMarkdown === serverMarkdownRef.current
+        && layoutDigest === presentationFingerprint(serverPresentationRef.current),
       document_id: documentIdRef.current,
       title: nextTitle,
       markdown: nextMarkdown,
       revision: revisionRef.current,
       page_presentation: presentationRef.current,
-      page_presentation_sha256: presentationFingerprint(presentationRef.current),
+      page_presentation_sha256: layoutDigest,
       edit_generation: generation,
       create_uncertain: isPendingCreate,
       uncertain_create_draft: nextRecovery ?? null,

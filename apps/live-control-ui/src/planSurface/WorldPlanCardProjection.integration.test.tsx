@@ -1,3 +1,4 @@
+import { readSelectedPlanDraft } from "./clearTrashedPlanRecovery";
 import { withPlanStructureEditing } from "./planCardEditing";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -545,7 +546,7 @@ it("preserves an uncertain commit draft and fences Agent authority without retry
   await waitFor(()=>expect(apis.commit).toHaveBeenCalledTimes(1));
   expect(agentState().saveInFlight).toBe(true); await openCards();
   expect(editor.getJSON()).toEqual(draft); expect(apis.prepare).toHaveBeenCalledTimes(1);
-  const local=JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)??"null");
+  const local=JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)??"null");
   expect(local.pending_write).toMatchObject({phase:"commit",base_revision:4,prepared_revision:5});
   await act(async()=>{reject(new Error("commit response failed"));});
   expect(await screen.findByText("commit response failed")).toBeInTheDocument();

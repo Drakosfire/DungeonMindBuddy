@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { clearTrashedPlanRecovery, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
+import { clearTrashedPlanRecovery, planDocumentDraftKey, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 const world="elderwyld", key=`dmb:world-plan-local-draft:v2:${world}`;
 const basis={document_id:"plan-a",revision:7,title:"Disposable",markdown:"# Exact source\r\n",edit_generation:3};
 const draft={schema_version:"dmb_plan_promotion_recovery_v2",scope_mode:"world",world_id:world,...basis,pending_write:null,create_uncertain:false,uncertain_create_draft:null};
@@ -33,4 +33,17 @@ it("preserves a cache changed while it is checked",()=>{
 });
 it("preserves unrecognized recovery data",()=>{
  localStorage.setItem(key,"not json");expect(clearTrashedPlanRecovery(world,basis)).toBe(false);expect(localStorage.getItem(key)).toBe("not json");
+});
+
+it.each(["plan-a", "plan-b"])("clears the exact document journal when %s is selected", selected => {
+  const worldKey = worldPlanLocalDraftKey(world, "account:first");
+  const a = planDocumentDraftKey(worldKey, "plan-a");
+  const b = planDocumentDraftKey(worldKey, "plan-b");
+  localStorage.setItem(a, JSON.stringify(draft));
+  localStorage.setItem(b, "other");
+  localStorage.setItem(worldKey, `plan:${selected}`);
+  expect(clearTrashedPlanRecovery(world, basis, "account:first")).toBe(true);
+  expect(localStorage.getItem(a)).toBeNull();
+  expect(localStorage.getItem(b)).toBe("other");
+  expect(localStorage.getItem(worldKey)).toBe(selected === "plan-a" ? "null" : "plan:plan-b");
 });
