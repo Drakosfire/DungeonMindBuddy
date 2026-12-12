@@ -6,18 +6,33 @@ export function worldPlanLocalDraftKey(worldId: string, accountScope?: string): 
     : `dmb:world-plan-local-draft:v2:${worldId}`;
 }
 
+export function planDocumentDraftKey(worldKey: string, id: string) {
+  return `dmb:plan-document-draft:${JSON.stringify([worldKey, id])}`;
+}
+
+export function readSelectedPlanDraft(worldKey: string) {
+  const value = localStorage.getItem(worldKey);
+  return value?.startsWith("plan:") ? localStorage.getItem(planDocumentDraftKey(worldKey, value.slice(5))) : value;
+}
+
 /** Retire only the unchanged clean cache after the server confirms Trash. */
 export function clearTrashedPlanRecovery(worldId: string, expected: TrashedPlanCacheBasis, accountScope?: string): boolean {
   const key = worldPlanLocalDraftKey(worldId, accountScope);
   try {
-    const raw=localStorage.getItem(key);
+    const documentKey = planDocumentDraftKey(key, expected.document_id);
+    const saved = localStorage.getItem(documentKey);
+    const raw = saved ?? localStorage.getItem(key);
     if (!raw) return false;
     const draft=JSON.parse(raw);
     if (draft?.schema_version !== "dmb_plan_promotion_recovery_v2" || draft.scope_mode !== "world" || draft.world_id !== worldId
       || draft.document_id !== expected.document_id || draft.revision !== expected.revision || draft.title !== expected.title
       || draft.markdown !== expected.markdown || (draft.edit_generation ?? 0) !== expected.edit_generation
       || draft.pending_write || draft.create_uncertain || draft.uncertain_create_draft) return false;
-    if (localStorage.getItem(key)!==raw) return false;
+    if (saved !== null) {
+      if (localStorage.getItem(documentKey) !== raw) return false;
+      localStorage.removeItem(documentKey);
+      if (localStorage.getItem(key) !== `plan:${expected.document_id}`) return true;
+    } else if (localStorage.getItem(key)!==raw) return false;
     if (key === worldPlanLocalDraftKey(worldId)) localStorage.removeItem(key);
     // A scoped empty value prevents reopening a trashed legacy Plan on redirect.
     else localStorage.setItem(key, "null");

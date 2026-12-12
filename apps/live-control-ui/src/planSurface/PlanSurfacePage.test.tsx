@@ -26,7 +26,7 @@ import type { AgentInteractionTrace, WorldOwnedCommittedRevisionV2, WorldOwnedPl
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { LegacyProjectionHostAdapter } from "./projection/LegacyProjectionHostAdapter";
 import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
-import { worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
+import { planDocumentDraftKey, readSelectedPlanDraft, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { GuidedTourProvider, useGuidedTour } from "../guidedTour/GuidedTour";
 import { createWalkthrough, reduceTour } from "../guidedTour/protocol";
 import { readWalkthrough, writeWalkthrough } from "../guidedTour/storage";
@@ -376,7 +376,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
   if (explicitWorld) {
     const key = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
-    const current = JSON.parse(localStorage.getItem(key)!);
+    const current = JSON.parse(readSelectedPlanDraft(key)!);
     localStorage.setItem(key, JSON.stringify({
       ...current, local_draft_id: `local-plan:${world.world_id}:other-tab`,
       title: "Other tab draft", markdown: "Other tab notes.", create_uncertain: true,
@@ -385,8 +385,8 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     const editorSurface = screen.getByTestId("world-owned-plan-markdown-editor");
     const editor = (editorSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
     act(() => { editor.commands.insertContent(" More notes."); });
-    expect(JSON.parse(localStorage.getItem(key)!).local_draft_id).toBe(current.local_draft_id);
-    expect(JSON.parse(localStorage.getItem(key)!).uncertain_create_draft).toBeNull();
+    expect(JSON.parse(readSelectedPlanDraft(key)!).local_draft_id).toBe(current.local_draft_id);
+    expect(JSON.parse(readSelectedPlanDraft(key)!).uncertain_create_draft).toBeNull();
     localStorage.setItem(key, JSON.stringify({
       ...current, local_draft_id: `local-plan:${world.world_id}:other-tab`,
       title: "Other tab draft", markdown: "Other tab notes.",
@@ -1023,7 +1023,7 @@ it("keeps Plan context available across cards and removes it without changing th
   fireEvent.click(await context.findByRole("button", { name: "Add Ironveil Warehouse" }));
   expect(context.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeVisible();
   const storageKey = `dmb:world-plan-local-draft:v2:${owner}`;
-  const draft = () => JSON.parse(localStorage.getItem(storageKey)!).markdown as string;
+  const draft = () => JSON.parse(readSelectedPlanDraft(storageKey)!).markdown as string;
   expect(draft()).toMatch(/^Location: .*#dmb-ref:graph-node:loc:ironveil-warehouse/);
   expect(draft()).toContain(markdown);
   fireEvent.click(screen.getByRole("button", { name: "Next scene" }));
@@ -1212,7 +1212,7 @@ it.each(["saved", "edited", "pending", "stale"])("reopens a %s final scene draft
   expect(screen.getByRole("region", { name: "Focused Plan scene" })).toBeInTheDocument();
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(prepare).toHaveBeenCalledTimes(mode === "edited" ? 1 : 0);
-  const recovered = JSON.parse(localStorage.getItem(key)!);
+  const recovered = JSON.parse(readSelectedPlanDraft(key)!);
   expect(recovered.markdown).toBe(mode === "saved" ? twoScenePlanMarkdown : markdown);
   if (pending) expect(recovered.pending_write).toMatchObject(pending);
   if (mode === "stale") expect(recovered.revision).toBe(6);
@@ -1238,10 +1238,10 @@ it("restores Cards from the matching Plan URL after reopen and keeps the local e
   const tiptap = (editor as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   act(() => { tiptap.commands.insertContent("Draft survives Cards and reload "); });
   const draftKey = `dmb:world-plan-local-draft:v2:${worldId}`;
-  await waitFor(() => expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").markdown)
+  await waitFor(() => expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").markdown)
     .toContain("Draft survives Cards and reload"));
 
-  const savedDraft = JSON.parse(localStorage.getItem(draftKey) ?? "null").markdown;
+  const savedDraft = JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").markdown;
   firstMount.unmount();
 
   render(pageTree);
@@ -1249,7 +1249,7 @@ it("restores Cards from the matching Plan URL after reopen and keeps the local e
   await screen.findByRole("region", { name: "Focused Plan scene" });
   expect(screen.getByTestId("world-plan-context-identity").textContent).toBe(contextIdentity);
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Draft survives Cards and reload");
-  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").markdown).toBe(savedDraft);
+  expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").markdown).toBe(savedDraft);
 });
 
 it("clears the Cards route when opening a different saved Plan identity", async () => {
@@ -2057,7 +2057,7 @@ it.each(invalidWorldPlanResponses)("refuses an unacknowledged reply and retains 
 
   const request = postTurn.mock.calls[0][0];
   const recovery = Object.keys(localStorage).filter(key => key.startsWith("dmb:world-plan-pending-ask:v1:"))
-    .map(key => JSON.parse(localStorage.getItem(key)!));
+    .map(key => JSON.parse(readSelectedPlanDraft(key)!));
   expect(recovery).toHaveLength(1);
   expect(recovery[0].request).toEqual(request);
   const namespace = planAgentNamespace();
@@ -2241,7 +2241,7 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
   expect(screen.getByRole("button", { name: "Read aloud" })).toBeEnabled();
   expect(screen.getByTestId("world-owned-plan-editor")).toHaveClass("plan-surface-canvas");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBeInTheDocument();
-  const initialLocalId = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").local_draft_id;
+  const initialLocalId = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").local_draft_id;
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `plan-local-draft:${initialLocalId}`));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
   fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
@@ -2270,18 +2270,18 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
   }));
   expect(getPlanView).not.toHaveBeenCalled();
   expect(liveApi.getManagedWorldPlanContext).toHaveBeenCalledWith(worldId, expect.any(AbortSignal));
-  const savedJournal = localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`);
+  const savedJournal = readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`);
   prePromotionControls.changeTitle({ target: { value: "Stale local title" } });
   prePromotionControls.bold();
   prePromotionControls.save();
-  expect(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(savedJournal);
+  expect(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(savedJournal);
   expect(liveApi.createWorldOwnedPlan).toHaveBeenCalledTimes(1);
   const postPromotionControls = capturedPlanControls();
   view.unmount();
   postPromotionControls.changeTitle({ target: { value: "Unmounted title" } });
   postPromotionControls.bold();
   postPromotionControls.save();
-  expect(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(savedJournal);
+  expect(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(savedJournal);
   expect(liveApi.createWorldOwnedPlan).toHaveBeenCalledTimes(1);
 });
 
@@ -2352,11 +2352,11 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
 
   resolveCreate(worldPlanRecord("created-in-a", worldA, 1));
   await waitFor(() => {
-    const recoveredA = JSON.parse(localStorage.getItem(keyA) ?? "null");
+    const recoveredA = JSON.parse(readSelectedPlanDraft(keyA) ?? "null");
     expect(recoveredA.document_id).toBe("created-in-a");
   });
   expect(window.location.search).toBe(`?world=${worldB}`);
-  expect(JSON.parse(localStorage.getItem(keyB) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(keyB) ?? "null")).toMatchObject({
     world_id: worldB,
     document_id: null,
     markdown: "# World B notes\n",
@@ -2415,10 +2415,10 @@ it.each(["matching", "changed-text", "changed-title", "matching-layout", "change
     const conflict = screen.queryByRole("button", { name: "Use saved Plan version" });
     if (variant === "matching" || variant === "matching-layout") {
       expect(conflict).not.toBeInTheDocument();
-      expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({ revision: 8, markdown, ...savedLayoutFields });
+      expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({ revision: 8, markdown, ...savedLayoutFields });
     } else {
       expect(conflict).toBeInTheDocument();
-      expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({ revision: 7, title: localTitle, markdown: localMarkdown, ...localLayoutFields });
+      expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({ revision: 7, title: localTitle, markdown: localMarkdown, ...localLayoutFields });
     }
     expect(prepare).not.toHaveBeenCalled();
   },
@@ -2531,18 +2531,18 @@ it("persists the prepared revision before commit and retries against that exact 
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await screen.findByText("commit response failed");
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     revision: 2,
     pending_write: { phase: "commit", base_revision: 1, prepared_revision: 2 },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
   fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Newer title edit" } });
-  const journalWhileCommitPending = JSON.parse(localStorage.getItem(key) ?? "null");
+  const journalWhileCommitPending = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   expect(journalWhileCommitPending.title).toBe("Newer title edit");
   resolveCommit(commitReceipt);
   await screen.findByText("Saved to this World.");
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     title: "Newer title edit",
     pending_write: null,
   });
@@ -2682,19 +2682,19 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await screen.findByText(/creation response was uncertain/);
-  expect(JSON.parse(localStorage.getItem(key) ?? "null").uncertain_create_draft.markdown).toBe("# Plan\n");
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft.markdown).toBe("# Plan\n");
 
   fireEvent.click(screen.getByRole("button", { name: "Refresh Saved Plans" }));
   await screen.findByRole("option", { name: "Plan" });
   fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: documentId } });
   const restoreButton = await screen.findByRole("button", { name: "Restore recovered draft into this Plan" });
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: documentId,
     markdown: "",
     uncertain_create_draft: { markdown: "# Plan\n", bound_document_id: null },
   });
   fireEvent.click(restoreButton);
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: documentId,
     markdown: "# Plan\n",
     uncertain_create_draft: { markdown: "# Plan\n", bound_document_id: documentId },
@@ -2702,7 +2702,7 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
   fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Edited during commit" } });
-  const newerRecovery = JSON.parse(localStorage.getItem(key) ?? "null").uncertain_create_draft;
+  const newerRecovery = JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft;
   expect(newerRecovery).toMatchObject({
     bound_document_id: documentId,
     title: "Edited during commit",
@@ -2727,14 +2727,14 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
   resolveFirstCommit(firstReceipt);
   await screen.findByText("Saved to this World.");
   expect(create).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: documentId,
     markdown: "# Plan\n",
     uncertain_create_draft: { title: "Edited during commit", bound_document_id: documentId },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(JSON.parse(localStorage.getItem(key) ?? "null").uncertain_create_draft).toBeNull());
+  await waitFor(() => expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft).toBeNull());
 
   page.unmount();
   render(
@@ -2822,12 +2822,12 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await screen.findByText(/creation response was uncertain/);
-  const pendingRecovery = JSON.parse(localStorage.getItem(key) ?? "null");
+  const pendingRecovery = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   pendingRecovery.uncertain_create_draft.bound_document_id = "recovery-plan-a";
   localStorage.setItem(key, JSON.stringify(pendingRecovery));
   fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: unrelatedId } });
   await screen.findByRole("button", { name: "Restore recovered draft into this Plan" });
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: unrelatedId,
     markdown: "# Other Plan\n",
     uncertain_create_draft: { markdown: "# Keep these notes\n", bound_document_id: "recovery-plan-a" },
@@ -2835,7 +2835,7 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await screen.findByText("Saved to this World.");
   expect(create).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(localStorage.getItem(key) ?? "null").uncertain_create_draft).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft).toMatchObject({
     markdown: "# Keep these notes\n",
     bound_document_id: "recovery-plan-a",
   });
@@ -2875,7 +2875,7 @@ it.each(["server draft", "new revision", "new working copy", "different digest"]
     expect(read).toHaveBeenCalledTimes(mode === "server draft" ? 0 : 1);
     expect(prepare).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ markdown: savedAgentPlanText, pending_write: pending });
+    expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ markdown: savedAgentPlanText, pending_write: pending });
   },
 );
 
@@ -2958,7 +2958,7 @@ it("keeps an unbound recovery through a reconciled commit for another Plan", asy
   await screen.findByText("Saved to this World.");
   expect(create).not.toHaveBeenCalled();
   expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(documentId);
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     pending_write: null,
     uncertain_create_draft: {
       markdown: "# Keep these notes\n",
@@ -3020,7 +3020,7 @@ it("does not bind an unbound recovery to the empty-ID blank Plan while editing i
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
   fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "New blank edit" } });
-  expect(JSON.parse(localStorage.getItem(key) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: null,
     title: "New blank edit",
     uncertain_create_draft: {
@@ -3089,7 +3089,7 @@ it("preserves a blank recovery journal and keeps Plan actions locked after conte
   );
 
   expect(await screen.findByText("Context unavailable")).toBeInTheDocument();
-  expect(localStorage.getItem(draftKey)).toBe(originalJournal);
+  expect(readSelectedPlanDraft(draftKey)).toBe(originalJournal);
   expect(screen.queryByText("A private draft")).not.toBeInTheDocument();
   const editor = screen.getByTestId("world-owned-plan-markdown-editor").querySelector("[contenteditable]");
   expect(editor).not.toBeNull();
@@ -3107,7 +3107,7 @@ it("preserves a blank recovery journal and keeps Plan actions locked after conte
   fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
   fireEvent.click(screen.getByRole("button", { name: "Restore recovered draft into this Plan" }));
   fireEvent.click(discardButtons[0]);
-  expect(localStorage.getItem(draftKey)).toBe(originalJournal);
+  expect(readSelectedPlanDraft(draftKey)).toBe(originalJournal);
 
   fireEvent.click(retry);
   await screen.findByText("B saved body");
@@ -3175,7 +3175,7 @@ it("keeps another Plan's draft out of a failed document load and retries without
   );
 
   expect(await screen.findByText("Plan B snapshot unavailable")).toBeInTheDocument();
-  expect(localStorage.getItem(draftKey)).toBe(originalJournal);
+  expect(readSelectedPlanDraft(draftKey)).toBe(originalJournal);
   expect(screen.queryByText("A private draft body")).not.toBeInTheDocument();
   expect(screen.queryByText("Plan A private title")).not.toBeInTheDocument();
   expect(screen.getByLabelText("Plan document")).toBeDisabled();
@@ -3184,7 +3184,8 @@ it("keeps another Plan's draft out of a failed document load and retries without
 
   fireEvent.click(screen.getByRole("button", { name: "Retry Plan load" }));
   await screen.findByText("B saved body");
-  expect(localStorage.getItem(draftKey)).not.toBe(originalJournal);
+  expect(readSelectedPlanDraft(draftKey)).not.toBe(originalJournal);
+  expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(draftKey, firstId))!)).toMatchObject(JSON.parse(originalJournal));
   expect(getContext).toHaveBeenCalledTimes(2);
   expect(getSnapshot).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("A private draft body")).not.toBeInTheDocument();
@@ -3201,8 +3202,8 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
     scope_mode: "world",
     world_id: worldId,
     document_id: firstId,
-    title: "A draft title",
-    markdown: "# A draft body\n",
+    title: "Plan",
+    markdown: "# A saved body\n",
     revision: 2,
     edit_generation: 4,
   }));
@@ -3262,10 +3263,10 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   outgoingControls.bold();
   outgoingControls.save();
   fireEvent.input(outgoingEditor!, { target: { textContent: "Wrong destination body" } });
-  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null")).toMatchObject({
     document_id: firstId,
-    title: "A draft title",
-    markdown: "# A draft body\n",
+    title: "Plan",
+    markdown: "# A saved body\n",
   });
   resolveSecond(snapshot(secondRecord, "# B saved body\n"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
@@ -3276,16 +3277,16 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
   const secondIdentity = screen.getByTestId("world-plan-context-identity").textContent;
   expect(screen.getByLabelText("Plan title")).toHaveValue("Plan");
-  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null")).toMatchObject({
     document_id: secondId,
     markdown: "# B saved body\n",
     revision: 7,
   });
-  const secondJournal = localStorage.getItem(draftKey);
+  const secondJournal = readSelectedPlanDraft(draftKey);
   outgoingControls.changeTitle({ target: { value: "Wrong loaded title" } });
   outgoingControls.bold();
   outgoingControls.save();
-  expect(localStorage.getItem(draftKey)).toBe(secondJournal);
+  expect(readSelectedPlanDraft(draftKey)).toBe(secondJournal);
   vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockRejectedValueOnce(new Error("Snapshot unavailable"));
   fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: firstId } });
   await waitFor(() => expect(screen.getByText("Snapshot unavailable")).toBeInTheDocument());
@@ -3341,7 +3342,7 @@ it("migrates a legacy blank World draft to one stable canvas and context identit
   );
   const first = mount();
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).not.toHaveAttribute("data-work-object", "none"));
-  const migrated = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+  const migrated = JSON.parse(readSelectedPlanDraft(draftKey) ?? "null");
   expect(migrated).toMatchObject({
     document_id: null,
     title: "Legacy draft",
@@ -3355,7 +3356,7 @@ it("migrates a legacy blank World draft to one stable canvas and context identit
   expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `plan-local-draft:${migrated.local_draft_id}`);
   await waitFor(() => expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(firstKey!));
   fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Renamed local draft" } });
-  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null")).toMatchObject({
+  expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null")).toMatchObject({
     local_draft_id: migrated.local_draft_id,
     title: "Renamed local draft",
     uncertain_create_draft: recovery,
@@ -3365,19 +3366,19 @@ it("migrates a legacy blank World draft to one stable canvas and context identit
 
   mount();
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-instance-key", firstKey));
-  expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id).toBe(migrated.local_draft_id);
+  expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").local_draft_id).toBe(migrated.local_draft_id);
   const retiredBlankControls = capturedPlanControls();
   fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: "" } });
-  await waitFor(() => expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id).not.toBe(migrated.local_draft_id));
-  const newDraft = JSON.parse(localStorage.getItem(draftKey) ?? "null");
+  await waitFor(() => expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").local_draft_id).not.toBe(migrated.local_draft_id));
+  const newDraft = JSON.parse(readSelectedPlanDraft(draftKey) ?? "null");
   expect(newDraft.local_draft_id).toMatch(new RegExp(`^local-plan:${worldId}:`));
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `plan-local-draft:${newDraft.local_draft_id}`));
   expect(screen.getByTestId("world-plan-context-identity")).not.toHaveTextContent(firstKey!);
-  const blankJournal = localStorage.getItem(draftKey);
+  const blankJournal = readSelectedPlanDraft(draftKey);
   retiredBlankControls.changeTitle({ target: { value: "Old blank title" } });
   retiredBlankControls.bold();
   retiredBlankControls.save();
-  expect(localStorage.getItem(draftKey)).toBe(blankJournal);
+  expect(readSelectedPlanDraft(draftKey)).toBe(blankJournal);
 });
 
 it("replaces World Plan identity by World and releases the canvas on unmount", async () => {
@@ -3417,18 +3418,18 @@ it("replaces World Plan identity by World and releases the canvas on unmount", a
   const firstIdentity = screen.getByTestId("world-plan-publication").getAttribute("data-instance-key");
   expect(firstWorkObject).toContain(`local-plan:${worldId}:`);
   const worldAKey = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const worldAJournal = localStorage.getItem(worldAKey);
+  const worldAJournal = readSelectedPlanDraft(worldAKey);
   const worldAControls = capturedPlanControls();
   rerender(<Harness world={secondWorld} />);
   await waitFor(() => expect(screen.getByTestId("world-plan-publication").getAttribute("data-work-object")).toContain(`local-plan:${secondWorld}:`));
   expect(screen.getByTestId("world-plan-publication")).not.toHaveAttribute("data-instance-key", firstIdentity);
   const worldBKey = `dmb:world-plan-local-draft:v2:${secondWorld}`;
-  const worldBJournal = localStorage.getItem(worldBKey);
+  const worldBJournal = readSelectedPlanDraft(worldBKey);
   worldAControls.changeTitle({ target: { value: "Cross World title" } });
   worldAControls.bold();
   worldAControls.save();
-  expect(localStorage.getItem(worldAKey)).toBe(worldAJournal);
-  expect(localStorage.getItem(worldBKey)).toBe(worldBJournal);
+  expect(readSelectedPlanDraft(worldAKey)).toBe(worldAJournal);
+  expect(readSelectedPlanDraft(worldBKey)).toBe(worldBJournal);
   rerender(<Harness world={secondWorld} show={false} />);
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", "none"));
 });
@@ -3464,7 +3465,7 @@ it("keeps the checked-in Session 29 linked Plan safely editable after root-quote
   expect(editorSurface).toHaveTextContent("For the first time in what feels like hours, nothing new is crawling out of the ground.");
   await waitFor(() => expect(editorSurface.querySelectorAll(".graph-node-reference-view")).toHaveLength(72));
   await waitFor(() => expect(editorSurface.querySelectorAll("[data-dmb-playable-id]")).toHaveLength(90));
-  expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").markdown).toBe(session29Plan);
+  expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null").markdown).toBe(session29Plan);
 });
 
 it("offers an opening Scene for an already prepared single-Beat Plan", async () => {
@@ -3711,7 +3712,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
       expect(planEncounterCapture.context?.verifiedPlan).toEqual({revisionN:saved.revision_n,workRevisionId:saved.work_revision_id,contentSha256:saved.content_sha256});
       expect(screen.queryByTestId("world-plan-start-play-error")).not.toBeInTheDocument();
       expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(mounted);
-      expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!).markdown).toBe(submitted);
+      expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!).markdown).toBe(submitted);
       expect(window.location.pathname).toBe("/plan");
     } else {
       await screen.findByTestId("world-plan-start-play-error");
@@ -3770,7 +3771,7 @@ it("keeps an extra newline in a blocked Markdown repair draft on reload", async 
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
   fireEvent.click(await screen.findByRole("button", { name: "Repair Markdown", exact: true }));
   expect(await screen.findByRole("textbox", { name: "Plan Markdown" })).toHaveValue(source + "\n");
-  expect(JSON.parse(localStorage.getItem(key)!).markdown).toBe(source + "\n");
+  expect(JSON.parse(readSelectedPlanDraft(key)!).markdown).toBe(source + "\n");
 });
 
 it("preserves unsupported source and recovery bytes and refuses Save before prepare or commit", async () => {
@@ -3801,7 +3802,7 @@ it("preserves unsupported source and recovery bytes and refuses Save before prep
   expect(screen.getByRole("alert", { name: "Markdown preservation warning" })).toHaveTextContent("Use Repair Markdown");
   expect(editorSurface.querySelector(".ProseMirror")).toHaveAttribute("contenteditable", "false");
   const recoveryKey = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const recoveryBytes = localStorage.getItem(recoveryKey);
+  const recoveryBytes = readSelectedPlanDraft(recoveryKey);
   expect(JSON.parse(recoveryBytes ?? "null").markdown).toBe(unsupportedMarkdown);
 
   fireEvent.click(screen.getByRole("button", { name: "Repair Markdown", exact: true }));
@@ -3813,7 +3814,7 @@ it("preserves unsupported source and recovery bytes and refuses Save before prep
 
   expect(prepare).not.toHaveBeenCalled();
   expect(commit).not.toHaveBeenCalled();
-  expect(localStorage.getItem(recoveryKey)).toBe(recoveryBytes);
+  expect(readSelectedPlanDraft(recoveryKey)).toBe(recoveryBytes);
 });
 
 it("reverts an editor transaction that the semantic Markdown serializer cannot preserve", async () => {
@@ -3844,12 +3845,12 @@ it("reverts an editor transaction that the semantic Markdown serializer cannot p
   fireEvent.mouseUp(proseMirror);
 
   const recoveryKey = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const originalRecovery = localStorage.getItem(recoveryKey);
+  const originalRecovery = readSelectedPlanDraft(recoveryKey);
   fireEvent.keyDown(proseMirror, { key: "Enter", code: "Enter", shiftKey: true });
 
   expect(await screen.findByRole("alert")).toHaveTextContent(/edit was reverted to protect the saved Plan/i);
   expect(screen.getByRole("alert")).toHaveTextContent(/Hard breaks in headings/i);
-  expect(localStorage.getItem(recoveryKey)).toBe(originalRecovery);
+  expect(readSelectedPlanDraft(recoveryKey)).toBe(originalRecovery);
   const restoredEditor = editorSurface.querySelector(".ProseMirror") as HTMLElement;
   expect(restoredEditor).not.toBe(proseMirror);
   expect(restoredEditor).toHaveTextContent("The keeper waits beneath the black arch.");
@@ -3980,7 +3981,7 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   if (mode !== "legacy") {
     const reads = vi.spyOn(Storage.prototype, "getItem");
     fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "  Renamed Plan  " } });
-    const draftReads = reads.mock.calls.filter(([name]) => name === key);
+    const draftReads = reads.mock.calls.filter(([name]) => name === planDocumentDraftKey(key, savedAgentPlanId));
     reads.mockRestore();
     expect(draftReads).toHaveLength(1);
   }
@@ -3988,14 +3989,14 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   if (mode === "legacy") {
     await screen.findByText("Saved to this World.");
     expect(prepare).not.toHaveBeenCalled(); expect(commit).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ title: record.title, pending_write: null });
+    expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ title: record.title, pending_write: null });
     return;
   }
   await waitFor(() => expect(commit).toHaveBeenCalledOnce());
   expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ title: "Renamed Plan", markdown: savedAgentPlanText }));
   expect(commit).toHaveBeenCalledWith(expect.objectContaining({ title: "Renamed Plan", markdown: savedAgentPlanText }));
   if (mode === "newer") {
-    expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan", base_title: record.title } });
+    expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan", base_title: record.title } });
     fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Newer local title" } });
     await act(async () => resolveCommit());
   }
@@ -4009,18 +4010,18 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
     fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
     if (conflict) {
       await screen.findByText(/previous save outcome cannot be proven/);
-      expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan" } });
+      expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan" } });
       fireEvent.click(screen.getByRole("button", { name: "Use saved Plan version" }));
       expect(screen.getByLabelText("Plan title")).toHaveValue(serverRecord.title);
       expect(document.querySelector(".durable-save-status time")).toHaveAttribute("dateTime", "2026-10-18T16:45:00.000Z");
       expect(screen.getByRole("option", { name: serverRecord.title })).toBeInTheDocument();
-      expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ revision: 9, title: serverRecord.title, pending_write: null });
+      expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ revision: 9, title: serverRecord.title, pending_write: null });
       expect(commit).toHaveBeenCalledOnce();
       return;
     }
   }
   await screen.findByText("Saved to this World.");
-  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ title: mode === "newer" ? "Newer local title" : "Renamed Plan", pending_write: null });
+  expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ title: mode === "newer" ? "Newer local title" : "Renamed Plan", pending_write: null });
   mounted.unmount(); render(tree);
   await screen.findByTestId("world-owned-plan");
   await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(mode === "newer" ? "Newer local title" : "Renamed Plan"));
@@ -4184,7 +4185,7 @@ it("keeps edits made during an in-flight autosave dirty and saves them afterward
   );
 });
 
-it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save", "wrong receipt"])("keeps Plan selection fenced during autosave - %s", async scenario => {
+it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save", "wrong receipt", "other tab during prepare", "other tab during commit", "other tab lost receipt"])("keeps Plan selection fenced during autosave - %s", async scenario => {
   const firstId = "autosave-switch-a";
   const secondId = "autosave-switch-b";
   const firstRecord = worldPlanRecord(firstId, worldId, 7);
@@ -4238,6 +4239,11 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
   const pendingCommit = new Promise<Awaited<ReturnType<typeof liveApi.commitWorldOwnedPlanMarkdownWrite>>>((resolve) => {
     resolveCommit = resolve;
   });
+  const key = `dmb:world-plan-local-draft:v2:${worldId}`;
+  const otherDraft = JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: secondId, title: "Unpublished B", markdown: "Only for B", revision: 11, edit_generation: 55,
+  });
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockImplementation(async (request) => ({
     schema_version: "dmb_tiptap_markdown_write_prepare_v2",
     scope_mode: "world",
@@ -4254,7 +4260,7 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     diagnostics: [],
   }));
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockReturnValue(pendingCommit);
-  render(
+  const mounted = render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${firstId}`}>
       <VerifiedPlanPage />
     </SelectedWorldProvider>,
@@ -4267,14 +4273,30 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
   });
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   const switchPlan = () => fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
-  if (scenario === "failed save") commit.mockRejectedValueOnce(new Error("Lost receipt"));
+  if (scenario === "failed save" || scenario === "other tab lost receipt") commit.mockRejectedValueOnce(new Error("Lost receipt"));
   await act(async () => {
+    if (scenario.startsWith("other tab")) {
+      fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+      if (scenario !== "other tab during commit") localStorage.setItem(key, otherDraft);
+      return;
+    }
     if (scenario === "in flight") await vi.advanceTimersByTimeAsync(700);
     if (scenario === "new Plan") fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
     else switchPlan();
   });
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(commit).toHaveBeenCalledTimes(1);
+  if (scenario === "other tab lost receipt") {
+    expect(localStorage.getItem(key)).toBe(otherDraft);
+    expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(key, firstId))!).pending_write.phase).toBe("commit");
+    mounted.unmount();
+    vi.useRealTimers();
+    render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+    await screen.findByRole("button", { name: "Retry save" });
+    expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("First Plan edited before switching.");
+    expect(JSON.parse(localStorage.getItem(planDocumentDraftKey(key, secondId))!)).toMatchObject(JSON.parse(otherDraft));
+    return;
+  }
   if (scenario === "failed save") {
     expect(screen.getByText("Lost receipt")).toBeInTheDocument();
     switchPlan();
@@ -4284,7 +4306,12 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
   }
   expect(screen.getByLabelText("Plan title")).toHaveValue("Of Conks Session Plan");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("First Plan edited before switching.");
-  if (scenario === "newer edit") fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Still editing" } });
+  if (scenario === "other tab during prepare") expect(readSelectedPlanDraft(key)).toBe(otherDraft);
+  if (scenario === "newer edit" || scenario === "other tab during commit") fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Still editing" } });
+  if (scenario === "other tab during commit") {
+    localStorage.setItem(planDocumentDraftKey(key, secondId), otherDraft);
+    localStorage.setItem(key, `plan:${secondId}`);
+  }
   await act(async () => resolveCommit({
     schema_version: "dmb_tiptap_markdown_write_commit_v2",
     scope_mode: "world",
@@ -4301,10 +4328,15 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     writer_phase: "commit",
     diagnostics: [],
   }));
+  if (scenario.startsWith("other tab")) {
+    expect(screen.getByLabelText("Plan title")).toHaveValue(scenario.endsWith("commit") ? "Still editing" : firstRecord.title);
+    expect(readSelectedPlanDraft(key)).toBe(otherDraft);
+    return;
+  }
   if (scenario === "wrong receipt") {
     expect(screen.getByText(/Commit receipt did not preserve/)).toBeInTheDocument();
     expect(screen.getByLabelText("Plan document")).toHaveValue(firstId);
-    const retained = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null");
+    const retained = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null");
     expect(retained.document_id).toBe(firstId);
     expect(retained.pending_write.markdown).toContain("First Plan edited before switching.");
     return;
@@ -4430,7 +4462,7 @@ it("pauses autosave after an uncertain commit and preserves the draft for explic
   expect(screen.getByRole("alert")).toHaveTextContent("Commit response uncertain");
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(commit).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!).markdown)
+  expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!).markdown)
     .toContain(submitted);
   expect(document.querySelector('[data-save-state="needs-attention"]')).toBeInTheDocument();
 
@@ -4566,7 +4598,7 @@ it.each([983, 4903, 14703])("reuses the validated parse for 20 consecutive accep
   console.log(JSON.stringify({ measurement: "Plan accepted-edit parse reuse", words, edits: 20, imports: accepted.length, synthetic_dom_ms: elapsed }));
   expect(accepted).toHaveLength(20);
   expect(surface).toHaveTextContent("acceptance19");
-  const recovery = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null");
+  const recovery = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null");
   expect(recovery.markdown).toContain("acceptance19");
   const last = accepted.at(-1)!;
   expect(markdownImporter.markdownToTiptapDoc(recovery.markdown)).toEqual(imports.mock.results[imports.mock.calls.indexOf(last)]!.value);
@@ -4583,11 +4615,11 @@ it("drops a validated Plan parse on fidelity rejection and ignores the retired e
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Accepted safe addition."); });
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const safeBytes = localStorage.getItem(key);
+  const safeBytes = readSelectedPlanDraft(key);
   const exportMarkdown = vi.spyOn(defaultMarkdownDocumentAdapter, "exportMarkdown").mockReturnValueOnce("# Plan\n\n<div>Cannot preserve this HTML</div>\n");
   await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Rejected addition."); });
   expect(screen.getByRole("alert")).toHaveTextContent(/edit was reverted to protect the saved Plan/i);
-  expect(localStorage.getItem(key)).toBe(safeBytes);
+  expect(readSelectedPlanDraft(key)).toBe(safeBytes);
   expect(surface).toHaveTextContent("Accepted safe addition.");
   expect(surface).not.toHaveTextContent("Rejected addition.");
   const restored = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
@@ -4595,7 +4627,7 @@ it("drops a validated Plan parse on fidelity rejection and ignores the retired e
   exportMarkdown.mockClear();
   await act(async () => { (editor.options.onUpdate as unknown as (event: { editor: typeof editor }) => void)({ editor }); });
   expect(exportMarkdown).not.toHaveBeenCalled();
-  expect(localStorage.getItem(key)).toBe(safeBytes);
+  expect(readSelectedPlanDraft(key)).toBe(safeBytes);
   expect(prepare).not.toHaveBeenCalled();
 });
 
@@ -4619,12 +4651,13 @@ it("imports the new Plan after switching identity and refuses the previous valid
   expect(surface).toHaveTextContent("A bell sounds above the water.");
   expect(surface).not.toHaveTextContent("Accepted in A only.");
   expect(imports.mock.calls.some(([source]) => source === bodyB)).toBe(true);
-  const key = `dmb:world-plan-local-draft:v2:${worldId}`;const savedB = localStorage.getItem(key);
+  const key = `dmb:world-plan-local-draft:v2:${worldId}`;const savedB = readSelectedPlanDraft(key);
   imports.mockClear();
   await act(async () => { (editor.options.onUpdate as unknown as (event: { editor: typeof editor }) => void)({ editor }); });
-  expect(localStorage.getItem(key)).toBe(savedB);
+  expect(readSelectedPlanDraft(key)).toBe(savedB);
   expect(imports).not.toHaveBeenCalled();
   expect(JSON.parse(savedB ?? "null").document_id).toBe(b.document_id);
+  expect(localStorage.getItem(planDocumentDraftKey(key, a.document_id))).toBeNull();
 });
 
 
@@ -4637,7 +4670,7 @@ it("hands a conversation image seed to the existing Plan Studio without changing
   await waitFor(() => expect(planImageHostCapture.props?.imagePromptHost?.unavailableReason).toBeNull());
   const before = surface.textContent;
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const draftBefore = localStorage.getItem(key);
+  const draftBefore = readSelectedPlanDraft(key);
   const originalHost = planImageHostCapture.props.imagePromptHost;
   act(() => {
     expect(originalHost.open("Exact image prompt\nDark water.")).toBe(true);
@@ -4648,7 +4681,7 @@ it("hands a conversation image seed to the existing Plan Studio without changing
   expect(mediaWizardCapture.props.initialPrompt).toBe("Exact image prompt\nDark water.");
   expect(planImageHostCapture.props.imagePromptHost.unavailableReason).toMatch(/Close the current/);
   expect(surface.textContent).toBe(before);
-  expect(localStorage.getItem(key)).toBe(draftBefore);
+  expect(readSelectedPlanDraft(key)).toBe(draftBefore);
   expect(prepare).not.toHaveBeenCalled();
   expect(commit).not.toHaveBeenCalled();
 });
@@ -4692,7 +4725,7 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   await act(async () => { await placing; });
   expect(screen.queryByLabelText("Image Studio · Plan")).not.toBeInTheDocument();
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
-  const draft = JSON.parse(localStorage.getItem(key) ?? "null");
+  const draft = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   expect(draft.document_id).toBe(record.document_id);expect(draft.markdown).toContain(`dmb-media:${assetId}`);
   expect(draft.markdown).toContain("The keeper waits beneath the black arch.");
   expect(draft.markdown.indexOf("The keeper")).toBeLessThan(draft.markdown.indexOf(`dmb-media:${assetId}`));
@@ -4763,7 +4796,7 @@ Second body.
   const serialize = vi.spyOn(defaultMarkdownDocumentAdapter, "exportMarkdown");
   const imports = vi.spyOn(markdownImporter, "markdownToTiptapDoc");
   await act(async()=>{editor.commands.insertContentAt(bodyPosition,"Card edit. ");});
-  const draft = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!);
+  const draft = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!);
   expect(draft.markdown).toContain("Card edit.");
   const editedDocument = serialize.mock.calls[0]![0];
   expect(scans.mock.calls.filter(([doc]) => doc === editedDocument)).toHaveLength(1);
@@ -4818,7 +4851,7 @@ it("browses Cards with reader arrows while retaining the mounted editor and loca
  expect(screen.getByRole("button",{name:"Show scene: Arrival"})).toHaveAttribute("aria-current","true");
  expect((surface.querySelector(".ProseMirror") as typeof dom).editor).toBe(editor);
  expect(editor.getJSON()).toEqual(draft);
- expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)??"null").markdown).toContain("Local card draft.");
+ expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)??"null").markdown).toContain("Local card draft.");
  expect(prepare).not.toHaveBeenCalled();
 });
 
@@ -4891,7 +4924,7 @@ it("root Plan exposes World selection instead of the campaign inventory and pres
   expect(await screen.findByRole("link", {name: /Elderwyld/})).toHaveAttribute("href", "/adventure?world=elderwyld");
   expect(screen.queryByRole("combobox", {name: "Plan document"})).toBeNull();
   expect(legacyRead).not.toHaveBeenCalled();
-  expect(localStorage.getItem(recoveryKey)).toBe(oldDraft);
+  expect(readSelectedPlanDraft(recoveryKey)).toBe(oldDraft);
 });
 
 
@@ -5241,7 +5274,7 @@ it('fences ordinary Plan Save during proposal apply, uncertain confirmation and 
   const holdKey=Object.keys(localStorage).find(key=>key.startsWith('dmb:plan-application-hold:v1:'))!;
   expect(JSON.parse(localStorage.getItem(holdKey)!).application_id).toBe(application.application_id);
   await act(async()=>{rejectConfirm(new Error('Lost confirmation response'));await saving.catch(()=>undefined);});
-  const retained=JSON.parse(localStorage.getItem(key)!);expect(retained.markdown).toContain('A proposed opening.');
+  const retained=JSON.parse(readSelectedPlanDraft(key)!);expect(retained.markdown).toContain('A proposed opening.');
   mounted.unmount();mounted=render(tree());
   await screen.findByTestId('world-owned-plan-markdown-editor');
   act(()=>capturedPlanControls().save());
@@ -5617,7 +5650,7 @@ it.each(['edit','location','unmount','pause'] as const)('drops a resumed Plan re
  await act(async()=>resolve(committed));
  expect(planEncounterCapture.context?.verifiedPlan).toBeNull();
  expect(readWalkthrough(localStorage,worldId)?.record.steps.plan.evidence).toEqual([]);
- if(mode==='edit')expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!).title).toBe('New unsaved draft');
+ if(mode==='edit')expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!).title).toBe('New unsaved draft');
 });
 
 it('restarts pending verification for the new walkthrough and rejects the old reply',async()=>{
@@ -5821,7 +5854,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
     fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
     expect(screen.getByText("Save or resolve this Plan’s layout draft before opening another Plan.")).toBeInTheDocument();
     expect(surface().querySelectorAll("[data-page-row]")).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!).document_id).toBe(savedAgentPlanId);
+    expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!).document_id).toBe(savedAgentPlanId);
   }
   act(() => { editor.commands.undo(); });
   expect(surface().querySelector("[data-page-row]")).toBeNull();
@@ -5834,7 +5867,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
       ? "Plan write could not be prepared." : "Commit receipt did not preserve World-owned Plan scope.");
     expect(commit).toHaveBeenCalledTimes(receipt === "altered prepare" ? 0 : 1);
     expect(screen.queryByText("Saved to this World.")).not.toBeInTheDocument();
-    const recovery = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!);
+    const recovery = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!);
     expect(recovery.page_presentation.items[0].kind).toBe("row");
     expect(recovery.pending_write.page_presentation_sha256).toBe(recovery.page_presentation_sha256);
     return;
