@@ -93,6 +93,7 @@ import { PlanConversationDockAdapter } from "./components/PlanConversationDockAd
 import { WorldPlanConversationRegistration } from "../agentInteraction/WorldAgentConversation";
 import {
   buildWorldPlanCardProjectionModel,
+  projectWorldPlanDocument,
   flattenNodes,
   WorldPlanCardProjection,
   worldPlanCardTargetKey,
@@ -768,12 +769,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     const visualDocument = editorDocument?.toJSON() ?? editorContent;
     return composing ? flattenPresentation(visualDocument) : visualDocument;
   }, [editorDocument, editorContent, composing]);
-  const playableStructure = useMemo(
-    () => indexPlayableStructureV2(cardProjectionDocument),
-    [cardProjectionDocument],
-  );
-  const currentCardProjection = useMemo(
-    () => buildWorldPlanCardProjectionModel({
+  const { structure: playableStructure, model: currentCardProjection } = useMemo(
+    () => projectWorldPlanDocument({
       document: cardProjectionDocument,
       markdown,
       sourceWarnings: fidelityWarnings,
