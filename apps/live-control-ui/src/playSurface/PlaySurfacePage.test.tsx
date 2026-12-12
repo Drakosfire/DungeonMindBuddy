@@ -1,5 +1,6 @@
 import {StrictMode,useSyncExternalStore} from 'react';
 import {TourNavigationRegistry,TourNavigationProvider,TourNavigationActions,useTourNavigationOwner,type NavigationScope} from '../guidedTour/Navigation';
+import { WorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import {getAppLocationSnapshot,subscribeAppLocation} from '../chrome/appNavigation';
 import {useCombatProjection} from '../combat/combatProjection';
 import {runPins} from '../guidedTour/ownerPins';
@@ -91,6 +92,7 @@ vi.mock("../selectedWorld/SelectedWorldContext", async importOriginal => ({
     documentId: null,
   }),
 }));
+vi.mock("../chrome/CompactAppNavigation", () => ({ CompactAppNavigation: () => null }));
 vi.mock("../chrome/AppChrome", () => ({ AppChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../agentInteraction/usePublishAgentSurfaceContext", () => ({ usePublishAgentSurfaceContext: () => undefined }));
 vi.mock("../graphLens", () => ({ useOptionalWorldGraphLens: () => null }));
@@ -1306,8 +1308,11 @@ describe("World session-copy projection", () => {
 
   it("keeps a trashed session deep link out of the active workspace and offers recovery", async () => {
     const data=effectiveFixture();vi.mocked(getWorldPlayRun).mockResolvedValue({...data.run,lifecycle_status:"trashed"});
-    render(<PlaySurfacePage />);
+    const key = JSON.stringify(["dmb:stopped-run", data.run.world_id, data.run.playable_artifact_id]);
+    sessionStorage.setItem(key, data.run.run_id);
+    render(<WorkspacePrimaryNavigation route="play"><PlaySurfacePage /></WorkspacePrimaryNavigation>);
     expect(await screen.findByTestId("play-status-trashed")).toHaveTextContent("Session in Trash");
+    expect(sessionStorage.getItem(key)).toBeNull();
     expect(screen.queryByRole("button",{name:"Trash",exact:true})).not.toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Edit session"})).not.toBeInTheDocument();
     expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();

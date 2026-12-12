@@ -703,6 +703,8 @@ function PlayRuntimePage() {
   ), []);
 
   const tourNavigation=useTourNavigationRegistry();
+  const adventureNavigation = useWorkspacePrimaryNavigation();
+  const forgetRun = adventureNavigation?.forgetRun;
   const loadExactRun = useCallback(async (runId: string, resumedRun?: WorldPlayRunOpening, readOnly = false) => {
     const destination=selectedWorldId?tourNavigation?.claimDestination('play',selectedWorldId,runId):null;
     const route = routeIdentityRef.current;
@@ -747,6 +749,7 @@ function PlayRuntimePage() {
         setLoadStatus('integrity_failure');setDetail('The bound Run identity, saved preparation or progress baseline is unavailable. No active selection or saved session state was changed.');return;
       }
       if (loaded.schema_version === "dmb_world_play_run_record_v2" && loaded.lifecycle_status === "trashed") {
+        forgetRun?.(loaded.world_id, loaded.playable_artifact_id, loaded.run_id);
         setLoadStatus("trashed");
         return;
       }
@@ -990,7 +993,7 @@ function PlayRuntimePage() {
       contentRequest?.abort();
       if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
     }
-  }, [selectedWorldId,tourNavigation]);
+  }, [selectedWorldId,tourNavigation,forgetRun]);
 
   const rebaseWorldRun = useCallback(async () => {
     const route = renderedRoute;
@@ -1184,7 +1187,6 @@ function PlayRuntimePage() {
   }, [v2Deck]);
   const admittedRun = v2Deck?.run ?? null;
   const adventureRun = admittedRun?.schema_version === "dmb_world_play_run_record_v2" ? admittedRun : null;
-  const adventureNavigation = useWorkspacePrimaryNavigation();
   useAdventureSelection(adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null, adventureRun?.run_id);
   const sessionCopyIdentity = v2Deck?.effectiveContent
     ? JSON.stringify([v2Deck.effectiveContent.world_id, v2Deck.effectiveContent.run_id, v2Deck.effectiveContent.origin])
@@ -1294,7 +1296,10 @@ function PlayRuntimePage() {
             title:`${("record" in v2Deck.snapshot ? v2Deck.snapshot.record.title : v2Deck.snapshot.title)} — ${currentWorldScene?.title ?? "Play session"}`,
             surface:"play", revision:admittedRun.run_revision, content_revision:v2Deck.effectiveContent.edition_revision} : null}
           blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle" || loadStatus !== "ready"}
-          onTrashed={() => window.location.assign(adventureHref("run", new URLSearchParams({world:selectedWorldId,choose:"1"})))}
+          onTrashed={() => {
+            if (adventureRun) forgetRun?.(adventureRun.world_id, adventureRun.playable_artifact_id, adventureRun.run_id);
+            window.location.assign(adventureHref("run", new URLSearchParams({world:selectedWorldId,choose:"1"})));
+          }}
           /> : null}
       </PlaySurfaceContext> : null}
       <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
