@@ -664,10 +664,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
 
-  it.each(["retained", "edited"])("identifies an interrupted Prep draft only when returning from Build (%s)", async mode => {
+  it.each(["retained", "edited", "run-copy"])("identifies an interrupted Prep draft only when returning from Build (%s)", async mode => {
     const revision = vi.mocked(getWorldOwnedPlanCommittedRevision);
     const readRevision = revision.getMockImplementation()!;
-    render(<Harness />);
+    render(<Harness parentPlanId="plan-one" />);
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
     const input = await screen.findByLabelText('Message DungeonBuddy');
     const question = 'What is at the bridge?';
@@ -694,7 +694,25 @@ describe("one App-level World conversation host across Plan and Play", () => {
       return;
     }
     expect(await screen.findByText(notice)).toHaveAttribute('role', 'status');
-    fireEvent.change(restored, {target: {value: 'A new question'}});
+    if (mode === 'run-copy') {
+      const play = vi.mocked(postWorldPlayAgentTurn);
+      play.mockRejectedValueOnce(new LiveApiError('Source context changed', 409, {code: 'authored_source_unavailable'}));
+      fireEvent.click(screen.getByRole('button', {name: 'Switch surface'}));
+      const runSend = await screen.findByRole('button', {name: 'Send message'});
+      await waitFor(() => expect(runSend).toBeEnabled());
+      fireEvent.click(runSend);
+      await waitFor(() => expect(play).toHaveBeenCalledTimes(1));
+      openConversationOptions();
+      const kept = await screen.findByLabelText('Requests kept for later');
+      fireEvent.click(within(kept).getByText(/Kept for later/));
+      fireEvent.click(await within(kept).findByRole('button', {name: 'Edit a copy'}));
+      await waitFor(() => expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue(question));
+      fireEvent.click(screen.getByRole('button', {name: 'Switch surface'}));
+      await screen.findByText('Saved Plan');
+      expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue(question);
+    } else {
+      fireEvent.change(restored, {target: {value: 'A new question'}});
+    }
     expect(screen.queryByText(notice)).toBeNull();
     expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
   });

@@ -3018,6 +3018,7 @@ export function WorldPlanAgentConversation({
   const [interruptedDraft, setInterruptedDraft] = useState<{key: string; text: string} | null>(null);
   const [appearanceProposal, setAppearanceProposal] = useState<AppearanceAccent | null>(null);
   const setComposerMessage = (action: string | ((current: string) => string)) => {
+    if (interruptedDraft?.key === composerDraftKey) setInterruptedDraft(null);
     setComposerDrafts((drafts) => {
       const current = drafts[composerDraftKey] ?? "";
       const next = typeof action === "function" ? action(current) : action;
@@ -9055,7 +9056,6 @@ export function WorldPlanAgentConversation({
           onChange={(event) => {
             composerEditGenerationRef.current += 1;
             setComposerMessage(event.currentTarget.value);
-            if (interruptedDraft?.key === composerDraftKey) setInterruptedDraft(null);
             setComposerIntentCorrection(null);
             setError(null);
             setEditError(null);
