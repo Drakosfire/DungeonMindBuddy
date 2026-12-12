@@ -117,6 +117,7 @@ import {
   type WorldPlanEditBridge,
   type WorldPlanEditEditorState,
 } from "./agentEdit/planAgentEditProposal";
+import { SHOW_PLAN_INLINE_TOOLBAR } from "./config/planSurfaceConfig";
 import { MarkdownEditorToolbar, type MarkdownEditorToolbarModel } from "../tiptap/MarkdownEditorToolbar";
 import { CALLOUT_KINDS, defaultCalloutLabel } from "../tiptap/markdown/calloutMarkdown";
 import { MarkdownLinkTyping } from "../tiptap/extensions/MarkdownLinkTyping";
@@ -150,14 +151,6 @@ type SelectedWorldPlanPlayableEditTarget = {
   stale: boolean;
 };
 
-// Preserve the authoring commands while their inline presentation is paused.
-const HIDDEN_PLAN_TOOLBAR_SECTIONS = [
-  "world-plan-source",
-  "world-plan-layout",
-  "world-plan-structure",
-  "world-plan-format",
-  "world-plan-blocks",
-] as const;
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
 
 function PlanContextPanel({ title, content, worldId, controls, onRemove }: {
@@ -814,7 +807,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     return () => { editor.off("selectionUpdate", onSelectionUpdate); };
   }, [editor]);
   useEffect(() => {
-    if (!composing || !editor || editor.isDestroyed) return;
+    if (!SHOW_PLAN_INLINE_TOOLBAR || !composing || !editor || editor.isDestroyed) return;
     const dom = editor.view.dom;
     const refresh = () => refreshLayoutAvailability(version => version + 1);
     dom.addEventListener(LAYOUT_EDITABILITY_EVENT, refresh);
@@ -961,7 +954,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     insert(active, sceneCueTarget.state);
     closeSceneCueInsert();
   };
-  const toolbarModel = useMemo<MarkdownEditorToolbarModel>(() => {
+  const toolbarModel = useMemo<MarkdownEditorToolbarModel | null>(() => {
+    if (!SHOW_PLAN_INLINE_TOOLBAR || status !== "ready") return null;
     const action = (id: string, label: string, invoke: (active: Editor) => void, disabled = false) => ({
       id,
       label,
@@ -2234,12 +2228,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     },
   }), [getLiveFidelityWarnings, isCurrentEditTarget]);
   const layoutActions = useMemo(
-    () => composing && !cardsViewActive && editor && !editor.isDestroyed && editor.schema.nodes.pageRow
+    () => SHOW_PLAN_INLINE_TOOLBAR && composing && !cardsViewActive && editor && !editor.isDestroyed && editor.schema.nodes.pageRow
       ? pageComposerActions(editor).filter(action => action.id !== "image-text")
       : [],
     [composing, cardsViewActive, editor, layoutAvailabilityVersion],
   );
-  const planEditorControls = useMemo<MarkdownEditorToolbarModel | null>(() => status === "ready" ? ({
+  const planEditorControls = useMemo<MarkdownEditorToolbarModel | null>(() => toolbarModel ? ({
     sections: [
       ...(layoutActions.length ? [{
         id: "world-plan-layout",
@@ -2257,7 +2251,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       }] : []),
       ...(toolbarModel.sections ?? []),
     ],
-  }) : null, [status, saving, fidelityBlocked, recoveryConflict, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
+  }) : null, [saving, fidelityBlocked, recoveryConflict, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
   const focusFollowedScene = useRef<string | null>(null);
   const editCardSceneButton = useRef<(id: string, label: string) => void>(() => {});
@@ -3085,7 +3079,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             if (!sourceEditing) setEditorGeneration(value => value + 1);
           }}>{sourceEditing ? "Finish Markdown repair" : "Repair Markdown"}</button>
         )}
-        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
+        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} aria-label="Plan document controls" />}
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         <div className="plan-cards-workspace" hidden={status !== "ready"}
           data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
