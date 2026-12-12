@@ -161,3 +161,34 @@ def test_existing_extraction_can_be_reused_after_unrelated_world_publication() -
     assert not _same_recap_ingest_context_authority(
         {**extracted, "binding_version": 8}, current
     )
+
+def test_native_campaign_membership_uses_bound_core_world_without_http(application_state_dsn, monkeypatch):
+    import psycopg
+
+    from apps.live_control_server import config
+
+    monkeypatch.delenv(context_service.BASE_URL_ENV, raising=False)
+    monkeypatch.delenv(context_service.TOKEN_ENV, raising=False)
+    monkeypatch.setenv(config.WORLD_GRAPH_AUTHORITY_DATABASE_URL_ENV, application_state_dsn)
+    monkeypatch.setattr(context_service, "resolve_managed_world_binding", lambda _: _Binding())
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("CREATE SCHEMA dungeonmind")
+        conn.execute("CREATE TABLE dungeonmind.campaigns (world_id text, campaign_id text)")
+        conn.execute(
+            "INSERT INTO dungeonmind.campaigns VALUES (%s, %s), (%s, %s)",
+            ("world:elderwyld", "longmont-c2", "world:elsewhere", "longmont-c1"),
+        )
+    try:
+        result = context_service.resolve_verified_recap_campaign(
+            managed_world_id="elderwyld", campaign_id="longmont-c2",
+        )
+        assert result.native_world_id == "world:elderwyld"
+        with pytest.raises(context_service.RecapIngestContextError) as foreign:
+            context_service.resolve_verified_recap_campaign(
+                managed_world_id="elderwyld", campaign_id="longmont-c1",
+            )
+        assert foreign.value.status_code == 404
+    finally:
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("DROP TABLE dungeonmind.campaigns")
+            conn.execute("DROP SCHEMA dungeonmind")

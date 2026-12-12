@@ -642,7 +642,9 @@ def patch_workspace_document_metadata(
 ) -> dict[str, Any]:
     from apps.live_control_server.services import hosted_auth
 
-    from apps.live_control_server.services.recap_ingest_context import RecapIngestContextError, read_recap_ingest_context
+    from apps.live_control_server.services.recap_ingest_context import (
+        RecapIngestContextError, resolve_verified_recap_campaign,
+    )
     from apps.live_control_server.services.managed_world_graph_projection import (
         WorldGraphProjectionServiceError, resolve_managed_world_binding,
     )
@@ -661,7 +663,7 @@ def patch_workspace_document_metadata(
         if not record.world_id or not body.recap_campaign_id or body.recap_session is None:
             raise HTTPException(status_code=422, detail="Recap requires a World, campaign and session")
         try:
-            recap_context = read_recap_ingest_context(
+            recap_context = resolve_verified_recap_campaign(
                 managed_world_id=record.world_id, campaign_id=body.recap_campaign_id,
             )
         except RecapIngestContextError as exc:
