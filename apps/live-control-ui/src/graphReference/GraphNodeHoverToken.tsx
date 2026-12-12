@@ -78,6 +78,26 @@ export interface GraphNodeHoverTokenProps {
   onBlur?: () => void;
 }
 
+function ThreatGlance({ presentation, label, open }: Pick<GraphNodeHoverTokenProps, "presentation" | "label"> & { open: boolean }) {
+  const { exactGraphScope } = useGraphNodeChipRuntime();
+  const threatMechanics = useThreatHoverMechanics(open, presentation.nodeId, exactGraphScope);
+  return (
+    <div className="plan-reference-object-card plan-reference-object-card--threat-sheet threat-sheet-hover-shell">
+      <ThreatCampaignGlance
+        label={presentation.label || label}
+        threatKind={presentation.kind}
+        intendedRole={presentation.role}
+        summary={presentation.summary}
+        loadStatus={threatMechanics.loadStatus}
+        compactBinding={threatMechanics.compactBinding}
+        availableCount={threatMechanics.availableCount}
+        bindingCount={threatMechanics.bindingCount}
+        variant="hover"
+      />
+    </div>
+  );
+}
+
 export function GraphNodeHoverToken({
   presentation,
   label,
@@ -108,15 +128,8 @@ export function GraphNodeHoverToken({
     normalizedDeltaStatus !== "unknown"
     && normalizedDeltaStatus !== "matched"
     && normalizedDeltaStatus !== "unclassified";
-  const glanceType = typeLabel(presentation.role, presentation.kind);
   const threatHover = isThreatHoverPresentation(presentation);
-  const { exactGraphScope } = useGraphNodeChipRuntime();
-  const threatMechanics = useThreatHoverMechanics(
-    open && threatHover,
-    presentation.nodeId,
-    exactGraphScope,
-  );
-
+  const glanceType = threatHover ? null : typeLabel(presentation.role, presentation.kind);
   const activate = () => {
     const wrap = wrapRef.current;
     const card = cardRef.current;
@@ -210,19 +223,7 @@ export function GraphNodeHoverToken({
         data-threat-hover={threatHover ? "true" : "false"}
       >
         {threatHover ? (
-          <div className="plan-reference-object-card plan-reference-object-card--threat-sheet threat-sheet-hover-shell">
-            <ThreatCampaignGlance
-              label={presentation.label || label}
-              threatKind={presentation.kind}
-              intendedRole={presentation.role}
-              summary={presentation.summary}
-              loadStatus={threatMechanics.loadStatus}
-              compactBinding={threatMechanics.compactBinding}
-              availableCount={threatMechanics.availableCount}
-              bindingCount={threatMechanics.bindingCount}
-              variant="hover"
-            />
-          </div>
+          <ThreatGlance presentation={presentation} label={label} open={open} />
         ) : (
           <>
             <strong className="recap-node-glance-title">{presentation.label || label}</strong>

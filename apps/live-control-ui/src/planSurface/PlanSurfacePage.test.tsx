@@ -1021,7 +1021,7 @@ it("opens exact native World objects and source passages from the card without c
  const editorDom=screen.getByTestId('world-owned-plan-markdown-editor').querySelector('.ProseMirror') as HTMLElement&{editor:import('@tiptap/core').Editor};
  const content=editorDom.editor.getJSON();const conversation=screen.getByRole('region',{name:'World conversation'});const conversationText=conversation.textContent;
  expect(lookup).not.toHaveBeenCalled();expect(projection).not.toHaveBeenCalled();
- originalReference.focus();fireEvent.click(originalReference);
+ act(()=>originalReference.focus());fireEvent.click(originalReference);
  const inspector=await screen.findByRole('dialog',{name:'Object · Ironveil Warehouse'});
  expect(inspector).toHaveClass('native-graph-object-preview');expect(inspector).not.toContainElement(conversation);
  fireEvent.click(await within(inspector).findByRole('button',{name:'Read supporting source'}));
