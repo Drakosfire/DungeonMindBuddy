@@ -583,7 +583,7 @@ function PlayChooser({
         {status === "recovery_pending" ? <p role="alert">Your sessions are being recovered. Please try again when recovery finishes.</p> : null}
         {status === "unavailable" ? <p role="alert">{detail ?? "Saved sessions are unavailable."}</p> : null}
         {selectedWorldId && status === "ready" && !recommended ? <p className="play-muted">
-          {recoveryRunId ? "This saved run is unavailable." : "You haven’t played this Plan yet. Start a session below."}
+          {recoveryRunId ? "This saved run is unavailable." : "You haven’t played this Plan yet."}
         </p> : null}
         {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
       </section>}

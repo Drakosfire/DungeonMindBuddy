@@ -549,7 +549,7 @@ describe("Play selected-World admission", () => {
     vi.mocked(getWorldPlayActiveRun).mockResolvedValue(worldActiveRun(runId));
     vi.mocked(listWorldPlayRuns).mockResolvedValue({ schema_version: "dmb_world_play_runs_list_v2", records: [worldRun()] });
     render(<PlaySurfacePage />);
-    expect(await screen.findByText("You haven’t played this Plan yet. Start a session below.")).toBeInTheDocument();
+    expect(await screen.findByText("You haven’t played this Plan yet.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Resume session/ })).not.toBeInTheDocument();
     expect(screen.getByText("Start this Adventure").parentElement).toHaveAttribute("open");
     expect(await screen.findByTestId("play-start-plan-unavailable")).toHaveTextContent("Plan revision not found");

@@ -782,6 +782,22 @@ describe("StartRunPanel", () => {
     },
   );
 
+  it("skips preparation without a saved revision and resumes when the pin arrives", async () => {
+    const props = { onStarted: vi.fn(), verifiedWorldId: WORLD_ID, initialPlanId: DOC_A };
+    const view = render(<StartRunPanel {...props} />);
+    await screen.findByTestId("play-start-plan-pin-unavailable");
+    expect(screen.queryByTestId("play-start-run-submit")).not.toBeInTheDocument();
+    expect(sessions.preview).not.toHaveBeenCalled();
+    expect(liveApi.putWorldPlayRun).not.toHaveBeenCalled();
+
+    view.rerender(<StartRunPanel {...props} initialPlanRevisionPin={{
+      revisionN: 7, workRevisionId: WORLD_WORK_REVISION_ID, contentSha256: SHA_A,
+    }} />);
+    await waitFor(() => expect(screen.getByTestId("play-start-run-submit")).toBeEnabled());
+    expect(sessions.preview).toHaveBeenCalledOnce();
+    expect(liveApi.putWorldPlayRun).not.toHaveBeenCalled();
+  });
+
   it("blocks Plan start when its exact WorkRevision pin changed after Plan reopen", async () => {
     const onStarted = vi.fn();
     vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue({

@@ -143,7 +143,7 @@ export function StartRunPanel({
     setPreparationSourceError(null);
     if (!verifiedWorldId || !selectedDocumentId || retainedWorldAttempt) return;
     const isPlan = initialPlanId === selectedDocumentId;
-    if (initialPlanId && (!isPlan || !selectedPlan)) return;
+    if (initialPlanId && (!isPlan || !selectedPlan || pinnedRevision === undefined)) return;
     const request = selectedPlan ? Promise.resolve(selectedPlan)
       : getWorldOwnedRunbookCommittedRevision(selectedDocumentId, verifiedWorldId);
     request.then(source => {
@@ -151,7 +151,7 @@ export function StartRunPanel({
       if (source.world_id !== verifiedWorldId || source.document_id !== selectedDocumentId) {
         throw new Error('The saved source no longer matches the selected document and World. Reopen it before starting.');
       }
-      if (isPlan && pinnedRevision !== undefined && (source.revision_n !== pinnedRevision
+      if (isPlan && (source.revision_n !== pinnedRevision
         || source.work_revision_id !== pinnedWorkId || source.content_sha256 !== pinnedDigest)) {
         throw new Error('The saved Plan changed during review. Reopen the Plan and review it again.');
       }
@@ -502,6 +502,7 @@ export function StartRunPanel({
     ? null
     : runbooks.find((record) => record.document_id === selectedDocumentId) ?? null;
   const planMode = initialPlanId != null;
+  const showManualStart = !direct && (!planMode || initialPlanRevisionPin != null);
   const selectedPlanReady = planMode
     && planStatus === "ready"
     && selectedPlan?.document_id === initialPlanId
@@ -631,7 +632,7 @@ export function StartRunPanel({
       <button disabled={attemptStatus==='starting'} onClick={async()=>{const tourScope=tour?.captureScope()??null;setAttemptStatus('starting');try{const result=await cancelSession(retainedWorldAttempt.worldId,retainedWorldAttempt.runId,retainedWorldAttempt.request);if(!isCurrentScope(renderedScope))return;const {assertSessionOutcome}=await import('../combat/runEncountersApi');assertSessionOutcome(result,retainedWorldAttempt.worldId,retainedWorldAttempt.runId,retainedWorldAttempt.request);await clearRetainedSession(retainedWorldAttempt);if(!isCurrentScope(renderedScope))return;setAttemptStatus('idle');if(result.state==='applied'){if(retainedWorldAttempt.playableKind==='plan')recordTourCreation(result.run,retainedWorldAttempt.request,tourScope);onStarted(result.run.run_id);}}catch(error){if(!isCurrentScope(renderedScope))return;setAttemptStatus('replay_create');setAttemptDetail(String(error));}}}>Cancel session creation</button>
       </section>}
 
-      {!direct && <p className="play-muted">
+      {showManualStart && <p className="play-muted">
         {planMode
           ? "Start a fresh session from this saved Plan. Your previous sessions and notes are kept."
           : "Choose a saved Runbook to begin a fresh session."}
@@ -651,7 +652,7 @@ export function StartRunPanel({
           ) : null}
           {planStatus === "ready" && initialPlanRevisionPin == null ? (
             <p role="alert" data-testid="play-start-plan-pin-unavailable">
-              The exact saved Plan revision is missing from the handoff. Reopen the Plan before starting.
+              This link doesn’t specify a saved version. Open the Plan and choose Start Play.
             </p>
           ) : null}
         </>
@@ -774,7 +775,7 @@ export function StartRunPanel({
             </p>
           ) : null}
         </div> : null}
-        {!direct && <button
+        {showManualStart && <button
           type="button"
           data-testid="play-start-run-submit"
           disabled={!!storageError || (!!verifiedWorldId && (!confirmedRequest || !!retainedWorldAttempt)) || selectedDocumentId == null || attemptStatus === "starting" || blockedPlanAttempt || (planMode && !selectedPlanReady)}
