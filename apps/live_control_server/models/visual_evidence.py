@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 
 MAX_VISUAL_REGIONS = 32
-READER_VERSION = "visual-evidence-v1"
 
 Coordinate = Annotated[int, Field(ge=0, le=1000)]
 EvidenceText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]

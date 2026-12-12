@@ -3,6 +3,7 @@
   "classification_basis": "Conservative file-level inventory, not measured speed or authorization to run opt-in/provider/live-data tests. No PR selection consumes these lanes in stage 1. Frontend Vitest and contract guards are fast candidates; current auth/ownership Python modules are domain integration; all other discovered Python/browser files require qualification review.",
   "lanes": {
     "fast": [
+      "tests/test_visual_reader.py",
       "tests/test_right_action_smoke.py",
       "tests/test_build_page_edit_assessment.py",
       "tests/test_document_support_reconciliation.py",

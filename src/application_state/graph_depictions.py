@@ -9,6 +9,7 @@ from psycopg.rows import dict_row
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
 from application_state.unit_of_work import unit_of_work
+from application_state.visual_evidence import READER_VERSION, admit_visual_reading
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,13 +30,16 @@ class GraphDepiction:
     media_type: str
     width: int
     height: int
+    visual_state: str | None = None
+    visual_regions: list[dict] | None = None
 
 
 def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> tuple[GraphDepiction, ...]:
     """Return current retained originals; delivery remains subject to media access."""
     with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """SELECT asset.asset_id, asset.content_sha256, asset.mime_type AS media_type, asset.width, asset.height
+            """SELECT asset.asset_id, asset.content_sha256, asset.mime_type AS media_type, asset.width, asset.height,
+                      reading.state AS visual_state, reading.reading -> 'regions' AS visual_regions
                FROM media.graph_depiction AS depiction
                JOIN workspace.world_native_binding AS binding
                  ON binding.world_id = depiction.world_id
@@ -43,11 +47,13 @@ def list_graph_depictions(target: GraphDepictionTarget, *, media_owner: str) -> 
                 AND binding.binding_version = depiction.binding_version
                JOIN media.asset AS asset ON asset.asset_id = depiction.asset_id
                JOIN media.storage AS storage ON storage.asset_id = asset.asset_id
+               LEFT JOIN media.visual_reading AS reading ON reading.asset_id = asset.asset_id
+                     AND reading.reader_version = %s
                WHERE (depiction.world_id, depiction.native_world_id, depiction.binding_version, depiction.entity_id)
                      = (%s, %s, %s, %s)
                  AND asset.owner_id = %s AND storage.state IN ('staged', 'ready') AND binding.status = 'active'
                ORDER BY depiction.created_at, asset.asset_id""",
-            (*target.keys(), media_owner),
+            (READER_VERSION, *target.keys(), media_owner),
         )
         return tuple(GraphDepiction(**row) for row in cur.fetchall())
 
@@ -106,6 +112,7 @@ def save_graph_depiction(
                    VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING""",
                 (*target.keys(), asset_id),
             )
+            admit_visual_reading(conn, asset_id)
         if previous_asset_id is not None and previous_asset_id != asset_id:
             conn.execute(
                 """DELETE FROM media.graph_depiction

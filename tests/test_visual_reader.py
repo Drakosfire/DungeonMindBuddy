@@ -1,0 +1,70 @@
+"""The reader retains only typed, bounded regions on the original raster."""
+
+import asyncio
+from io import BytesIO
+import json
+
+import httpx
+from PIL import Image
+from pydantic import ValidationError
+import pytest
+
+from apps.live_control_server.models.visual_evidence import VisualReadingCandidates, visual_pixel_regions
+from apps.live_control_server.services import automatic_visual_reader as reader
+
+
+def test_visual_region_points_to_exif_oriented_original():
+    original = BytesIO()
+    image = Image.new("RGB", (2800, 400), "white")
+    exif = Image.Exif()
+    exif[274] = 6
+    image.save(original, format="JPEG", exif=exif)
+    assert reader._reader_image(original.getvalue())[1:] == (400, 2800)
+    record = {"kind": "visible_text", "text": "Harrow Gate", "left": 125, "top": 250, "right": 500, "bottom": 750}
+    reading = VisualReadingCandidates.model_validate({"regions": [record, record]})
+    assert visual_pixel_regions(reading, width=400, height=2800) == [
+        {**record, "left": 50, "top": 700, "right": 200, "bottom": 2100},
+    ]
+
+
+@pytest.mark.parametrize("change", [
+    {"kind": "place_identity"},
+    {"text": " "},
+    {"right": 1001},
+    {"bottom": 250},
+    {"entity_id": "ent:unsupported"},
+])
+def test_visual_region_rejects_unsupported_meaning_and_geometry(change):
+    record = {"kind": "observation", "text": "A tower beside a gate", "left": 125, "top": 250, "right": 500, "bottom": 750}
+    with pytest.raises(ValidationError):
+        VisualReadingCandidates.model_validate({"regions": [{**record, **change}]})
+
+def test_reader_dispatch_contains_only_the_image_and_bounded_task(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture")
+    monkeypatch.setattr(reader, "_model", lambda: "gpt-6-luna")
+    original = BytesIO()
+    Image.new("RGB", (80, 50), "white").save(original, format="PNG")
+    calls = []
+
+    def handle(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            "id": "resp_visual_fixture", "object": "response", "created_at": 1,
+            "model": "gpt-6-luna", "status": "completed",
+            "output": [{
+                "id": "msg_visual_fixture", "type": "message", "role": "assistant",
+                "status": "completed", "content": [{
+                    "type": "output_text", "text": '{"regions":[]}', "annotations": [],
+                }],
+            }],
+            "usage": {"input_tokens": 25, "output_tokens": 9, "total_tokens": 34},
+        })
+
+    result = asyncio.run(reader.read_visual_evidence(original.getvalue(), transport=httpx.MockTransport(handle)))
+    assert (result["width"], result["height"], result["regions"]) == (80, 50, [])
+    assert result["usage"]["requested_model"] == "gpt-6-luna"
+    assert len(calls) == 1
+    body = calls[0]
+    assert body["instructions"] == reader._INSTRUCTIONS
+    assert not body.get("tools")
+    assert body["input"] == reader._image_input(reader._PROMPT, reader._reader_image(original.getvalue())[0])

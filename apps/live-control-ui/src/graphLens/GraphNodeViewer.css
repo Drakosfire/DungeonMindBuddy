@@ -71,3 +71,5 @@
 .graph-depictions__picker { padding-block: .5rem; }
 .graph-depictions__picker label { display: block; margin-block: .5rem; }
 .graph-depictions__picker input { max-width: 100%; }
+
+.graph-depictions__reading { grid-column: 1 / -1; }

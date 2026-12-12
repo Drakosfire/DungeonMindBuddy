@@ -115,7 +115,15 @@ export function GraphDepictions({ entityId, scope, initial }: {
           aria-label={`Replace depiction ${index + 1}`}><span aria-hidden="true">↻ </span>Replace</button>
         <button type="button" disabled={busy} onClick={() => change(null, image.asset_id)}
           aria-label={`Remove link to depiction ${index + 1}`}><span aria-hidden="true">× </span>Remove link</button>
+        {image.visual_state === "failed" && <p>Visual reading unavailable.</p>}
+        {(image.visual_state === "pending" || image.visual_state === "running") && <p>Reading image…</p>}
       </div>
+      {!!image.visual_regions?.length && <details className="graph-depictions__reading">
+        <summary>Visual evidence</summary>
+        <ul>{image.visual_regions.map(region => <li key={JSON.stringify(region)}>
+          <strong>{region.kind === "visible_text" ? "Visible text" : "Observation"}</strong>{" "}{region.text}
+        </li>)}</ul>
+      </details>}
     </div>)}
     <button ref={add} type="button" disabled={busy} onClick={() => loadImages(null)}><span aria-hidden="true">+ </span>Add image</button>
     {busy && <p role="status">Working with saved images…</p>}
