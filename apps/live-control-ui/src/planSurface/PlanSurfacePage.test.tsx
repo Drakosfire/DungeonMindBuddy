@@ -225,6 +225,40 @@ async function openPlanConversation() {
   return region;
 }
 
+it("scans for pending applications once on admission and checks again before saving", async () => {
+  const record = mockSavedPlanForAgent();
+  const marker = "unrelated-storage-entry";
+  localStorage.setItem(marker, "unrelated");
+  const keys = vi.spyOn(Storage.prototype, "key");
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const save = await screen.findByRole("button", { name: "Save Plan" });
+  await waitFor(() => expect(save).toBeEnabled());
+  const visits = () => keys.mock.results.filter(result => result.value === marker).length;
+  expect(visits()).toBe(1);
+  const hold = { world_id: worldId, document_id: record.document_id, action_id: "action", application_id: "application" };
+  localStorage.setItem(`dmb:plan-application-hold:v1:${worldId}:${record.document_id}:action:application`, JSON.stringify(hold));
+  fireEvent.click(save);
+  expect(visits()).toBe(2);
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it("checks a pending application added while resolving a Plan conflict", async () => {
+  const record = mockSavedPlanForAgent();
+  localStorage.setItem(worldPlanLocalDraftKey(worldId), JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: record.document_id, revision: 6, title: "Older draft", markdown: savedAgentPlanText,
+  }));
+  const review = await import("../api/planAuthoringReviewApi");
+  const read = vi.spyOn(review, "readPlanAuthoringReview").mockRejectedValue(new Error("Receipt not yet available"));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const resolve = await screen.findByRole("button", { name: "Use saved Plan version" });
+  const hold = { world_id: worldId, document_id: record.document_id, action_id: "action", application_id: "application" };
+  localStorage.setItem(`dmb:plan-application-hold:v1:${worldId}:${record.document_id}:action:application`, JSON.stringify(hold));
+  fireEvent.click(resolve);
+  await waitFor(() => expect(read).toHaveBeenCalledWith(worldId, hold.action_id));
+});
+
 it("opens an exact hosted Plan with one snapshot read", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();
