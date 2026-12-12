@@ -66,10 +66,20 @@ export function SessionReviewPanel({runId,worldId,runRevision,content,blocked,be
   if(!attempt)return;pending.current=attempt;setSaving(true);setError(null);
   try{const accepted=await saveSessionReview(runId,worldId,attempt.id,attempt.body);if(!mounted.current)return;
    setReview(accepted);setTourAcknowledged({dispatchScope:tourDispatch,worldId,runId,revision:accepted.revision,commandId:attempt.id});pending.current=null;if(action==="end")setChanged(false);
-   if(action==="end")setText(accepted.final_thoughts);
-   if(action==="reopen")setOpen(false);
-   try{if(action!=="save"||latestText.current===attempt.body.final_thoughts)localStorage.removeItem(key);
-    else localStorage.setItem(key,JSON.stringify({revision:accepted.revision,text:latestText.current}));}catch{setError("Saved on server; browser draft cleanup failed.")}
+   // An exact retry acknowledges the original text, even if the user has kept typing.
+   const current = latestText.current;
+   const edited = current !== attempt.body.final_thoughts;
+   if (!edited && action === "end") setText(accepted.final_thoughts);
+   if (!edited && action === "reopen") setOpen(false);
+   try {
+     const stored = localStorage.getItem(key);
+     const expected = JSON.stringify({ revision: attempt.body.expected_revision, text: current });
+     // Leave a different browser copy for conflict recovery on its next load.
+     if (stored === null || stored === expected) {
+       if (edited) localStorage.setItem(key, JSON.stringify({ revision: accepted.revision, text: current }));
+       else if (stored !== null) localStorage.removeItem(key);
+     }
+   } catch { setError("Saved on server; browser draft cleanup failed."); }
   }catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:"Review could not be saved. Your draft is retained.")}
   finally{if(mounted.current)setSaving(false)}
  };

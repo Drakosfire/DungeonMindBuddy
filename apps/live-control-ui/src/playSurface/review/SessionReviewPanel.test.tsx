@@ -80,3 +80,83 @@ it("resolves note labels only for ended sessions and reuses them while typing", 
   fireEvent.change(screen.getByLabelText("Final thoughts and recollections"), { target: { value: "Revised" } });
   expect(title).toHaveBeenCalledOnce();
 });
+
+it.each([false, true])("preserves edits made after Finish session dispatch (retry: %s)", async retry => {
+  const key = "dmb.session-reflections.elderwyld.run-a";
+  let finish!: (review: SessionReview) => void;
+  const reply = new Promise<SessionReview>(resolve => { finish = resolve; });
+  const save = vi.mocked(saveSessionReview);
+  if (retry) save.mockRejectedValueOnce(new Error("Response lost"));
+  save.mockReturnValueOnce(reply).mockResolvedValueOnce({ ...ended, revision: 2, final_thoughts: "Later edit" });
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "End session" }));
+  const input = await screen.findByLabelText("Final thoughts and recollections (optional)");
+  fireEvent.change(input, { target: { value: ended.final_thoughts } });
+  fireEvent.click(screen.getByRole("button", { name: "Finish session" }));
+  if (retry) {
+    const retryButton = await screen.findByRole("button", { name: "Retry same save" });
+    fireEvent.change(input, { target: { value: "Later edit" } });
+    fireEvent.click(retryButton);
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+  } else {
+    fireEvent.change(input, { target: { value: "Later edit" } });
+  }
+  finish(ended);
+  expect(await screen.findByLabelText("Final thoughts and recollections")).toHaveValue("Later edit");
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ revision: 1, text: "Later edit" });
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("run-a", "elderwyld", expect.any(String),
+    expect.objectContaining({ action: "save", expected_revision: 1, final_thoughts: "Later edit" })), { timeout: 2000 });
+  expect(localStorage.getItem(key)).toBeNull();
+});
+
+it("keeps another tab's draft when a review response arrives", async () => {
+  const key = "dmb.session-reflections.elderwyld.run-a";
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "End session" }));
+  fireEvent.change(await screen.findByLabelText("Final thoughts and recollections (optional)"),
+    { target: { value: ended.final_thoughts } });
+  fireEvent.click(screen.getByRole("button", { name: "Finish session" }));
+  const other = JSON.stringify({ revision: 0, text: "Other tab" });
+  localStorage.setItem(key, other);
+  await screen.findByLabelText("Final thoughts and recollections");
+  expect(localStorage.getItem(key)).toBe(other);
+});
+
+it("retains reflections typed while reopening as a draft for the next finish", async () => {
+  vi.mocked(readSessionReview).mockResolvedValue({
+    world_id: "elderwyld", run_id: "run-a", review: ended, source_changed: false,
+  });
+  let reopen!: (review: SessionReview) => void;
+  vi.mocked(saveSessionReview).mockReturnValueOnce(new Promise(resolve => { reopen = resolve; }));
+  mount();
+  const input = await screen.findByLabelText("Final thoughts and recollections");
+  fireEvent.click(screen.getByRole("button", { name: "Reopen play" }));
+  fireEvent.change(input, { target: { value: "Remember the gate" } });
+  reopen({ ...ended, status: "playing", revision: 2 });
+  expect(await screen.findByLabelText("Final thoughts and recollections (optional)")).toHaveValue("Remember the gate");
+  expect(JSON.parse(localStorage.getItem("dmb.session-reflections.elderwyld.run-a")!))
+    .toEqual({ revision: 2, text: "Remember the gate" });
+  expect(saveSessionReview).toHaveBeenCalledOnce();
+});
+
+it("carries another edit through a pending autosave at the new revision", async () => {
+  const key = "dmb.session-reflections.elderwyld.run-a";
+  vi.mocked(readSessionReview).mockResolvedValue({
+    world_id: "elderwyld", run_id: "run-a", review: ended, source_changed: false,
+  });
+  let acknowledge!: (review: SessionReview) => void;
+  const save = vi.mocked(saveSessionReview)
+    .mockReturnValueOnce(new Promise(resolve => { acknowledge = resolve; }))
+    .mockResolvedValueOnce({ ...ended, revision: 3, final_thoughts: "Third" });
+  mount();
+  const input = await screen.findByLabelText("Final thoughts and recollections");
+  fireEvent.change(input, { target: { value: "Second" } });
+  await waitFor(() => expect(save).toHaveBeenCalledOnce(), { timeout: 2000 });
+  fireEvent.change(input, { target: { value: "Third" } });
+  acknowledge({ ...ended, revision: 2, final_thoughts: "Second" });
+  await waitFor(() => expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ revision: 2, text: "Third" }));
+  expect(input).toHaveValue("Third");
+  await waitFor(() => expect(save).toHaveBeenLastCalledWith("run-a", "elderwyld", expect.any(String),
+    expect.objectContaining({ action: "save", expected_revision: 2, final_thoughts: "Third" })), { timeout: 2000 });
+  expect(localStorage.getItem(key)).toBeNull();
+});
