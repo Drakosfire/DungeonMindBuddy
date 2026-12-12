@@ -444,11 +444,12 @@ def test_historical_valid_support_survives_later_source_epoch(inspection):
     )
 
 
-def test_missing_head_is_not_a_successful_empty_catalogue(inspection, monkeypatch):
+@pytest.mark.parametrize("view", [{}, {"view": "objects"}])
+def test_missing_head_is_not_a_successful_empty_catalogue(inspection, monkeypatch, view):
     monkeypatch.setattr(inspection.lane.repo, "get_head", lambda *_: None)
     r = inspection.client.post(
         "/api/live/native-graph-inspection/catalog",
-        json={"managed_world_id": "managed"},
+        json={"managed_world_id": "managed", **view},
     )
     assert (
         r.status_code == 409
@@ -2071,6 +2072,28 @@ def test_selected_neighborhood_and_anchor_share_explicit_source_proof_owner(insp
     assert len(owners) == 3 and all(owner is owners[0] for owner in owners)
     assert owners[0].max_bytes == 33_554_432 and pool.max_bytes == 67_108_864
     assert counts == {"parse": 1, "revision": 3, "source": 3}
+
+
+def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspection, monkeypatch):
+    lane = inspection.lane
+    space = lane.bound["native_world_id"]
+    owners = []
+
+    def repository(*, verification_cache=None):
+        owners.append(verification_cache)
+        return lane.repo
+
+    monkeypatch.setattr(service.native, "read_repository", repository)
+    before = catalog(inspection, view="objects")
+    assert before["objects"]
+    lane.repo.withdraw_native_source(
+        space_id=space, source_artifact_id=lane.receipt.source_artifact_id,
+        source_revision_id=lane.receipt.source_revision_id,
+    )
+    after = catalog(inspection, view="objects")
+    assert after["scope"] == before["scope"]
+    assert after["objects"] == []
+    assert owners == [service._shared_verification_caches.for_scope(space, None)] * 2
 
 
 def test_standalone_inspection_does_not_inject_source_verification_cache(inspection, monkeypatch):
