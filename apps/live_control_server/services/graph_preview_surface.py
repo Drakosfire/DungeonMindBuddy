@@ -176,21 +176,16 @@ def _recap_text_for_run_bundle(
     *,
     source_recap_path: str | None = None,
 ) -> tuple[str, str]:
-    base = run_bundle if run_bundle.is_absolute() else root / run_bundle
-    manifest = _load_json(base / "run_manifest.json")
-    input_rel = (source_recap_path or str(manifest["source"]["input_path_record"])).replace("\\", "/")
+    if not source_recap_path:
+        manifest = _load_json(root / run_bundle / "run_manifest.json")
+        source_recap_path = str(manifest["source"]["input_path_record"])
+    input_rel = source_recap_path.replace("\\", "/")
     recap_path = Path(input_rel)
     if not recap_path.is_absolute():
         recap_path = root / recap_path
     if not recap_path.is_file():
         raise GraphPreviewSurfaceError(f"recap source not found: {input_rel}", status_code=404)
     return recap_path.read_text(encoding="utf-8"), input_rel
-
-
-def _default_run_bundle_dir(root: Path) -> Path:
-    ensure_recap_artifacts_registry(root)
-    record = resolve_recap_artifact_record(root)
-    return root / record.run_bundle_uri
 
 
 def _resolve_recap_artifact(
@@ -681,14 +676,18 @@ def _prepare_preview_source(
     root: Path, run_bundle_dir: Path | None, artifact_record: RecapArtifactRecord | None,
 ) -> tuple[Path, dict[str, Mapping[str, Any]], list[str], str]:
     bundle = run_bundle_dir
-    if bundle is None and artifact_record is not None:
-        bundle = root / artifact_record.run_bundle_uri
     if bundle is None:
-        bundle = _default_run_bundle_dir(root)
+        artifact_record = artifact_record or _resolve_recap_artifact(root)
+        if not artifact_record.run_bundle_uri:
+            raise GraphPreviewSurfaceError("No graph run bundle for this recap")
+        bundle = root / artifact_record.run_bundle_uri
     if not bundle.is_dir():
         raise GraphPreviewSurfaceError(f"run bundle not found: {bundle}", status_code=404)
 
-    span_index = _load_json(bundle / "source_span_index.json")
+    try:
+        span_index = _load_json(bundle / "source_span_index.json")
+    except FileNotFoundError as exc:
+        raise GraphPreviewSurfaceError("Graph bundle is missing source_span_index.json") from exc
     span_lookup = {
         key: sp
         for sp in span_index.get("spans", [])
@@ -792,7 +791,6 @@ def build_latest_graph_preview_surface(
     return build_graph_preview_surface(
         base,
         run_dir,
-        run_bundle_dir=base / record.run_bundle_uri,
         artifact_record=record,
         _loaded_run=loaded_run,
     )
@@ -817,7 +815,7 @@ def build_recap_graph_presentation(
     loaded_run = None
     selected_run = run_dir or record.default_graph_run_uri
     if not selected_run:
-        picked = _pick_latest_run(root, record.graph_run_refs)
+        picked = _pick_latest_run(root, record.graph_run_refs) if run_bundle_dir or record.run_bundle_uri else None
         if picked is None:
             recap_text, recap_path = _recap_text_for_run_bundle(
                 root,
@@ -843,7 +841,7 @@ def build_recap_graph_presentation(
     rel_run_dir = resolved_run.relative_to(root.resolve()).as_posix()
     if graph is None:
         raise GraphPreviewSurfaceError(f"no graph artifact in run_dir: {rel_run_dir}")
-    _, span_lookup, recap_lines, recap_path = _prepare_preview_source(root, bundle, record)
+    _, span_lookup, recap_lines, recap_path = _prepare_preview_source(root, run_bundle_dir, record)
     candidates = _build_candidates(
         {"nodes": graph.get("nodes")}, span_lookup=span_lookup, recap_lines=recap_lines, recap_path=recap_path,
     )

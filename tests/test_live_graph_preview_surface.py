@@ -91,7 +91,7 @@ def test_latest_surface_discovers_only_when_unpinned(tmp_path, monkeypatch, pinn
 
     assert build_latest_graph_preview_surface(tmp_path) is build.return_value
     build.assert_called_once_with(
-        tmp_path, pinned_uri or "discovered-run", run_bundle_dir=tmp_path / "bundle", artifact_record=record, _loaded_run=None,
+        tmp_path, pinned_uri or "discovered-run", artifact_record=record, _loaded_run=None,
     )
     resolve.assert_called_once()
     if not pinned_uri:
@@ -238,7 +238,7 @@ def test_recap_presentation_reuses_preview_source_snapshot(tmp_path, monkeypatch
     with pytest.raises(JSONDecodeError):
         build_graph_preview_surface(tmp_path, "run", run_bundle_dir=bundle)
     index_path.unlink()
-    with pytest.raises(FileNotFoundError, match="source_span_index.json"):
+    with pytest.raises(graph_preview_surface.GraphPreviewSurfaceError, match="source_span_index.json"):
         build_recap_graph_presentation(tmp_path)
 
 
@@ -363,3 +363,33 @@ def test_recap_presentation_reuses_selected_recap_without_runs(tmp_path, monkeyp
     assert presentation.markdown == "A wheel turns."
     assert presentation.nodes == {}
     assert presentation.links == []
+
+
+def test_normalized_recap_without_bundle_uses_only_its_own_source(client, registry_path):
+    root = registry_path.parent
+    recaps = root / "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 2/Session Recaps/_normalized"
+    (recaps / "Session 27 - River.md").write_text("---\ntitle: River\n---\nThe bridge is gone.\n")
+    # A normalized-only record has an empty bundle URI. Never treat the root as a bundle.
+    (root / "run_manifest.json").write_text("{")
+    (root / "source_span_index.json").write_text("{")
+    response = client.get("/api/live/graph-preview/recap")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["markdown"] == "The bridge is gone."
+    assert body["links"] == [] and body["nodes"] == {}
+    for route in ("latest", "recap"):
+        explicit = client.get(f"/api/live/graph-preview/{route}", params={"run_dir": VALID_RUN})
+        assert explicit.status_code == 404
+        assert "bundle" in str(explicit.json()["detail"])
+
+
+def test_unbundled_recap_with_cohort_does_not_claim_graph_evidence(client, registry_path):
+    root = registry_path.parent
+    runs = root / "evals/graph_memory_layer/runs/live_recap_ingest"
+    runs.rename(root / "unavailable-runs")
+    response = client.get("/api/live/graph-preview/recap", params=SESSION)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "Lysandro" in body["markdown"]
+    assert body["nodes"] == {} and body["links"] == []
+    assert client.get("/api/live/graph-preview/latest", params=SESSION).status_code == 404

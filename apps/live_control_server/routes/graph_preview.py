@@ -92,9 +92,9 @@ def get_graph_preview_latest(
     try:
         if run_dir:
             root = repo_root()
-            ensure_recap_artifacts_registry(root)
             record = None
             if artifact_id or campaign_id or session_id:
+                ensure_recap_artifacts_registry(root)
                 from apps.live_control_server.services.recap_artifacts import (
                     resolve_recap_artifact_record,
                 )
@@ -108,7 +108,6 @@ def get_graph_preview_latest(
             response = build_graph_preview_surface(
                 root,
                 run_dir,
-                run_bundle_dir=root / record.run_bundle_uri if record else None,
                 artifact_record=record,
             )
         else:
