@@ -909,6 +909,28 @@ describe("GraphReviewWorkbenchModule", () => {
     expect(screen.queryByText("# Exact recap prose for catalog load")).not.toBeInTheDocument();
   });
 
+  it.each(["elderwyld", "another-managed-world"])("checks native recap lineage for %s", async (managedWorldId) => {
+    const run = canonicalRun({ run_id: "s27-native-world", campaign_id: "longmont-c2", lineage: {
+      world_campaign_ingest_context: {
+        managed_world_id: managedWorldId, native_world_id: "world:native-elderwyld", campaign_id: "longmont-c2",
+      },
+    }});
+    vi.spyOn(liveApi, "getExtractionRun").mockResolvedValue(run);
+    vi.spyOn(extractPromoteApi, "getExactRunReviewPackage").mockResolvedValue({
+      ...exactReviewPackageForRun(run), worldId: "world:native-elderwyld", sourceProse: "# Exact native recap",
+    });
+    window.history.replaceState({}, "", "/ingest?extractionRunId=s27-native-world");
+    renderWorkbench([], { ...context, campaignId: "elderwyld" }, { sourceReviewOnly: true });
+
+    if (managedWorldId === "elderwyld") {
+      expect(await screen.findByText("# Exact native recap")).toBeInTheDocument();
+      expect(screen.getByTestId("graph-review-workbench")).toHaveAttribute("data-write-authority", "none");
+    } else {
+      expect(await screen.findByTestId("graph-review-exact-run-review-error")).toBeInTheDocument();
+      expect(screen.queryByText("# Exact native recap")).not.toBeInTheDocument();
+    }
+  });
+
   it("never requests a historical graph for a source-only review", async () => {
     const run = canonicalRun({ status: "validated", run_id: "s27-foreign-projection" });
     const graph = vi.spyOn(liveApi, "getHistoricalRecapWorldProjection");
