@@ -163,12 +163,6 @@ button.ingest-welcome-action {
   outline-offset: 3px;
 }
 
-.ingest-welcome-footnote {
-  margin-block-start: 1rem !important;
-  color: #aeb9ca;
-  font-size: 0.85rem;
-}
-
 .ingest-local-nav {
   position: sticky;
   top: var(--app-chrome-top, 5.5rem);

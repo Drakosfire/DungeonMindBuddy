@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
+import * as worldbuildingApi from "../api/buildWorldbuildingApi";
+import * as selectedWorld from "../selectedWorld/SelectedWorldContext";
 import {
   buildInitialWorkspaceDocumentLocalState,
   writeWorkspaceDocumentLocalState,
@@ -111,6 +113,25 @@ describe("BuildIngestToolbar", () => {
     vi.mocked(liveApi.admitNativeWorldSource).mockResolvedValue(
       nativeSourceStatus("admitted"),
     );
+  });
+
+  it("replaces routine Extract controls with status for an automatically owned revision", async () => {
+    const world = vi.spyOn(selectedWorld, "useSelectedWorld").mockReturnValue({
+      kind: "managed", worldId: "eldyrwild", name: "World", documentId: DOC_ID,
+    });
+    const status = vi.spyOn(worldbuildingApi, "readAutomaticMarkdownStatus").mockResolvedValue({
+      state: "pending", document_revision: 2,
+    });
+    try {
+      render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
+      expect(await screen.findByText("Automatic extraction in progress…")).toBeVisible();
+      expect(screen.queryByTestId("build-extract-button")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Extraction approach")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Run gazetteer extraction" })).toBeVisible();
+    } finally {
+      world.mockRestore();
+      status.mockRestore();
+    }
   });
 
   it("opens a saved recap with its campaign and session selected", async () => {

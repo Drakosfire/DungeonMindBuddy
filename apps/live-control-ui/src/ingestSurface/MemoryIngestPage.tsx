@@ -339,13 +339,12 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
               <p className="ingest-welcome-kicker">{selectedWorld.kind === "managed" ? selectedWorld.name : "Your World"}</p>
               <h2 id="ingest-world-welcome-title">Bring a source into the story.</h2>
               <p className="ingest-welcome-intro">
-                Add a document in Build, then start an extraction to turn its details into reviewable World evidence.
-                Ingest will bring you back to the exact run so you can inspect what Buddy found.
+                Save or import a source in Build. Buddy processes supported text automatically.
+                Open a saved run when you need to inspect its evidence or recover a request.
               </p>
               <a className="ingest-welcome-action" href={worldScopedSurfaceHref("/build", managedWorldId)}>
                 Open Build <span aria-hidden="true">→</span>
               </a>
-              <p className="ingest-welcome-footnote">Nothing enters the World Graph until you review and accept it.</p>
             </section>
           )}
         </main>

@@ -300,6 +300,31 @@ describe("useBuildExtraction", () => {
     );
   });
 
+  it("suppresses the duplicate routine launch and preserves an explicit gazetteer run", async () => {
+    const sha = "a".repeat(64);
+    writeCleanLocal(DOC_A, 2, sha);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshotFor(DOC_A, 2, sha));
+    vi.mocked(worldApi.readAutomaticMarkdownStatus).mockResolvedValue({
+      state:"pending", document_revision:2,
+    });
+    vi.mocked(worldApi.launchBuildWorldbuilding).mockRejectedValue(new Error("Fixture stopped after launch"));
+    const {result} = renderHook(
+      () => useBuildExtraction({documentId:DOC_A, worldId:"managed-a"}),
+      {wrapper:extractionWrapper(DOC_A)},
+    );
+
+    await waitFor(() => expect(result.current.automaticOwnsRevision).toBe(true));
+    await act(async () => result.current.launch());
+    expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
+    await act(async () => result.current.launch("gazetteer"));
+    expect(worldApi.launchBuildWorldbuilding).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      expected_revision:2,
+      expected_content_sha256:sha,
+      profile_id:expect.stringMatching(/gazetteer/),
+    }));
+    expect(result.current.pendingWorldbuilding).toBe(true);
+  });
+
   it("surfaces the exact automatic result without manually launching and clears it on a document switch", async () => {
     const sha = "a".repeat(64);
     writeCleanLocal(DOC_A, 2, sha);

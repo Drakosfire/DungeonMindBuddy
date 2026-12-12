@@ -206,6 +206,7 @@ export interface UseBuildExtractionArgs {
 
 export interface BuildExtractionState {
   automaticComplete: boolean;
+  automaticOwnsRevision: boolean;
   document: WorkspaceDocumentRecord | null;
   snapshot: WorkspaceDocumentSnapshot | null;
   run: ExtractionRunRecord | null;
@@ -220,7 +221,7 @@ export interface BuildExtractionState {
   canRefresh: boolean;
   canOpenGraphReview: boolean;
   refresh: () => Promise<void>;
-  launch: () => Promise<void>;
+  launch: (profileOverride?: "gazetteer") => Promise<void>;
   savedRecapRequests: {index: number; label: string}[];
   setAsideRecap: () => void;
   restoreRecap: (index: number) => void;
@@ -430,8 +431,10 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [documentId,worldId]);
 
-  const launch = useCallback(async () => {
+  const launch = useCallback(async (profileOverride?: "gazetteer") => {
     const selectedDocumentId = documentId;
+    const launchProfile = profileOverride ?? profile;
+    if (!recap && currentAutomatic && launchProfile === "pilot") return;
     // Reject synchronous re-entry before React re-renders the disabled button.
     if (launchingRef.current || pending !== null || worldPending !== null) return;
 
@@ -477,8 +480,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
           }else if(worldId){
             savedWorldRequest={request_id:crypto.randomUUID(),document_id:selectedDocumentId,managed_world_id:worldId,
               expected_revision:envelope.revision,expected_content_sha256:envelope.contentSha256.replace(/^sha256:/,""),
-              profile_id:profile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_ID : BUILD_WORLDBUILDING_PROFILE_ID,
-              profile_version:profile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_VERSION : BUILD_WORLDBUILDING_PROFILE_VERSION};
+              profile_id:launchProfile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_ID : BUILD_WORLDBUILDING_PROFILE_ID,
+              profile_version:launchProfile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_VERSION : BUILD_WORLDBUILDING_PROFILE_VERSION};
             if(!validWorldbuildingRequest(savedWorldRequest))throw new Error("The Worldbuilding request is invalid.");
             localStorage.setItem(worldPendingKey,JSON.stringify(savedWorldRequest));
             setWorldPendingState({key:worldPendingKey,value:savedWorldRequest});
@@ -489,8 +492,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
             document_id: selectedDocumentId,
             expected_revision: envelope.revision,
             expected_content_sha256: envelope.contentSha256,
-            profile_id: profile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_ID : BUILD_WORLDBUILDING_PROFILE_ID,
-            profile_version: profile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_VERSION : BUILD_WORLDBUILDING_PROFILE_VERSION,
+            profile_id: launchProfile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_ID : BUILD_WORLDBUILDING_PROFILE_ID,
+            profile_version: launchProfile === "gazetteer" ? BUILD_GAZETTEER_PROFILE_VERSION : BUILD_WORLDBUILDING_PROFILE_VERSION,
           });
           if (signal.aborted) {
             throw new Error("Extraction launch aborted.");
@@ -509,7 +512,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
       }
 
       const { response, envelope, savedRecapRequest, savedWorldRequest } = commandResult.value;
-      const expectedProfile = recap ? "recap_category_v2@2.0" : profile === "gazetteer" ? `${BUILD_GAZETTEER_PROFILE_ID}@${BUILD_GAZETTEER_PROFILE_VERSION}` : `${BUILD_WORLDBUILDING_PROFILE_ID}@${BUILD_WORLDBUILDING_PROFILE_VERSION}`;
+      const expectedProfile = recap ? "recap_category_v2@2.0" : launchProfile === "gazetteer" ? `${BUILD_GAZETTEER_PROFILE_ID}@${BUILD_GAZETTEER_PROFILE_VERSION}` : `${BUILD_WORLDBUILDING_PROFILE_ID}@${BUILD_WORLDBUILDING_PROFILE_VERSION}`;
       if (response.run.profile_id !== expectedProfile) {
         setHandoff(null);
         setError("Extraction returned a different or missing profile. Review is unavailable; refresh server configuration before trying again.");
@@ -554,7 +557,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
         setLaunching(false);
       }
     }
-  }, [canvas, documentId, profile, recap, worldId, pending, pendingKey, worldPending, worldPendingKey, operationScope]);
+  }, [currentAutomatic, canvas, documentId, profile, recap, worldId, pending, pendingKey, worldPending, worldPendingKey, operationScope]);
 
   const recoverWorldbuilding = useCallback(async(retry=false)=>{
     if(launchingRef.current)return;
@@ -745,6 +748,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
 
   return {
     automaticComplete: currentAutomatic?.phase === "complete",
+    automaticOwnsRevision: currentAutomatic !== null,
     document,
     snapshot,
     run,
