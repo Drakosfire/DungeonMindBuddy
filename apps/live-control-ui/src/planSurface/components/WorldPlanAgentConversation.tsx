@@ -4732,7 +4732,8 @@ export function WorldPlanAgentConversation({
       }
 
       keepPreviewUntilHistory = streamedPlanTurn.current === envelope.request.turn_id;
-      const clearResult = await clearPendingAskIfUnchanged(stored, isCurrent);
+      // A validated durable reply settles its exact stored bytes even after navigation.
+      const clearResult = await clearPendingAskIfUnchanged(stored);
       dispatchPendingAskSettlement(stored, clearResult);
       sharedConversation?.setPendingTurn((current) => current?.turnId === envelope.request.turn_id ? null : current);
       if (clearResult.kind === "unavailable" && isCurrent()) setPendingAskLoadError(clearResult.message);
