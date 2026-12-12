@@ -151,6 +151,7 @@ export interface MarkdownCanvasSessionValue extends CanvasDocumentState {
    */
   updateDocumentMetadata: (patch: { title: string } | {
     recap_campaign_id: string;
+    register_recap_campaign?: true;
     recap_session: number;
   }) => Promise<DocumentCommandResult<WorkspaceDocumentRecord>>;
 }
