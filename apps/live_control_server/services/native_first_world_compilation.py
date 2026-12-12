@@ -35,7 +35,7 @@ from graph_memory.vnext.domain_runtime import (
 POLICY = "dmb_native_first_world_compiler_v1"
 _CONTEXT = "dungeonbuddy.domain_metadata:world_context_v1"
 _LOCAL = re.compile(r"^[a-z0-9]+(?:[._-][a-z0-9]+)*$")
-_KINDS = frozenset({"npc", "pc", "item", "location", "party", "faction", "organization",
+_KINDS = frozenset({"npc", "pc", "item", "location", "party", "faction", "organization", "creature", "group",
                     "event", "threat", "mystery", "thread", "job", "encounter"})
 
 
