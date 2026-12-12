@@ -457,14 +457,16 @@ describe("PlayCurrentMomentCockpit", () => {
 
   it("reuses scene context on rerender and refreshes the party when the deck changes", () => {
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
-    const makeDeck = (name: string) => readyWorldDeck(run, "plan", MARKDOWN.replace(
+    const makeDeck = (name: string, markdown = MARKDOWN) => readyWorldDeck(run, "plan", markdown.replace(
       "North Gate unique body.", `Present: [${name}](#dmb-ref:graph-node:ent:guard)`));
-    const first = makeDeck("Lysandra");
+    const first = makeDeck("Lysandra", MARKDOWN.replace("Tunnel unique body.",
+      "[Read the source](#dmb-ref:citation:pdf_00000000-0000-4000-8000-000000000001_0)"));
     const props = { mutationStatus: "idle" as const, onMutationStatus: vi.fn(), onAuthoritativeRun: vi.fn() };
     const scan = vi.spyOn(contextReferences, "worldContextReferences");
     const media = vi.spyOn(contextMedia, "worldContextMaterial");
     const view = render(<PlayCurrentMomentCockpit deck={first} {...props} />);
     expect(screen.getByLabelText("Move Lysandra")).toBeInTheDocument();
+    expect(screen.getByText("Source passages")).toBeVisible();
     const body = first.beats.flatMap(beat => beat.scenes).find(scene => scene.id === "scene:tunnel")!.bodyContent;
     expect(media.mock.calls.filter(([content]) => content === body)).toHaveLength(1);
     scan.mockClear();
@@ -473,6 +475,7 @@ describe("PlayCurrentMomentCockpit", () => {
     expect([scan.mock.calls.length, media.mock.calls.length]).toEqual([0, 0]);
     view.rerender(<PlayCurrentMomentCockpit deck={makeDeck("Brin")} {...props} />);
     expect(screen.queryByLabelText("Move Lysandra")).toBeNull();
+    expect(screen.queryByText("Source passages")).toBeNull();
     expect(screen.getByLabelText("Move Brin")).toBeInTheDocument();
   });
 
