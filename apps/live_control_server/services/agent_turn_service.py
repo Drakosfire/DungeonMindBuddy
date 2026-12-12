@@ -51,7 +51,7 @@ from application_state.agent_conversation.types import (
     SubmittedTurnIntentV2,
     SubmittedTurnIntentV3,
     SubmittedTurnIntentV4,
-    PlayGraphIntentV1, PlayRulesIntentV1,
+    GovernedTurnIntent, WorldQuestionIntentV1, PlayGraphIntentV1, PlayRulesIntentV1,
     PlayGraphPolicyV1,
     SubmittedPlayTargetV1,
     BuildGraphIntentV1, BuildGraphIntentV2,
@@ -167,7 +167,7 @@ def _governed_graph_turn(request: AgentTurnRequest) -> bool:
         and request.play_target is not None
         and request.primary_work.play_content_basis is not None
     )
-    return request.plan_context_policy is not None or _governed_build_turn(request) or native_play
+    return request.world_question or request.plan_context_policy is not None or _governed_build_turn(request) or native_play
 
 
 def _native_rules_enabled(request: AgentTurnRequest) -> bool:
@@ -2179,7 +2179,7 @@ class _PolicyExecutionAdapter:
         work: AgentTurnResolvedWork,
         bootstrap: AgentPlanWorldGraphBootstrap | None,
         playable_target: PlanPlayableTargetReceiptV1 | None,
-        submitted_intent: SubmittedTurnIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1,
+        submitted_intent: GovernedTurnIntent,
         existing_turn: Turn | None,
         budget: Mapping[str, Any],
         context_read_enabled: bool = False,
@@ -2524,7 +2524,12 @@ class _PolicyExecutionAdapter:
                             managed_world_id=self.world_id, binding_version=self.bootstrap.binding_version)}
                        if self.bootstrap is not None and (self._is_build_turn() or self.request.surface.surface_id == "play") else {}),
                 )
-                if self.pending_build_source_observation is not None:
+                if self.request.world_question:
+                    from .plan_source_turn import freeze_world
+                    receipt, execution, membership = freeze_world(self.request, view, self.budget,
+                        authority=self.native_source_authority, native_query=self.native_query,
+                        provenance=provenance, submitted_intent=self.submitted_intent)
+                elif self.pending_build_source_observation is not None:
                     from .plan_source_turn import freeze_build
                     receipt, execution, membership = freeze_build(self.request, self.work, view, self.budget,
                         authority=None, native_query=None, provenance=provenance, submitted_intent=self.submitted_intent,
@@ -2572,7 +2577,7 @@ class _PolicyExecutionAdapter:
                         plan_jev_request=plan_jev_request, reviewed_admission=reviewed_admission,
                     )
             play_receipt = (self.work.play_context_receipt
-                if isinstance(self.work.play_context_receipt, PlayRunTurnContextReceiptV2)
+                if self.work is not None and isinstance(self.work.play_context_receipt, PlayRunTurnContextReceiptV2)
                 and self.request.surface.surface_id == "play" else None)
             if self.trace is None:
                 accepted = _accept_world_turn(
@@ -5926,7 +5931,7 @@ def _conversation_provenance(
 
 def _submitted_turn_intent(
     request: AgentTurnRequest, *, world_id: str, local_lore: bool = False,
-) -> SubmittedTurnIntentV1 | SubmittedTurnIntentV2 | PlayGraphIntentV1:
+) -> SubmittedTurnIntentV1 | GovernedTurnIntent:
     """Capture normalized caller semantics before resolving mutable context."""
     graph_request = request.graph_request.model_dump(mode="python")
     graph_focus = graph_request.get("focus")
@@ -5973,6 +5978,8 @@ def _submitted_turn_intent(
         graph_request=graph_intent,
         graph_selection=graph_selection,
     )
+    if request.world_question:
+        return WorldQuestionIntentV1(**common)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -6410,7 +6417,7 @@ def _completed_turn_replay(
             "graph_grounded_partial",
         }
     response = AgentTurnResponse(
-        plan_proposal=project_plan_authoring_proposal(turn),
+        plan_proposal=None if request.world_question else project_plan_authoring_proposal(turn),
         lore_save_review=lore_reference,
         client_thread_id=request.client_thread_id,
         turn_id=request.turn_id,
@@ -6544,7 +6551,7 @@ def _completed_turn_replay(
         return AgentPlaySourceTurnResponseV1.model_validate({**response.model_dump(mode="python",by_alias=True),
             "schema":"dmb_agent_play_source_turn_response_v1",
             "play_source_context":project_play_source_context(turn,delivery_replay=True).model_dump(mode="python",by_alias=True)})
-    if request.plan_context_policy is None:
+    if request.plan_context_policy is None and not request.world_question:
         return response
     with reply_projection_phase("receipt_variant_response"):
         return AgentTurnResponseV2.model_validate(
@@ -7441,13 +7448,14 @@ def _accept_world_turn(
     *,
     world_id: str,
     provenance: TurnProvenance,
-    submitted_intent: SubmittedTurnIntentV1 | SubmittedTurnIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1,
+    submitted_intent: SubmittedTurnIntentV1 | GovernedTurnIntent,
     graph_context_receipt: PlanWorldGraphContextReceiptV1 | BuildGraphContextReceiptV1 | PlayWorldGraphContextReceiptV1 | None = None,
     graph_context_execution: Any | None = None,
     play_context_receipt: PlayRunTurnContextReceiptV2 | None = None,
     expected_conversation_id: UUID | None = None,
 ) -> Turn:
-    if isinstance(submitted_intent, (SubmittedTurnIntentV2, BuildGraphIntentV1, PlayGraphIntentV1)) and graph_context_receipt is None:
+    governed = isinstance(submitted_intent, GovernedTurnIntent)
+    if governed and graph_context_receipt is None:
         raise AgentTurnServiceError(
             "auto_plan_world cannot be accepted before its first provider envelope is frozen.",
             code="plan_graph_receipt_unavailable",
@@ -7471,16 +7479,8 @@ def _accept_world_turn(
             expected_conversation_revision=active.revision,
             user_text=request.message,
             provenance=provenance,
-            submitted_intent_v1=(
-                submitted_intent
-                if isinstance(submitted_intent, SubmittedTurnIntentV1) and not isinstance(submitted_intent, (BuildGraphIntentV1, PlayGraphIntentV1))
-                else None
-            ),
-            submitted_intent_v2=(
-                submitted_intent
-                if isinstance(submitted_intent, (SubmittedTurnIntentV2, BuildGraphIntentV1, PlayGraphIntentV1))
-                else None
-            ),
+            submitted_intent_v1=None if governed else submitted_intent,
+            submitted_intent_v2=submitted_intent if governed else None,
             graph_context_receipt=graph_context_receipt,
             graph_context_execution=graph_context_execution,
             play_context_receipt=play_context_receipt,
@@ -7707,7 +7707,7 @@ def execute_agent_turn(
     original_graph_turn = None
     graph_write_root_turn_id = None
     durable_turn: Turn | MixedCompletedTurnV1 | None = None
-    submitted_intent: SubmittedTurnIntentV1 | SubmittedTurnIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1 | None = None
+    submitted_intent: SubmittedTurnIntentV1 | GovernedTurnIntent | None = None
     canonical_world_id: str | None = None
     local_lore = False
     if request.owner_scope is not None and request.owner_scope.kind == "world":
@@ -7905,9 +7905,7 @@ def execute_agent_turn(
     pending_build = _pending_build_startup_eligible(request, principal=native_principal,
         durable_turn=durable_turn, authorize_world=authorize_build_world)
     pending_build_observation = pending_build_conversation = pending_build_access = None
-    native_surface_sources = pending_build or ((request.surface.surface_id == "plan" and request.plan_context_policy is not None
-        or _governed_build_turn(request)
-        or request.surface.surface_id=='play' and _governed_graph_turn(request))
+    native_surface_sources = pending_build or (_governed_graph_turn(request)
         and (durable_turn is None or isinstance(durable_turn.graph_context_receipt,
             (graph_types.PlanSourceContextReceiptV1, graph_types.SurfaceNativeContextReceiptV1))))
     native_corpus_context = native_source_authority = None
@@ -8110,7 +8108,9 @@ def execute_agent_turn(
         )
     with trace.phase("committed_plan_resolution"):
         try:
-            if durable_turn is not None:
+            if request.world_question:
+                work = None
+            elif durable_turn is not None:
                 if historical_work_resolver is not None:
                     if durable_turn.play_context_receipt is not None:
                         work = historical_work_resolver(
@@ -8458,7 +8458,7 @@ def execute_agent_turn(
         # no Graph capability; missing Graph cannot suppress source/Rules work.
         frozen_graph = frozen.graph_capability if isinstance(frozen, graph_types.PlanSourceContextReceiptV1) else None
         if (not defer_play and native_graph_query_resolver is None and
-                (_governed_build_turn(request) or request.surface.surface_id == "play"
+                (request.world_question or _governed_build_turn(request) or request.surface.surface_id == "play"
                  or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2))):
             raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                 code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
@@ -8466,7 +8466,7 @@ def execute_agent_turn(
         # receipts pin that source; no empty-result or error-based fallback.
         if (not defer_play and native_graph_query_resolver is not None and (
                 isinstance(frozen, (graph_types.PlanNativeContextReceiptV1,graph_types.SurfaceNativeContextReceiptV1))
-                or frozen is None and (_governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)))):
+                or frozen is None and (request.world_question or _governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)))):
             from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
             from application_state.build_proposal.prose_catalog import catalog_for_build_capability
 
@@ -8889,7 +8889,7 @@ def execute_agent_turn(
         with trace.phase("runtime_creation"):
             from .build_jev_harness import BuildJevHarness
             from .plan_jev_harness import PlanJevHarness, default_plan_jev_runtime
-            from .play_jev_harness import default_play_jev_runtime
+            from .play_jev_harness import default_play_jev_runtime, default_discussion_runtime
             from .build_jev_runtime import BuildJevRuntimeUnavailable as unavailable_type, PreparedBuildJevRuntime
             # Saved Build and Rules remain usable before source ingestion. The
             # current driver validates discovery status; never silently switch to
@@ -8897,12 +8897,18 @@ def execute_agent_turn(
             default_build_jev = _governed_build_turn(request) and (native_surface_sources or policy_bootstrap is not None)
             default_plan_jev = (request.surface.surface_id == "plan"
                 and request.plan_context_policy is not None and (native_surface_sources or policy_bootstrap is not None))
-            selected_runtime = runtime or (
-                runtime_factory() if runtime_factory is not None else None
-            ) or ((build_runtime_factory or PreparedBuildJevRuntime()).create()
-                if default_build_jev else default_plan_jev_runtime()
-                if default_plan_jev else default_play_jev_runtime()
-                if request.surface.surface_id=='play' and native_surface_sources else default_hermes_agent_runtime())
+            selected_runtime = runtime or (runtime_factory() if runtime_factory is not None else None)
+            if selected_runtime is None:
+                if request.world_question:
+                    selected_runtime = default_discussion_runtime()
+                elif default_build_jev:
+                    selected_runtime = (build_runtime_factory or PreparedBuildJevRuntime()).create()
+                elif default_plan_jev:
+                    selected_runtime = default_plan_jev_runtime()
+                elif request.surface.surface_id == "play" and native_surface_sources:
+                    selected_runtime = default_play_jev_runtime()
+                else:
+                    selected_runtime = default_hermes_agent_runtime()
             descriptor = descriptor_for_runtime(selected_runtime)
     except Exception as exc:
         running_turn = _stop_claim_renewer(renewer, running_turn)
@@ -8941,8 +8947,8 @@ def execute_agent_turn(
     if _governed_graph_turn(request):
         if (
             conversation_service is None or canonical_world_id is None
-            or work is None or (policy_bootstrap is None and not native_surface_sources)
-            or not isinstance(submitted_intent, (SubmittedTurnIntentV2, BuildGraphIntentV1, PlayGraphIntentV1))
+            or (work is None and not request.world_question) or (policy_bootstrap is None and not native_surface_sources)
+            or not isinstance(submitted_intent, GovernedTurnIntent)
         ):
             raise AgentTurnServiceError(
                 "The Plan Graph execution basis is incomplete.",

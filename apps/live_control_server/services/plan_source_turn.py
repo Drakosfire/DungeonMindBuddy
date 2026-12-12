@@ -518,6 +518,8 @@ def _contains_text(value, text):
 def native_writer_work_proof(adapter, dialogue):
     """Reconstruct the live work input without opening another retrieval round."""
     surface = adapter.fence.turn.graph_context_execution.policy.action.surface_id
+    if surface == 'world':
+        return dict(dialogue=dialogue)
     if surface == 'build':
         return {}  # Build's work is carried by its captured App records.
     if surface == 'play':
@@ -536,16 +538,12 @@ def play_work_proof(request,work,dialogue):
 
 def freeze_play(request,work,view,budget,*,authority,native_query,provenance,submitted_intent,parent):
     """Freeze actual Run work and exact first semantic Jev request together."""
-    from .agent_turn_service import _json_node_count,_turn_idempotency_key
-    from application_state.agent_conversation.jev_retrieval_contract import NativePlayRetrievalDecisionInputV1,validate_wire_body
+    from .agent_turn_service import _turn_idempotency_key
     from application_state.agent_conversation.native_play_work import project_work
-    from application_state.agent_conversation.native_context import PlayWorkContextV1,NativeProviderInputV1
+    from application_state.agent_conversation.native_context import PlayWorkContextV1
     from application_state.agent_conversation.native_execution import NativePlayActionV1
-    if (request.surface.surface_id!='play' or not isinstance(parent, NativePlayRetrievalDecisionInputV1)
-            or parent.question!=request.message or work.play_context_receipt is None
-            or authority.managed_world_id!=work.play_context_receipt.world_id
-            or (view['provider'],view['model'],view['apiMode'])!=('typesafe','jev-1.14.0','decision')):
-        raise ValueError('Native Play requires its actual Run and retrieval controller')
+    if authority.managed_world_id != work.play_context_receipt.world_id:
+        raise ValueError("Play source authority differs from the Run World")
     proof=play_work_proof(request,work,[row.model_dump() for row in parent.dialogue])
     frame=t.PlaySourceFrameV1.model_validate_json(json.dumps(proof['source_frame']))
     context=PlayWorkContextV1(play_basis=work.play_context_receipt,
@@ -553,14 +551,27 @@ def freeze_play(request,work,view,budget,*,authority,native_query,provenance,sub
     if parent.play_work!=project_work(context,provenance,
             _turn_idempotency_key(request.owner_scope.world_id,request.turn_id),proof):
         raise ValueError('Native Play first request changed its exact work')
-    raw=view['payloadJson'].encode()
-    if len(raw)!=view['payloadUtf8Bytes'] or sha256(raw).hexdigest()!=view['payloadSha256']:
-        raise ValueError('Native Play first provider bytes changed before claim')
-    validate_wire_body(parent,raw)
+    return _freeze_discussion(context, NativePlayActionV1(intent=submitted_intent), view, budget,
+        authority, native_query, provenance, work.play_context_receipt)
+
+
+def freeze_world(request, view, budget, *, authority, native_query, provenance, submitted_intent):
+    from application_state.agent_conversation.native_context import WorldDiscussionContextV1
+    from application_state.agent_conversation.native_execution import NativeWorldActionV1
+    context = WorldDiscussionContextV1(world_id=submitted_intent.world_id, origin_surface_id=request.surface.surface_id)
+    return _freeze_discussion(context, NativeWorldActionV1(intent=submitted_intent), view, budget,
+        authority, native_query, provenance, None)
+
+
+def _freeze_discussion(context, action, view, budget, authority, native_query, provenance, play_receipt):
+    from .agent_turn_service import _json_node_count
+    from application_state.agent_conversation.native_context import NativeProviderInputV1
+    # _ensure_claimed has verified the exact wire and question before freezing.
+    raw = view["payloadJson"].encode()
     assembled=NativeProviderInputV1(provider_model_name=view['model'],provider_model_version=view['model'],
         tokenizer_name=budget['estimator'],tokenizer_version='v1',
         provider_envelope_input_tokens=len(raw)+64*(1+_json_node_count(json.loads(raw))),
         output_token_reserve=budget['outputReserveTokens'],context_window_limit=budget['contextLimitTokens'],
         included_history=[],assembled_input_sha256=view['payloadSha256'])
-    return _freeze_native(context,NativePlayActionV1(intent=submitted_intent),assembled,
-        authority,native_query,provenance,budget,play_context_receipt=work.play_context_receipt)
+    return _freeze_native(context, action, assembled, authority, native_query, provenance, budget,
+        play_context_receipt=play_receipt)

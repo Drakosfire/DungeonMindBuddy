@@ -8,6 +8,8 @@ from apps.live_control_server.services.hermes_session_store import HermesSession
 from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
 from tests.test_plan_jev_dispatch import plan_adapter  # noqa: F401
 from tests.test_plan_jev_writer import WriterWire
+from tests.test_surface_native_writer import published_lane as published_lane
+from tests.test_native_corpus_source_access import lane as source_lane
 
 
 @pytest.fixture(autouse=True)
@@ -292,3 +294,179 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
     offered=next(body['state']['candidates'] for body in
         (json.loads(call.content) for call in choices.calls[third_start:]) if 'candidates' in body['state'])
     assert {r['label'] for r in offered if r['kind'].startswith('Previously explored')}=={'Footbridge','Park pond'}
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable"])
+def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation.types import NativePlanQueryUnavailableV1
+    from apps.live_control_server.models.agent_turn import AgentTurnRequest
+    from apps.live_control_server.services import play_jev_harness
+
+    from tests.test_native_plan_statements import query as prepare_query
+    from tests.test_native_corpus_source_access import GM
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    published = evidence == "graph"
+    source = evidence == "source"
+    lane = request.getfixturevalue("published_lane") if published else None
+    if source:
+        from tests.test_native_corpus_source_access import admit, BODY
+        lane = request.getfixturevalue("source_lane")
+        admit(lane, body=BODY)
+    world = lane.world.world_id if published else "managed"
+    preparations = []
+    def prepare(world_id, *args, **kwargs):
+        preparations.append(world_id)
+        if evidence == "unavailable":
+            from application_state.agent_conversation.types import NativeCorpusUnavailableV1
+            return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
+        core = native_corpus_source.prepare_native_source_context(
+            managed_world_id=world, principal=GM, repository=lane.repo,
+            resolve_identity=lambda _: lane.bound if source else SimpleNamespace(managed_world_id=world,
+                native_world_id=world, binding_version=1, provisioning_id="world-discussion"))
+        return core, core.authority
+
+    monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
+    request = AgentTurnRequest.model_validate(dict(
+        schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
+        surface=dict(surface_id=surface, instance_id="empty"),
+        message="Read the full source. What did Éphanna hear?" if source else "What did B do?",
+        owner_scope=dict(kind="world", world_id=world), primary_work=None, client_work_state="new_unsaved",
+        graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
+                           focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
+    monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
+        lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
+    class SelectEvidence(Finish):
+        async def handle_async_request(self, req):
+            body = json.loads(req.content)
+            response = await super().handle_async_request(req)
+            answer = response.json()
+            for name, item in answer["answers"].items():
+                if name.startswith("candidate_"):
+                    candidate = body["state"]["candidates"][int(name.split("_")[1])]
+                    target = "Explicit admitted full-source read" if source else "Native Graph object"
+                    if candidate["kind"].startswith(target):
+                        item["choice"] = "include"
+                        item["probabilities"] = {"include": 1.0, "exclude": 0.0}
+            return httpx2.Response(200, request=req, json=answer)
+
+    class Answer(WriterWire):
+        async def handle_async_request(self, req):
+            if source:
+                frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
+                frame = next(row for row in frames if "native_body_evidence" in row)
+                excerpt, = frame["native_body_evidence"]["excerpts"]
+                segment = dict(kind="native_body_claim", text=excerpt["text"].strip(),
+                               excerpt_handles=[excerpt["excerpt_handle"]])
+            elif published:
+                frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
+                frame = next(row for row in frames if "native_assertions" in row)
+                assertion = frame["native_assertions"]["assertions"][0]
+                segment = dict(kind="native_assertion_claim", text=str(assertion["assertion"]["value"]),
+                               assertion_handles=[assertion["assertion_handle"]])
+            else:
+                segment = dict(kind="discussion", text="I could not find evidence in this World.")
+            self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[segment],
+                                        limitations=[], requested_detail_gaps=[]))
+            return await super().handle_async_request(req)
+
+    decisions = SelectEvidence()
+    wire = Answer(None, "")
+
+    class Harness(play_jev_harness.DiscussionJevHarness):
+        def execute(self, adapter, **kwargs):
+            wire.adapter = adapter
+            return super().execute(adapter, **kwargs)
+
+    harness = Harness(decision_transport=decisions, writer_transport=wire,
+                      decision_api_key="synthetic", writer_api_key="synthetic")
+    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: harness)
+    import asyncio
+    import httpx
+    from apps.live_control_server.routes.live import router as live_router
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import native_graph_reads
+    from fastapi import HTTPException, FastAPI
+    from unittest.mock import Mock
+
+    queries = []
+    def query(world_id, message, actor, **options):
+        queries.append((world_id, message))
+        assert actor.role == "gm"
+        if published:
+            return prepare_query(lane, message, scope_mode="world", **options)
+        return None, NativePlanQueryUnavailableV1(managed_world_id=world, reason="native_graph_head_unavailable")
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("World question loaded work or classic Graph")
+
+    service = AgentConversationService()
+    history = Mock(wraps=service.list_turns)
+    monkeypatch.setattr(service, "list_turns", history)
+    monkeypatch.setattr(agent, "_conversation_service", lambda _: service)
+    monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(agent, "_managed_world_root", lambda: tmp_path)
+    monkeypatch.setattr(agent, "session_dir", lambda: tmp_path/"sessions")
+    monkeypatch.setattr(agent, "get_world_container", lambda key: SimpleNamespace(world_id=key, name="Test World"))
+    monkeypatch.setattr(native_graph_reads, "prepare_query", query)
+    for name in ("_work_resolver", "_historical_work_resolver", "_graph_resolver"):
+        monkeypatch.setattr(agent, name, forbidden)
+    app = FastAPI()
+    app.include_router(live_router)
+    async def post():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            return await client.post("/api/live/agent/turn", json=request.model_dump(mode="json", by_alias=True))
+
+    def denied(_):
+        raise HTTPException(403)
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", denied)
+    denial = asyncio.run(post())
+    assert denial.status_code == 403, denial.text
+    assert not preparations and not queries and not decisions.calls and not wire.calls
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    first = asyncio.run(post())
+    assert first.status_code == 200, first.text[:500]
+    result = first.json()
+    reads = history.call_count
+    replay = asyncio.run(post()).json()
+    assert result["answer"]["text"] == replay["answer"]["text"]
+    assert history.call_count == reads <= 1
+    assert len(queries) == len(wire.calls) == 1
+    assert len(decisions.calls) == (2 if published or source else 1)
+    turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
+    assert turn.provenance.primary_work.resolution == "absent"
+    assert turn.graph_context_execution.policy.action.intent.surface_id == surface
+    assert preparations == [world]
+    assert bool(turn.completion.native_assertion_citations) == published
+    assert bool(turn.completion.native_body_citations) == source
+    assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source
+    assert result["answer"]["text"] and result["plan_context"]["delivery_replay"] is False
+    assert replay["plan_context"]["delivery_replay"] is True
+    assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
+    assert "dmb_world_discussion_v1" not in wire.calls[0].content.decode()
+    assert result["primary_work"]["status"] == "absent"
+    # Exercise the migrated row guard independently of Pydantic and the route.
+    import psycopg
+    from importlib import import_module
+    storage = import_module("application_state.migrations.versions.20261109_0142_native_storage_json_owner")
+    with psycopg.connect(application_state_dsn) as conn:
+        def accepts(**changes):
+            fields = ",".join(changes.get(name, name) for name, _ in storage._ARGS)
+            return conn.execute(f"SELECT {storage._FUNCTION}({fields}) FROM agent.turn WHERE turn_id=%s",
+                                (turn.turn_id,)).fetchone()[0]
+        assert accepts()
+        assert not accepts(surface_id="'play'")
+        assert not accepts(graph_context_receipt="graph_context_receipt #- '{work_context,origin_surface_id}'")
+        assert not accepts(graph_context_execution="graph_context_execution #- '{policy,action,intent,primary_work}'")
+        assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")
+    if published:
+        request = request.model_copy(update={"turn_id": str(uuid4()), "message": "What did B do again?"})
+        history.reset_mock()
+        follow = asyncio.run(post())
+        assert follow.status_code == 200, follow.text[:500]
+        assert follow.json()["plan_context"]["completion"]["native_assertion_citations"]
+        assert history.call_count == 1
+        assert len(preparations) == len(queries) == len(wire.calls) == 2
+        assert "What did B do?" in wire.calls[-1].content.decode()

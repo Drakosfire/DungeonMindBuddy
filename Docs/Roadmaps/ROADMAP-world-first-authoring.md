@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A1a.1** · [Saved-path baseline](#saved-path-baseline) [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A1a.1 live, A1a.2 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -135,6 +135,56 @@ Trace counts alone cannot classify duplicates. In A1a.2 repeat this positive
 evidence case on both surfaces. In A1b compare empty and saved targets and
 verify acquisition counts. Never use the faster missing answer as a success.
 
+### A1a.1 release check
+
+[PR #6839](https://github.com/Drakosfire/DungeonMindBuddy/pull/6839) merged
+as `addf296aae2`. [Deployment 49028320214](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49028320214)
+confirmed that revision live. Independent review found two silent rejection
+paths. Added explicit-write basis and pending conversation checks, then
+passed re-review, inventory, frontend discovery, 31 focused cases and
+targeted TypeScript diagnostics. Removed divergent Send, keyboard, readiness
+message and Plan save checks. Retained operation-time target validation.
+
+On a loaded editor, the same question by Enter in Adventure and click in
+Build added one turn each to the existing one-turn test conversation.
+New conversation and Send disabled during dispatch. At 1280×720 and 390×844
+the dark composer showed readable text, a gold focus indicator and distinct
+Send controls. Narrow Build required scrolling past the toolbar and editor.
+Track layout under L1. No theme styles changed.
+
+| Warm, shared thread, one sample each | Dispatch | First render | Saved render | Active message requests | Reported input / output | Known partial list cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| Adventure | 636.0 ms | 7,047.2 ms | 7,047.2 ms | 4 | 1,529 / 295 | $0.000033 |
+| Build | 11.0 ms | 6,664.1 ms | 8,781.4 ms | 4 | 2,750 / 886 | $0.000061 |
+
+Adventure again found no evidence and spent 628.3 ms requesting its saved
+revision. Build described the draft without citing the sessions. Each made
+two provider calls, the second unpriced. A1a.2 must test the same authorized
+World evidence in fresh and continuing conversations. No latency gain is
+inferred from differing history and missing answers.
+
+### A1a.2 service evidence
+
+The non-streaming HTTP route admits a current-World question without
+primary work on Build and Adventure. [Route checks](../../tests/test_agent_turn_route.py)
+cover scope and saved-work restrictions. [Execution checks](../../tests/test_plan_jev_harness.py)
+use disposable PostgreSQL, published fixture data and synthetic provider
+transports. Each surface cites the published assertion on a fresh turn and
+a follow-up. A source-only question cites admitted text with Graph unavailable.
+Each Send prepares the source once, queries Graph once and
+calls the writer once. The controller selects evidence then concludes
+retrieval. The follow-up reads history once. Replaying the same key
+returns the stored citation without another acquisition or provider call.
+Unavailable sources permit discussion. Unauthorized requests stop before
+source preparation. No work or historical document resolver runs.
+
+Removed the requirement to resolve a page for this operation, duplicate
+provider checks and separate source pin assembly. APP 0243 retains the
+saved checks and binds the new work-free receipt to its actual workspace.
+Use forward recovery after storing these receipts. No saved rows change.
+Streaming and recovery remain A1a.3. The signed-in empty-editor comparison
+and timing remain A1b when the controls can send this request.
+
 ## Evidence and closeout
 
 For each row, update this file in the delivery PR or its immediate evidence
@@ -156,7 +206,9 @@ Delete and verify only the run's own test conversations after recording proof.
 | Date | Scope | Status and evidence | Next |
 | --- | --- | --- | --- |
 | 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a.1 |
+| 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline cleanup pending. | A1a.2 |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this
 delivery sequence.
+| 2026-12-12 | A1a.2 | [Service verification](#a1a2-service-evidence). Release pending. | A1a.3 after release |

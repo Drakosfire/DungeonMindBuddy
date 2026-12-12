@@ -5112,3 +5112,40 @@ def test_pending_classic_graph_turn_without_frozen_reference_fails_closed(tmp_pa
 
     assert exc.value.status_code == 409
     assert exc.value.code == "turn_receipt_unverifiable"
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_world_question_uses_verified_world_without_document(surface, monkeypatch):
+    from apps.live_control_server.routes import agent
+    from apps.live_control_server.services import native_graph_reads
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    owner = {"kind": "world", "id": "world-a"}
+    principal = object()
+    graph = {"mode": "world", "world_id": "world-a", "campaign_id": None, "revision_pin": None,
+             "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+    payload = {**_payload(), "surface": {"surface_id": surface, "instance_id": "empty"},
+               "owner_scope": {"kind": "world", "world_id": "world-a"},
+               "client_work_state": "new_unsaved", "graph_request": graph}
+    for change in ({"owner_scope": None}, {"graph_request": {**graph, "world_id": "other"}},
+                   {"graph_request": {**graph, "campaign_id": "other"}},
+                   {"graph_request": {**graph, "revision_pin": "old"}},
+                   {"graph_selection": {"node_id": "other"}},
+                   {"plan_requested_operation": "write_current_page"}):
+        with pytest.raises(ValueError):
+            AgentTurnRequest.model_validate({**payload, **change})
+    body = AgentTurnRequest.model_validate(payload)
+    calls = []
+    def prepare(world_id, question, actor, **options):
+        calls.append((world_id, question, actor, options["resolve_event_source_scope"]))
+        return "context", "query"
+    monkeypatch.setattr(native_graph_reads, "prepare_query", prepare)
+    def resolve(authority, work):
+        return agent._plan_context_resolver(body, authority, work, None,
+            native_query_mode=True, native_principal=principal)
+    for authority, work in [(None, None), ({**owner, "id": "other"}, None), (owner, object())]:
+        with pytest.raises(AgentTurnServiceError, match="World"):
+            resolve(authority, work)
+    assert not calls
+    assert resolve(owner, None) == ("context", "query")
+    assert calls == [("world-a", payload["message"], principal, True)]

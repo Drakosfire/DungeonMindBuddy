@@ -350,6 +350,8 @@ def _conversation_response_task(execution):
     if question_task is not None:
         return question_task
     action = execution.policy.action
+    if action.surface_id == "world":
+        return "answer"
     if type(action) is NativePlayActionV1:
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
@@ -505,7 +507,9 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_play_work import SCHEMA as PLAY_WORK_SCHEMA
             variant_format = False
             format_version = 2
-            if self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
+            if receipt.work_context.surface_id == "world":
+                self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
+            elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
                 from application_state.agent_conversation.native_play_work import semantic_frame as play_work_view
                 self.provider_work=play_work_view(self.work_frame)
             elif self.work_frame.get('schema') == PLAN_WORK_SCHEMA:
@@ -531,7 +535,7 @@ class PlanJevWriter:
             with measure("writer_output_schema"):
                 self.output_format=native_output_format(self.frame,rule_frame,
                     self.work_frame | self.provider_work,
-                    build_local=self.work_frame.get('schema') not in {PLAN_WORK_SCHEMA,PLAY_WORK_SCHEMA},
+                    build_local=receipt.work_context.surface_id == "build",
                     format_version=format_version, execution=turn.graph_context_execution)
             # Discussion ends with current evidence rather than prior assistant
             # prose. Keep the exact frames; authoring keeps its current draft last.

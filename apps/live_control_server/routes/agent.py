@@ -777,15 +777,24 @@ def _plan_context_resolver(
     """Resolve one source-free, revision-pinned DungeonMind retrieval packet."""
     if native_query_mode:
         from apps.live_control_server.services.native_graph_reads import prepare_query
-        if owner is None or owner.get('kind') != 'world' or work is None or work.world_id != owner.get('id') or body.surface.surface_id not in {'plan', 'build', 'play'}:
-            raise AgentTurnServiceError('Native query scope differs from saved work.', code='plan_context_scope_rejected', status_code=403)
+        if body.world_question:
+            if work is not None or authored_only:
+                raise AgentTurnServiceError("World questions cannot use a document target.",
+                    code="plan_context_scope_rejected", status_code=403)
+            world_id = body.owner_scope.world_id
+        else:
+            world_id = work.world_id if work is not None else None
+        if (not world_id or owner is None or owner.get("kind") != "world"
+                or owner.get("id") != world_id or body.surface.surface_id not in {"plan", "build", "play"}):
+            raise AgentTurnServiceError("Native query scope differs from the verified World.",
+                code="plan_context_scope_rejected", status_code=403)
         from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
         frozen_query = getattr(frozen_receipt, 'native_query', None)
         try:
-            context, query = prepare_query(work.world_id, body.message, native_principal,
+            context, query = prepare_query(world_id, body.message, native_principal,
                 source_context=native_source_context,
                 **({'authored_only': True} if authored_only else {}),
-                resolve_event_source_scope=body.surface.surface_id == 'plan' and frozen_receipt is None,
+                resolve_event_source_scope=(body.world_question or body.surface.surface_id == 'plan') and frozen_receipt is None,
                 measure_work=trace.measure_host_work if trace is not None else None,
                 authored_references=body.build_authored_references if body.surface.surface_id == 'build' else body.authored_references,
                 revision_id=frozen_query.authority.revision_id if isinstance(frozen_query, NativePlanQueryV1) else None)
