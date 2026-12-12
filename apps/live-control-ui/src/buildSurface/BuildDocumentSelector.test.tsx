@@ -410,14 +410,14 @@ describe("BuildDocumentSelector", () => {
   it("disambiguates duplicate titles in the same campaign", () => {
     const duplicateA = record(DOC_A, "Ironveil", "longmont-c1");
     const duplicateB = {
-      ...record(DOC_B, "Ironveil", "longmont-c1"),
+      ...record(DOC_B, " ironVEIL ", "longmont-c1"),
       document_class: "faction" as const,
       updated_at: "2026-08-01T00:00:00Z",
     };
 
     render(
       <BuildDocumentSelector
-        documents={[duplicateA, duplicateB]}
+        documents={[duplicateA, duplicateB, record("third", "Ironveil", "other")]}
         listStatus="ready"
         activeDocumentId={DOC_A}
         activeRecord={duplicateA}
@@ -428,6 +428,7 @@ describe("BuildDocumentSelector", () => {
     );
 
     const dialog = openCategory("Pages");
+    expect(within(dialog).getByRole("button", { name: "Ironveil" })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /Ironveil · lore · updated/i })).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: /Ironveil · faction · updated/i })).toBeInTheDocument();
   });
