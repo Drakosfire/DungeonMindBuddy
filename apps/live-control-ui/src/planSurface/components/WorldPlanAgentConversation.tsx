@@ -3935,20 +3935,27 @@ export function WorldPlanAgentConversation({
         const reset = confirmedResetRef.current;
         if (reset?.worldId === verifiedWorldId && (metadata.pointer_revision < reset.pointerRevision
           || metadata.pointer_revision === reset.pointerRevision && metadata.conversation_id !== reset.conversationId)) throw new Error('The refreshed transcript has not reached the confirmed new conversation. Refresh history again.');
-        const previousRevisions = new Map(messagesRef.current?.source.messages.map(row => [row.turn_id, row.revision]) ?? []);
-        const revisions = new Map(light.messages.map(row => [row.turn_id, row.revision]));
+        const current = historySnapshotRef.current;
+        const previous = messagesRef.current;
+        const retained: WorldAgentConversationHistoryTurn[] = [];
+        // Only index messages when a verified turn could survive the refresh.
+        // Preserve full-turn order even if the message page is reversed.
+        if (current?.turns.length && previous && sameHistoryPointer(current, metadata)
+          && sameHistoryPointer(previous.history, metadata)) {
+          const revisions = new Map(previous.source.messages.map(row => [row.turn_id, row.revision]));
+          const positions = new Map(light.messages.map((row, index) => [row.turn_id, index]));
+          for (const turn of current.turns) {
+            const index = positions.get(turn.turn_id);
+            if (index !== undefined && revisions.get(turn.turn_id) === light.messages[index]!.revision
+              && sameSavedMessage(turn, metadata.turns[index]!)) retained.push(turn);
+          }
+        }
         observePublication(light, "active-messages");
         publishMessages({ source: light, history: metadata });
-        const current = historySnapshotRef.current;
-        // The verified aggregate accepts every current full-turn variant, including
-        // mixed rules/source turns. Message-only rows remain in the separate view.
         let page: WorldAgentConversationHistoryResponseV4 = {
           ...metadata,
           schema: 'dmb_agent_conversation_history_v4',
-          turns: current && sameHistoryPointer(current, metadata)
-            ? current.turns.filter(turn => previousRevisions.get(turn.turn_id) === revisions.get(turn.turn_id)
-              && metadata.turns.some(row => sameSavedMessage(turn, row)))
-            : [],
+          turns: retained,
         };
         historySnapshotRef.current = page; setHistory(page);
         pendingAtRead = documentId && !isReadOnly ? readPendingAsks(verifiedWorldId, documentId) : [];
@@ -4105,7 +4112,7 @@ export function WorldPlanAgentConversation({
         }
         const inspected = historySnapshotRef.current;
         const settledPage = inspected && sameHistoryPointer(inspected, page)
-          ? { ...page, turns: mergeHistoryTurns(inspected.turns.filter(full => !page.turns.some(turn => turn.turn_id === full.turn_id)), page.turns) }
+          ? { ...page, turns: mergeHistoryTurns(inspected.turns, page.turns) }
           : page;
         observePublication(settledPage, "verified-history");
         historySnapshotRef.current = settledPage;
