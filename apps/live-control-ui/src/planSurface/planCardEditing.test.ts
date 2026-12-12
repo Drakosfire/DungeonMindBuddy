@@ -117,6 +117,14 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   expect(result.slice(0,result.indexOf("### Scene A")+11)).toBe(source.slice(0,source.indexOf("### Scene A")+11));
   expect(result).toContain("Edited Alpha body.");
 });
+it("ends the last scene with the writer's single newline while preserving its prefix", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:b" });
+  ed.commands.insertContentAt(planCardRange(ed.state.doc, "scene:b")!.from + 1, "Edited ");
+  const result = exportPlanCardMarkdown(ed, source, tiptapJsonToSemanticMarkdown(ed.getJSON()));
+  expect(result.markdown).toBe(source.replace("Beta body.", "\nEdited Beta body."));
+});
+
 it("rejects a scene export that would lose a neighboring edit", () => {
   const ed = setup();
   setPlanCardScope(ed, { active: true, sceneId: "scene:a" });

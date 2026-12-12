@@ -1140,8 +1140,19 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             ? durableTimestamp(snapshot.record.updated_at)
             : null);
           const nextTitle = recoverLocal ? localDraft.title : snapshot.record.title;
-          const nextMarkdown = recoverLocal ? localDraft.markdown : snapshot.markdown;
           const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
+          // A final scene separator can leave one extra LF locally after the writer removed it.
+          // Only reconcile against the same committed revision outside any recovery operation.
+          const savedWithExtraSeparator = recoverLocal && snapshot.record.content_status === "committed"
+            && markdown === localDraft.markdown && !fidelityBlocked && navigationScenes.length > 0
+            && localDraft.revision === snapshot.loaded_revision && nextTitle === snapshot.record.title
+            && !localDraft.pending_write && !localDraft.uncertain_create_draft && !localDraft.create_uncertain
+            && !authoringHoldRef.current && !savedPresentation && !localDraft.page_presentation
+            && !localDraft.page_presentation_sha256 && snapshot.markdown.endsWith("\n")
+            && localDraft.markdown.length === snapshot.markdown.length + 1
+            && !snapshot.markdown.endsWith("\n\n") && !snapshot.markdown.includes("\r")
+            && localDraft.markdown === snapshot.markdown + "\n";
+          const nextMarkdown = recoverLocal && !savedWithExtraSeparator ? localDraft.markdown : snapshot.markdown;
           const localPresentation = recoverLocal
             ? checkedPlanPresentation(nextMarkdown, localDraft)
               ?? (nextMarkdown === snapshot.markdown ? savedPresentation : null)
