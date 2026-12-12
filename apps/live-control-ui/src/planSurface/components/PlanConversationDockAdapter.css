@@ -6,12 +6,13 @@
 }
 
 /* Keep a readable strip of transcript when a short Prep dock has context open. */
-.adventure-prep-dock .conversation-dock__context {
+.plan-conversation-dock.adventure-prep-dock .conversation-dock__context {
+  max-block-size: min(6rem, 18dvh, 18%);
   flex-shrink: 1;
 }
 
 .adventure-prep-dock .conversation-dock__messages {
-  flex-basis: 3rem;
+  min-block-size: 2rem;
 }
 
 .adventure-prep-dock .conversation-dock__composer {
@@ -19,6 +20,7 @@
   min-block-size: 0;
   overflow: auto;
   scrollbar-width: thin;
+  scroll-padding-block: 0.25rem 2.25rem;
 }
 
 /* An upward popover would be clipped by the scrolling composer. */
