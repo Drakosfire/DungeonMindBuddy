@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 from typing import NamedTuple
 from uuid import UUID
 
@@ -253,7 +254,7 @@ def verified_source_titles(
     for obj in object_ids:
         _check_object(objects.get(obj), obj, world_id)
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
+        with closing(cur.stream(
             """SELECT r.work_revision_id, r.work_object_id, r.world_id, r.revision_n,
                       r.markdown, r.content_sha256, r.created_at
                FROM content.work_revision r
@@ -261,14 +262,14 @@ def verified_source_titles(
                  ON (r.work_object_id, r.revision_n) = (p.id, p.n)
                ORDER BY r.work_object_id, r.revision_n FOR SHARE OF r""",
             ([obj for obj, _ in pairs], [n for _, n in pairs]),
-        )
-        titles = {}
-        for row in cur:
-            revision = WorkRevision.model_validate(row)
-            key = (revision.work_object_id, revision.revision_n)
-            for pin in claims.pop(key):
-                source = _check_revision(objects[revision.work_object_id], revision, pin, world_id)
-                titles[revision.work_object_id] = source.active_source_title
+        )) as rows:
+            titles = {}
+            for row in rows:
+                revision = WorkRevision.model_validate(row)
+                key = (revision.work_object_id, revision.revision_n)
+                for pin in claims.pop(key):
+                    source = _check_revision(objects[revision.work_object_id], revision, pin, world_id)
+                    titles[revision.work_object_id] = source.active_source_title
     if claims:
         raise ApplicationStateNotFoundError("historical revision bytes were never retained")
     return titles

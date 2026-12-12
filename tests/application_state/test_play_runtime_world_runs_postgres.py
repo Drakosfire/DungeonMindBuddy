@@ -97,7 +97,14 @@ def test_world_list_batches_manifests_and_checks_each_distinct_pin(
             reads.append(str(query))
         return execute(cursor, query, *args, **kwargs)
 
+    stream = psycopg.Cursor.stream
+
+    def count_stream(cursor, query, *args, **kwargs):
+        reads.append(str(query))
+        return stream(cursor, query, *args, **kwargs)
+
     with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Cursor, "stream", count_stream)
         patch.setattr(psycopg.Cursor, "execute", count)
         listed = list_world_play_run_aggregates(world_id=world)
     assert [item.manifest for item in listed] == [third.manifest, second.manifest, first.manifest]
@@ -484,3 +491,13 @@ def test_list_verifies_multiple_retained_revisions_of_one_source(application_sta
     listed = list_world_play_run_aggregates(world_id=world)
     assert [item.manifest for item in listed] == [later.manifest, original.manifest]
     assert {item.run.playable_revision_n for item in listed} == {first.revision_n, revision.revision_n}
+
+    from application_state.content.playable_admission import verified_source_titles
+    from application_state.errors import ApplicationStateNotFoundError
+
+    with psycopg.connect(application_state_dsn) as conn:
+        with pytest.raises(ApplicationStateNotFoundError, match="never retained"):
+            verified_source_titles(conn, {
+                (obj.work_object_id, first.revision_n, first.work_revision_id, first.content_sha256),
+                (obj.work_object_id, revision.revision_n + 1, uuid4(), revision.content_sha256),
+            }, world_id=world)
