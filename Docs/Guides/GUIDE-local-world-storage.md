@@ -59,3 +59,34 @@ Tests for the [World catalog and container boundary](../../tests/test_world_cont
 and [HTTP container behavior](../../tests/test_live_world_containers.py) include
 cases where a registered World exists without its source directory. These tests
 are focused evidence for that boundary, not a complete restore rehearsal.
+
+### Confirmed deletion journal
+
+APP migration `20261212_0242` adds `workspace.purge_operation` to backup
+fingerprints. Use a matching schema and verifier for each backup and restore.
+The row has no catalog foreign key because recovery must survive World removal.
+Keep its request, both previews and explicit confirmation private. Store only
+the contracted wire objects, never source bodies or browser credentials.
+
+Commit the pending row before native confirmation. A second pending operation
+cannot claim either the same managed World or the same native space. This
+excludes competing purges only. Ordinary writers still need a separate fence.
+On interruption, reauthenticate the original owner and recover the same
+operation through WorldKeeper. The database checks receipt identity only.
+The coordinator must verify the complete proof before recording it in a
+separate committed transaction. Keep the claim until local cleanup succeeds
+and commits with cleaned_at. Unknown outcomes stay pending. There is no
+timeout release or replacement confirmation. No production route is enabled.
+
+Before activation, require a terminal refusal path that proves the original
+operation cannot commit, including concurrent retries. A missing receipt,
+a timeout or a stale preview alone cannot release the claim. Until that
+proof is available, retain the claim for operator reconciliation.
+
+Bind the authenticated actor and original operation UUID to
+`world_catalog.purge_journal.pin_receipt_sha256` for every WorldKeeper
+adapter. Commit the claim first and release the journal row lock before
+calling the adapter. The callback commits the first validated acknowledgement
+digest independently and returns it on every retry. A conflicting readback
+must stop recovery. Only subsequent independent receipt verification permits
+recording the receipt. The digest alone never permits cleanup.
