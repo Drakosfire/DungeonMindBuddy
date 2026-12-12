@@ -159,19 +159,29 @@ export function usePlayRunContentController(
     }
   }, [identity, journalFor, publish]);
 
-  const applyAcknowledgedReceipt = useCallback(async (receipt: PlayRunContentReceipt, pending: PendingPlayRunContentCommand) => {
+  const verifyAndApply = useCallback(async (raw: unknown, pending: PendingPlayRunContentCommand, accepted: PlayRunContent, mode: "fresh" | "recovery") => {
+    const receipt = await validatePlayRunContentReceipt(raw, {
+      worldId: identity.worldId,
+      runId: identity.runId,
+      commandId: pending.commandId,
+      origin: identity.origin,
+      request: pending.request,
+    });
+    if (!samePlayRunContentOrigin(receipt.origin, accepted.origin)) throw new TypeError("Save receipt original pin changed during the command.");
     if (!activeRef.current) return;
-    const current = stateRef.current;
-    const receiptContent = acceptedFromReceipt(current.accepted, receipt, pending.request.markdown);
-    let latest = receiptContent;
-    try {
-      const read = await getWorldPlayRunContent(identity.runId, identity.worldId);
-      if (!samePlayRunContentOrigin(read.origin, identity.origin)) throw new TypeError("Latest session copy returned a different original pin.");
-      if (read.edition_revision >= receipt.accepted_edition_revision) latest = read;
-    } catch {
-      // The validated receipt is durable confirmation even if the follow-up read is unavailable.
+    let latest = acceptedFromReceipt(accepted, receipt, pending.request.markdown);
+    // Recovery may replay a historical receipt. A fresh command already proves the exact committed draft.
+    if (mode === "recovery") {
+      try {
+        const read = await getWorldPlayRunContent(identity.runId, identity.worldId);
+        if (samePlayRunContentOrigin(read.origin, identity.origin) && read.edition_revision > latest.edition_revision) {
+          latest = read;
+        }
+      } catch {
+        // The validated receipt remains durable confirmation when offline.
+      }
+      if (!activeRef.current) return;
     }
-    if (!activeRef.current) return;
     const freshest = stateRef.current;
     const newerRemote = latest.edition_revision > receipt.accepted_edition_revision;
     const sameDraft = freshest.draftGeneration === pending.draftGeneration && freshest.draftMarkdown === pending.request.markdown;
@@ -186,12 +196,6 @@ export function usePlayRunContentController(
         : sameDraft ? null : freshest.serializationIssues.length ? "Fix the Markdown that could not be saved safely." : null,
     };
     if (!persist(next, null)) return;
-    if (sameDraft && !newerRemote) {
-      const serialized = journalRawRef.current;
-      if (serialized !== null) {
-        try { removePlayRunContentJournalIfUnchanged(identity, serialized); journalRawRef.current = null; } catch { /* status below remains server-confirmed */ }
-      }
-    }
     publish(next);
     onAcceptedContent(latest);
   }, [identity, onAcceptedContent, persist, publish]);
@@ -229,18 +233,6 @@ export function usePlayRunContentController(
     }
   }, [identity, persist, publish]);
 
-  const verifyAndApply = useCallback(async (raw: unknown, pending: PendingPlayRunContentCommand, accepted: PlayRunContent) => {
-    const receipt = await validatePlayRunContentReceipt(raw, {
-      worldId: identity.worldId,
-      runId: identity.runId,
-      commandId: pending.commandId,
-      origin: identity.origin,
-      request: pending.request,
-    });
-    if (!samePlayRunContentOrigin(receipt.origin, accepted.origin)) throw new TypeError("Save receipt original pin changed during the command.");
-    await applyAcknowledgedReceipt(receipt, pending);
-  }, [applyAcknowledgedReceipt, identity]);
-
   const reconcilePending = useCallback(async (pending: PendingPlayRunContentCommand, base: PlayRunContent) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
@@ -252,7 +244,7 @@ export function usePlayRunContentController(
         if (!(error instanceof LiveApiError) || error.status !== 404) throw error;
         raw = await putWorldPlayRunContentCommand(identity.runId, identity.worldId, pending.commandId, pending.request);
       }
-      await verifyAndApply(raw, pending, base);
+      await verifyAndApply(raw, pending, base, "recovery");
     } catch (error) {
       if (!activeRef.current) return;
       if (error instanceof LiveApiError && (error.status === 409 || error.status === 413 || error.status === 422)) {
@@ -271,7 +263,7 @@ export function usePlayRunContentController(
     inFlightRef.current = true;
     try {
       const raw = await putWorldPlayRunContentCommand(identity.runId, identity.worldId, pending.commandId, pending.request);
-      await verifyAndApply(raw, pending, base);
+      await verifyAndApply(raw, pending, base, "fresh");
     } catch (error) {
       if (activeRef.current && error instanceof LiveApiError && (error.status === 409 || error.status === 413 || error.status === 422)) {
         await markKnownFailure(error, pending, base);

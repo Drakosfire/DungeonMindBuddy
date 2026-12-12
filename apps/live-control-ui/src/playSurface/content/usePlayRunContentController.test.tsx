@@ -53,11 +53,7 @@ describe("Play session-copy autosave controller", () => {
       expect(journal.pending).toEqual({ commandId, draftGeneration: 1, request });
       return receiptFor(commandId, request);
     });
-    vi.mocked(getWorldPlayRunContent).mockImplementation(async () => {
-      const sha = await contentSha256(edited);
-      return { ...content, source: "edition", edition_revision: 1, edition_revision_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        markdown: edited, content_sha256: sha, committed_at: "2026-10-18T01:00:00Z" };
-    });
+
     const onAccepted = vi.fn();
     const onUnsubmitted = vi.fn();
     const hook = renderHook(() => usePlayRunContentController(content, onAccepted, onUnsubmitted));
@@ -68,7 +64,11 @@ describe("Play session-copy autosave controller", () => {
     await waitFor(() => expect(hook.result.current.state.saveState).toBe("saved"));
     expect(putWorldPlayRunContentCommand).toHaveBeenCalledOnce();
     expect(vi.mocked(putWorldPlayRunContentCommand).mock.calls[0][3].markdown).toBe(edited);
-    expect(onAccepted).toHaveBeenCalledWith(expect.objectContaining({ edition_revision: 1, markdown: edited }));
+    expect(getWorldPlayRunContent).not.toHaveBeenCalled();
+    expect(onAccepted).toHaveBeenCalledWith({
+      ...content, source: "edition", edition_revision: 1, edition_revision_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      markdown: edited, content_sha256: await contentSha256(edited), committed_at: "2026-10-18T01:00:00Z", observed_run_revision: 2,
+    });
     expect(window.localStorage.getItem(playRunContentJournalKey({ worldId, runId, origin: content.origin }))).toBeNull();
   });
 
@@ -99,14 +99,32 @@ describe("Play session-copy autosave controller", () => {
     expect(hook.result.current.state.accepted.markdown).toBe(original.request.markdown);
   });
 
+  it("checks for a newer remote edition on receipt recovery and holds the local draft", async () => {
+    const draft = "# Gate\n\nRecovered edit.\n";
+    const markdown = "# Gate\n\nLater remote edit.\n";
+    const remote: PlayRunContent = { ...content, source: "edition", edition_revision: 2,
+      edition_revision_id: "ffffffff-ffff-4fff-8fff-ffffffffffff", markdown, content_sha256: await contentSha256(markdown) };
+    vi.mocked(putWorldPlayRunContentCommand).mockRejectedValue(new LiveApiError("unknown", 503));
+    vi.mocked(getWorldPlayRunContentCommand).mockImplementation(async (_run, _world, id) =>
+      receiptFor(id, vi.mocked(putWorldPlayRunContentCommand).mock.calls[0][3]));
+    vi.mocked(getWorldPlayRunContent).mockResolvedValue(remote);
+    const hook = renderHook(() => usePlayRunContentController(content, vi.fn(), vi.fn()));
+    act(() => hook.result.current.changeDraft(draft));
+    await act(async () => { await vi.advanceTimersByTimeAsync(651); });
+    expect(hook.result.current.state.saveState).toBe("unknown");
+    vi.useRealTimers();
+    act(() => hook.result.current.retryRecovery());
+    await waitFor(() => expect(hook.result.current.state.saveState).toBe("conflict"));
+    expect(getWorldPlayRunContent).toHaveBeenCalledExactlyOnceWith(runId, worldId);
+    expect(hook.result.current.state.latestRemote).toEqual(remote);
+    expect(hook.result.current.state.draftMarkdown).toBe(draft);
+    expect(putWorldPlayRunContentCommand).toHaveBeenCalledOnce();
+  });
+
   it("does not let an older receipt mark a newer edit as saved", async () => {
     let resolvePut!: () => Promise<void>;
     vi.mocked(putWorldPlayRunContentCommand).mockImplementation((_run, _world, commandId, request) => new Promise(resolve => { resolvePut = async () => resolve(await receiptFor(commandId, request)); }));
-    vi.mocked(getWorldPlayRunContent).mockImplementation(async () => {
-      const markdown = "# Gate\n\nFirst edit.\n";
-      return { ...content, source: "edition", edition_revision: 1, edition_revision_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-        markdown, content_sha256: await contentSha256(markdown), committed_at: "2026-10-18T01:00:00Z" };
-    });
+
     const hook = renderHook(() => usePlayRunContentController(content, vi.fn(), vi.fn()));
     act(() => hook.result.current.changeDraft("# Gate\n\nFirst edit.\n"));
     await act(async () => { await vi.advanceTimersByTimeAsync(651); });
