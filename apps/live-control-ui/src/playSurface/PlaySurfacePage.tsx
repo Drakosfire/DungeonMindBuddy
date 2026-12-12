@@ -419,7 +419,8 @@ function PlayChooser({
   const [guestExample, setGuestExample] = useState<{
     worldId: string; id: string; title: string; pin: NonNullable<ReturnType<typeof playPlanRevisionPin>>;
   } | null>(null);
-  const showGuestExample = guestBuildActive() && !requestedPlanId && status === "ready" && records.length === 0;
+  const checkGuestExample = guestBuildActive() && !requestedPlanId;
+  const showGuestExample = checkGuestExample && status === "ready" && records.length === 0;
   const example = showGuestExample && guestExample?.worldId === selectedWorldId ? guestExample : null;
   const initialPlanId = requestedPlanId ?? example?.id ?? null;
 
@@ -479,6 +480,12 @@ function PlayChooser({
   }, [selectedWorldId, continuityWarning, trashInventoryVersion]);
 
   useEffect(() => {
+    if (selectedWorldId && !requestedPlanId && !checkGuestExample) {
+      setRecords([]);
+      setDetail(null);
+      setStatus("ready");
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
@@ -514,7 +521,7 @@ function PlayChooser({
       cancelled = true;
       controller.abort();
     };
-  }, [selectedWorldId, requestedPlanId, trashInventoryVersion]);
+  }, [selectedWorldId, requestedPlanId, checkGuestExample, trashInventoryVersion]);
 
   const ordered = selectedWorldId || initialPlanId ? [] : [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const recommended = recoveryRunId

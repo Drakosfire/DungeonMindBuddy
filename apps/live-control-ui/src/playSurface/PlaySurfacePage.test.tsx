@@ -401,8 +401,22 @@ describe("Play selected-World admission", () => {
     render(<PlaySurfacePage/>);
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
     expect(screen.getByRole("link",{name:"Open a Plan →"})).toHaveAttribute("href","/adventure?world=world-b");
-    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId: null, signal: expect.any(AbortSignal) });
+    expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+    expect(listWorldPlayRuns).not.toHaveBeenCalled();
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
+  });
+  it("checks guest history before offering the example Plan", async () => {
+    const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
+    try {
+      window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
+      render(<PlaySurfacePage />);
+      await waitFor(() => expect(listWorldOwnedPlans).toHaveBeenCalledWith("world-b"));
+      expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", {
+        artifactId: null, signal: expect.any(AbortSignal),
+      });
+    } finally {
+      guest.mockRestore();
+    }
   });
   it("aborts the previous World's run inventory when navigation changes", async () => {
     const first = deferred<Awaited<ReturnType<typeof listWorldPlayRuns>>>();
@@ -414,7 +428,7 @@ describe("Play selected-World admission", () => {
       }
       return Promise.resolve({ schema_version: "dmb_world_play_runs_list_v2", records: [] });
     });
-    window.history.replaceState({}, "", "/play?world=world-b&choose=1");
+    window.history.replaceState({}, "", `/play?world=world-b&choose=1&plan=${artifactId}`);
     const view = render(<PlaySurfacePage />);
     await waitFor(() => expect(firstSignal).toBeDefined());
 
@@ -922,7 +936,8 @@ describe("Play selected-World admission", () => {
       view.rerender(<PlaySurfacePage />);
     });
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    await waitFor(() => expect(listWorldPlayRuns).toHaveBeenCalledWith("world-a", { artifactId: null, signal: expect.any(AbortSignal) }));
+    expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+    expect(listWorldPlayRuns).not.toHaveBeenCalled();
 
     await act(async () => {
       pendingRebase.resolve(worldRun({
@@ -987,7 +1002,8 @@ describe("Play selected-World admission", () => {
       view.rerender(<PlaySurfacePage />);
     });
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    await waitFor(() => expect(listWorldPlayRuns).toHaveBeenCalledWith("world-a", { artifactId: null, signal: expect.any(AbortSignal) }));
+    expect(await screen.findByText("Open an Adventure and press Play to continue.")).toBeVisible();
+    expect(listWorldPlayRuns).not.toHaveBeenCalled();
 
     await act(async () => {
       pendingRebase.reject(new Error("rebase response lost"));
