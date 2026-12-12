@@ -1082,15 +1082,15 @@ def get_live_plan_view(
 ) -> dict[str, Any]:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
-    require_hosted_plan_world_context(request, world_id)
+    world = require_hosted_plan_world_context(request, world_id)
     if scope_mode == "world" and world_id is None:
         raise HTTPException(status_code=422, detail="world_id is required for World Plan context.")
     if world_id is not None:
-        world_root = repo_root()
-        try:
-            world = get_world_container(world_id)
-        except WorldContainerRegistryError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+        if world is None:
+            try:
+                world = get_world_container(world_id)
+            except WorldContainerRegistryError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         if scope_mode == "world":
             return {
                 "schema_version": "dmb_managed_world_plan_context_v2",
