@@ -1091,7 +1091,7 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
 
         assert work.is_recap
         native_binding = SimpleNamespace(native_world_id=SPACE_ID, binding_version=3)
-        monkeypatch.setattr(automatic_recap_reader, "read_recap_ingest_context", lambda **_: native_binding)
+        monkeypatch.setattr(automatic_recap_reader, "resolve_verified_recap_campaign", lambda **_: native_binding)
         monkeypatch.setattr(automatic_recap_reader, "resolve_managed_world_binding", lambda _: native_binding)
         launched = []
 

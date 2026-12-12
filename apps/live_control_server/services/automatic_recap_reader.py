@@ -1,14 +1,13 @@
 """Run saved recaps under the document worker's exclusive work lease."""
 
 from pathlib import Path
-
 from uuid import NAMESPACE_URL, uuid5
 
 from apps.live_control_server.models.build_recap_launch import BuildRecapLaunchRequest
 from apps.live_control_server.services.build_recap_launch import launch_build_recap, recover_build_recap_launch
 from apps.live_control_server.services.graph_run_registry import GraphRunRegistryError, update_extraction_run_status
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
-from apps.live_control_server.services.recap_ingest_context import read_recap_ingest_context
+from apps.live_control_server.services.recap_ingest_context import resolve_verified_recap_campaign
 from graph_memory.ingestion.extraction_run import ExtractionRunStatus
 
 
@@ -63,7 +62,7 @@ def read_saved_recap_run(root: Path, work, saved, *, is_current):
             )
             return None
 
-        context = read_recap_ingest_context(managed_world_id=work.world_id, campaign_id=campaign)
+        context = resolve_verified_recap_campaign(managed_world_id=work.world_id, campaign_id=campaign)
 
         def authorize():
             binding = resolve_managed_world_binding(work.world_id)
