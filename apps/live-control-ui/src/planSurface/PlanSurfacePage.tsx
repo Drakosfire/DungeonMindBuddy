@@ -28,7 +28,7 @@ import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../share
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
 import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
-import { PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
+import { PlanCardDeck, planSceneEntries } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
@@ -838,7 +838,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   );
   const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
     ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
-  const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
+  const navigationScenes = useMemo(() => navigationNodes.filter(node => node.kind === "scene"), [navigationNodes]);
+  const sceneEntries = useMemo(() => planSceneEntries(navigationScenes, navigationNodes), [navigationScenes, navigationNodes]);
   const cardsViewActive = status === "ready" && !sourceEditing && !composing
     && currentCardProjection.status === "ready" && navigationScenes.length > 0;
   const editorIdentityRef = useRef(editorIdentity);
@@ -2920,8 +2921,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                 <>
                   <p>Card order is the suggested order at the table. Connected routes are listed under each card.</p>
                   <ol aria-label="Plan cards">
-                    {Array.from(planScenePaths(navigationScenes, navigationNodes), ([sceneId, paths]) => {
-                      const scene = navigationScenes.find(card => card.id === sceneId);
+                    {sceneEntries.map(({ id: sceneId, title: sceneTitle, paths }) => {
                       return (
                         <li key={sceneId}>
                           <button type="button" onClick={() => {
@@ -2929,14 +2929,14 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                             setOutlinePreview(null);
                             setSourceEditing(false);
                             navigatePlanScene(sceneId);
-                          }}>{scene?.title}</button>
-                          <button type="button" aria-label={`Add a choice to ${scene?.title}`}
+                          }}>{sceneTitle}</button>
+                          <button type="button" aria-label={`Add a choice to ${sceneTitle}`}
                             disabled={composing || !editor?.isEditable || structureProtectionRef.current || fidelityBlocked}
                             onClick={() => {
                               if (openPlanScenePreparation(sceneId, "choice")) setOutlinePreview(null);
                             }}>Add a choice</button>
                           {!sourceEditing && <details>
-                            <summary>Insert a card before {scene?.title}</summary>
+                            <summary>Insert a card before {sceneTitle}</summary>
                             <form onSubmit={event => {
                               event.preventDefault();
                               const active = editorRef.current;
@@ -3139,7 +3139,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         <div className="plan-cards-workspace" hidden={status !== "ready"}
           data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
-          {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
+          {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} entries={sceneEntries}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
             onOpenFlowScene={sceneId => {
               if (!isCurrentEditTarget(true)) return;
