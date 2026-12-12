@@ -319,9 +319,12 @@ function verifyCardExport(markdown: string, canonical: string, failure: string) 
 export function exportPlanCardMarkdown(
   editor: Editor, source: string, canonical: string,
   scope: CardScope | undefined = planCardScopeKey.getState(editor.state),
+  rendered?: { markdown: string; imported: MarkdownImportResult },
 ): { markdown: string; imported?: MarkdownImportResult } {
   if (!scope?.active) return { markdown: preserveLeadingYamlFrontmatter(source, canonical) };
-  const sourceDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc);
+  // A second transaction can arrive before React renders the previous edit.
+  const original = rendered?.markdown === source ? rendered.imported : markdownToTiptapDoc(source);
+  const sourceDoc = editor.schema.nodeFromJSON(original.doc);
   if (isRecordedStructureChange(editor, sourceDoc, editor.state.doc)) {
     return { markdown: preserveLeadingYamlFrontmatter(source, canonical) };
   }

@@ -3337,7 +3337,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                       }
                     } else {
                       const canonical = defaultMarkdownDocumentAdapter.exportMarkdown(json);
-                      const exported = exportPlanCardMarkdown(updatedEditor, markdownRef.current, canonical);
+                      const exported = exportPlanCardMarkdown(updatedEditor, markdownRef.current, canonical,
+                        undefined, { markdown, imported: importedMarkdown });
                       next = exported.markdown;
                       verifiedImport = exported.imported;
                     }
