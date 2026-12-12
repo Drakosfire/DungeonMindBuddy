@@ -59,11 +59,6 @@ function checkedRecord(value:unknown,worldId:string,encounterId?:string):AnyComb
   if(record.world_id!==worldId || encounterId!==undefined&&record.encounter_id!==encounterId)throw new Error('Combat response belongs to a different encounter.');
   return record;
 }
-export async function listAnyWorldCombatEncounters(worldId:string):Promise<AnyCombatRecord[]> {
-  const records=await readJson<unknown>(await fetchCombat(scopedPath(worldId)));
-  if(!Array.isArray(records))throw new Error('Combat inventory is invalid.');
-  return records.map(record=>checkedRecord(record,worldId));
-}
 export type CombatEncounterPickerRecord = Pick<AnyCombatRecord, 'encounter_id' | 'world_id' | 'revision'> & {
   draft: { title: string };
 };

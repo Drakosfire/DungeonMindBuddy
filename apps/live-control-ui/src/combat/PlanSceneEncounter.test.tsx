@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'react';
-import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
+import {act,render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
@@ -21,9 +21,25 @@ function deferred<T>(){let resolve!:(value:T)=>void;const promise=new Promise<T>
 beforeEach(()=>{tourReadings.clear();sessionStorage.clear();Object.defineProperty(globalThis,'crypto',{configurable:true,value:webcrypto});vi.spyOn(api,'getSceneTemplate').mockResolvedValue(null);vi.spyOn(liveApi,'getWorldOwnedPlanCommittedRevision').mockResolvedValue(committed as any);});
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 describe('Plan scene encounter preparation',()=>{
+ it.each(['changed','switched'])('withholds a saved encounter preview when the source or scene %s',async mode=>{
+  const source={...manualCombatRecord(),world_id:context.worldId};
+  vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([combatApi.combatEncounterPickerRecord(source)]);
+  const pending=deferred<typeof source>();
+  vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockReturnValue(pending.promise);
+  const view=render(<PlanSceneEncounter context={context}/>);
+  await userEvent.click(await screen.findByRole('button',{name:'Choose a saved encounter'}));
+  await userEvent.selectOptions(await screen.findByLabelText('Saved encounter'),source.encounter_id);
+  expect(screen.getByText('Opening saved encounter…')).toBeVisible();
+  if(mode==='switched')view.rerender(<PlanSceneEncounter context={{...context,sceneId:'scene:other'}}/>);
+  await act(async()=>{pending.resolve(mode==='changed'?{...source,revision:source.revision+1}:source);});
+  if(mode==='changed')expect(await screen.findByRole('alert')).toHaveTextContent('Refresh saved encounters');
+  else await screen.findByRole('button',{name:'Choose a saved encounter'});
+  expect(screen.queryByRole('button',{name:'Confirm encounter copy'})).toBeNull();
+ });
  it('previews an exact saved source and retries the same confirmed intent after reopening', async()=>{
   const source=manualCombatRecord();
-  const list=vi.spyOn(combatApi,'listAnyWorldCombatEncounters').mockResolvedValue([
+  const read=vi.spyOn(combatApi,'getAnyWorldCombatEncounter').mockResolvedValue({...source,world_id:context.worldId,revision:7});
+  const list=vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([
    {...source,world_id:context.worldId,revision:7},
    {...source,world_id:'other-world',encounter_id:'44444444-4444-4444-8444-444444444444'},
   ]);
@@ -35,8 +51,10 @@ describe('Plan scene encounter preparation',()=>{
   const picker=await screen.findByRole('combobox',{name:'Saved encounter'});
   expect(list).toHaveBeenCalledWith(context.worldId);
   expect(screen.queryByRole('option',{name:/revision 1$/})).not.toBeInTheDocument();
+  expect(read).not.toHaveBeenCalled();
   await userEvent.selectOptions(picker,source.encounter_id);
-  expect(screen.getByRole('region',{name:'Saved encounter preview'})).toHaveTextContent('Copy to Gate');
+  expect(read).toHaveBeenCalledExactlyOnceWith(context.worldId,source.encounter_id);
+  expect(await screen.findByRole('region',{name:'Saved encounter preview'})).toHaveTextContent('Copy to Gate');
   expect(write).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole('button',{name:'Confirm encounter copy'}));
   await screen.findByRole('alert');
