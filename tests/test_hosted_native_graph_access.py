@@ -2764,7 +2764,7 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
             )
         return binding
 
-    monkeypatch.setattr(recap_ingest_context, "read_recap_ingest_context", verified_recap_context)
+    monkeypatch.setattr(recap_ingest_context, "resolve_verified_recap_campaign", verified_recap_context)
     def resolve_locked_binding(world):
         import psycopg
 

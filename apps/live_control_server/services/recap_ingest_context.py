@@ -66,6 +66,47 @@ class RecapContextSnapshot:
         }
 
 
+def resolve_verified_recap_campaign(*, managed_world_id: str, campaign_id: str):
+    """Read membership from the Core database used by Buddy's native Graph."""
+    from psycopg import sql
+
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
+    from dungeonmind.infrastructure.postgres import PostgresDatabase
+    from dungeonmind.infrastructure.postgres.database import SCHEMA
+
+    from apps.live_control_server import config
+
+    try:
+        binding = resolve_managed_world_binding(managed_world_id)
+    except Exception as exc:
+        raise RecapIngestContextError(
+            "Selected World has no verified active Graph binding.",
+            code="publication_target_unavailable",
+            status_code=getattr(exc, "status_code", 409),
+        ) from exc
+
+    database_url = config.world_graph_authority_database_url()
+    if not database_url:
+        raise RecapIngestContextError("Core campaign authority is unavailable.", code="campaign_authority_unavailable")
+
+    try:
+        with PostgresDatabase(database_url).transaction() as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            conn.execute("SET LOCAL statement_timeout = '5s'")
+            membership = conn.execute(
+                sql.SQL("SELECT 1 FROM {}.campaigns WHERE world_id = %s AND campaign_id = %s")
+                .format(sql.Identifier(SCHEMA)),
+                (binding.native_world_id, campaign_id),
+            ).fetchone()
+    except (PersistenceIntegrityError, PersistenceUnavailableError) as exc:
+        raise RecapIngestContextError("Core campaign authority is unavailable.", code="campaign_authority_unavailable") from exc
+    if membership is None:
+        raise RecapIngestContextError(
+            "Campaign is absent from this World.", code="world_campaign_membership_not_found", status_code=404,
+        )
+    return binding
+
+
 def read_recap_ingest_context(
     *, managed_world_id: str, campaign_id: str, client: httpx.Client | None = None
 ) -> RecapContextSnapshot:
