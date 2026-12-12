@@ -176,3 +176,24 @@ it.each(["mode=run&plan=%20a%20", "documentId=a"])("protects the open Adventure 
     history.replaceState(null, "", previous);
   }
 });
+
+it("refuses a permanent delete if a pending local write appears after preview", async () => {
+  vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
+    {...record, kind:"plan", revision:5}
+  ]} as never);
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp");
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Adventures");
+  await click("Delete Brook");
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  const key = "dmb:world-plan-local-draft:v2:w";
+  try {
+    localStorage.setItem(key, JSON.stringify({document_id:"a", pending_write:{phase:"commit"}}));
+    await click("Delete permanently");
+    await screen.findByText(/resolve local edits/);
+    expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Delete permanently")).toBeDisabled();
+  } finally {
+    localStorage.removeItem(key);
+  }
+});

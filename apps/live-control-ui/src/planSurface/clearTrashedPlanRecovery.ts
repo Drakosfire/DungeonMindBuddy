@@ -40,26 +40,34 @@ export function clearTrashedPlanRecovery(worldId: string, expected: TrashedPlanC
   } catch { return false; }
 }
 
-/** Only retire a confirmed deletion's clean cache in the current account. */
-export function forgetDeletedAdventure(worldId: string, id: string, scope: string) {
+/** Re-read at confirmation and after success so a newer draft is never discarded. */
+export function adventureCache(worldId: string, id: string, scope: string) {
   const key = worldPlanLocalDraftKey(worldId, scope);
   const documentKey = planDocumentDraftKey(key, id);
   try {
     const selected = localStorage.getItem(key);
     const cached = localStorage.getItem(documentKey);
-    const raw = cached ?? selected ?? localStorage.getItem(worldPlanLocalDraftKey(worldId));
-    if (raw && raw !== "plan:" + id) {
+    const legacy = worldPlanLocalDraftKey(worldId);
+    const raw = cached ?? selected ?? localStorage.getItem(legacy);
+    const pointer = "plan:" + id;
+    if (raw && !raw.startsWith("plan:")) {
       const draft = JSON.parse(raw);
-      if (!draft?.clean || draft.document_id !== id || draft.world_id !== worldId ||
+      if (cached === null && draft?.document_id !== id) return {blocked:false};
+      if (draft?.clean !== true || draft.document_id !== id || draft.world_id !== worldId ||
           draft.schema_version !== "dmb_plan_promotion_recovery_v2" || draft.scope_mode !== "world" ||
           (draft.history_scope && draft.history_scope !== scope) ||
-          draft.pending_write || draft.create_uncertain || draft.uncertain_create_draft) return;
-      if (cached !== null) {
+          draft.pending_write || draft.create_uncertain || draft.uncertain_create_draft) return {blocked:true};
+    } else if (cached !== null) return {blocked:true};
+    else if (raw !== pointer) return {blocked:false};
+    return {blocked:false, retire() {
+      try {
         if (localStorage.getItem(documentKey) !== cached) return;
-        localStorage.removeItem(documentKey);
-        if (selected !== "plan:" + id) return;
-      }
-    } else if (selected !== "plan:" + id) return;
-    if (localStorage.getItem(key) === selected) localStorage.setItem(key, "null");
-  } catch { /* Never discard unreadable recovery data. */ }
+        if (cached !== null) {
+          localStorage.removeItem(documentKey);
+          if (selected !== pointer) return;
+        }
+        if (localStorage.getItem(key) === selected) localStorage.setItem(key, "null");
+      } catch { /* Browser storage is optional. */ }
+    }};
+  } catch { return {blocked:true}; }
 }

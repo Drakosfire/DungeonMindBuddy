@@ -1,4 +1,4 @@
-import { forgetDeletedAdventure } from "../planSurface/clearTrashedPlanRecovery";
+import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
@@ -83,11 +83,17 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const [notice, setNotice] = useState("");
   const navigation = useWorkspacePrimaryNavigation();
   const auth = useHostedAuthStatus();
+  const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
+  const draftWarning = "Open this Adventure and resolve local edits before deleting it.";
   const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
     const removal = target?.item.removal;
     if (!target || !removal) return;
     const session = removal.folder === "sessions";
+    if (!session && adventureCache(target.world.world_id, removal.id, scope).blocked) {
+      setNotice(draftWarning);
+      return;
+    }
     const query = new URLSearchParams(window.location.search);
     const activeKeys = session ? ["run"] : ["documentId", "plan"];
     if (activeKeys.some(key => query.get(key)?.trim().toLowerCase() === removal.id.toLowerCase())) {
@@ -104,7 +110,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
         : "Cannot confirm this Adventure. Refresh and check for saved sessions or encounter templates.");
     });
     return () => controller.abort();
-  }, [target]);
+  }, [target, scope]);
   useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
@@ -142,6 +148,11 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     }
     const {item, world} = target;
     const {removal, statblock} = item;
+    if (removal?.folder === "adventures" && adventureCache(world.world_id, removal.id, scope).blocked) {
+      setConfirmation("");
+      setNotice(draftWarning);
+      return;
+    }
     setPending(true);
     setNotice("");
     try {
@@ -149,8 +160,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
         await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
         if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
         else {
-          const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
-          forgetDeletedAdventure(world.world_id, removal.id, scope);
+          adventureCache(world.world_id, removal.id, scope).retire?.();
           navigation?.forgetAdventure(world.world_id, removal.id);
         }
       } else if (statblock) {

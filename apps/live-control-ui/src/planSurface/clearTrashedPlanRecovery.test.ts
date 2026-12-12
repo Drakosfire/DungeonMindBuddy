@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { forgetDeletedAdventure, readSelectedPlanDraft, clearTrashedPlanRecovery, planDocumentDraftKey, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
+import { adventureCache, readSelectedPlanDraft, clearTrashedPlanRecovery, planDocumentDraftKey, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 const world="elderwyld", key=`dmb:world-plan-local-draft:v2:${world}`;
 const basis={document_id:"plan-a",revision:7,title:"Disposable",markdown:"# Exact source\r\n",edit_generation:3};
 const draft={schema_version:"dmb_plan_promotion_recovery_v2",scope_mode:"world",world_id:world,...basis,pending_write:null,create_uncertain:false,uncertain_create_draft:null};
@@ -56,7 +56,9 @@ it.each([true,false])("clears deleted Adventure resume only for a clean draft (%
   localStorage.setItem(scoped, "plan:" + basis.document_id);
   localStorage.setItem(doc, raw);
   localStorage.setItem(key, raw);
-  forgetDeletedAdventure(world, basis.document_id, scope);
+  const cache = adventureCache(world, basis.document_id, scope);
+  expect(cache.blocked).toBe(!clean);
+  cache.retire?.();
   expect(readSelectedPlanDraft(scoped)).toBe(clean ? "null" : raw);
   expect(localStorage.getItem(doc)).toBe(clean ? null : raw);
   expect(localStorage.getItem(key)).toBe(raw);
