@@ -3721,10 +3721,10 @@ export function WorldPlanAgentConversation({
   useLayoutEffect(() => {
     sectionScanRef.current = null;
     sectionOperationRef.current = null;
-    setSectionTargets([]);
+    setSectionTargets(previous => previous.length ? [] : previous);
     setSelectedSectionTargetId("");
     setSectionTargetStatus(null);
-  }, [worldId, documentId, surfaceInstanceId, revision, draftGeneration]);
+  }, [worldId, documentId, surfaceInstanceId, revision, draftGeneration, playableTarget?.id]);
 
   useEffect(() => {
     let active = true;
