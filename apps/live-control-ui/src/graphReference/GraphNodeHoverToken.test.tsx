@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as mechanics from "../statblocks/projection/ThreatHoverMechanics";
 import { GraphNodeHoverToken } from "./GraphNodeHoverToken";
 import type { GraphNodeGlancePresentation } from "./types";
 
@@ -18,6 +19,22 @@ describe("GraphNodeHoverToken", () => {
   afterEach(() => {
     document.body.innerHTML = "";
     vi.restoreAllMocks();
+  });
+
+  it("only subscribes to threat mechanics for a threat presentation", () => {
+    const hook = vi.spyOn(mechanics, "useThreatHoverMechanics");
+    const props = { label: presentation.label, pinned: false, onSelect: vi.fn() };
+    const view = render(<GraphNodeHoverToken {...props} presentation={presentation} />);
+    const token = screen.getByRole("button");
+    fireEvent.focus(token);
+    expect(hook).not.toHaveBeenCalled();
+    view.rerender(<GraphNodeHoverToken {...props} presentation={{ ...presentation, kind: "threat" }} />);
+    expect(hook.mock.calls.at(-1)?.slice(0, 2)).toEqual([true, presentation.nodeId]);
+    fireEvent.blur(token);
+    expect(hook.mock.calls.at(-1)?.[0]).toBe(false);
+    hook.mockClear();
+    view.rerender(<GraphNodeHoverToken {...props} presentation={presentation} />);
+    expect(hook).not.toHaveBeenCalled();
   });
 
   it("renders a compact ordinary glance with identity, summary, and current context", () => {
