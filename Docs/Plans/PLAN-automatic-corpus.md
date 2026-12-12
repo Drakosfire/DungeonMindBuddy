@@ -169,6 +169,9 @@ remains Nera's suspicion. In a fresh signed-in chat, ask what Rowan did in
 each campaign and open the cited evidence. Reopen the saved recap pages and
 check that the same Graph records and receipts remain. Use the focused
 post-commit retry check to verify recovery without duplicate writes.
+The owner-authorized automatic reader status reports grouped publication
+decisions for the exact saved recap run. Use them to trace an edge or identity
+that did not appear in Graph without preparing or changing the run.
 
 ## Images and maps
 

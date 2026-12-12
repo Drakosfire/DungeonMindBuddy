@@ -2,6 +2,8 @@
 
 import asyncio
 import logging
+import re
+from collections import Counter
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -91,20 +93,35 @@ def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Pa
     state = "failed"
     run_id = None
     run_document_revision = None
+    publication = None
     for attempt in range(1, attempts + 1):
         run = recover(attempt)
         if run is None or run.status in {*_INTERRUPTED_STAGES, ExtractionRunStatus.DRAFT}:
             state = "pending"
             break
         if run.status == ExtractionRunStatus.REVIEWABLE:
-            if work.is_recap and not work.completed:
+            if work.is_recap:
                 decisions = read_publication_candidates(work.work_id, binding_version=binding_version)
                 current = [row for row in decisions.values() if row.run_id == run.run_id]
-                state = "held" if (
-                    any(row.state == "deferred" and row.payload.get("pin") for row in current)
-                    and not any(row.state == "prepared" for row in current)
-                ) else "pending"
-                break
+                counts = Counter()
+                for row in current:
+                    reason = row.payload.get("reason")
+                    if not isinstance(reason, str) or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", reason):
+                        reason = "unspecified"
+                    counts[row.kind, row.state, reason] += 1
+                publication = {
+                    "run_id": run.run_id,
+                    "decisions": [
+                        {"kind": kind, "state": state, "reason": reason, "count": count}
+                        for (kind, state, reason), count in sorted(counts.items())
+                    ],
+                }
+                if not work.completed:
+                    state = "held" if (
+                        any(row.state == "deferred" and row.payload.get("pin") for row in current)
+                        and not any(row.state == "prepared" for row in current)
+                    ) else "pending"
+                    break
             state, run_id = "complete", run.run_id
             run_document_revision = run.lineage["build_launch"]["request"]["expected_revision"]
             break
@@ -119,6 +136,7 @@ def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Pa
     return {
         "state": state, "run_id": run_id, "run_document_revision": run_document_revision,
         "document_revision": saved.page.object_revision, "source_content_sha256": work.content_sha256,
+        **({"publication": publication} if publication is not None else {}),
     }
 
 
