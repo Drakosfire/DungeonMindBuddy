@@ -1,3 +1,5 @@
+import * as contextReferences from "../../worldContext/worldContextReferences";
+import * as contextMedia from "../../worldContext/worldContextMedia";
 import { fireEvent, render as rtlRender, screen, waitFor, within, type RenderOptions } from "@testing-library/react";
 import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
@@ -451,6 +453,30 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(panel.closest(".surface-card-layout")).toBeNull();
     expect(panel).toHaveTextContent("No World references yet.");
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("reuses scene context on rerender and refreshes the party when the deck changes", () => {
+    const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
+    const makeDeck = (name: string, markdown = MARKDOWN) => readyWorldDeck(run, "plan", markdown.replace(
+      "North Gate unique body.", `Present: [${name}](#dmb-ref:graph-node:ent:guard)`));
+    const first = makeDeck("Lysandra", MARKDOWN.replace("Tunnel unique body.",
+      "[Read the source](#dmb-ref:citation:pdf_00000000-0000-4000-8000-000000000001_0)"));
+    const props = { mutationStatus: "idle" as const, onMutationStatus: vi.fn(), onAuthoritativeRun: vi.fn() };
+    const scan = vi.spyOn(contextReferences, "worldContextReferences");
+    const media = vi.spyOn(contextMedia, "worldContextMaterial");
+    const view = render(<PlayCurrentMomentCockpit deck={first} {...props} />);
+    expect(screen.getByLabelText("Move Lysandra")).toBeInTheDocument();
+    expect(screen.getByText("Source passages")).toBeVisible();
+    const body = first.beats.flatMap(beat => beat.scenes).find(scene => scene.id === "scene:tunnel")!.bodyContent;
+    expect(media.mock.calls.filter(([content]) => content === body)).toHaveLength(1);
+    scan.mockClear();
+    media.mockClear();
+    view.rerender(<PlayCurrentMomentCockpit deck={first} {...props} />);
+    expect([scan.mock.calls.length, media.mock.calls.length]).toEqual([0, 0]);
+    view.rerender(<PlayCurrentMomentCockpit deck={makeDeck("Brin")} {...props} />);
+    expect(screen.queryByLabelText("Move Lysandra")).toBeNull();
+    expect(screen.queryByText("Source passages")).toBeNull();
+    expect(screen.getByLabelText("Move Brin")).toBeInTheDocument();
   });
 
   it("keeps context in a separate rail for both live and inspected scenes", () => {
@@ -946,7 +972,8 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(await screen.findByRole("heading",{name:"Courtyard"})).toBeInTheDocument();
     const keep = await screen.findByRole("link",{name:"Keep Follow the runner in adventure"});
     const target = new URL(keep.getAttribute("href")!, window.location.origin);
-    expect(target.pathname).toBe("/plan");
+    expect(target.pathname).toBe("/adventure");
+    expect(target.searchParams.has("mode")).toBe(false);
     expect(target.searchParams.get("documentId")).toBe(initialRun.playable_artifact_id);
     expect(target.searchParams.get("fromRun")).toBe(initialRun.run_id);
     expect(target.searchParams.get("keepFork")).toBe(id);

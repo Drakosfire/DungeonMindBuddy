@@ -17,7 +17,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useCallback, useEffect, useId, useImperativeHandle, type Ref, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, type Ref, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   LiveApiError,
@@ -227,7 +227,7 @@ function narrowPlayViewport(): boolean {
 }
 
 type PlaySceneContext = {
-  references: readonly WorldContextReference[];
+  scenes: NativeRunbookReadyV2["beats"][number]["scenes"];
   progress: PlayRunProgress;
   disabled: boolean;
   onChange: (next: Pick<PlayRunProgress, "party_positions" | "group_locations">) => void;
@@ -243,14 +243,17 @@ type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
 
 function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
-  const references = worldContextReferences(props.scene.bodyContent ?? []);
-  const { maps, sources } = worldContextMaterial(props.scene.bodyContent ?? []);
+  const content = props.scene.bodyContent;
+  const references = useMemo(() => worldContextReferences(content ?? []), [content]);
+  const material = useMemo(() => worldContextMaterial(content ?? []), [content]);
+  const scenes = partyContext?.scenes;
+  const roster = useMemo(() => scenes?.flatMap(scene => worldContextReferences(scene.bodyContent ?? [])) ?? [], [scenes]);
   const hasPlanContext = Boolean(planReferences);
   const hasPartyTools = Boolean(partyContext && (
     Object.keys(partyContext.progress.group_scene_ids ?? {}).length
-    || partyContext.references.some(reference => reference.role === "Present" && reference.nodeId.length <= 200)
+    || roster.some(reference => reference.role === "Present" && reference.nodeId.length <= 200)
   ));
-  const hasSceneContext = Boolean(sceneContextTarget || references.length || maps.length || sources.length || hasPartyTools);
+  const hasSceneContext = Boolean(sceneContextTarget || references.length || material.maps.length || material.sources.length || hasPartyTools);
   return <div className="play-context-layout">
     <SurfaceCardLayout>
       <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
@@ -261,11 +264,11 @@ function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, 
         onOpen={activateNode} worldId={props.identity.worldId}
         controls={planContextTarget && <div ref={planContextTarget} className="world-context-panel__controls-slot" />} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"
-        references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}
+        references={references} onOpen={activateNode} material={material} worldId={props.identity.worldId}
         matchingPageScope={props.scene.id}
         controls={sceneContextTarget && <div ref={sceneContextTarget} data-scene-id={props.scene.id}
           className="world-context-panel__controls-slot" />}>
-        {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
+        {partyContext && <PartyLocations {...partyContext} references={roster} startingReferences={references} onOpen={activateNode} />}
       </WorldContextPanel> : null}
       {!hasPlanContext && !hasSceneContext && (
         <aside className="world-context-panel play-context-empty" aria-label="Scene context">
@@ -600,7 +603,7 @@ export function PlayCurrentMomentCockpit({
   const currentBeat = moment.status === "ok" ? moment.beat : null;
   const currentScene = moment.status === "ok" ? moment.scene : null;
   const activeFork = run.progress.session_forks?.find(fork => fork.fork_id === run.progress.active_fork_id);
-  const preparedScenes = deck.beats.flatMap(beat => beat.scenes);
+  const preparedScenes = useMemo(() => deck.beats.flatMap(beat => beat.scenes), [deck.beats]);
   const surfaceIdentity = playSurfaceContextIdentity(run, run.run_id);
   const inspectedScene = workspace.kind === "scene-inspect"
     ? sceneInAnyBeat(deck, workspace.sceneId)
@@ -616,9 +619,9 @@ export function PlayCurrentMomentCockpit({
   const worldOwnedRun = run.schema_version === "dmb_world_play_run_record_v2";
   const planSource = "kind" in deck.snapshot ? deck.snapshot.kind === "plan"
     : "record" in deck.snapshot && deck.snapshot.record.kind === "plan";
-  const planReferences = planSource
+  const planReferences = useMemo(() => planSource
     ? worldContextReferences(planContextEntries(deck.importedDoc.content ?? []))
-    : undefined;
+    : undefined, [planSource, deck.importedDoc.content]);
   useTourNavigationOwner(worldOwnedRun?{role:'panel',worldId:run.world_id,surface:'play',objectId:run.run_id,parent:guidedRunPins(run).parent,inspections:[{
     id:'play-scene-notes',step:'progress',label:'Open current scene notes',target:guidedRunPins(run).target,impact:'projection',unavailable:!currentScene?'Select a current scene through the ordinary controls.':undefined,
     perform:request=>{if(request.isCurrent())setNotesOpen(true);},
@@ -990,7 +993,7 @@ export function PlayCurrentMomentCockpit({
   };
 
   const browseAdjacentScene = (direction: -1 | 1) => {
-    const scenes = deck.beats.flatMap(beat => beat.scenes);
+    const scenes = preparedScenes;
     const index = scenes.findIndex(scene => scene.id === (inspectedScene?.id ?? currentScene?.id));
     const scene = scenes[Math.max(0, Math.min(scenes.length - 1, index + direction))];
     if (scene) openInspect(scene);
@@ -1113,7 +1116,7 @@ export function PlayCurrentMomentCockpit({
             if (root) openInspect(root);
           }} />
         </AdventureTransport>
-        <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
+        <CardSceneNavigation scenes={preparedScenes} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
         <SurfaceContextSelect data-guided-control="progress" className="play-surface-context__scene" aria-label="Inspect scene" value={inspectedScene?.id ?? currentScene?.id ?? ""}
@@ -1241,7 +1244,7 @@ export function PlayCurrentMomentCockpit({
                 scene={currentScene}
                 bodyTarget={onSceneBodyTarget}
                 partyContext={worldOwnedRun ? {
-                  references: deck.beats.flatMap(beat => beat.scenes.flatMap(scene => worldContextReferences(scene.bodyContent ?? []))),
+                  scenes: preparedScenes,
                   progress: run.progress,
                   disabled: !mutationsOpen || saving,
                   onChange: next => { void replaceProgress({ ...run.progress, ...next }); },
