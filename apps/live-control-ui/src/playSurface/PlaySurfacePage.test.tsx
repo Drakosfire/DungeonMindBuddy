@@ -97,7 +97,7 @@ vi.mock("../selectedWorld/SelectedWorldContext", async importOriginal => ({
 vi.mock("../chrome/CompactAppNavigation", () => ({ CompactAppNavigation: () => null }));
 vi.mock("../chrome/AppChrome", () => ({ AppChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../agentInteraction/usePublishAgentSurfaceContext", () => ({ usePublishAgentSurfaceContext: () => undefined }));
-vi.mock("./review/SessionReviewPanel",()=>({SessionReviewPanel:()=>null}));
+
 vi.mock("./review/sessionReviewApi",()=>({readSessionReview:vi.fn().mockResolvedValue({review:null})}));
 vi.mock("../shared/SurfaceWorldPicker", () => ({SurfaceWorldPicker: () => <div>Choose your World</div>}));
 vi.mock("../combat/runEncountersApi", async original => ({
@@ -1415,6 +1415,26 @@ describe("World session-copy projection", () => {
     expect(vi.mocked(usePublishWorldPlayConversation).mock.calls.at(-1)).toEqual([expect.objectContaining({ worldId: data.content.world_id, runId, runRevision: data.run.run_revision,
       contentBasis: { edition_revision: 2, edition_revision_id: data.content.edition_revision_id, content_sha256: data.content.content_sha256 } }), null]);
     expect(data.committed.markdown).toContain("Origin prose.");
+  });
+  it("clears floating scene notes on review entry without losing a pending note", async () => {
+    const data = effectiveFixture();
+    const pending = deferred<WorldPlayRunRecordV2>();
+    vi.mocked(putWorldPlayRunProgress).mockReturnValue(pending.promise);
+    render(<PlaySurfacePage />);
+    const notes = await screen.findByRole("button", { name: /Notes · Gate/ });
+    await userEvent.click(notes);
+    fireEvent.change(screen.getByLabelText("Scene note"), { target: { value: "Keep this note" } });
+    await userEvent.click(screen.getByRole("button", { name: "End session" }));
+    expect(notes).toHaveAttribute("aria-expanded", "false");
+    const finish = await screen.findByRole("button", { name: "Finish session" });
+    expect(finish).toBeDisabled();
+    await userEvent.click(notes);
+    expect(screen.getByLabelText("Scene note")).toHaveValue("Keep this note");
+    await waitFor(() => expect(putWorldPlayRunProgress).toHaveBeenCalled());
+    await act(async () => pending.resolve({ ...data.run, run_revision: data.run.run_revision + 1,
+      progress: { ...data.run.progress, notes_by_element_id: { "scene:gate": "Keep this note" } } }));
+    await waitFor(() => expect(finish).toBeEnabled());
+    expect(notes).toHaveAttribute("aria-expanded", "true");
   });
   it("blocks Buddy for unsaved and saving scene notes, then publishes the accepted Run revision", async () => {
     const data = effectiveFixture();

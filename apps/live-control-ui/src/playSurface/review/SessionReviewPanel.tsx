@@ -2,7 +2,7 @@ import {useTourNavigationOwner,useTourNavigationGuard} from '../../guidedTour/Na
 import {useTourRun} from '../../guidedTour/RunScope';
 import {useGuidedTour} from '../../guidedTour/GuidedTour';
 import {useSessionReviewTourObservation,type AcknowledgedSessionReview} from '../../guidedTour/SessionObservations';
-import {memo,useEffect,useMemo,useRef,useState} from "react";
+import {memo,useEffect,useLayoutEffect,type RefObject,useMemo,useRef,useState} from "react";
 import type {PlayRunContent} from "../playRunContentTypes";
 import {SurfaceContextAction,useSurfaceContextContribution} from "../../surfaceInteraction/contextHost";
 import {buildSurfaceInteractionIdentity} from "../../surfaceInteraction/surfaceIdentity";
@@ -34,7 +34,8 @@ const OriginalNotes = memo(function OriginalNotes({ notes, beats, forks }: NoteS
   </details>;
 });
 
-export function SessionReviewPanel({runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+  collapseNotes?: RefObject<(() => void) | null>;
   runId:string;worldId:string;runRevision:number;content:PlayRunContent;blocked:boolean;
 }){
  const guidance=useGuidedTour();
@@ -42,6 +43,10 @@ export function SessionReviewPanel({runId,worldId,runRevision,content,blocked,be
  const [review,setReview]=useState<SessionReview|null>(null);
  const [earlierBrowserText,setEarlierBrowserText]=useState<string|null>(null);
  const [open,setOpen]=useState(() => new URLSearchParams(window.location.search).get("review")==="1");
+ // Collapse only on entry. The cockpit keeps its draft and writer, and Notes can be opened again.
+ useLayoutEffect(() => {
+   if (open) collapseNotes?.current?.();
+ }, [open, collapseNotes]);
  const [loaded,setLoaded]=useState(false),[text,setText]=useState(""),[error,setError]=useState<string|null>(null),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false);
  const mounted=useRef(true),latestText=useRef(text);latestText.current=text;
  const pending=useRef<{id:string;body:ReviewCommand}|null>(null);

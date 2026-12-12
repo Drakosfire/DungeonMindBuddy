@@ -679,6 +679,7 @@ function PlayRuntimePage() {
   const admissionRef = useRef<NativeRunbookAdmission | null>(null);
   admissionRef.current = admission;
   const [sessionDraftState, setSessionDraftState] = useState<{ identity: string; hasUnsubmitted: boolean } | null>(null);
+  const collapseNotes = useRef<(() => void) | null>(null);
   const [noteDraftState, setNoteDraftState] = useState<{ identity: string; hasUnsubmitted: boolean } | null>(null);
   const [pendingWorldRebase, setPendingWorldRebase] = useState<{
     run: WorldPlayRunRecordV2;
@@ -1358,7 +1359,7 @@ function PlayRuntimePage() {
         >
 
           {selectedWorldId && adventureRun && v2Deck.effectiveContent ? (
-            <SessionReviewPanel key={`review:${adventureRun.run_id}`}
+            <SessionReviewPanel collapseNotes={collapseNotes} key={`review:${adventureRun.run_id}`}
               runId={adventureRun.run_id} worldId={selectedWorldId} runRevision={adventureRun.run_revision}
               content={v2Deck.effectiveContent} blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
               beats={v2Deck.beats} forks={adventureRun.progress.session_forks} />
@@ -1396,6 +1397,7 @@ function PlayRuntimePage() {
             externalMutationBlocked={tableHeld}
             mutationStatus={mutationStatus}
             onMutationStatus={setMutationStatus}
+            collapseNotes={collapseNotes}
             onNoteUnsubmittedChange={onNoteDraftStateChange}
             onAuthoritativeRun={(nextRun,tourDispatch) => {
               if (nextRun.run_id !== v2Deck.run.run_id) return;
