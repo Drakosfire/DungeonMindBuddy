@@ -234,3 +234,62 @@ it('loads the linked variant only on request and adds its exact snapshot', async
   expect(preview).toHaveBeenCalledExactlyOnceWith('elderwyld', selection);
   expect(onAdd.mock.calls[0][0][0]).toMatchObject({world_identity:null, mechanics_snapshot:snapshot});
 });
+
+async function openManualPicker(view = world) {
+  const read = vi.spyOn(api, 'listWorldCreatures').mockResolvedValue(view);
+  const onAdd = vi.fn();
+  const rendered = render(<ManualCombatSourcePicker worldId="elderwyld" disabled={false} onAdd={onAdd}/>);
+  fireEvent.click(screen.getByText('Add from Graph'));
+  await userEvent.click(screen.getByRole('button', {name:'Find World creatures'}));
+  return {...rendered, read, onAdd, select: await screen.findByLabelText('World creature')};
+}
+
+it('drops hidden manual choices without resurrecting them when the filter clears', async () => {
+  const {select} = await openManualPicker();
+  await userEvent.selectOptions(select, 'World Scout');
+  const filter = screen.getByLabelText('Filter creatures');
+  await userEvent.type(filter, 'SCOUT');
+  expect(screen.getByText('Add World Scout as identity only')).toBeEnabled();
+  await userEvent.type(filter, 's');
+  expect(screen.queryByText(/Add World Scout/)).toBeNull();
+  await userEvent.clear(filter);
+  expect(select).toHaveValue('');
+});
+
+it('discards the previous manual catalog on failed refresh and World changes', async () => {
+  const {read, rerender, onAdd} = await openManualPicker();
+  read.mockRejectedValueOnce(new Error('Refresh failed'));
+  await userEvent.click(screen.getByText('Find World creatures'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed');
+  expect(screen.queryByLabelText('World creature')).toBeNull();
+  await userEvent.click(screen.getByText('Find World creatures'));
+  await screen.findByLabelText('World creature');
+  rerender(<ManualCombatSourcePicker worldId="another" disabled={false} onAdd={onAdd}/>);
+  expect(screen.queryByLabelText('World creature')).toBeNull();
+});
+
+it('distinguishes manual creatures with the same label and node across campaigns', async () => {
+  const second = {...world.targets[0], campaign_scope:'World'};
+  const {select, onAdd} = await openManualPicker({...world, targets:[...world.targets, second]});
+  expect(screen.getByRole('option', {name:'World Scout · npc · World · npc-a'})).toBeInTheDocument();
+  await userEvent.selectOptions(select, 'World Scout · npc · Campaign World · npc-a');
+  await userEvent.click(screen.getByText('Add World Scout as identity only'));
+  expect(onAdd).toHaveBeenCalledWith(second, null);
+});
+
+it('keeps a pending manual preview attached to the visible choice and clears it when hidden', async () => {
+  vi.mocked(api.listWorldMechanicsAssociations).mockResolvedValue([associated]);
+  let finish!: (value: CombatMechanicsSnapshot) => void;
+  vi.spyOn(mechanicsApi, 'previewWorldCombatMechanics').mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  const {select} = await openManualPicker();
+  await userEvent.selectOptions(select, 'World Scout');
+  await userEvent.click(screen.getByText('Preview exact source'));
+  const filter = screen.getByLabelText('Filter creatures');
+  expect(filter).toBeDisabled();
+  await act(async () => finish(mechanics));
+  expect(screen.getByText('Add World Scout with exact source')).toBeEnabled();
+  await userEvent.type(filter, 'xyz');
+  await userEvent.clear(filter);
+  await userEvent.selectOptions(select, 'World Scout');
+  expect(screen.getByText('Add World Scout as identity only')).toBeEnabled();
+});
