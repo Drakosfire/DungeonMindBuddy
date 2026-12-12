@@ -2665,9 +2665,17 @@ def test_automatic_map_label_uses_native_writer_and_recovers_receipt(lane, appli
     state, _, packet = read_map_publication(work)
     assert state == "published" and lane.repo.get_head(space).head_revision_id == published
     assert map_origin_is_current(work)
-    from application_state.map_publication import map_evidence_links
+    from application_state.map_publication import MAP_SOURCE_NAMESPACE, map_evidence_links
+    from apps.live_control_server.integrations.dungeonmind.native_document_support import document_support_restrictions
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    origin = maps.NativeTextSourceOriginV1(
+        namespace=MAP_SOURCE_NAMESPACE, object_id=work.origin_id, revision_id=work.content_sha256,
+    )
+    restrictions = document_support_restrictions(space, [(origin, "derived text digest")])
+    assert restrictions[0].labels == [GM_LABEL]
     assert map_evidence_links(target) == {packet["evidence_ref_id"]: work.region_id}
     save_graph_depiction(target, media_owner=owner, previous_asset_id=asset, authorize=lambda _: None)
     assert not map_origin_is_current(work)
     assert map_evidence_links(target) == {}
+    assert document_support_restrictions(space, [(origin, "derived text digest")]) == (False,)
     assert read_map_publication(work)[0] == "published"

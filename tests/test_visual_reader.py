@@ -69,6 +69,7 @@ def test_reader_dispatch_contains_only_the_image_and_bounded_task(monkeypatch):
     body = calls[0]
     assert body["instructions"] == reader._INSTRUCTIONS
     assert not body.get("tools")
+    assert body["store"] is False
     assert body["input"] == reader._image_input(reader._PROMPT, reader._reader_image(original.getvalue())[0])
 
 def test_transparent_pixel_contents_are_excluded_from_reader_input():
@@ -109,3 +110,34 @@ def test_map_labels_require_one_world_place_and_explicit_depiction():
     assert match_map_label("HARROW GATE", (namesake,), selected_place_id="other") is None
     assert match_map_label("HARROW GATE", (place, character), selected_place_id="npc") is None
     assert match_map_label("GATE", (place,), selected_place_id="gate") is None
+
+def test_visual_backlog_does_not_starve_ready_maps(monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.live_control_server import config
+    from apps.live_control_server.services import automatic_map_publication
+
+    async def run():
+        stop = asyncio.Event()
+        events = []
+
+        def sweep(_stop):
+            events.append("map")
+
+        async def visual(_, **kwargs):
+            events.append("visual")
+            stop.set()
+            return {"regions": []}
+
+        monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: "current-core")
+        monkeypatch.setattr(automatic_map_publication, "reconcile_map_publications", sweep)
+        monkeypatch.setattr(reader, "claim_visual_reading", lambda: SimpleNamespace(
+            asset_id="asset", owner="owner", content_sha256="digest",
+        ))
+        monkeypatch.setattr(reader, "read_staged_bytes", lambda *_: b"image")
+        monkeypatch.setattr(reader, "read_visual_evidence", visual)
+        monkeypatch.setattr(reader, "settle_visual_reading", lambda *_: None)
+        await reader.run_visual_reader(stop)
+        assert events == ["map", "visual"]
+
+    asyncio.run(run())

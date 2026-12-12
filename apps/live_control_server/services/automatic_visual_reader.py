@@ -5,6 +5,7 @@ from base64 import b64encode
 from io import BytesIO
 import json
 import logging
+from time import monotonic
 
 from generationengine import FailureCode, GenerationClient, GenerationEngineError, TextRequest
 from generationengine.text_dispatch import TextDispatchGate
@@ -46,6 +47,13 @@ def _reader_image(content: bytes) -> tuple[str, int, int]:
     return "data:image/jpeg;base64," + b64encode(encoded.getvalue()).decode("ascii"), width, height
 
 
+class VisualEvidenceProvider(ProposalWriterProvider):
+    def _request_kwargs(self, call, *, streaming=False):
+        options = super()._request_kwargs(call, streaming=streaming)
+        options["store"] = False
+        return options
+
+
 async def read_visual_evidence(content: bytes, *, current_work=None, transport=None) -> dict:
     image, width, height = await asyncio.to_thread(_reader_image, content)
     model = _model()
@@ -54,7 +62,7 @@ async def read_visual_evidence(content: bytes, *, current_work=None, transport=N
     async def authorize(prepared):
         nonlocal authorized
         body = json.loads(prepared.body)
-        if (authorized is not None or prepared.model != model or body.get("tools")
+        if (authorized is not None or prepared.model != model or body.get("tools") or body.get("store") is not False
                 or body.get("input") != _image_input(_PROMPT, image)
                 or body.get("instructions") != _INSTRUCTIONS):
             return False
@@ -66,7 +74,7 @@ async def read_visual_evidence(content: bytes, *, current_work=None, transport=N
     async def lifecycle(event):
         return authorized is not None and event.request == authorized
 
-    provider = ProposalWriterProvider(
+    provider = VisualEvidenceProvider(
         reference_image=image, dispatch_gate=TextDispatchGate(authorize, lifecycle), transport=transport,
     )
     client = GenerationClient(text_providers={"openai": provider})
@@ -92,7 +100,18 @@ async def read_visual_evidence(content: bytes, *, current_work=None, transport=N
 
 
 async def run_visual_reader(stop: asyncio.Event, *, poll_seconds: float = 15) -> None:
+    from apps.live_control_server.config import world_graph_authority_database_url
+
+    next_map_check = 0.0
     while not stop.is_set():
+        if monotonic() >= next_map_check and world_graph_authority_database_url():
+            next_map_check = monotonic() + poll_seconds
+            try:
+                from apps.live_control_server.services.automatic_map_publication import reconcile_map_publications
+
+                await asyncio.to_thread(reconcile_map_publications, stop)
+            except Exception as error:
+                _LOG.warning("Map publication sweep deferred (%s)", type(error).__name__)
         try:
             work = await asyncio.to_thread(claim_visual_reading)
             if work is not None:
@@ -109,12 +128,6 @@ async def run_visual_reader(stop: asyncio.Event, *, poll_seconds: float = 15) ->
                     _LOG.warning("Visual reading could not be completed (%s)", type(error).__name__)
                     await asyncio.to_thread(settle_visual_reading, work, None)
                 continue
-            from apps.live_control_server.config import world_graph_authority_database_url
-
-            if world_graph_authority_database_url():
-                from apps.live_control_server.services.automatic_map_publication import reconcile_map_publications
-
-                await asyncio.to_thread(reconcile_map_publications, stop)
         except Exception as error:
             _LOG.warning("Visual reading deferred (%s)", type(error).__name__)
         try:
