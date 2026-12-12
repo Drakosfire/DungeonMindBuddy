@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { conversationAvailability as decide } from "./conversationAvailability";
 
 const plan = {kind: "plan", scopeMatches: true, saving: false, reviewing: false,
-  staleQuestion: false, proposal: false, editTargetReady: false} as const;
+  staleQuestion: false, action: "question", editTargetReady: false} as const;
 const ready = {world: "w", verifiedWorld: "w", surface: plan, switching: false,
   running: false, recovering: false, history: "ready"} as const;
 
@@ -29,7 +29,11 @@ describe("conversation availability", () => {
     expect(decide(ready).sendReady).toBe(true);
     for (const change of [{scopeMatches:false},{saving:true},{reviewing:true},{staleQuestion:true}])
       expect(decide({...ready, surface:{...plan, ...change}}).sendReady).toBe(false);
-    const proposal = {...plan, proposal: true};
+    const write = {...plan, action:"write", editTargetReady:true} as const;
+    expect(decide({...ready, surface:write}).sendReady).toBe(true);
+    expect(decide({...ready, surface:{...write, staleQuestion:true}}).sendReady).toBe(false);
+    expect(decide({...ready, surface:write, history:"failed"}).sendReady).toBe(false);
+    const proposal = {...plan, action: "continue"} as const;
     expect(decide({...ready, surface:proposal}).sendReady).toBe(false);
     const decision = decide({...ready, surface:{...proposal, staleQuestion:true, editTargetReady:true}});
     expect(decision.sendReady).toBe(true);

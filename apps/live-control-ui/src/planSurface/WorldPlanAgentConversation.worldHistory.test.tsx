@@ -2292,6 +2292,23 @@ describe("World Plan conversation consumer", () => {
     );
   });
 
+  it("withholds submission until the new conversation is acknowledged", async () => {
+    setupApi(history("conversation-a", 1, []));
+    const start = vi.spyOn(liveApi, "postWorldAgentNewConversation").mockImplementation(() => new Promise(() => {}));
+    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    await mountComponent();
+    await waitForConversationReady();
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    const input = screen.getByLabelText("Message DungeonBuddy");
+    fireEvent.change(input, {target: {value: "For the next thread"}});
+    expect(screen.getByRole("button", {name:"Send message"})).toBeDisabled();
+    fireEvent.keyDown(input, {key: "Enter"});
+    fireEvent.submit(input.closest("form")!);
+    expect(post).not.toHaveBeenCalled();
+    expect(input).toHaveValue("For the next thread");
+  });
+
   it("explains why New conversation is disabled while a message is in progress", async () => {
     setupApi(history("conversation-a", 1, []));
     const header = document.createElement("div");
@@ -4925,6 +4942,24 @@ describe("World Plan conversation consumer", () => {
     expect(within(reopenedRow).getByRole("alert")).toHaveTextContent("Target receipt unavailable");
     expect(reopenedRow).not.toHaveTextContent("Playable target:");
     expect(reopenedRow).not.toHaveTextContent(cardA.id);
+  });
+
+  it.each([null, { revision: 6, contentSha256 }])("blocks explicit Plan writes with missing or stale basis %j", async playableTargetBasis => {
+    setupApi(history("conversation-a", 1, []));
+    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const capture = vi.fn();
+    render(conversationElement({ playableTarget: {kind:"scene", id:"scene:arrival"},
+      playableTargetBasis, editorSelectionActive:true, editBridge: {capture, apply:vi.fn()} }));
+    await waitForConversationReady();
+    const input = screen.getByLabelText("Message DungeonBuddy");
+    fireEvent.change(input, {target: {value: "Write a cue."}});
+    selectExplicitPlanChange();
+    expect(screen.getByRole("button", {name:"Propose edit"})).toBeDisabled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.submit(input.closest("form")!);
+    expect(post).not.toHaveBeenCalled();
+    expect(capture).not.toHaveBeenCalled();
+    expect(input).toHaveValue("Write a cue.");
   });
 
   it("blocks a stale targeted Ask before browser persistence or API dispatch", async () => {

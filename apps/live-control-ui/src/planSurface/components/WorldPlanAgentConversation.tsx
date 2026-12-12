@@ -2952,6 +2952,8 @@ export function WorldPlanAgentConversation({
     draftGeneration,
     savedDirty,
   });
+  const questionTargetStale = playableTargetStale || Boolean(playableTarget
+    && (!playableTargetBasis || playableTargetBasis.revision !== revision));
   const effectiveEditTarget = editorSelectionActive ? null
     : playableEditTarget ?? (playableTarget?.kind === "scene" ? playableTarget : null);
   const effectiveEditTargetStale = !editorSelectionActive && (playableEditTarget
@@ -4802,8 +4804,7 @@ export function WorldPlanAgentConversation({
     if (intent !== "discuss" || !planReady || !scopeMatches || !namespace || !documentId || !surfaceInstanceId
       || !isPositiveRevision(revision) || saveInFlight || !message || sending || requestRef.current || newConversationRef.current
       || sharedConversation?.pendingTurn
-      || historyLoading || historyError || !pointerSnapshot || playableTargetStale
-      || (targetAtSubmit && (!targetBasisAtSubmit || targetBasisAtSubmit.revision !== revision))) return;
+      || historyLoading || historyError || !pointerSnapshot || questionTargetStale) return;
 
     const startingFenceKey = requestFenceKey;
     const submittedClientThreadId = crypto.randomUUID();
@@ -7532,10 +7533,11 @@ export function WorldPlanAgentConversation({
       preparing: surfacePreparing || buildCompose.busy || playCompose.busy,
     } : {
       kind: "plan", scopeMatches, saving: saveInFlight, reviewing: currentReview !== null,
-      proposal: detectedComposerIntent === "propose", staleQuestion: Boolean(playableTargetStale),
+      action: continuationOfActionId ? "continue" : detectedComposerIntent === "propose" ? "write" : "question",
+      staleQuestion: questionTargetStale,
       editTargetReady: Boolean(editBridge && !effectiveEditTargetStale),
     },
-    switching: conversationSwitching,
+    switching: conversationSwitching || newConversationSending,
     running: sending || (!isReadOnly && composing),
     recovering: Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
