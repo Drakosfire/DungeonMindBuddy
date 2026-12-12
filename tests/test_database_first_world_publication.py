@@ -464,8 +464,21 @@ def test_native_first_world_confirm_activates_and_recovers_without_mutable_run(
     request = NativeFirstWorldConfirmRequest.model_validate({
         "schema": "dmb_native_first_world_confirm_request_v1",
         "plan": case.plan.model_dump(mode="json", by_alias=True)})
+    from unittest.mock import Mock
+    compile_intent = Mock(wraps=case.native.compile_first_world_native_intent)
+    monkeypatch.setattr(case.native, "compile_first_world_native_intent", compile_intent)
+    validate = case.native._validate_unapplied_review
+    checks = []
+
+    def count_live_compilations(*args, **kwargs):
+        before = compile_intent.call_count
+        validate(*args, **kwargs)
+        checks.append(compile_intent.call_count - before)
+
+    monkeypatch.setattr(case.native, "_validate_unapplied_review", count_live_compilations)
     result = case.native.confirm_native_first_world(request, principal_subject="test-operator",
                                                     repository=case.repository)
+    assert len(checks) >= 2 and set(checks) == {1}, checks
     assert result.outcome == "initialized"
     assert result.activation_status == "active" and not result.recovered
     assert result.source_status == "available"
