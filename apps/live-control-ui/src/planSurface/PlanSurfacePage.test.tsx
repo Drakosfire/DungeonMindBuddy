@@ -4634,7 +4634,11 @@ Second body.
   expect((surface.querySelector(".ProseMirror") as typeof dom).editor, screen.queryAllByRole("alert").map(e=>e.textContent).join(" | ")).toBe(editor);
   const a=planCardRange(editor.state.doc,"scene:a")!;
   let bodyPosition=a.from+1;editor.state.doc.descendants((node,pos)=>{if(node.type.name==="paragraph" && node.textContent==="First body.") bodyPosition=pos+1;});
+  const imports = vi.spyOn(markdownImporter, "markdownToTiptapDoc");
   await act(async()=>{editor.commands.insertContentAt(bodyPosition,"Card edit. ");});
+  const draft = JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)!);
+  expect(draft.markdown).toContain("Card edit.");
+  expect(imports.mock.calls.filter(([source]) => source === draft.markdown)).toHaveLength(1);
   const safe=editor.getJSON();
   await act(async()=>{editor.view.dispatch(editor.state.tr.insertText("outside",editor.state.doc.content.size-1));});
   expect(editor.getJSON()).toEqual(safe);

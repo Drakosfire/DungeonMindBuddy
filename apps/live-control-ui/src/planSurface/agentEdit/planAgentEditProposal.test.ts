@@ -1575,7 +1575,7 @@ it("seals the same scoped Markdown as mounted Cards while preserving raw outside
   await applyWorldPlanEditProposal({captured:target,admitted:prepared.admitted,getCurrent:()=>state,
     expectedAgentBinding:expectedAgentBinding(),getAgentBinding:matchingAgentBinding});
   expect(JSON.stringify(editor.getJSON())).toBe(prepared.afterEditorJson);
-  expect(exportPlanCardMarkdown(editor,state.sourceMarkdown,tiptapJsonToSemanticMarkdown(editor.getJSON()))).toBe(prepared.afterMarkdown);
+  expect(exportPlanCardMarkdown(editor,state.sourceMarkdown,tiptapJsonToSemanticMarkdown(editor.getJSON())).markdown).toBe(prepared.afterMarkdown);
 });
 it.each(["view","scene","source","editor","draft","selection","target-in-place"])("refuses a %s race during scoped preparation without overwriting the live draft",async change=>{
   const {editor,state}=scopedAuthoringState();let current=state;

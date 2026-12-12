@@ -5,7 +5,7 @@ import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../
 import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { parsePlayableHtmlComment } from "../tiptap/playable/playableElementIdentity";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
-import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
+import { markdownToTiptapDoc, type MarkdownImportResult } from "../tiptap/markdown/markdownToTiptap";
 import { Extension, type Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
@@ -303,15 +303,25 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
   },
 });
 
+function verifyCardExport(markdown: string, canonical: string, failure: string) {
+  const imported = markdownToTiptapDoc(markdown);
+  const normalized = tiptapJsonToSemanticMarkdown(imported.doc);
+  if (markdown !== canonical && normalized
+    !== tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(canonical).doc)) {
+    throw new Error(failure);
+  }
+  return { markdown, imported };
+}
+
 /** Preserve every byte outside the edited scene, including noncanonical spacing. */
 export function exportPlanCardMarkdown(
   editor: Editor, source: string, canonical: string,
   scope: CardScope | undefined = planCardScopeKey.getState(editor.state),
-): string {
-  if (!scope?.active) return preserveLeadingYamlFrontmatter(source, canonical);
+): { markdown: string; imported?: MarkdownImportResult } {
+  if (!scope?.active) return { markdown: preserveLeadingYamlFrontmatter(source, canonical) };
   const sourceDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc);
   if (isRecordedStructureChange(editor, sourceDoc, editor.state.doc)) {
-    return preserveLeadingYamlFrontmatter(source, canonical);
+    return { markdown: preserveLeadingYamlFrontmatter(source, canonical) };
   }
   const { rows: originalContext, end: oldEnd } = planContextPrefix(sourceDoc);
   const { rows: updatedContext, end: newEnd } = planContextPrefix(editor.state.doc);
@@ -324,9 +334,7 @@ export function exportPlanCardMarkdown(
       ? tiptapJsonToSemanticMarkdown({ type: "doc", content: updatedContext }).trimEnd() + "\n\n"
       : "";
     const result = frontmatter + prefix + markdown.slice(offset);
-    if (tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(result).doc)
-      !== tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(canonical).doc)) throw new Error("Could not preserve the Plan context edit.");
-    return result;
+    return verifyCardExport(result, canonical, "Could not preserve the Plan context edit.");
   }
 
   const range = planCardRange(editor.state.doc, scope.sceneId);
@@ -353,6 +361,5 @@ export function exportPlanCardMarkdown(
     ? source.slice(0, start) + headingMarkdown
     : source.slice(0, heading.position.end.offset);
   const result = prefix + "\n\n" + body.trimEnd() + "\n\n" + source.slice(end);
-  if (tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(result).doc) !== tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(canonical).doc)) throw new Error("The scene edit cannot preserve this document. Open Document.");
-  return result;
+  return verifyCardExport(result, canonical, "The scene edit cannot preserve this document. Open Document.");
 }

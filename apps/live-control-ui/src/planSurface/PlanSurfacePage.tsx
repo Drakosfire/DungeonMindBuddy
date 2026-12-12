@@ -3262,6 +3262,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                     return;
                   }
                   let next: string;
+                  let verifiedImport: ReturnType<typeof markdownToTiptapDoc> | undefined;
                   let nextPresentation: PagePresentation | null = null;
                   try {
                     if (composing) {
@@ -3283,14 +3284,16 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                       }
                     } else {
                       const canonical = defaultMarkdownDocumentAdapter.exportMarkdown(json);
-                      next = exportPlanCardMarkdown(updatedEditor, markdownRef.current, canonical);
+                      const exported = exportPlanCardMarkdown(updatedEditor, markdownRef.current, canonical);
+                      next = exported.markdown;
+                      verifiedImport = exported.imported;
                     }
                   } catch (cause) {
                     setError(cause instanceof Error ? cause.message : "Could not preserve the scene edit.");
                     setEditorGeneration(value => value + 1);
                     return;
                   }
-                  const nextImport = markdownToTiptapDoc(next);
+                  const nextImport = verifiedImport ?? markdownToTiptapDoc(next);
                   const nextFidelityIssues = markdownFidelityWarnings(nextImport.diagnostics, composing ? flattenPresentation(json) : json);
                   if (nextFidelityIssues.length) {
                     setError(markdownFidelityRejectionText(nextFidelityIssues));
