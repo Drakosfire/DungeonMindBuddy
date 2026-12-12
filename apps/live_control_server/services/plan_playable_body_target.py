@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 PlayableKind = Literal["scene", "beat", "choice", "option"]
 MarkerGrammar = Literal["v1", "v2"]
@@ -322,18 +323,25 @@ def _canonical_body(raw: str, parser: MarkdownIt) -> str:
     return _normal_body("\n\n".join(fragments))
 
 
-def _option_body(lines: list[str], list_block: _Block, list_token_index: int, tokens: list[object]) -> str:
-    items = [
-        token for token in tokens[list_token_index + 1 :]
-        if getattr(token, "type", "") == "list_item_open"
-        and getattr(token, "level", -1) == 1
-        and getattr(token, "map", None)
-        and int(token.map[0]) < list_block.end
-    ]
-    if len(items) != 1:
+def _option_range(tokens: list[Token], block: _Block) -> tuple[int, int] | None:
+    """Return the only root item in this list. Nested items belong to its body."""
+    span = None
+    for index in range(block.token_index + 1, len(tokens)):
+        token = tokens[index]
+        if token.level == 0:
+            break
+        if token.type == "list_item_open" and token.level == 1 and token.map and token.map[0] < block.end:
+            if span is not None:
+                return None
+            span = (int(token.map[0]), int(token.map[1]))
+    return span
+
+
+def _option_body(lines: list[str], list_block: _Block, tokens: list[Token]) -> str:
+    span = _option_range(tokens, list_block)
+    if span is None:
         raise PlayableBodyTargetError("v2 Option target must resolve to exactly one canonical top-level list item.")
-    item = items[0]
-    start, end = int(item.map[0]), int(item.map[1])
+    start, end = span
     item_lines = lines[start:end]
     if not item_lines:
         raise PlayableBodyTargetError("v2 Option has no list item body.")
@@ -382,16 +390,10 @@ def selected_playable_source_for_read(
     if block is None:
         raise PlayableBodyTargetError("Playable target has no canonical top-level source range.")
     if marker.kind == "option" and marker.version == "v2":
-        items = [
-            token for token in tokens[block.token_index + 1 :]
-            if getattr(token, "type", "") == "list_item_open"
-            and getattr(token, "level", -1) == 1
-            and getattr(token, "map", None)
-            and int(token.map[0]) < block.end
-        ]
-        if len(items) != 1:
+        span = _option_range(tokens, block)
+        if span is None:
             raise PlayableBodyTargetError("v2 Option has no unique list item source range.")
-        return "\n".join(lines[int(items[0].map[0]) : int(items[0].map[1])])
+        return "\n".join(lines[span[0]:span[1]])
 
     boundary = len(lines)
     caption_lines = _table_caption_lines(source)
@@ -437,7 +439,7 @@ def resolve_playable_body_target(
         raise PlayableBodyTargetError("Playable target has no canonical top-level source range.")
 
     if marker.kind == "option" and marker.version == "v2":
-        body = _option_body(lines, target_block, target_block.token_index, tokens)
+        body = _option_body(lines, target_block, tokens)
         scope: BodyScope = "option_item_content"
     else:
         heading_index = blocks.index(target_block)
@@ -456,23 +458,15 @@ def resolve_playable_body_target(
             if following_marker is not None and following_marker.kind == "option" and following_marker.version == "v2":
                 option_markers.append((following_marker, block))
         if marker.version == "v2" and marker.kind == "choice" and option_markers:
-            option_start = min(option_marker.line for option_marker, _ in option_markers)
-            trailing = all(option_block.start >= option_start for _, option_block in option_markers)
-            last_option_end = max(option_block.end for _, option_block in option_markers)
-            later_nonblank = any(line.strip() for line in lines[last_option_end:boundary])
-            if not trailing or later_nonblank:
+            # Root blocks are in source order, each immediately after its marker.
+            option_start = option_markers[0][0].line
+            last_option_end = option_markers[-1][1].end
+            if any(line.strip() for line in lines[last_option_end:boundary]):
                 raise PlayableBodyTargetError("Choice body is split by marked Options and has no single safe range.")
             # Any unmarked item in an Option list remains Choice content. The
             # server declines the Choice target when that would splice ranges.
-            for option_marker, option_block in option_markers:
-                list_items = [
-                    token for token in tokens[option_block.token_index + 1 :]
-                    if getattr(token, "type", "") == "list_item_open"
-                    and getattr(token, "level", -1) == 1
-                    and getattr(token, "map", None)
-                    and int(token.map[0]) < option_block.end
-                ]
-                if len(list_items) != 1:
+            for _, option_block in option_markers:
+                if _option_range(tokens, option_block) is None:
                     raise PlayableBodyTargetError("Choice body is mixed with an Option list and is non-contiguous.")
             boundary = option_start
         start_line = target_block.end

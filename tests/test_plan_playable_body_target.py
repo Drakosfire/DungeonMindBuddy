@@ -80,3 +80,22 @@ def test_named_table_read_source_ranges_agree_with_edit_owner(vector):
         assert "Guard" not in source
     else:
         assert "After." in source and "Guard" in source
+
+
+def test_option_range_retains_nested_list_and_rejects_mixed_siblings():
+    first = PlayableTarget("option", "option:first")
+    choice = PlayableTarget("choice", "choice:path")
+    source = (
+        "<!-- dmb-playable-element:v2 kind=choice id=choice:path -->\n### Path\n\nChoose.\n\n"
+        "<!-- dmb-playable-element:v2 kind=option id=option:first -->\n- Left\n  - Detail\n\n"
+        "<!-- dmb-playable-element:v2 kind=option id=option:second -->\n- Right\n"
+    )
+    assert selected_playable_source_for_read(source, first).strip() == "- Left\n  - Detail"
+    assert resolve_playable_body_target(source, first).target_body_markdown == "Left\n\n- Detail\n"
+    assert resolve_playable_body_target(source, choice).target_body_markdown == "Choose.\n"
+    mixed = source.replace("  - Detail", "  - Detail\n- Extra")
+    with pytest.raises(PlayableBodyTargetError, match="unique list item"):
+        selected_playable_source_for_read(mixed, first)
+    for target in (first, choice):
+        with pytest.raises(PlayableBodyTargetError):
+            resolve_playable_body_target(mixed, target)

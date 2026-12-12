@@ -14,6 +14,7 @@ from apps.live_control_server.services.plan_playable_body_target import (
     PlayableBodyTargetError,
     _attached_heading,
     _line_blocks,
+    _option_range,
     _root_markers,
     _strip_frontmatter,
 )
@@ -69,15 +70,7 @@ def structure_signature(markdown: str) -> dict:
                 )
                 headings.append((block.level, len(ordered) - 1))
             elif marker:
-                # The matching root list close ends this option. Nested lists are not siblings.
-                items = 0
-                for index in range(block.token_index + 1, len(tokens)):
-                    token = tokens[index]
-                    if token.level == 0:
-                        break
-                    if token.type == "list_item_open" and token.level == 1 and token.map and token.map[0] < block.end:
-                        items += 1
-                if items != 1:
+                if _option_range(tokens, block) is None:
                     raise EditionStructureError(
                         "Option must attach to exactly one top-level list item"
                     )
