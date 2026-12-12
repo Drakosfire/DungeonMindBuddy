@@ -1,6 +1,6 @@
 import {displayClassification} from "../nativeGraphDemo/nativeGraphPresentation";
 import {GraphNodeViewer} from "./GraphNodeViewer";
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {AuthoredGraphReferenceV1} from '../api/types';
 import {sameInspectionPin,type InspectionPin,type NativeGraphEntity} from '../api/nativeGraphInspection';
@@ -22,7 +22,8 @@ type PreviewProps = {
 export function NativeGraphObjectPreview({reference:ref,pending,onClose,inlineHost}:PreviewProps) {
  const dialog=useRef<HTMLDialogElement>(null);
  const [detail,setDetail]=useState<NativeGraphEntity|null>(null),[failure,setFailure]=useState<string|null>(null),[retry,setRetry]=useState(0);
- useEffect(()=>{const node=dialog.current;node?.showModal();return()=>node?.close();},[]);
+ // Close while the dialog is connected so the browser can restore focus to its opener.
+ useLayoutEffect(()=>{const node=dialog.current;node?.showModal();return()=>node?.close();},[]);
  useEffect(()=>{
   setDetail(null);setFailure(null);
   if(!ref)return;
