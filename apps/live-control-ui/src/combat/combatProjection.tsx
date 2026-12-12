@@ -1,13 +1,13 @@
 import {useEffect,useLayoutEffect,useMemo,useSyncExternalStore} from 'react';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import type {SurfaceInteractionToolContribution, SurfaceInteractionProjectionDescriptor} from '../surfaceInteraction/types';
+import {DeferredCombat} from './DeferredCombat';
 import {deferredComponent} from '../ui/deferredComponent';
 export const COMBAT_TOOL_ID='combat';
 export const COMBAT_TOOL:SurfaceInteractionToolContribution={id:COMBAT_TOOL_ID,label:'Combat',
   placement:{groupId:'table',groupLabel:'At the table',groupOrder:20,itemOrder:0},
   availability:{status:'enabled'},activation:{kind:'projection',projectionId:COMBAT_TOOL_ID}};
 export const COMBAT_PROJECTION:SurfaceInteractionProjectionDescriptor={id:COMBAT_TOOL_ID,kind:'tool',preferredSize:'wide',bindingIds:[]};
-const DeferredCombat=deferredComponent(()=>import('../surface/modules/CombatRosterModule').then(module=>({default:module.CombatRosterModule})),'Combat');
 const DeferredPlanEncounter=deferredComponent(()=>import('./PlanSceneEncounter').then(module=>({default:module.PlanSceneEncounter})),'Scene encounter');
 type Context=import('./sceneTemplatesApi').PlanEncounterContext|import('./RunSceneEncounter').RunEncounterContext|null|undefined;
 const DeferredRunEncounter=deferredComponent(()=>import('./RunSceneEncounter').then(module=>({default:module.RunSceneEncounter})),'Scene encounter');
