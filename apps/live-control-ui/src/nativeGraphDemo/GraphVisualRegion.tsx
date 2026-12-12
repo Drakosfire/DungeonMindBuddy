@@ -7,7 +7,7 @@ export function GraphVisualRegion({ depiction, region }: {
   region: VisualEvidenceRegion;
 }) {
   const [magnified, setMagnified] = useState(false);
-  const image = useSavedMediaImage(depiction.asset_id);
+  const image = useSavedMediaImage(depiction.asset_id, true, depiction.content_sha256);
   const width = depiction.visual_width;
   const height = depiction.visual_height;
   if (!width || !height || region.left < 0 || region.top < 0

@@ -7,7 +7,7 @@ function subscribeAccess(listener: () => void) {
   return () => window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, listener);
 }
 
-async function resolveImage(assetId: string, generation: number, signal: AbortSignal) {
+async function resolveImage(assetId: string, generation: number, signal: AbortSignal, originalDigest?: string) {
   const current = () => !signal.aborted && generation === getNativeGraphAccessGeneration();
   async function read(path: string) {
     const { response, requestEpoch } = await authenticatedApiFetch(path, { signal: signal, cache: "no-store" });
@@ -19,14 +19,15 @@ async function resolveImage(assetId: string, generation: number, signal: AbortSi
   async function resolve(): Promise<string | Blob> {
     if (!MEDIA_ASSET_ID.test(assetId)) throw new Error("Unavailable");
     const record = await read(`/api/live/media/images/${assetId}/metadata`);
-    if (record.state === "ready") {
+    if (record.state === "ready" && originalDigest === undefined) {
       const delivery = new URL(record.delivery_url);
       if (delivery.protocol !== "https:" || delivery.hostname !== "imagedelivery.net"
         || delivery.username || delivery.password) throw new Error("Unavailable");
       return delivery.href;
-    } else if (record.state === "staged") {
+    } else if (record.state === "staged" || record.state === "ready") {
       if (!["image/png", "image/jpeg", "image/webp"].includes(record.mime_type)
         || !/^[a-f0-9]{64}$/.test(record.content_sha256)
+        || (originalDigest !== undefined && originalDigest !== record.content_sha256)
         || !Number.isSafeInteger(record.byte_length) || record.byte_length <= 0) {
         throw new Error("Unavailable");
       }
@@ -55,15 +56,15 @@ type PendingImage = {
 
 const pendingImages = new Map<string, PendingImage>();
 
-function subscribePendingImage(assetId: string, generation: number) {
-  const key = `${generation}:${assetId}`;
+function subscribePendingImage(assetId: string, generation: number, originalDigest?: string) {
+  const key = JSON.stringify([generation, assetId, originalDigest]);
   let pending = pendingImages.get(key);
   if (!pending) {
     const controller = new AbortController();
     const entry: PendingImage = {
       controller,
       subscribers: 0,
-      promise: resolveImage(assetId, generation, controller.signal),
+      promise: resolveImage(assetId, generation, controller.signal, originalDigest),
     };
     pendingImages.set(key, entry);
     const clear = () => {
@@ -86,18 +87,18 @@ function subscribePendingImage(assetId: string, generation: number) {
 }
 
 /** Resolve an owner-readable asset; occurrences persist only its UUID reference. */
-export function useSavedMediaImage(assetId: string, enabled = true) {
+export function useSavedMediaImage(assetId: string, enabled = true, originalDigest?: string) {
   const [attempt, setAttempt] = useState(0);
   const generation = useSyncExternalStore(subscribeAccess, getNativeGraphAccessGeneration);
-  const [result, setResult] = useState({ assetId, generation, url: null as string | null, status: "Loading image…" });
+  const [result, setResult] = useState({ assetId, generation, originalDigest, url: null as string | null, status: "Loading image…" });
   useEffect(() => {
     if (!enabled) return;
     const abort = new AbortController();
     let objectUrl: string | undefined;
     const current = () => !abort.signal.aborted && generation === getNativeGraphAccessGeneration();
-    const publish = (url: string | null, status: string) => { if (current()) setResult({ assetId, generation, url, status }); };
+    const publish = (url: string | null, status: string) => { if (current()) setResult({ assetId, generation, originalDigest, url, status }); };
     publish(null, "Loading image…");
-    const pending = subscribePendingImage(assetId, generation);
+    const pending = subscribePendingImage(assetId, generation, originalDigest);
     void pending.promise.then(value => {
       if (!current()) return;
       if (typeof value === "string") {
@@ -112,11 +113,11 @@ export function useSavedMediaImage(assetId: string, enabled = true) {
       pending.release();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [assetId, generation, enabled, attempt]);
+  }, [assetId, generation, enabled, attempt, originalDigest]);
   // Never present a previous asset or authenticated owner's private URL.
-  const current = result.assetId === assetId && result.generation === generation
+  const current = result.assetId === assetId && result.generation === generation && result.originalDigest === originalDigest
     ? result : { url: null, status: "Loading image…" };
   return { ...current, retry: () => setAttempt(value => value + 1), onError: () => {
-    if (generation === getNativeGraphAccessGeneration()) setResult({ assetId, generation, url: null, status: "Image unavailable" });
+    if (generation === getNativeGraphAccessGeneration()) setResult({ assetId, generation, originalDigest, url: null, status: "Image unavailable" });
   } };
 }

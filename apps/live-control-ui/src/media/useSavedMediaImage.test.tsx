@@ -31,6 +31,19 @@ it('keeps ready CDN resolution without reading an original',async()=>{
  await waitFor(()=>expect(result.current.url).toBe('https://imagedelivery.net/account/asset/public'));
  expect(fetcher).toHaveBeenCalledTimes(1);expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
+it('uses the pinned authenticated original for a ready region',async()=>{
+ const ready={...metadata,state:'ready',delivery_url:'https://imagedelivery.net/account/asset/public'};
+ fetcher.mockResolvedValueOnce({response:Response.json(ready),csrf:null,requestEpoch:0})
+   .mockResolvedValueOnce({response:original(),csrf:null,requestEpoch:0});
+ const {result,rerender}=renderHook(({digest})=>useSavedMediaImage(id,true,digest),{initialProps:{digest:metadata.content_sha256}});
+ await waitFor(()=>expect(result.current.url).toBe('blob:private'));
+ expect(fetcher).toHaveBeenLastCalledWith(`/api/live/media/images/${id}/original`,expect.anything());
+ fetcher.mockResolvedValueOnce({response:Response.json(ready),csrf:null,requestEpoch:0});
+ rerender({digest:'b'.repeat(64)});
+ expect(result.current.url).toBeNull();
+ await waitFor(()=>expect(result.current.status).toContain('unavailable'));
+ expect(fetcher).toHaveBeenCalledTimes(3);
+});
 it.each(['uploading','unknown','other','foreign-ready','bad-ready'])('rejects %s without fallback',async scenario=>{
  fetcher.mockResolvedValue({response:Response.json({...metadata,state:scenario==='foreign-ready'||scenario==='bad-ready'?'ready':scenario,asset_id:scenario==='other'?other:id,delivery_url:scenario==='bad-ready'?'http://imagedelivery.net/a':'https://evil.test/a'}),csrf:null,requestEpoch:0});
  const {result}=renderHook(()=>useSavedMediaImage(id));
