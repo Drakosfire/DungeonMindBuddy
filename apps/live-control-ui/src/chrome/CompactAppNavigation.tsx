@@ -135,8 +135,12 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     <div id={routesId} ref={routes} className="app-site-nav__routes" hidden={!expanded} onKeyDown={dismiss}>
       <AppNavigationLinks current={item => matchesAppNavRoute(item, activeRoute)}
         hrefFor={item => {
-          if (item.route === "plan" && adventureHref) return adventureHref;
-          return item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href;
+          const adventure = item.route === "plan" && adventureHref;
+          const href = adventure || item.href;
+          if (!item.route || localOnly) return href;
+          // Carry explicit navigation intent only. The destination still verifies access.
+          if (world.kind === "loading" && world.requestedWorldId) return worldScopedSurfaceHref(href, world.requestedWorldId);
+          return world.kind === "managed" && !adventure ? worldScopedSurfaceHref(href, world.worldId) : href;
         }}
         onNavigate={navigate} />
     </div>

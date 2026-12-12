@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import type { SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
@@ -12,7 +13,10 @@ import {TestTourLauncher} from '../guidedTour/TestTourLauncher';
 import {createWalkthrough} from '../guidedTour/protocol';
 import {writeWalkthrough,pointerKey,recordKey} from '../guidedTour/storage';
 
-vi.mock("../selectedWorld/SelectedWorldContext", () => ({ useSelectedWorld: () => ({ kind: "managed", worldId: "elderwyld", name: "Elderwyld" }) }));
+const managed: SelectedWorldState = { kind: "managed", worldId: "elderwyld", name: "Elderwyld", documentId: null };
+let selection: SelectedWorldState = managed;
+vi.mock("../selectedWorld/SelectedWorldContext", () => ({ useSelectedWorld: () => selection }));
+afterEach(() => { selection = managed; });
 vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPath }: { creationPath: string }) => <button data-creation-path={creationPath}>Switch World: Elderwyld</button> }));
 vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
 
@@ -156,6 +160,25 @@ describe("compact command-board navigation", () => {
   it("passes the graph route so the graph control targets its loaded canvas", () => {
     render(<CompactAppNavigation activeRoute="graph" />);
     expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "graph");
+  });
+  it("keeps the requested World in early navigation without granting managed controls", () => {
+    selection = { kind: "loading", requestedWorldId: "oak & ash" };
+    const view = render(<CompactAppNavigation activeRoute="play" adventureHref="/adventure?mode=run" />);
+    const build = screen.getByRole("link", { name: "Build" });
+    expect(build).toHaveAttribute("href", "/build?world=oak%20%26%20ash");
+    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure?world=oak+%26+ash&mode=run");
+    expect(screen.queryByRole("button", { name: "Trash" })).toBeNull();
+    view.rerender(<CompactAppNavigation activeRoute="play" localOnly />);
+    expect(build).toHaveAttribute("href", "/build");
+    selection = { kind: "error", message: "Unavailable" };
+    view.rerender(<CompactAppNavigation activeRoute="play" />);
+    expect(build).toHaveAttribute("href", "/build");
+    selection = { kind: "loading", requestedWorldId: null };
+    view.rerender(<CompactAppNavigation activeRoute="play" />);
+    expect(build).toHaveAttribute("href", "/build");
+    selection = managed;
+    view.rerender(<CompactAppNavigation activeRoute="play" />);
+    expect(build).toHaveAttribute("href", "/build?world=elderwyld");
   });
   it("shows World-scoped routes and dismisses them with Escape without navigation", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
