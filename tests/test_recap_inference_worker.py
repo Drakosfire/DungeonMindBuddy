@@ -286,6 +286,21 @@ def test_completed_receipt_survives_blocked_background_cleanup(mode):
         assert_reaped(factory)
 
 
+def test_uncapped_provider_receipt_can_continue_after_blocked_cleanup():
+    client, factory = build_client("blocked_close", budget=None)
+    for expected_calls, pass_name in enumerate(("actor_pass", "location_pass"), start=1):
+        result = client.run_pass(
+            pass_name, model_id=DEEPSEEK_MODEL, instructions="PRIVATE_PROMPT", user_content="PRIVATE_SOURCE",
+        )
+        assert result["response_id"] == "response"
+        assert result["raw_text"] == factory.raw
+        assert client.calls[-1]["deadline_ms"] == 0
+        assert client.calls[-1]["worker_cleanup"] == "terminated"
+        assert client.calls[-1]["external_outcome"] == "completed"
+        assert factory.calls.value == factory.closed.value == expected_calls
+        assert_reaped(factory)
+
+
 @pytest.mark.usefixtures("application_state_dsn")
 def test_real_ge_attempt_hook_persists_invalid_then_valid_before_single_correction(tmp_path):
     client, factory, _ = build_attempt_client(tmp_path, "invalid_then_valid")
