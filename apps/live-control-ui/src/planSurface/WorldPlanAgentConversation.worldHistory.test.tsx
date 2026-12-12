@@ -74,7 +74,7 @@ import { useAgentInteraction } from "../agentInteraction/useAgentInteraction";
 import { commandCanonicalDigest, verifiedCommandResolution, confirmedNewConversationStatus, newConversationRequestFingerprint, WorldPlanAgentConversation } from "./components/WorldPlanAgentConversation";
 import { captureWorldPlanEditTarget, previewWorldPlanEditProposal, type WorldPlanEditEditorState } from "./agentEdit/planAgentEditProposal";
 import type { PlanConversationPresentationHosts } from "./components/PlanConversationDockAdapter";
-import { AGENT_TURN_HISTORY_CAP, threadStorageKey } from "./components/agentInteractionHistory";
+import { AGENT_TURN_HISTORY_CAP, threadIndexStorageKey, threadStorageKey } from "./components/agentInteractionHistory";
 
 const worldId = "world-conversation-test";
 const documentId = "saved-plan-test";
@@ -5917,6 +5917,33 @@ describe("World Plan conversation consumer", () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]?.message).toBe("Do not accept this result");
     expect(pendingAskKeys()).toHaveLength(1);
+  });
+
+  it("reads each archived Plan thread once and preserves local history while typing", async () => {
+    setupApi(history("conversation-a", 4, []));
+    const legacy = fullLegacyThread();
+    persistAgentThread(legacy);
+    const archived = { ...legacy, threadId: "older-proposals", worldPlanProposalHistory: "world_plan_proposals_v1" as const };
+    persistAgentThread(archived);
+    persistAgentThread({ ...legacy, threadId: "broken" });
+    localStorage.setItem(threadStorageKey(namespace, "broken"), "{");
+    const indexKey = threadIndexStorageKey(namespace, "plan", documentId);
+    const index = JSON.parse(localStorage.getItem(indexKey)!);
+    index.threads.unshift({ threadId: "\ud800", title: "Invalid ID" }, { threadId: "foreign", title: "Wrong Plan" });
+    localStorage.setItem(indexKey, JSON.stringify(index));
+    localStorage.setItem(threadStorageKey(namespace, "foreign"), JSON.stringify({
+      ...legacyThread(), threadId: "foreign", documentId: "another-plan",
+    }));
+    harness.agent.activeThread = { ...legacy, threadId: "current", turns: [], worldPlanProposalHistory: "world_plan_proposals_v1" };
+    const reads = vi.spyOn(Storage.prototype, "getItem");
+    await mountComponent();
+    await waitForConversationReady();
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Keep the draft" } });
+    fireEvent.click(screen.getByText("Advanced details"));
+    expect(await screen.findByText("Legacy question 20")).toBeInTheDocument();
+    const keys = [threadIndexStorageKey(namespace, "plan", documentId),
+      ...[legacy.threadId, archived.threadId, "broken"].map(id => threadStorageKey(namespace, id))];
+    expect(keys.map(key => reads.mock.calls.filter(([name]) => name === key).length)).toEqual([1, 1, 1, 1]);
   });
 
   it("keeps a full-cap legacy thread byte-for-byte exportable across reload and composer edits", async () => {
