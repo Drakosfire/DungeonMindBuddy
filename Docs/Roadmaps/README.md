@@ -9,7 +9,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | --- | --- |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
 | [Conversation experience](ROADMAP-conversation-experience.md) | Recovery finished. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
-| [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) | Shared and manual writes and the basic Build chat command shipped. G6 recovery merged. Hosted recovery and readback, and automatic corpus publication remain. |
+| [World-first conversation and authoring](ROADMAP-world-first-authoring.md) | Planned. A1a begins World conversation without a saved Build page or Adventure. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
 | [First-World onboarding](ROADMAP-first-world-onboarding.md) | The desktop path was demonstrated. Broader new-user qualification and teaching materials remain. |
 | [Document window](ROADMAP-document-window.md) | Reading, search, media, editing and recovery shipped. Final uncoached desktop and narrow rehearsal and entry-point disposition remain. |
@@ -17,6 +17,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Completed delivery
 
+- [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) closed 2026-12-12. G1–G6 and C1–C10 are complete, including hosted readback and test conversation cleanup.
 - [Shared retrieval](ROADMAP-shared-retrieval.md) closed after demolition, 72/72 required evidence items and signed-in Build, Prep and Run verification.
 - [Surface overhaul](ROADMAP-surface-overhaul.md) completed the original six-part delivery sequence. Its evidence ledger retains separately selectable performance and device checks.
 
