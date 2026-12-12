@@ -145,8 +145,24 @@ it('does not overwrite a cross-tab change when editing a typed refused submissio
 
 it('requires another exact refusal after reload before permitting edit',async()=>{
  vi.mocked(api.commitGraphObjectAuthoringWrite).mockRejectedValue(new api.LiveApiError('Unsupported relationship',409,{code:'authoring_predicate_unsupported'}));
- const view=render(<View/>);await filled();await preview();fireEvent.click(screen.getByRole('button',{name:'Confirm relationship'}));await screen.findByRole('button',{name:'Edit relationship'});const sent=vi.mocked(api.commitGraphObjectAuthoringWrite).mock.calls[0][0];view.unmount();render(<View initial={null}/>);fireEvent.click(screen.getByRole('button',{name:'Resume relationship review'}));
- expect(screen.queryByRole('button',{name:'Edit relationship'})).not.toBeInTheDocument();fireEvent.click(await screen.findByRole('button',{name:'Retry exact confirmation'}));await screen.findByRole('button',{name:'Edit relationship'});expect(vi.mocked(api.commitGraphObjectAuthoringWrite).mock.calls[1][0]).toEqual(sent);expect(api.prepareGraphObjectAuthoringWrite).toHaveBeenCalledTimes(1);
+ const view=render(<View/>);await filled();await preview();fireEvent.click(screen.getByRole('button',{name:'Confirm relationship'}));await screen.findByRole('button',{name:'Edit relationship'});const sent=vi.mocked(api.commitGraphObjectAuthoringWrite).mock.calls[0][0];view.unmount();
+ let resolveKinds!:()=>void;
+ vi.mocked(api.getGraphObjectAuthoringKinds).mockImplementationOnce(()=>new Promise(resolve=>{
+  resolveKinds=()=>resolve({objectKinds:['npc','location']});
+ }));
+ render(<View initial={null}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Resume relationship review'}));
+ expect(screen.queryByRole('button',{name:'Edit relationship'})).not.toBeInTheDocument();
+ const retry=await screen.findByRole('button',{name:'Retry exact confirmation'});
+ const reads=vi.mocked(api.getGraphObjectAuthoringKinds).mock.calls.length;
+ fireEvent.click(retry);
+ const editButton=await screen.findByRole('button',{name:'Edit relationship'});
+ expect(api.getGraphObjectAuthoringKinds).toHaveBeenCalledTimes(reads+1);
+ expect(editButton).toBeDisabled();
+ expect(retry).toBeEnabled();
+ await act(async()=>resolveKinds());
+ expect(editButton).toBeEnabled();
+ expect(vi.mocked(api.commitGraphObjectAuthoringWrite).mock.calls[1][0]).toEqual(sent);expect(api.prepareGraphObjectAuthoringWrite).toHaveBeenCalledTimes(1);
 });
 
 it('retains native preparation and retries the same confirmation after reopening',async()=>{
@@ -166,10 +182,16 @@ it('retains native preparation and retries the same confirmation after reopening
  vi.mocked(confirmNativeRelationship).mockResolvedValueOnce({
   child_revision_id:'rev:native-child',dungeonmind_publication_id:`dmb-build-relationship:v1:${operationId}`,
  });
- render(<View initial={null}/>);
+ const retry=render(<View initial={null}/>);
  fireEvent.click(screen.getByRole('button',{name:'Resume relationship review'}));
  fireEvent.click(await screen.findByRole('button',{name:'Retry exact confirmation'}));
  await screen.findByText('Relationship published to the World.');
+ retry.unmount();
+ render(<View initial={null}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Resume relationship review'}));
+ await screen.findByText('Relationship published to the World.');
+ expect(api.getNativeAuthoringIdentities).toHaveBeenCalledTimes(1);
+ expect(api.getGraphObjectAuthoringKinds).toHaveBeenCalledTimes(1);
  expect(vi.mocked(confirmNativeRelationship).mock.calls).toEqual([[review,preparation],[review,preparation]]);
  expect(api.commitGraphObjectAuthoringWrite).not.toHaveBeenCalled();
 });
