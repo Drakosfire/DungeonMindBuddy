@@ -52,6 +52,7 @@ it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", asy
     title: record.title, status: "active", object_revision: 2, work_revision_id: revisionId, revision_n: 1, markdown, content_sha256: digest, has_divergent_working_copy: false, target_relpath: null };
   let createdRun = "";
   let opening: unknown;
+  const runPath = /^\/api\/live\/world-play-runs\/v2\/([0-9a-f-]{36})\?/;
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
     if (path === "/api/auth/session") return response(401, { status: "signed_out" });
@@ -69,7 +70,7 @@ it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", asy
       const source = JSON.parse(String(init?.body));
       return response(200, { request: { ...source, schema_version: "dmb_world_session_create_v1", entry_scene_id: null, encounters: [] }, scenes: [], excluded_orphan_count: 0 });
     }
-    const match = /^\/api\/live\/world-play-runs\/v2\/([0-9a-f-]{36})\?/.exec(path);
+    const match = runPath.exec(path);
     if (match && init?.method === "PUT") {
       createdRun = match[1];
       const request = JSON.parse(String(init.body));
@@ -107,12 +108,11 @@ it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", asy
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
     fireEvent.click(start);
   }
-  await waitFor(() => expect(createdRun).not.toBe(""));
-  const requests = fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith("/api/live/world-play-runs/v2/") && init?.method === "PUT");
+  expect(await screen.findByTestId("play-surface-ready")).toBeVisible();
+  const requests = fetchMock.mock.calls.filter(([url, init]) => init?.method === "PUT" && runPath.test(String(url)));
   expect(requests).toHaveLength(1);
   const [request] = requests;
   expect(new Headers(request?.[1]?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("guest-csrf");
-  expect(await screen.findByTestId("play-surface-ready")).toBeVisible();
   expect(window.location.pathname).toBe("/adventure");
   const params = new URLSearchParams(window.location.search);
   expect(params.get("mode")).toBe("run");
