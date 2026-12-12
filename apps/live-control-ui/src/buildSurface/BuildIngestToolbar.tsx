@@ -60,10 +60,10 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
     refresh, pendingWorldbuilding, recoverWorldbuilding, setAsideWorldbuilding, restoreWorldbuilding, savedWorldbuildingRequests, pendingRecap, recoverRecap, savedRecapRequests, setAsideRecap, restoreRecap,
   } = useBuildExtraction({ documentId, profile, worldId, recap:mode==="recap"?{worldId:worldId??"",campaignId,session:Number(session),evidence}:null });
 
-  const sourceRevision = (target === undefined || (target && menuOpen))
-    && document?.status === "active" && document.content_status === "committed"
+  const sourceVisible = target === undefined || (target !== null && menuOpen);
+  const sourceRevision = document?.status === "active" && document.content_status === "committed"
     ? document.revision : null;
-  const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision);
+  const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision, sourceVisible);
   const savedRecapSession = document?.recap_session;
   const savedRecapCampaign = document?.recap_campaign_id;
   const documentCampaign = document?.campaign_id;
@@ -163,7 +163,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
         {savedRecapRequests.map(item=><button key={item.index} disabled={launching||reviewBusy||pendingRecap}
           onClick={()=>restoreRecap(item.index)}>Recover {item.label}</button>)}
       </details>}
-      {sourceRevision !== null && <>
+      {sourceVisible && sourceRevision !== null && <>
       <div className="build-ingest-toolbar-row">
         <p data-testid="build-native-source-status" aria-live="polite">
           {nativeSource.loading

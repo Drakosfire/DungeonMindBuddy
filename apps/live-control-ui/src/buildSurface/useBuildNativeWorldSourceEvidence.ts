@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   admitNativeWorldSource,
@@ -18,6 +18,7 @@ export interface BuildNativeWorldSourceEvidenceState {
 export function useBuildNativeWorldSourceEvidence(
   documentId: string,
   revision: number | null,
+  visible = true,
 ): BuildNativeWorldSourceEvidenceState {
   const [response, setResponse] = useState<NativeWorldSourceAdmissionStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -72,19 +73,22 @@ export function useBuildNativeWorldSourceEvidence(
     }
   }, [documentId, reload, status]);
 
+  // Only a change of source invalidates a pending retry. Closing the menu
+  // does not cancel a write, and reopening must not race it with a status GET.
   useEffect(() => {
-    if (revision === null) {
-      setResponse(null);
-      setError(null);
-      setLoading(true);
-      setRetrying(false);
-      return;
-    }
-    void reload();
-    return () => {
-      generation.current += 1;
-    };
-  }, [reload, revision]);
+    setResponse(null);
+    setError(null);
+    setLoading(true);
+    setRetrying(false);
+    return () => { generation.current += 1; };
+  }, [documentId, revision]);
+
+  const checkOnOpen = useEffectEvent(() => {
+    if (!retrying || !status) void reload();
+  });
+  useEffect(() => {
+    if (visible && revision !== null) checkOnOpen();
+  }, [documentId, revision, visible]);
 
   return {
     status,

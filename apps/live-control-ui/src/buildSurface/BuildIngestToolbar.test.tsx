@@ -170,6 +170,33 @@ describe("BuildIngestToolbar", () => {
     }
   });
 
+  it("keeps a pending source retry across closing and reopening Extraction", async () => {
+    const user = userEvent.setup();
+    let finish!: (value: ReturnType<typeof nativeSourceStatus>) => void;
+    vi.mocked(liveApi.admitNativeWorldSource).mockImplementationOnce(
+      () => new Promise(resolve => { finish = resolve; }),
+    );
+    const target = document.createElement("div");
+    document.body.append(target);
+    try {
+      render(<BuildCanvasTestProvider documentId={DOC_ID}>
+        <BuildIngestToolbar documentId={DOC_ID} target={target} />
+      </BuildCanvasTestProvider>);
+      const toggle = screen.getByText("Extraction", { exact: true });
+      await user.click(toggle);
+      await user.click(await screen.findByRole("button", { name: "Retry source preparation" }));
+      await user.click(toggle);
+      await user.click(toggle);
+      expect(await screen.findByRole("button", { name: "Preparing source…" })).toBeDisabled();
+      finish(nativeSourceStatus("admitted"));
+      expect(await screen.findByTestId("build-native-source-evidence")).toBeVisible();
+      expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledTimes(1);
+      expect(liveApi.admitNativeWorldSource).toHaveBeenCalledTimes(1);
+    } finally {
+      target.remove();
+    }
+  });
+
   it("shows saved-but-pending native admission and retries the exact selected revision", async () => {
     const user = userEvent.setup();
     render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
