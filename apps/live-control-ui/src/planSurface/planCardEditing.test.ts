@@ -1,5 +1,6 @@
 import {preserveLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
+import { Node as PMNode } from "@tiptap/pm/model";
 import { Editor } from "@tiptap/core";
 import { act, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -103,7 +104,14 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   const ed=setup();setPlanCardScope(ed,{active:true,sceneId:"scene:a"});
   ed.commands.insertContentAt(planCardRange(ed.state.doc,"scene:a")!.from+1,"Edited ");
   const canonical = tiptapJsonToSemanticMarkdown(ed.getJSON());
-  const result = exportPlanCardMarkdown(ed,source,canonical);
+  const serialize = vi.spyOn(PMNode.prototype, "toJSON");
+  let result: string;
+  try {
+    result = exportPlanCardMarkdown(ed,source,canonical);
+    expect(serialize.mock.contexts.filter(node => node.type.name === "doc")).toHaveLength(0);
+  } finally {
+    serialize.mockRestore();
+  }
   const boundary="<!-- dmb-playable-element:v2 kind=scene id=scene:b -->";
   expect(result.split(boundary)[1]).toBe(source.split(boundary)[1]);
   expect(result.slice(0,result.indexOf("### Scene A")+11)).toBe(source.slice(0,source.indexOf("### Scene A")+11));

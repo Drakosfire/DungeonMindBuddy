@@ -1,12 +1,12 @@
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { sceneStatblockWidget } from "./sceneStatblockWidget";
-import { explicitWorldContextEntry, planContextEntries } from "../worldContext/worldContextReferences";
+import { explicitWorldContextEntry } from "../worldContext/worldContextReferences";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { parsePlayableHtmlComment } from "../tiptap/playable/playableElementIdentity";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
-import { Extension, type Editor } from "@tiptap/core";
+import { Extension, type Editor, type JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -61,19 +61,21 @@ export const cardSceneButtonEdit = new PluginKey("cardSceneButtonEdit");
 
 export const planContextEdit = new PluginKey("planContextEdit");
 
-function planContextEnd(doc: PMNode) {
+function planContextPrefix(doc: PMNode) {
+  const rows: JSONContent[] = [];
   let end = 0;
   for (const node of doc.content.content) {
-    if (!explicitWorldContextEntry(node.toJSON())) break;
+    if (node.type.name !== "paragraph" || node.childCount !== 2) break;
+    const row = node.toJSON();
+    if (!explicitWorldContextEntry(row)) break;
+    rows.push(row);
     end += node.nodeSize;
   }
-  return end;
+  return { rows, end };
 }
 
 function planContextChangeAllowed(before: PMNode, after: PMNode) {
-  const oldEnd = planContextEnd(before);
-  const newEnd = planContextEnd(after);
-  return before.slice(oldEnd).eq(after.slice(newEnd));
+  return before.slice(planContextPrefix(before).end).eq(after.slice(planContextPrefix(after).end));
 }
 
 function cardSceneButtonInsertion(before: PMNode, after: PMNode, sceneId: string | null) {
@@ -311,10 +313,10 @@ export function exportPlanCardMarkdown(
   if (isRecordedStructureChange(editor, sourceDoc, editor.state.doc)) {
     return preserveLeadingYamlFrontmatter(source, canonical);
   }
-  const originalContext = planContextEntries(sourceDoc.toJSON().content ?? []);
-  const updatedContext = planContextEntries(editor.state.doc.toJSON().content ?? []);
+  const { rows: originalContext, end: oldEnd } = planContextPrefix(sourceDoc);
+  const { rows: updatedContext, end: newEnd } = planContextPrefix(editor.state.doc);
   if (JSON.stringify(originalContext) !== JSON.stringify(updatedContext)
-    && planContextChangeAllowed(sourceDoc, editor.state.doc)) {
+    && sourceDoc.slice(oldEnd).eq(editor.state.doc.slice(newEnd))) {
     const { frontmatter, markdown } = splitLeadingYamlFrontmatter(source);
     const firstOther = parseMarkdownAst(markdown).children[originalContext.length];
     const offset = originalContext.length ? firstOther?.position?.start.offset ?? markdown.length : 0;
