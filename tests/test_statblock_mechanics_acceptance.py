@@ -1299,3 +1299,58 @@ def test_pdf_acceptance_inventory_rejects_hidden_or_damaged_claims(tmp_path, app
         path.symlink_to(tmp_path / "absent")
         with pytest.raises(AcceptanceReconciliationError):
             locked_pdf_acceptances(conn, tmp_path, world_id="world_1")
+
+
+def test_pdf_inventory_waits_for_file_after_writer_disconnect(tmp_path, application_state_dsn, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import psycopg
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as journal
+
+    monkeypatch.setattr(acceptance, "validate_definition", _validate_ok)
+    draft = _create_draft(tmp_path)
+    request = _accept_request(draft)
+    client = FakeStatblockClient(result=_create_result())
+    review = dict(world_id=draft.world_id, review_id=str(uuid.uuid4()), revision=1,
+                  regions=[{"source_revision_id": "one"}])
+    disconnected, scanning, release = (threading.Event() for _ in range(3))
+    check = journal.require_writable_reviews
+    write = journal._write_operation_unlocked
+    lock = journal._draft_acceptance_lock
+
+    def disconnect(conn, *args):
+        check(conn, *args)
+        conn.close()
+        disconnected.set()
+        assert release.wait(timeout=10)
+
+    def interrupt(root, operation):
+        write(root, operation)
+        raise RuntimeError("stop before dispatch")
+
+    def observe_lock(*args):
+        if disconnected.is_set():
+            scanning.set()
+        return lock(*args)
+
+    def scan():
+        with psycopg.connect(application_state_dsn) as conn:
+            return journal.locked_pdf_acceptances(conn, tmp_path, world_id=draft.world_id)
+
+    monkeypatch.setattr(journal, "require_writable_reviews", disconnect)
+    monkeypatch.setattr(journal, "_write_operation_unlocked", interrupt)
+    monkeypatch.setattr(journal, "_draft_acceptance_lock", observe_lock)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writer = pool.submit(begin_or_resume_acceptance, tmp_path, draft_id=draft.draft_id,
+                             request=request, client=client, pdf_review=review)
+        try:
+            assert disconnected.wait(timeout=5)
+            inventory = pool.submit(scan)
+            assert scanning.wait(timeout=5)
+            assert not inventory.done()
+        finally:
+            release.set()
+        with pytest.raises(RuntimeError, match="stop before dispatch"):
+            writer.result(timeout=5)
+        saved = get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=request.operation_id)
+        assert inventory.result(timeout=5) == [(draft.draft_id, request.operation_id, saved.create_request_digest)]
+    assert not client.create_calls
