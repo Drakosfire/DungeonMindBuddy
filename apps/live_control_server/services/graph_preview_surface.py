@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -17,7 +16,6 @@ from apps.live_control_server.services.corpus_normalized_recap import frontmatte
 from apps.live_control_server.services.recap_artifacts import (
     GraphRunRef,
     RecapArtifactRecord,
-    RecapArtifactRegistryError,
     ensure_recap_artifacts_registry,
     resolve_recap_artifact_record,
 )
@@ -30,10 +28,6 @@ from graph_memory.anchor_quotes import (
 
 GRAPH_PREVIEW_SURFACE_SCHEMA = "dmb_graph_preview_surface_v1"
 GRAPH_PREVIEW_SURFACE_VERSION = "0.1"
-
-GRAPH_PREVIEW_ARTIFACTS_ENV = "DUNGEONMIND_GRAPH_PREVIEW_ARTIFACTS_ROOT"
-DEFAULT_ARTIFACTS_REL = "evals/graph_memory_layer/artifacts/category_graph_model_study"
-LAST_COHORT_MIRROR_REL = "evals/artifacts/category_graph_model_study/last_cohort_summary.json"
 
 CandidateSection = Literal["nodes", "edges", "beats", "ignored_items", "deferred_items"]
 
@@ -104,14 +98,6 @@ class GraphPreviewHealth(BaseModel):
     node_recall: float | None = None
 
 
-class GraphPreviewRunSummary(BaseModel):
-    run_dir: str
-    model_id: str | None = None
-    run_index: int | None = None
-    canonical_ir_valid: bool | None = None
-    scenario_estimated_cost_usd: float | None = None
-
-
 class GraphPreviewSurfaceResponse(BaseModel):
     schema_version: Literal["dmb_graph_preview_surface_v1"] = GRAPH_PREVIEW_SURFACE_SCHEMA
     version: str = GRAPH_PREVIEW_SURFACE_VERSION
@@ -162,16 +148,6 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def artifacts_root(root: Path) -> Path:
-    override = os.environ.get(GRAPH_PREVIEW_ARTIFACTS_ENV, "").strip()
-    if override:
-        candidate = Path(override)
-        if not candidate.is_absolute():
-            candidate = root / candidate
-        return candidate
-    return root / DEFAULT_ARTIFACTS_REL
-
-
 def _span_line_bounds(span: Mapping[str, Any]) -> tuple[int, int]:
     return (
         int(span.get("line_start") or span.get("start_line") or 0),
@@ -217,19 +193,6 @@ def _default_run_bundle_dir(root: Path) -> Path:
     return root / record.run_bundle_uri
 
 
-def _graph_preview_run_summaries_from_refs(refs: list[GraphRunRef]) -> list[GraphPreviewRunSummary]:
-    return [
-        GraphPreviewRunSummary(
-            run_dir=ref.run_uri,
-            model_id=ref.model_id,
-            run_index=ref.run_index,
-            canonical_ir_valid=ref.canonical_ir_valid,
-            scenario_estimated_cost_usd=ref.scenario_estimated_cost_usd,
-        )
-        for ref in refs
-    ]
-
-
 def _resolve_recap_artifact(
     root: Path,
     *,
@@ -257,70 +220,6 @@ def _resolve_run_dir(root: Path, run_dir: str) -> Path:
     if not resolved.is_dir():
         raise GraphPreviewSurfaceError(f"run_dir not found: {run_dir}", status_code=404)
     return resolved
-
-
-def _collect_runs_from_cohort(cohort: Mapping[str, Any]) -> list[GraphPreviewRunSummary]:
-    rows: list[GraphPreviewRunSummary] = []
-    for entry in cohort.get("runs") or []:
-        if not isinstance(entry, Mapping):
-            continue
-        run_dir = str(entry.get("run_dir") or "").strip()
-        if not run_dir:
-            continue
-        rows.append(
-            GraphPreviewRunSummary(
-                run_dir=run_dir.replace("\\", "/"),
-                model_id=str(entry.get("model_id") or "") or None,
-                run_index=int(entry["run_index"]) if entry.get("run_index") is not None else None,
-                canonical_ir_valid=bool(entry.get("canonical_ir_valid")) if entry.get("canonical_ir_valid") is not None else None,
-                scenario_estimated_cost_usd=float(entry["scenario_estimated_cost_usd"])
-                if entry.get("scenario_estimated_cost_usd") is not None
-                else None,
-            )
-        )
-    return rows
-
-
-def discover_graph_preview_runs(
-    root: Path | None = None,
-    *,
-    artifact_id: str | None = None,
-    campaign_id: str | None = None,
-    session_id: str | None = None,
-) -> list[GraphPreviewRunSummary]:
-    base = root or repo_root()
-    try:
-        record = _resolve_recap_artifact(
-            base,
-            artifact_id=artifact_id,
-            campaign_id=campaign_id,
-            session_id=session_id,
-        )
-        if record.graph_run_refs:
-            return _graph_preview_run_summaries_from_refs(record.graph_run_refs)
-        return []
-    except RecapArtifactRegistryError:
-        pass
-
-    seen: set[str] = set()
-    runs: list[GraphPreviewRunSummary] = []
-
-    mirror = base / LAST_COHORT_MIRROR_REL
-    if mirror.is_file():
-        runs.extend(_collect_runs_from_cohort(_load_json(mirror)))
-
-    artifacts = artifacts_root(base)
-    if artifacts.is_dir():
-        for cohort_path in sorted(artifacts.rglob("cohort_summary.json")):
-            runs.extend(_collect_runs_from_cohort(_load_json(cohort_path)))
-
-    deduped: list[GraphPreviewRunSummary] = []
-    for row in runs:
-        if row.run_dir in seen:
-            continue
-        seen.add(row.run_dir)
-        deduped.append(row)
-    return deduped
 
 
 class _LoadedRun(NamedTuple):
@@ -355,8 +254,8 @@ def _has_evidence_ids(graph: dict[str, Any] | None) -> bool:
 
 
 def _pick_latest_run(
-    root: Path, runs: list[GraphPreviewRunSummary],
-) -> tuple[GraphPreviewRunSummary, _LoadedRun | None] | None:
+    root: Path, runs: list[GraphRunRef],
+) -> tuple[GraphRunRef, _LoadedRun | None] | None:
     newest_canonical = None
     newest_with_evidence = None
     newest = None
@@ -365,7 +264,7 @@ def _pick_latest_run(
         if not run.canonical_ir_valid and newest_with_evidence is not None:
             continue
         try:
-            resolved = _resolve_run_dir(root, run.run_dir)
+            resolved = _resolve_run_dir(root, run.run_uri)
         except GraphPreviewSurfaceError:
             loaded = None
         else:
@@ -885,17 +784,11 @@ def build_latest_graph_preview_surface(
     loaded_run = None
     run_dir = record.default_graph_run_uri
     if not run_dir:
-        runs = discover_graph_preview_runs(
-            base,
-            artifact_id=record.artifact_id,
-            campaign_id=record.campaign_id,
-            session_id=record.session_id,
-        )
-        picked = _pick_latest_run(base, runs)
+        picked = _pick_latest_run(base, record.graph_run_refs)
         if picked is None:
             raise GraphPreviewSurfaceError("no graph preview runs discovered", status_code=404)
         run, loaded_run = picked
-        run_dir = run.run_dir
+        run_dir = run.run_uri
     return build_graph_preview_surface(
         base,
         run_dir,
@@ -924,13 +817,7 @@ def build_recap_graph_presentation(
     loaded_run = None
     selected_run = run_dir or record.default_graph_run_uri
     if not selected_run:
-        runs = discover_graph_preview_runs(
-            root,
-            artifact_id=record.artifact_id,
-            campaign_id=record.campaign_id,
-            session_id=record.session_id,
-        )
-        picked = _pick_latest_run(root, runs)
+        picked = _pick_latest_run(root, record.graph_run_refs)
         if picked is None:
             recap_text, recap_path = _recap_text_for_run_bundle(
                 root,
@@ -946,7 +833,7 @@ def build_recap_graph_presentation(
                 links=[],
             )
         run, loaded_run = picked
-        selected_run = run.run_dir
+        selected_run = run.run_uri
 
     if loaded_run is None:
         resolved_run = _resolve_run_dir(root, selected_run)
