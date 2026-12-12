@@ -1121,7 +1121,7 @@ def test_ordinary_published_body_observation_uses_committed_grant_checkpoint(
         return exposed, fresh
 
     def check_guard(conn, turn, checkpoint):
-        if type(turn.graph_context_execution.events[-1]) is NativeBodyReadAuthorizedV1:
+        if turn.graph_context_execution.events and type(turn.graph_context_execution.events[-1]) is NativeBodyReadAuthorizedV1:
             guards.append(turn.revision)
             if path == 'guarded':
                 with conn.transaction(force_rollback=True):
