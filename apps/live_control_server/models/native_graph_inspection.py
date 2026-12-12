@@ -33,7 +33,7 @@ class InspectionPin(InspectionScope):
 
 
 class ObjectIndexRequest(InspectionScope):
-    view: Literal["objects"]
+    view: Literal["objects", "named-classes"]
 
 
 CatalogRequest = InspectionPin | InspectionScope | ObjectIndexRequest

@@ -105,6 +105,26 @@ def _response(bound, pin, **payload):
 
 def catalog(scope, principal):
     bound, pin, listing, assertions, _ = presentation_records(scope, principal)
+    if isinstance(scope, ObjectIndexRequest) and scope.view == "named-classes":
+        admitted = set(listing.admitted_assertion_ids)
+        names, classes = {}, {}
+        for assertion in assertions:
+            if assertion.assertion_id not in admitted:
+                raise InspectionUnavailable("native_inspection_unadmitted_assertion")
+            key, value = assertion.subject_entity_id, assertion.value
+            if (assertion.predicate == "dnd5e:name" and value.kind == "literal"
+                    and isinstance(value.value, str)):
+                names.setdefault(key, set()).add(value.value)
+            elif assertion.predicate == "dnd5e:classification" and value.kind == "term_ref":
+                classes.setdefault(key, set()).add(value.term)
+        return _response(
+            bound, pin, schema="dmb_native_named_classes_v1",
+            identity=jsonable_encoder(listing.identity),
+            completeness=jsonable_encoder(listing.completeness),
+            objects=[{"id": key, "names": sorted(names[key]), "classes": sorted(classes[key])}
+                     for entity in listing.entities
+                     if (key := entity.entity_id) in names and key in classes],
+        )
     if isinstance(scope, ObjectIndexRequest):
         names = {entity.entity_id: [] for entity in listing.entities}
         connections = 0

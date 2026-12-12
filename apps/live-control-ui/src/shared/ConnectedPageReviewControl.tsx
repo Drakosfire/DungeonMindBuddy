@@ -8,7 +8,7 @@ import type {MarkdownCanvasSessionValue} from '../markdownCanvas/markdownCanvasT
 import {useOptionalAgentInteraction} from '../agentInteraction/AgentInteractionProvider';
 import {SurfaceSelectionActions,captureSurfaceTextSelection,selectedPassage} from '../surfaceInteraction/SurfaceSelectionActions';
 import {prepareConnectedPage,confirmConnectedPage,recoverConnectedPage,readConnectedPageForPage,validConnectedPageIntent,type ConnectedPageIntent,type ConnectedPageOperation} from '../api/connectedPageApi';
-import {getNativeGraphCatalog} from '../api/liveApi';
+import {getNativeNamedClasses} from '../api/liveApi';
 import {connectedPageIdentities,type ConnectedPageIdentity} from '../buildSurface/nativeConnectedPageIdentities';
 import {readConnectedPageRecovery,retainConnectedPageRequest,clearConnectedPageRequest,queueConnectedPageBuildOut} from '../buildSurface/connectedPageAuthoring';
 import {publishConnectedPageReviewHost,type ConnectedPageReviewSeed} from './connectedPageReviewHost';
@@ -84,7 +84,7 @@ export function ConnectedPageReviewControl(props:Props){
     const isCurrent=captureScope();
     setNodes([]);setLoading(true);setIdentitiesChecked(false);
     try{
-      const graph=await getNativeGraphCatalog({managed_world_id:worldId,scope_mode:'world',campaign_id:null});
+      const graph=await getNativeNamedClasses(worldId);
       const identities=connectedPageIdentities(graph,worldId);
       if(isCurrent()){setNodes(identities);setIdentitiesChecked(true);}
     }catch(reason){if(isCurrent())setError(errorText(reason));}

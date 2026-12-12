@@ -1973,12 +1973,16 @@ def test_owner_inspects_actual_loaded_entity_without_source_body_prefetch(
 
 
 @pytest.mark.parametrize(("session", "status"), [("owner-session", 200), ("other-session", 403)])
-def test_object_index_requires_owner_and_world_scope(hosted, session, status):
-    body = {"managed_world_id": "managed", "view": "objects"}
+@pytest.mark.parametrize(("view", "schema"), [
+    ("objects", "dmb_native_graph_objects_v1"),
+    ("named-classes", "dmb_native_named_classes_v1"),
+])
+def test_object_index_requires_owner_and_world_scope(hosted, session, status, view, schema):
+    body = {"managed_world_id": "managed", "view": view}
     response = hosted.client.request("POST", CATALOG, session=session, json=body)
     assert response.status_code == status, response.text
     if status == 200:
-        assert response.json()["schema"] == "dmb_native_graph_objects_v1"
+        assert response.json()["schema"] == schema
         assert response.headers["cache-control"] == "no-store"
     campaign = {**body, "scope_mode": "campaign", "campaign_id": "other"}
     assert hosted.client.request("POST", CATALOG, session=session, json=campaign).status_code == 403
