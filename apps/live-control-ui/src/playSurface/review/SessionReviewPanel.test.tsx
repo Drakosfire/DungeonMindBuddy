@@ -13,7 +13,14 @@ vi.mock("./sessionReviewApi",async original=>({...await original<typeof import("
 const tourRun={schema_version:'dmb_world_play_run_record_v2',world_id:'elderwyld',run_id:'run-a',run_revision:7,playable_artifact_id:'plan',playable_revision:3,playable_work_revision_id:'work-3',playable_content_sha256:'a'.repeat(64)} as WorldPlayRunRecordV2;
 const content={world_id:'elderwyld',run_id:'run-a',origin:{playable_artifact_id:'plan',playable_revision:3,playable_work_revision_id:'work-3',playable_content_sha256:'a'.repeat(64)},edition_revision:0,edition_revision_id:null,content_sha256:"a".repeat(64),markdown:"Prepared: the town burns"} as PlayRunContent;
 const ended={schema_version:"dmb_session_review_v1",world_id:"elderwyld",run_id:"run-a",revision:1,updated_at:"2026-10-28T00:00:00Z",status:"ended",final_thoughts:"A human recollection.",checkpoint:{run_revision:7,captured_at:"2026-10-19T00:00:00Z",content,progress:{notes_by_element_id:{"scene:gate":"The party bypassed Edge."}}}} as SessionReview;
-function mount(blocked=false){render(<SurfaceContextProvider><TourRunProvider run={tourRun}><SessionReviewPanel runId="run-a" worldId="elderwyld" runRevision={7} content={content} blocked={blocked} sceneTitles={{"scene:gate":"Approach"}}/><SurfaceContextHost/></TourRunProvider></SurfaceContextProvider>)}
+function mount(blocked = false, title = () => "Approach") {
+  render(<SurfaceContextProvider><TourRunProvider run={tourRun}>
+    <SessionReviewPanel runId="run-a" worldId="elderwyld" runRevision={7} content={content} blocked={blocked}
+      beats={[{ id: "beat:one", title: "Arrival", scenes: [{ id: "scene:gate", get title() { return title(); } }] }]}
+      forks={[{ fork_id: "fork:one", title: "Detour" }]} />
+    <SurfaceContextHost />
+  </TourRunProvider></SurfaceContextProvider>);
+}
 beforeEach(()=>{tourReadings.clear();localStorage.clear();vi.resetAllMocks();window.history.replaceState({},"","/play?world=elderwyld&run=run-a");vi.mocked(readSessionReview).mockResolvedValue({world_id:"elderwyld",run_id:"run-a",review:null,source_changed:false});vi.mocked(saveSessionReview).mockResolvedValue(ended)});
 it("requires an explicit end with exact saved source and blocks local edits",async()=>{
  mount(true);fireEvent.click(screen.getByRole("button",{name:"End session",exact:true}));
@@ -53,4 +60,23 @@ it('does not credit a review checkpoint from another immutable Plan version',asy
  vi.mocked(readSessionReview).mockResolvedValue({world_id:'elderwyld',run_id:'run-a',source_changed:false,review:{...ended,checkpoint:{...ended.checkpoint,content:{...content,origin:{...content.origin,playable_work_revision_id:'other-version'}}}}});
  mount();await screen.findByLabelText('Final thoughts and recollections');
  expect(tourReadings.get('reflection')?.status).toBe('unavailable');expect(tourReadings.get('reflection')?.observation).toBeUndefined();
+});
+
+it("resolves note labels only for ended sessions and reuses them while typing", async () => {
+  const title = vi.fn(() => "Approach");
+  const notes = { "beat:one": "First", "scene:gate": "Second", "fork:one": "Third", "missing": "Fourth" };
+  vi.mocked(saveSessionReview).mockResolvedValue({
+    ...ended, checkpoint: { ...ended.checkpoint, progress: { notes_by_element_id: notes } },
+  });
+  mount(false, title);
+  fireEvent.click(screen.getByRole("button", { name: "End session" }));
+  const finish = await screen.findByRole("button", { name: "Finish session" });
+  expect(title).not.toHaveBeenCalled();
+  fireEvent.click(finish);
+  fireEvent.click(await screen.findByText("Original saved notes (4)"));
+  for (const name of ["Arrival", "Approach", "Detour", "missing"]) {
+    expect(screen.getByRole("heading", { name })).toBeVisible();
+  }
+  fireEvent.change(screen.getByLabelText("Final thoughts and recollections"), { target: { value: "Revised" } });
+  expect(title).toHaveBeenCalledOnce();
 });

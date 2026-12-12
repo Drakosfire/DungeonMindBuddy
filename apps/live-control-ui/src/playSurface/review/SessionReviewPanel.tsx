@@ -2,18 +2,46 @@ import {useTourNavigationOwner,useTourNavigationGuard} from '../../guidedTour/Na
 import {useTourRun} from '../../guidedTour/RunScope';
 import {useGuidedTour} from '../../guidedTour/GuidedTour';
 import {useSessionReviewTourObservation,type AcknowledgedSessionReview} from '../../guidedTour/SessionObservations';
-import {useEffect,useMemo,useRef,useState} from "react";
+import {memo,useEffect,useMemo,useRef,useState} from "react";
 import type {PlayRunContent} from "../playRunContentTypes";
 import {SurfaceContextAction,useSurfaceContextContribution} from "../../surfaceInteraction/contextHost";
 import {buildSurfaceInteractionIdentity} from "../../surfaceInteraction/surfaceIdentity";
 import {readSessionReview,saveSessionReview,type SessionReview,type ReviewCommand} from "./sessionReviewApi";
 
-export function SessionReviewPanel({runId,worldId,runRevision,content,blocked,sceneTitles}:{runId:string;worldId:string;runRevision:number;content:PlayRunContent;blocked:boolean;sceneTitles:Record<string,string>}){
+type NoteSources = {
+  beats: readonly { id: string; title: string; scenes: readonly { id: string; title: string }[] }[];
+  forks?: readonly { fork_id: string; title: string }[];
+};
+
+const OriginalNotes = memo(function OriginalNotes({ notes, beats, forks }: NoteSources & {
+  notes: Record<string, string>;
+}) {
+  const entries = Object.entries(notes);
+  const titles = new Map<string, string>();
+  if (entries.length) {
+    for (const beat of beats) {
+      titles.set(beat.id, beat.title);
+      for (const scene of beat.scenes) titles.set(scene.id, scene.title);
+    }
+    for (const fork of forks ?? []) titles.set(fork.fork_id, fork.title);
+  }
+  return <details>
+    <summary>Original saved notes ({entries.filter(([, note]) => note.trim()).length})</summary>
+    {entries.map(([id, note]) => <article key={id}>
+      <h3>{titles.get(id) ?? id}</h3>
+      <p style={{whiteSpace:"pre-wrap"}}>{note}</p>
+    </article>)}
+  </details>;
+});
+
+export function SessionReviewPanel({runId,worldId,runRevision,content,blocked,beats,forks}:NoteSources & {
+  runId:string;worldId:string;runRevision:number;content:PlayRunContent;blocked:boolean;
+}){
  const guidance=useGuidedTour();
  const [tourAcknowledged,setTourAcknowledged]=useState<AcknowledgedSessionReview|null>(null);
  const [review,setReview]=useState<SessionReview|null>(null);
  const [earlierBrowserText,setEarlierBrowserText]=useState<string|null>(null);
- const [open,setOpen]=useState(new URLSearchParams(window.location.search).get("review")==="1");
+ const [open,setOpen]=useState(() => new URLSearchParams(window.location.search).get("review")==="1");
  const [loaded,setLoaded]=useState(false),[text,setText]=useState(""),[error,setError]=useState<string|null>(null),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false);
  const mounted=useRef(true),latestText=useRef(text);latestText.current=text;
  const pending=useRef<{id:string;body:ReviewCommand}|null>(null);
@@ -80,9 +108,7 @@ export function SessionReviewPanel({runId,worldId,runRevision,content,blocked,sc
    <p className="play-muted">Original scene notes and the saved session checkpoint are retained separately. Nothing here publishes to the graph or creates a recap.</p>
    {earlierBrowserText?<details><summary>Earlier browser text (retained)</summary><pre>{earlierBrowserText}</pre></details>:null}
    {review.draft_markdown?<details><summary>Earlier review text (retained)</summary><pre>{review.draft_markdown}</pre></details>:null}
-   <details><summary>Original saved notes ({Object.values(review.checkpoint.progress.notes_by_element_id).filter(note=>note.trim()).length})</summary>
-    {Object.entries(review.checkpoint.progress.notes_by_element_id).map(([id,note])=><article key={id}><h3>{sceneTitles[id]??id}</h3><p style={{whiteSpace:"pre-wrap"}}>{note}</p></article>)}
-   </details>
+   <OriginalNotes notes={review.checkpoint.progress.notes_by_element_id} beats={beats} forks={forks} />
   </>:null}
  </section>;
 }

@@ -1338,10 +1338,12 @@ function PlayRuntimePage() {
           data-play-document-id={publication.documentId ?? ""}
         >
 
-          {selectedWorldId && v2Deck.run.schema_version === "dmb_world_play_run_record_v2" && v2Deck.effectiveContent ? <SessionReviewPanel key={`review:${v2Deck.run.run_id}`} runId={v2Deck.run.run_id} worldId={selectedWorldId} runRevision={v2Deck.run.run_revision} content={v2Deck.effectiveContent} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} sceneTitles={Object.fromEntries([
-            ...v2Deck.beats.flatMap(beat=>[[beat.id,beat.title],...beat.scenes.map(scene=>[scene.id,scene.title])]),
-            ...(v2Deck.run.progress.session_forks ?? []).map(fork=>[fork.fork_id,fork.title]),
-          ])}/> : null}
+          {selectedWorldId && adventureRun && v2Deck.effectiveContent ? (
+            <SessionReviewPanel key={`review:${adventureRun.run_id}`}
+              runId={adventureRun.run_id} worldId={selectedWorldId} runRevision={adventureRun.run_revision}
+              content={v2Deck.effectiveContent} blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
+              beats={v2Deck.beats} forks={adventureRun.progress.session_forks} />
+          ) : null}
           {v2Deck.effectiveContent ? <PlaySessionContentEditor
             key={sessionCopyIdentity}
             content={v2Deck.effectiveContent}
