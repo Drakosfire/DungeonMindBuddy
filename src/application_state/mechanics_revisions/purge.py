@@ -112,19 +112,25 @@ def claim(target: PurgeTarget, *, authorize) -> bool:
 
 def require_available_statblocks(conn, statblock_ids: Iterable[str], *, wait: bool = True) -> None:
     """Fence snapshot admission against a concurrently claimed deletion."""
-    for statblock_id in sorted(set(statblock_ids)):
-        if wait:
-            _lock(conn, statblock_id)
-        elif not conn.execute(
-            "SELECT pg_try_advisory_xact_lock_shared(hashtextextended(%s,0))",
-            (f"mechanics-revision:{statblock_id}",),
-        ).fetchone()[0]:
-            raise ApplicationStateConflictError("Statblock mechanics are changing. Retry opening the encounter.")
-        if conn.execute(
-            "SELECT 1 FROM mechanics_revision.purge WHERE statblock_id=%s",
-            (statblock_id,),
-        ).fetchone():
-            raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
+    ids = sorted(set(statblock_ids))
+    if not ids:
+        return
+    # Match deletion lock keys and acquire in the same order across rosters.
+    lock = "pg_advisory_xact_lock" if wait else "pg_try_advisory_xact_lock_shared"
+    acquired = conn.execute(
+        f"""SELECT {lock}(hashtextextended('mechanics-revision:' || id, 0))
+            FROM unnest(%s::text[]) WITH ORDINALITY AS batch(id, position)
+            ORDER BY position""",
+        (ids,),
+    )
+    if not wait and not all(row[0] for row in acquired):
+        raise ApplicationStateConflictError("Statblock mechanics are changing. Retry opening the encounter.")
+    # A separate statement sees claims committed while we waited for the locks.
+    if conn.execute(
+        "SELECT 1 FROM mechanics_revision.purge WHERE statblock_id = ANY(%s::text[]) LIMIT 1",
+        (ids,),
+    ).fetchone():
+        raise ApplicationStateConflictError("This statblock is being deleted or has been deleted")
 
 
 def redact_combat_draft(draft, statblock_id: str):

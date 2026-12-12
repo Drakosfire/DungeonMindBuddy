@@ -265,3 +265,52 @@ def test_statblock_purge_physically_removes_only_its_published_portrait(applicat
     assert pdf_portraits.read(**key) is None
     assert pdf_portraits.read(**other) == jpeg
     assert read_review(world_id=record.world_id, review_id=review_id) == review
+
+
+def test_statblock_batch_respects_shared_and_exclusive_locks(application_state_dsn):
+    from application_state.mechanics_revisions import purge
+
+    ids = ["sb_two", "sb_one", "sb_two"]
+    with purge.unit_of_work(application_state_dsn) as reader:
+        purge.require_available_statblocks(reader, iter(ids), wait=False)
+        with purge.unit_of_work(application_state_dsn) as other:
+            purge.require_available_statblocks(other, ids, wait=False)
+            for key in set(ids):
+                assert not other.execute(
+                    "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
+                    (f"mechanics-revision:{key}",),
+                ).fetchone()[0]
+    with purge.unit_of_work(application_state_dsn) as writer:
+        purge.require_available_statblocks(writer, ids)
+        with purge.unit_of_work(application_state_dsn) as reader:
+            for key in set(ids):
+                with pytest.raises(ApplicationStateConflictError, match="changing"):
+                    purge.require_available_statblocks(reader, ["sb_another", key], wait=False)
+
+
+def test_statblock_batch_sees_claim_committed_while_waiting(application_state_dsn):
+    from time import monotonic
+    from application_state.mechanics_revisions import purge
+
+    with ThreadPoolExecutor(max_workers=1) as pool, purge.unit_of_work(application_state_dsn) as reader:
+        reader.execute("SET LOCAL lock_timeout = '10s'")
+        with purge.unit_of_work(application_state_dsn) as writer:
+            purge._lock(writer, "sb_two")
+            writer.execute(
+                """INSERT INTO mechanics_revision.purge
+                   (statblock_id, world_id, draft_id, draft_version, expected_revision_id)
+                   VALUES ('sb_two','elderwyld',%s,1,'rev_original')""", (uuid4(),),
+            )
+            reader_pid = reader.info.backend_pid
+            pending = pool.submit(purge.require_available_statblocks, reader, ["sb_two", "sb_one"])
+            deadline = monotonic() + 5
+            while not writer.execute(
+                "SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))", (reader_pid,),
+            ).fetchone()[0]:
+                assert monotonic() < deadline
+            # Reversed input must still acquire sb_one before waiting for sb_two.
+            assert not writer.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('mechanics-revision:sb_one',0))"
+            ).fetchone()[0]
+        with pytest.raises(ApplicationStateConflictError, match="deleted"):
+            pending.result(timeout=10)
