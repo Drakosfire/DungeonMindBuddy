@@ -6077,3 +6077,26 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
     expect(scoped.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
   }
 });
+
+it("never assigns an ownerless Plan to a signed-in account or keeps an editor through account changes", async () => {
+  mockSavedPlanForAgent();
+  const {records:[world]} = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue(world);
+  const auth = vi.spyOn(hostedAuth,"useHostedAuthStatus").mockReturnValue({
+    status:"authenticated",subject:"current-account",displayName:null,
+  });
+  const key = worldPlanLocalDraftKey(world.world_id);
+  const raw = JSON.stringify({schema_version:"dmb_plan_promotion_recovery_v2",scope_mode:"world",world_id:world.world_id,
+    document_id:null,title:"Unassigned",markdown:"Private notes",revision:null});
+  localStorage.setItem(key,raw);
+  window.history.replaceState({}, "", "/plan?world="+world.world_id);
+  const tree = () => <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
+  const view = render(tree());
+  await waitFor(()=>expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  fireEvent.change(screen.getByLabelText("Plan title"),{target:{value:"My notes"}});
+  expect(screen.getByLabelText("Plan title")).toHaveValue("My notes");
+  auth.mockReturnValue({status:"authenticated",subject:"other-account",displayName:null});
+  view.rerender(tree());
+  await waitFor(()=>expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  expect(localStorage.getItem(key)).toBe(raw);
+});

@@ -20,7 +20,7 @@ import { BuildSurfaceContext } from "./BuildSurfaceContext";
 import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import { useBuildWorkspaceDocumentController } from "./useBuildWorkspaceDocumentController";
-import { buildDraftScope } from "./buildStudioActions";
+import { buildDraftKey, buildUnsavedStarterPrefix } from "./buildStudioActions";
 import { BUILD_LOCAL_DRAFT_PARAM } from "./buildDocumentNavigation";
 import "./buildSurface.css";
 
@@ -58,9 +58,9 @@ export function BuildSurfacePage() {
   }, []);
   const params = new URLSearchParams(entrySearch);
   const localDraftId = params.get(BUILD_LOCAL_DRAFT_PARAM);
-  const draftWorldId = localDraftId && !guestBuildActive() ? null : worldId;
-  const draftScope = buildDraftScope(auth.status, auth.subject, draftWorldId);
-  const draftKey = localDraftId ? JSON.stringify([draftScope, localDraftId]) : draftScope;
+  const draftKey = buildDraftKey(auth.status, auth.subject, worldId, localDraftId);
+  const unassignedKey = worldId && localDraftId && !guestBuildActive()
+    ? buildUnsavedStarterPrefix + buildDraftKey(auth.status, auth.subject, null, localDraftId) : null;
   const nativeDocumentId = params.get("world") === worldId ? params.get("nativeDocument") : null;
   const pdfId = params.get("world") === worldId ? params.get("pdf") : null;
   const [authorityPdf, setAuthorityPdf] = useState<{ worldId: string; id: string; entry?: RetainedPdf }>();
@@ -143,7 +143,7 @@ export function BuildSurfacePage() {
         </section>
       ) : controller.activeDocumentId ? (
         <MarkdownCanvasSessionProvider
-          key={controller.activeDocumentId}
+          key={JSON.stringify([auth.status, auth.subject, worldId, controller.activeDocumentId])}
           documentId={controller.activeDocumentId}
           initialSnapshot={controller.initialEditorSnapshot ?? undefined}
           surface={BUILD_MARKDOWN_CANVAS.surface}
@@ -159,8 +159,8 @@ export function BuildSurfacePage() {
       ) : (
         <>
           <BuildSurfaceContext {...controller} draftActionsRef={setDraftActionsHost} />
-          <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={draftWorldId} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
-            loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />
+          {selectedWorld.kind !== "loading" && selectedWorld.kind !== "error" && <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={worldId} unassignedKey={unassignedKey} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
+            loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />}
           <BuildReferenceCapability documentId={null} />
         </>
       )}

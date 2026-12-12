@@ -1,3 +1,4 @@
+import { useWorkingTarget } from "../agentInteraction/workingTarget";
 import { latestAdventureRun } from "../playSurface/adventureRun";
 import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
@@ -234,7 +235,7 @@ export function PlanWorkspace() {
   if (selectedWorld.kind === "managed" && managedWorldId) {
     const { entry, visit } = historyDraft;
     const draftId = entry?.worldId === managedWorldId && entry.scope === draftScope ? entry.id : null;
-    return <WorldOwnedPlanPage key={draftId ? `${draftId}:${visit}` : managedWorldId} worldId={managedWorldId}
+    return <WorldOwnedPlanPage key={JSON.stringify([draftScope, managedWorldId, draftId, draftId ? visit : null])} worldId={managedWorldId}
       worldName={selectedWorld.name} historyDraftId={draftId} draftScope={draftScope} />;
   }
 
@@ -352,11 +353,14 @@ function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: str
   let latest: WorldPlanLocalDraftV2 | null = null;
   try {
     const currentKey = worldPlanLocalDraftKey(worldId, scope);
-    const legacyKey = worldPlanLocalDraftKey(worldId);
-    const raw = readSelectedPlanDraft(currentKey)
-      ?? (currentKey !== legacyKey && historyId === undefined ? localStorage.getItem(legacyKey) : null);
+    const raw = readSelectedPlanDraft(currentKey);
     const stored = parseWorldPlanLocalDraft(worldId, raw);
     if (stored?.history_scope === undefined || stored.history_scope === scope) latest = stored;
+    // Older slots were shared across accounts. Recover only proven ownership.
+    if (raw === null && historyId === undefined && scope.startsWith("account:")) {
+      const previous = parseWorldPlanLocalDraft(worldId, localStorage.getItem(worldPlanLocalDraftKey(worldId)));
+      if (previous?.history_scope === scope) latest = previous;
+    }
   } catch { /* An exact blank draft can still be available in this tab. */ }
   if (historyId === undefined) return latest;
   if (latest?.document_id === null && latest.local_draft_id === historyId) return latest;
@@ -2328,6 +2332,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     && (markdown !== serverMarkdownRef.current || title !== serverTitleRef.current);
   const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
     || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)));
+  const readWorkingTarget = useWorkingTarget({
+    surface: "plan", worldId, localId: localDraftId, generation: editGenerationRef.current,
+    editable: status === "ready" && !!editor?.isEditable && !sourceEditing && !composing
+      && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving,
+    populated: !!markdown.trim() || (!!title.trim() && title !== "Plan"),
+    documentId, revision: revisionRef.current, dirty: savedPlanDirty,
+  });
   const durableSaveState: DurableSaveState = status === "error"
     ? "needs-attention"
     : saving
@@ -3449,6 +3460,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       </main>
       )}>
       {(presentationHosts) => <WorldPlanConversationRegistration
+        readWorkingTarget={readWorkingTarget}
         presentationHosts={presentationHosts}
         sceneCitationTarget={sceneCitationTarget}
         worldId={worldId}

@@ -1,3 +1,4 @@
+import {useWorkingTarget} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
 import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -54,7 +55,7 @@ import { SESSION_COPY_AGENT_UNAVAILABLE } from "../playSurface/playRunEffectiveC
 import { useMemo, useState } from "react";
 import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { getWorldTurnOutcome, postWorldQuestion, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
@@ -6430,4 +6431,44 @@ describe('first visible construction hands attention to the page',()=>{
  });
 });
 
+});
+
+it.each(["build","plan"] as const)("invalidates stale %s editor registrations and withholds guest work", surface => {
+  const guest = vi.spyOn(guestSession, "guestBuildActive").mockReturnValue(false);
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status:"authenticated",subject:"gm",displayName:null,
+  });
+  try {
+    const initialProps: Parameters<typeof useWorkingTarget>[0] = {
+      surface,worldId:WORLD,localId:"local",generation:0,editable:true,populated:false,
+      documentId:null,revision:null,dirty:false,
+    };
+    const hook = renderHook(useWorkingTarget,{initialProps});
+    const empty = hook.result.current;
+    expect(empty()).toEqual({state:"empty",account:"user:gm",surface,worldId:WORLD,localId:"local",
+      documentId:null,revision:null,generation:0});
+    hook.rerender({...initialProps,populated:true,generation:1});
+    expect(empty()).toBeNull();
+    const populated = hook.result.current;
+    expect(populated()?.state).toBe("populated");
+    const saved = {...initialProps,generation:1,documentId:"saved",revision:1};
+    hook.rerender(saved);
+    expect(populated()).toBeNull();
+    expect(hook.result.current()?.state).toBe("saved");
+    hook.rerender({...saved,dirty:true,generation:2});
+    expect(hook.result.current()?.state).toBe("dirty");
+    for (const unavailable of [{editable:false},{worldId:null},{revision:null}]) {
+      hook.rerender({...saved,...unavailable});
+      expect(hook.result.current()).toBeNull();
+    }
+    guest.mockReturnValue(true);
+    hook.rerender(initialProps);
+    expect(hook.result.current()).toBeNull();
+    guest.mockReturnValue(false);
+    hook.rerender(initialProps);
+    const last = hook.result.current;
+    expect(last()).toBeTruthy();
+    hook.unmount();
+    expect(last()).toBeNull();
+  } finally { guest.mockRestore(); auth.mockRestore(); }
 });
