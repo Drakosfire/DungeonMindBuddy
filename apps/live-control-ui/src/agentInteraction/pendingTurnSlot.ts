@@ -53,13 +53,19 @@ function legacySuppressionKey(worldId: string): string {
   return `${LEGACY_SUPPRESSION_PREFIX}${encodeURIComponent(worldId)}`;
 }
 
+export function* storageKeys(storage: Storage): Generator<string> {
+  for (let index = 0; index < storage.length; index++) {
+    const key = storage.key(index);
+    if (key !== null) yield key;
+  }
+}
+
 /** Caller owns the World lock for mutations. Each returned byte string remains untrusted. */
-export function pendingTurnEntries(storage: Storage, worldId: string): Array<{ key: string; bytes: string }> {
+export function pendingTurnEntries(storage: Storage, worldId: string, keys: Iterable<string> = storageKeys(storage)): Array<{ key: string; bytes: string }> {
   const prefix = canonicalPendingPrefix(worldId);
   const entries: Array<{ key: string; bytes: string }> = [];
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i);
-    if (!key?.startsWith(prefix)) continue;
+  for (const key of keys) {
+    if (!key.startsWith(prefix)) continue;
     const bytes = storage.getItem(key);
     if (bytes === null) throw new Error("A saved request changed while it was being inspected.");
     entries.push({key, bytes});

@@ -1627,8 +1627,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
     for (const { key, bytes } of pending) expect(localStorage.getItem(key)).toBe(bytes);
     expect(localStorage.getItem(rejected)).toBe("{}");
-    // Pending entries, identity checks, retained copies and new conversations.
-    expect(keys.mock.results.filter(result => result.value === rejected)).toHaveLength(4);
+    // Pending identities and retained copies share one pass. New conversations read separately.
+    expect(keys.mock.results.filter(result => result.value === rejected)).toHaveLength(2);
   });
 
   it("loads kept and rejected requests together without conflating damaged records", async () => {
@@ -1644,8 +1644,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByLabelText("Requests kept for later")).toHaveTextContent("Kept for later · 1");
     expect(screen.getByText(/1 retained rejection copy needs inspection/)).toBeVisible();
     expect(localStorage.getItem(rejected)).toBe("unreadable");
-    // Pending turns, retained copies and new conversations each enumerate once.
-    expect(keys.mock.results.filter(result => result.value === kept)).toHaveLength(3);
+    // Pending and retained requests share one pass. New conversations read separately.
+    expect(keys.mock.results.filter(result => result.value === kept)).toHaveLength(2);
   });
 
   it('does not dispatch a kept retry when another tab reserves the World slot first',async()=>{
@@ -6086,7 +6086,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     openConversationOptions();expect(await screen.findByLabelText('Retained reference drafts')).toHaveTextContent(raw);expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it('continues to read a historical rejected-reference receipt without resending',async()=>{
+  it.each([false, true])('reads a historical rejected-reference receipt without resending (pending copy: %s)',async pending=>{
     writeComposerReferences(sessionStorage,WORLD,'source-one',null,[authoredRef('original-box')]);
     vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(new LiveApiError('Source changed',422,{code:'build_editor_context_changed'}));
     const mounted=render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
@@ -6098,9 +6098,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const receiptKey=`dmb:rejected-authored-build:v1:${encodeURIComponent(WORLD)}:${encodeURIComponent('source-one')}:${request.turn_id}`;
     const receipt=JSON.stringify({schema:'dmb_rejected_authored_build_request_v1',world_id:WORLD,document_id:'source-one',turn_id:request.turn_id,reason_code:'build_editor_context_changed',original_bytes:bytes});
     localStorage.setItem(receiptKey,receipt);
+    const pendingKey = canonicalPendingKey(WORLD, request.turn_id);
+    const other = receiptKey.replace(request.turn_id, '99999999-9999-4999-8999-999999999999');
+    if (pending) {
+      localStorage.setItem(pendingKey, bytes);
+      const remove = Storage.prototype.removeItem;
+      vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function(this: Storage, name) {
+        remove.call(this, name);
+        if (this === localStorage && name === pendingKey) this.setItem(other, 'unreadable');
+      });
+    }
     render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     openConversationOptions();const retained=await screen.findByLabelText('Retained rejected requests');
     expect(retained).toHaveTextContent('Historical selected object.');
+    if (pending) {
+      expect(localStorage.getItem(pendingKey)).toBeNull();
+      expect(await screen.findByText(/1 retained rejection copy needs inspection/)).toBeVisible();
+      expect(localStorage.getItem(other)).toBe('unreadable');
+    }
     expect(localStorage.getItem(receiptKey)).toBe(receipt);expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
