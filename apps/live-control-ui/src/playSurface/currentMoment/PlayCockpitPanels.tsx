@@ -1,7 +1,7 @@
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { sceneProse } from "../../worldContext/worldContextReferences";
 import { Contents } from "../../shared/Contents";
-import type { RefObject } from "react";
+import { memo, type RefObject } from "react";
 
 import type {
   NativeRunbookReadyV2,
@@ -21,7 +21,7 @@ export function beatForScene(deck: NativeRunbookReadyV2, sceneId: string): Nativ
   return deck.beats.find((beat) => beat.scenes.some((scene) => scene.id === sceneId)) ?? null;
 }
 
-export function PlaySceneOutline({
+export const PlaySceneOutline = memo(function PlaySceneOutline({
   deck,
   currentSceneId,
   inspectedSceneId,
@@ -70,7 +70,7 @@ export function PlaySceneOutline({
       fallbackDismissFocusRef={compact ? fallbackFocusRef : undefined}
       onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) onInspect(scene); }} />
   </aside>;
-}
+});
 
 export function PlayRecordedOutcomes({
   deck,
