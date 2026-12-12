@@ -1,3 +1,4 @@
+import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
@@ -103,6 +104,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const navigation = useWorkspacePrimaryNavigation();
   const auth = useHostedAuthStatus();
   const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
+  const importWarning = "Finish the pending import before deleting this Page.";
   const draftWarning = "Open this Adventure and resolve local edits before deleting it.";
   const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
@@ -110,6 +112,10 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     if (!target || !removal) return;
     const session = removal.folder === "sessions";
     const {name, dependencies} = removalTypes[removal.folder];
+    if (removal.folder === "pages" && readPendingImportDocumentIdFromStorage() === removal.id) {
+      setNotice(importWarning);
+      return;
+    }
     if (removal.folder === "adventures" && adventureCache(target.world.world_id, removal.id, scope).blocked) {
       setNotice(draftWarning);
       return;
@@ -167,6 +173,11 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     }
     const {item, world} = target;
     const {removal, statblock} = item;
+    if (removal?.folder === "pages" && readPendingImportDocumentIdFromStorage() === removal.id) {
+      setConfirmation("");
+      setNotice(importWarning);
+      return;
+    }
     if (removal?.folder === "adventures" && adventureCache(world.world_id, removal.id, scope).blocked) {
       setConfirmation("");
       setNotice(draftWarning);
@@ -178,7 +189,8 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       if (removal) {
         await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
         if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
-        else if (removal.folder === "adventures") {
+        else if (removal.folder === "pages") forgetBuildArticle(world.world_id, removal.id);
+        else {
           adventureCache(world.world_id, removal.id, scope).retire?.();
           navigation?.forgetAdventure(world.world_id, removal.id);
         }

@@ -34,7 +34,7 @@ import {
   createWorkspaceDocumentCreationController,
   WorkspaceDocumentCreationError,
 } from "../workspaceDocument/workspaceDocumentCreation";
-import { BUILD_LOCAL_DRAFT_PARAM, buildDocumentSelectionSearch, readLastBuildArticle, rememberBuildArticle } from "./buildDocumentNavigation";
+import { readPendingImportDocumentIdFromStorage, writePendingImportDocumentIdToStorage, BUILD_LOCAL_DRAFT_PARAM, buildDocumentSelectionSearch, readLastBuildArticle, rememberBuildArticle } from "./buildDocumentNavigation";
 import {
   readBuildLastCampaignId,
   resolveBareBuildCampaignId,
@@ -165,33 +165,6 @@ async function resolveBuildDestinationScope(
     worldId: world.world_id,
     createdNewWorld: true,
   };
-}
-
-const PENDING_SOURCE_IMPORT_STORAGE_KEY = "dmb.build.pendingSourceImport.v1";
-
-function readPendingImportDocumentIdFromStorage(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem(PENDING_SOURCE_IMPORT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { documentId?: string };
-    const documentId = parsed.documentId?.trim();
-    return documentId || null;
-  } catch {
-    return null;
-  }
-}
-
-function writePendingImportDocumentIdToStorage(documentId: string | null): void {
-  if (typeof window === "undefined") return;
-  if (documentId) {
-    sessionStorage.setItem(
-      PENDING_SOURCE_IMPORT_STORAGE_KEY,
-      JSON.stringify({ documentId }),
-    );
-  } else {
-    sessionStorage.removeItem(PENDING_SOURCE_IMPORT_STORAGE_KEY);
-  }
 }
 
 /** Pending-lifecycle empty draft only — never reuse an arbitrary active Canvas draft. */

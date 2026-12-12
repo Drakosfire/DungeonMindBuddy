@@ -1,3 +1,4 @@
+import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/liveApi";
@@ -204,9 +205,35 @@ it("checks the selected Page and confirms its revision without touching the Adve
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Pages");
   await click("Delete Brook");
+  rememberBuildArticle("w", "a");
+  rememberBuildArticle("other", "a");
   await screen.findByText(/Published graph data/);
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
   await screen.findByText("Deleted Brook.");
+  expect(readLastBuildArticle("w")).toBeNull();
+  expect(readLastBuildArticle("other")).toBe("a");
+  forgetBuildArticle("other","a");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","pages","a",7,{confirmation:"checked"});
+});
+
+it.each([true,false])("protects a pending Page import before or after preview (%s)", async early => {
+  vi.mocked(api.listWorkspacePageInventory).mockResolvedValue({...page, records:[{...record,revision:7}]} as never);
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("checked");
+  writePendingImportDocumentIdToStorage(early ? "a" : "unrelated");
+  try {
+    render(<WorldLibrary current="w" close={vi.fn()} />);
+    await click("Pages");
+    await click("Delete Brook");
+    if (!early) {
+      await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+      writePendingImportDocumentIdToStorage("a");
+      await click("Delete permanently");
+    }
+    await screen.findByText(/Finish the pending import/);
+    expect(screen.getByText("Delete permanently")).toBeDisabled();
+    expect(api.workspaceDeletion).toHaveBeenCalledTimes(early ? 0 : 1);
+  } finally {
+    writePendingImportDocumentIdToStorage(null);
+  }
 });
