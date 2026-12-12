@@ -1273,10 +1273,22 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     return true;
   };
 
+  const hasUnsavedPlan = () => Boolean(documentIdRef.current && (
+    titleRef.current !== serverTitleRef.current || markdownRef.current !== serverMarkdownRef.current
+    || presentationFingerprint(presentationRef.current) !== presentationFingerprint(serverPresentationRef.current)
+  ));
+
+  const protectPlanRecovery = () => {
+    if (protectLayoutRecovery()) return true;
+    if (!documentIdRef.current || (!pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current && !hasUnsavedPlan())) return false;
+    setError("Save or resolve this Plan’s draft before opening another Plan.");
+    return true;
+  };
+
   const openPlan = async (nextDocumentId: string, allowRetry = false, isCurrent:()=>boolean = ()=>true, expectedPin?:import('../guidedTour/protocol').TargetPin, restoreHistory = false) => {
     if(!isCurrent())return;
     if(!expectedPin)tourNavigation?.discardDestination('plan');
-    if (savingRef.current || (statusRef.current !== "ready" && !allowRetry) || protectLayoutRecovery()) return;
+    if (savingRef.current || (statusRef.current !== "ready" && !allowRetry) || protectPlanRecovery()) return;
     const epoch = ++selectionEpochRef.current;
     const priorDocumentId = documentIdRef.current;
     const priorSavedBasis = savedBasis;
@@ -1396,7 +1408,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         }
       }
       if (Number.isInteger(position) && position !== historyPosition.current) {
-        if (savingRef.current || protectLayoutRecovery()) {
+        if (savingRef.current || protectPlanRecovery()) {
           if (savingRef.current) setError("Wait for this Plan to finish saving before changing history.");
           historyRollback.current = historyPosition.current;
           event.stopImmediatePropagation();
@@ -1419,7 +1431,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   });
 
   const resetBlankPlan = () => {
-    if (statusRef.current !== "ready" || savingRef.current || protectLayoutRecovery()) return;
+    if (statusRef.current !== "ready" || savingRef.current || protectPlanRecovery()) return;
     ++selectionEpochRef.current;
     startPlayRequestRef.current += 1;
     setSessionStart(null);
@@ -1785,7 +1797,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       });
       if (!prepared.writer_ok || !prepared.writer_confirm_token || prepared.world_id !== worldId || prepared.title !== submittedTitle
         || (prepared.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
-        || (submittedPresentation && (prepared.document_id !== exactId || prepared.registry_revision !== baseRevision))) {
+        || prepared.document_id !== exactId || (submittedPresentation && prepared.registry_revision !== baseRevision)) {
         throw new Error(prepared.warnings.join(" ") || "Plan write could not be prepared.");
       }
       currentRevision = prepared.registry_revision;
@@ -1820,12 +1832,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       });
       const layoutWriteWasNoOp = submittedMarkdown === baseMarkdown && submittedTitle === preparing.base_title
         && submittedPresentationFingerprint === preparing.base_page_presentation_sha256;
-      if (committed.world_id !== worldId || committed.committed_record.schema_version !== "dmb_world_owned_plan_record_v2"
+      if (!committed.writer_ok || committed.world_id !== worldId || committed.committed_record.schema_version !== "dmb_world_owned_plan_record_v2"
         || committed.title !== submittedTitle || committed.committed_record.title !== submittedTitle
         || (committed.page_presentation_sha256 ?? null) !== submittedPresentationFingerprint
-        || (submittedPresentation && (committed.document_id !== exactId || committed.committed_record.document_id !== exactId
-          || committed.committed_record.world_id !== worldId || committed.committed_record.campaign_id !== null
-          || committed.registry_revision !== baseRevision + (layoutWriteWasNoOp ? 0 : 1)
+        || committed.document_id !== exactId || committed.committed_record.document_id !== exactId
+        || committed.committed_record.world_id !== worldId || committed.committed_record.campaign_id !== null
+        || (submittedPresentation && (committed.registry_revision !== baseRevision + (layoutWriteWasNoOp ? 0 : 1)
           || committed.committed_revision !== committed.registry_revision
           || committed.normalized_content_sha256 !== submittedPresentation.markdown_sha256))) {
         throw new Error("Commit receipt did not preserve World-owned Plan scope.");
@@ -1884,6 +1896,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         setCreateUncertain(false);
         setServerDraft(null);
         setMessage(announceSuccess ? "Saved to this World." : null);
+        return !preserveLatest;
       }
     } catch (reason) {
       if (isCurrent()) {
@@ -2171,6 +2184,19 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   const saveRef = useRef(save);
   saveRef.current = save;
+
+  const requestPlanSwitch = async (nextId: string | null) => {
+    if (savingRef.current || statusRef.current !== "ready" || protectLayoutRecovery()) return;
+    if (hasUnsavedPlan() && !autoSavePaused && !pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current) {
+      const epoch = selectionEpochRef.current;
+      const outgoing = documentIdRef.current;
+      const generation = editGenerationRef.current;
+      if (!await saveRef.current(false) || !selectedViewIsCurrent(epoch, outgoing)
+        || editGenerationRef.current !== generation) return;
+    }
+    if (nextId === null) resetBlankPlan();
+    else await openPlan(nextId);
+  };
   const persistEditorDraftRef = useRef(persistEditorDraft);
   persistEditorDraftRef.current = persistEditorDraft;
 
@@ -2767,8 +2793,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         inventoryStatus={inventoryStatus}
         onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
         disabled={saving || status !== "ready"}
-        onSelect={(nextId) => { void openPlan(nextId); }}
-        onNewPlan={resetBlankPlan}
+        onSelect={(nextId) => { void requestPlanSwitch(nextId); }}
+        onNewPlan={() => { void requestPlanSwitch(null); }}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
           guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
