@@ -1144,6 +1144,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           // A final scene separator can leave one extra LF locally after the writer removed it.
           // Only reconcile against the same committed revision outside any recovery operation.
           const savedWithExtraSeparator = recoverLocal && snapshot.record.content_status === "committed"
+            && markdown === localDraft.markdown && !fidelityBlocked && navigationScenes.length > 0
             && localDraft.revision === snapshot.loaded_revision && nextTitle === snapshot.record.title
             && !localDraft.pending_write && !localDraft.uncertain_create_draft && !localDraft.create_uncertain
             && !authoringHoldRef.current && !savedPresentation && !localDraft.page_presentation

@@ -3720,6 +3720,20 @@ it("keeps Start Play disabled while the selected World Plan has unsaved edits", 
   expect(screen.queryByRole("button", { name: "Download Plan" })).not.toBeInTheDocument();
 });
 
+it("keeps an extra newline in a blocked Markdown repair draft on reload", async () => {
+  const source = twoScenePlanMarkdown + "\n<widget>Unrepresentable widget.</widget>\n";
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
+  const key = `dmb:world-plan-local-draft:v2:${worldId}`;
+  localStorage.setItem(key, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: record.document_id, title: record.title, markdown: source + "\n", revision: 7,
+  }));
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Repair Markdown", exact: true }));
+  expect(await screen.findByRole("textbox", { name: "Plan Markdown" })).toHaveValue(source + "\n");
+  expect(JSON.parse(localStorage.getItem(key)!).markdown).toBe(source + "\n");
+});
+
 it("preserves unsupported source and recovery bytes and refuses Save before prepare or commit", async () => {
   const record = mockSavedPlanForAgent();
   const unsupportedMarkdown = "# Plan\n\n<widget>Unrepresentable widget.</widget>\n";
