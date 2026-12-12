@@ -6486,7 +6486,12 @@ it('keeps completed activity accessible while a presentation menu host is unavai
 
 it('opens saved text through the light owner without fetching receipts or retry metadata, then scopes one explicit detail read', async () => {
   const turn = makeTurn(1, 'saved-turn', 'Small question', 'A saved short answer');
-  const api = setupApi(history('conversation-a', 4, [turn]), false);
+  const page = history('conversation-a', 4, [turn]);
+  const api = setupApi(page, false);
+  const light = api.messages(page);
+  const status = vi.fn(() => turn.lifecycle_status);
+  Object.defineProperty(light.messages[0]!, "status", { get: status, enumerable: true });
+  api.getMessages.mockResolvedValueOnce(light);
   render(conversationElement());
   await waitForConversationReady(false);
   expect(screen.getByText('A saved short answer')).toBeInTheDocument();
@@ -6494,6 +6499,7 @@ it('opens saved text through the light owner without fetching receipts or retry 
   fireEvent.click(screen.getByText('Trace', {selector: 'summary'}));
   await waitFor(() => expect(api.getHistory).toHaveBeenCalledWith(worldId, expect.objectContaining({ limit: 1, beforeSequence: 2, includeTurnCorrelation: true })));
   await waitFor(() => expect(screen.getByText('Trace', {selector: 'summary'})).toBeInTheDocument());
+  expect(status).toHaveBeenCalledTimes(1);
 });
 
 
