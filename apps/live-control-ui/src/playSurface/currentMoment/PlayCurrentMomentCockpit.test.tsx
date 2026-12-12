@@ -850,6 +850,12 @@ describe("PlayCurrentMomentCockpit", () => {
     });
     deck.structure.options.push({ optionId: "go", choiceId: "fork", order: 0,
       activates: ["missing", beat.scenes[1].id, beat.id], suppresses: [] });
+    beat.choices.push({
+      kind: "choice", id: "gate", title: "Gate", bodyText: "", beatId: beat.id, sceneId: beat.scenes[1].id,
+      options: [{ kind: "option", id: "enter", choiceId: "gate", title: "Enter", bodyText: "" }],
+    });
+    deck.structure.options.push({ optionId: "enter", choiceId: "gate", order: 1,
+      activates: [beat.scenes[2].id], suppresses: [] });
     const props = { deck, currentSceneId: beat.scenes[0].id, collapsed: false, compact: false,
       onToggle: vi.fn(), onInspect: vi.fn(), toggleRef: { current: null },
       returnFocusRef: { current: null }, fallbackFocusRef: { current: null } };
@@ -858,6 +864,8 @@ describe("PlayCurrentMomentCockpit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
     expect(within(screen.getByRole("list", { name: "Authored paths" })).getAllByRole("button")
       .map(button => button.textContent)).toEqual(["Go → North Gate", "Go → Survive the Current Breach (opens Tunnel Breach)"]);
+    fireEvent.click(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /North Gate/ }));
+    expect(screen.getByRole("list", { name: "Authored paths" }).textContent).toBe("Enter → Courtyard");
     view.rerender(<PlaySceneOutline {...props} inspectedSceneId={beat.scenes[1].id} />);
     expect(read).toHaveBeenCalledTimes(1);
   });
