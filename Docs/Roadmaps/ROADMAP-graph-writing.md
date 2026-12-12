@@ -4,7 +4,8 @@
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. The disposable World has both C6 campaigns and three saved recaps.
 C6 publication, cross-session reuse, and campaign namesake isolation are
-verified in Graph. C6 chronology and fresh-chat recap citations remain open.
+verified in Graph. Fresh chat recovered the recap lookup and opened citations
+from both campaigns. C6 chronology remains open.
 C7–C10 and the fresh-chat relationship citation are verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
@@ -98,8 +99,16 @@ object showed the first session's red ledger and the second session's sealed
 letter with separate sources in the Harrow Gate campaign. The second run
 `5894914d-28ff-5b17-8901-ef89136aecd2` remains held for other candidates.
 The fixture World's active semantic profile does not admit the recap
-`precedes` predicate. The remaining C6 checks are explicit chronology and
-fresh-chat recap citations across the two campaigns.
+`precedes` predicate. Explicit chronology remains open in Graph.
+
+In a fresh signed-in test conversation, Buddy distinguished the Harrow Gate
+courier from the Copper Fen lighthouse keeper. The initial submission left
+an unconfirmed local copy and zero saved turns. Retrying the exact retained
+request saved one turn in conversation `a3e7a493-a05a-488e-88f3-2f999093b017`.
+After reload, its citations opened the first Harrow Gate recap, the second
+session's sealed-letter Graph assertion, and the Copper Fen recap. Evidence
+read directly from a source can describe ordering independently of whether
+Graph published a chronology edge.
 
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
