@@ -98,3 +98,20 @@ def test_review_inventory_refuses_unresolved_or_stale_snapshots(application_stat
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
         with pytest.raises(ApplicationStateIntegrityError, match="read committed"):
             locked_review_inventory(conn, world_id="w")
+
+
+@pytest.mark.parametrize("invalid", ["one ", " one", "on\x1ce"])
+def test_review_reference_requires_exact_ids(application_state_dsn, invalid):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.pdf_statblock_review import locked_review_inventory
+
+    regions = [{"source_revision_id": invalid}]
+    with pytest.raises(ApplicationStateIntegrityError):
+        save_review(world_id="w", review_id=uuid4(), expected_revision=0, definition={}, regions=regions)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO public.pdf_statblock_review (world_id,review_id,revision,payload)
+                        VALUES ('w',%s,1,%s)""", (uuid4(), Jsonb({"regions": regions})))
+        with pytest.raises(ApplicationStateIntegrityError):
+            locked_review_inventory(conn, world_id="w", source_revision_id="one")

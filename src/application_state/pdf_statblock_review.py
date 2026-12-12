@@ -39,12 +39,27 @@ def _lock_reviews(conn, world_id, *, writing):
         raise ApplicationStateConflictError("PDF review inventory is busy.")
 
 
+def _revision_id(value):
+    if (not isinstance(value, str) or not value or value.strip() != value
+            or any(ord(char) < 32 for char in value)):
+        raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
+    return value
+
+
+def _region_ids(regions):
+    if not isinstance(regions, list) or any(not isinstance(item, dict) for item in regions):
+        raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
+    return [_revision_id(item.get("source_revision_id")) for item in regions]
+
+
 def locked_review_inventory(conn, *, world_id, source_revision_id=None):
     """Hold until the caller commits its journal claim. Count each draft once.
 
     The caller verifies exclusive native binding and target bytes separately.
     Include unnamed and withdrawn drafts, even when absent from the picker.
     """
+    if source_revision_id is not None:
+        _revision_id(source_revision_id)
     _lock_reviews(conn, world_id, writing=False)
     rows = conn.execute(
         """SELECT review_id, revision, payload->'regions'
@@ -53,12 +68,10 @@ def locked_review_inventory(conn, *, world_id, source_revision_id=None):
     )
     inventory = []
     for review_id, revision, regions in rows:
-        if not isinstance(regions, list) or not regions or any(
-            not isinstance(item, dict) or not isinstance(item.get("source_revision_id"), str)
-            or not item["source_revision_id"].strip() for item in regions
-        ):
+        ids = _region_ids(regions)
+        if not ids:
             raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
-        if source_revision_id is None or any(item["source_revision_id"] == source_revision_id for item in regions):
+        if source_revision_id is None or source_revision_id in ids:
             inventory.append((str(review_id), revision))
     return inventory
 
@@ -71,7 +84,7 @@ def _require_writable_reviews(conn, world_id, regions):
                cleaned_at IS NULL OR request->>'target_kind'='world'
                OR (request->>'target_kind'='pdf_revision' AND request->>'target_id'=ANY(%s::text[]))
            ) LIMIT 1""",
-        (world_id, [item["source_revision_id"] for item in regions]),
+        (world_id, _region_ids(regions)),
     ).fetchone():
         raise ApplicationStateConflictError("World or source is being deleted or no longer available.")
 
