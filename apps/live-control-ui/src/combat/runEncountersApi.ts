@@ -37,6 +37,6 @@ export function assertSessionOutcome(result:SessionOutcome,worldId:string,runId:
 }
 export const inspectSession=(world:string,id:string)=>sessionFetch<SessionOutcome|null>(sessionPath(world,id,'/creation'));
 export const cancelSession=(world:string,id:string,body:WorldSessionRequest)=>sessionFetch<SessionOutcome>(sessionPath(world,id,'/creation:cancel'),body);
-export const readRunEncounter=(world:string,scope:RunEncounterScope)=>sessionFetch<EncounterApplied|null>(encounterPath(world,scope));
+export const readRunEncounter=(world:string,scope:RunEncounterScope)=>sessionFetch<EncounterApplied|{state:'prepared';preview:EncounterPreview}|null>(encounterPath(world,scope));
 export const previewRunEncounter=(world:string,scope:RunEncounterScope)=>sessionFetch<EncounterPreview>(encounterPath(world,scope,'/preview'));
 export const materializeRunEncounter=(world:string,scope:RunEncounterScope,body:MaterializeRequest,action:''|'/cancel'|'/inspect'='')=>sessionFetch<EncounterOutcome|null>(encounterPath(world,scope,action),body);

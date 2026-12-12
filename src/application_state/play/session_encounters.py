@@ -250,11 +250,13 @@ def initialize_draft(record, *, fresh_ids=False):
     return CombatEncounterDraft.model_validate(body), actor_map, changes
 
 
-def _captured_template(conn, *, world_id, run_id, scene_id, receipt):
+def _captured_template(conn, *, world_id, run_id, scene_id, receipt, allow_empty=False):
     if receipt is None:
         raise ApplicationStateConflictError('This historical session has no captured encounter preparation')
     request = WorldSessionCreateRequest.model_validate(receipt['request'])
     choice = next((choice for choice in request.encounters if choice.scene_id == scene_id), None)
+    if allow_empty and choice is not None and choice.template is None:
+        return None
     if choice is None or choice.template is None:
         raise ApplicationStateConflictError('This session scene has no captured encounter')
     record = read_snapshot(conn, world_id=world_id, document_id=request.playable_artifact_id,
@@ -282,17 +284,24 @@ def preview_encounter(*, world_id, run_id, scene_id):
     run_id = UUID(str(run_id))
     with checked_unit_of_work() as conn:
         locked = lock_session(conn, world_id=world_id, run_id=run_id)
-        record, preview = _captured_template(
-            conn, world_id=world_id, run_id=run_id, scene_id=scene_id, receipt=locked.preparation,
-        )
-        snapshots = {
-            actor.mechanics_snapshot.snapshot_digest: actor.mechanics_snapshot.model_dump(mode='json')
-            for actor in record.draft.entities if actor.mechanics_snapshot is not None
-        }
-        # The template pin covers these read-only details. Keep the Start
-        # digest compatible with intents retained before inspection existed.
-        return {**preview, 'preview_digest': digest(preview),
-                'saved_mechanics': list(snapshots.values())}
+        return _preview(conn, world_id, run_id, scene_id, locked.preparation)
+
+
+def _preview(conn, world_id, run_id, scene_id, receipt, *, allow_empty=False):
+    captured = _captured_template(
+        conn, world_id=world_id, run_id=run_id, scene_id=scene_id, receipt=receipt, allow_empty=allow_empty,
+    )
+    if captured is None:
+        return None
+    record, preview = captured
+    snapshots = {
+        actor.mechanics_snapshot.snapshot_digest: actor.mechanics_snapshot.model_dump(mode='json')
+        for actor in record.draft.entities if actor.mechanics_snapshot is not None
+    }
+    # The template pin covers these read-only details. Keep the Start
+    # digest compatible with intents retained before inspection existed.
+    return {**preview, 'preview_digest': digest(preview),
+            'saved_mechanics': list(snapshots.values())}
 
 
 def _materialization_intent(world_id, run_id, scene_id, request):
@@ -470,7 +479,8 @@ def read_encounter(*, world_id, run_id, scene_id):
         row = _row(conn, 'SELECT * FROM combat.run_scene_encounter WHERE world_id=%s AND run_id=%s AND scene_id=%s',
                    (world_id, run_id, scene_id))
         if row is None:
-            return None
+            preview = _preview(conn, world_id, run_id, scene_id, locked.preparation, allow_empty=True)
+            return {'state': 'prepared', 'preview': preview} if preview is not None else None
         from application_state.combat_encounters.access import validate_binding
         validate_binding(row, locked.preparation)
         record = encounters.get_encounter(conn, world_id=world_id, encounter_id=row['encounter_id'])

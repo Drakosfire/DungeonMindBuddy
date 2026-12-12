@@ -130,6 +130,8 @@ def test_materialization_is_distinct_exact_and_scoped_with_current_replay(scene_
     save_encounter(world_id='elderwyld',encounter_id=template.encounter_id,request=SaveCombatEncounterRequest(expected_revision=2,draft=draft))
     commit_plan(str(p.obj.work_object_id),V2_SOURCE_MARKDOWN.replace('scene:gate','scene:other')+'\nLater Plan',expected_world_id='elderwyld',expected_revision=p.obj.object_revision)
     result=service.materialize_encounter(world_id='elderwyld',run_id=run_id,scene_id='scene:gate',request=request)
+    opened = service.read_encounter(world_id='elderwyld', run_id=run_id, scene_id='scene:gate')
+    assert opened['state'] == 'applied' and opened['encounter'] == result['encounter']
     fight=result['encounter'];assert fight.encounter_id!=template.encounter_id
     assert fight.draft.title==template.draft.title
     first,second=fight.draft.entities
@@ -469,3 +471,23 @@ def test_preparation_rejects_missing_current_template_history(scene_case):
         conn.execute('DELETE FROM combat.scene_template_version WHERE encounter_id=%s', (pin['encounter_id'],))
     with pytest.raises(ApplicationStateIntegrityError, match='history is missing'):
         service.preparation_preview(world_id='elderwyld', request=source)
+
+
+def test_open_scene_reuses_one_locked_session_for_empty_and_prepared(scene_case):
+    from application_state.combat_encounters import access
+    from unittest.mock import patch
+
+    empty = uuid4()
+    service.create_session(world_id='elderwyld', run_id=empty, request=request_for(scene_case))
+    prepared, _, _ = materialization_case(scene_case)
+    expected = service.preview_encounter(world_id='elderwyld', run_id=prepared, scene_id='scene:gate')
+    with patch.object(access, 'lock_session', wraps=access.lock_session) as lock:
+        assert service.read_encounter(world_id='elderwyld', run_id=empty, scene_id='scene:gate') is None
+        assert lock.call_count == 1
+        opened = service.read_encounter(world_id='elderwyld', run_id=prepared, scene_id='scene:gate')
+        assert lock.call_count == 2
+        assert opened == {'state': 'prepared', 'preview': expected}
+    with pytest.raises(ApplicationStateConflictError, match='no captured encounter'):
+        service.read_encounter(world_id='elderwyld', run_id=empty, scene_id='scene:missing')
+    with pytest.raises(ApplicationStateConflictError, match='no captured encounter'):
+        service.preview_encounter(world_id='elderwyld', run_id=empty, scene_id='scene:gate')
