@@ -347,7 +347,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 if name.startswith("candidate_"):
                     candidate = body["state"]["candidates"][int(name.split("_")[1])]
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
-                    if candidate["kind"].startswith(target) and len(self.calls) == 1:
+                    if candidate["kind"].startswith(target):
                         item["choice"] = "include"
                         item["probabilities"] = {"include": 1.0, "exclude": 0.0}
             return httpx2.Response(200, request=req, json=answer)
