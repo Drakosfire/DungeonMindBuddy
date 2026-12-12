@@ -637,10 +637,11 @@ export function PlayCurrentMomentCockpit({
   const sceneNoteValue = activeSceneNoteDraft?.text ?? serverSceneNote;
   const sceneNoteSaved = sceneNoteId != null
     && Object.prototype.hasOwnProperty.call(run.progress.notes_by_element_id, sceneNoteId);
+  const noteUnsubmitted = sceneNoteScope != null && (sceneNoteScope !== hydratedNoteScope || activeSceneNoteDraft != null);
+  useEffect(() => () => onNoteUnsubmittedChange?.(false), [onNoteUnsubmittedChange]);
   useEffect(() => {
-    onNoteUnsubmittedChange?.(sceneNoteScope != null && (sceneNoteScope !== hydratedNoteScope || activeSceneNoteDraft != null));
-    return () => onNoteUnsubmittedChange?.(false);
-  }, [activeSceneNoteDraft, sceneNoteScope, hydratedNoteScope, run.run_revision, onNoteUnsubmittedChange]);
+    onNoteUnsubmittedChange?.(noteUnsubmitted);
+  }, [noteUnsubmitted, sceneNoteScope, run.run_revision, onNoteUnsubmittedChange]);
   const sceneNoteChangedOnServer = activeSceneNoteDraft != null
     && (activeSceneNoteDraft.basisPresent !== sceneNoteSaved
       || activeSceneNoteDraft.basisText !== serverSceneNote);
