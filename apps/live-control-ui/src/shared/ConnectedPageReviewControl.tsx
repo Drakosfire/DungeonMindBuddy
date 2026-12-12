@@ -6,7 +6,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {MarkdownCanvasSessionValue} from '../markdownCanvas/markdownCanvasTypes';
 import {useOptionalAgentInteraction} from '../agentInteraction/AgentInteractionProvider';
-import {SurfaceSelectionActions,captureSurfaceTextSelection} from '../surfaceInteraction/SurfaceSelectionActions';
+import {SurfaceSelectionActions,captureSurfaceTextSelection,selectedPassage} from '../surfaceInteraction/SurfaceSelectionActions';
 import {prepareConnectedPage,confirmConnectedPage,recoverConnectedPage,readConnectedPageForPage,validConnectedPageIntent,type ConnectedPageIntent,type ConnectedPageOperation} from '../api/connectedPageApi';
 import {getNativeGraphCatalog} from '../api/liveApi';
 import {connectedPageIdentities,type ConnectedPageIdentity} from '../buildSurface/nativeConnectedPageIdentities';
@@ -176,11 +176,11 @@ export function ConnectedPageReviewControl(props:Props){
       }catch{/* Absence does not fence a concurrent reservation; retain the exact request. */}
     }finally{if(busyRef.current===epoch)busyRef.current=null;if(isCurrent())setBusy(false);}
   }
-  async function startRelationship(){
+  function startRelationship(){
     const before=current.current,editor=before?.editor;
     if(!before?.record?.world_id||!before.snapshot||!editor||before.dirty||before.activeCommand){setError('Save the page before reviewing a relationship.');return;}
-    try{const capture=await captureSurfaceTextSelection(editor,()=>current.current===before);
-      setRelationshipSeed({document_source:{documentId:before.record.document_id,revision:before.snapshot.loaded_revision,contentSha256:before.snapshot.content_sha256},quote:capture.selected_text});
+    try{const quote=selectedPassage(editor);
+      setRelationshipSeed({document_source:{documentId:before.record.document_id,revision:before.snapshot.loaded_revision,contentSha256:before.snapshot.content_sha256},quote});
     }catch(reason){setError(errorText(reason));}
   }
   function finishPlanReview(){
@@ -201,7 +201,7 @@ export function ConnectedPageReviewControl(props:Props){
   const displayed=retained;
   return <>
     {props.surface==='build'&&<BuildRelationshipReview key={JSON.stringify([world,documentId])} worldId={world} documentId={documentId} seed={relationshipSeed} onConsumed={()=>setRelationshipSeed(null)}/>}
-    {props.surface==='build'&&session?.editor&&<SurfaceSelectionActions editor={session.editor} actions={open?[]:[{id:'new-page',label:'＋ New page',invoke:()=>{void start();}},{id:'relationship',label:'Relationship',invoke:()=>{void startRelationship();}}]}/>}
+    {props.surface==='build'&&session?.editor&&<SurfaceSelectionActions editor={session.editor} actions={open?[]:[{id:'new-page',label:'＋ New page',invoke:()=>{void start();}},{id:'relationship',label:'Relationship',invoke:startRelationship}]}/>}
     {!open&&reviewSeed&&!retained&&<aside className="connected-page-recovery"><button type="button" onClick={()=>setOpen(true)}>Resume page review</button></aside>}
     {!open&&retained&&<aside className="connected-page-recovery"><button type="button" onClick={()=>{setOrigin(retained.origin);setOpen(true);}}>Resume page creation</button>
       {operation?.page&&createdPageAction(operation)}</aside>}
