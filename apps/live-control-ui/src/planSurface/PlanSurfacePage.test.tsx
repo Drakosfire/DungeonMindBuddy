@@ -4177,7 +4177,7 @@ it("keeps edits made during an in-flight autosave dirty and saves them afterward
   );
 });
 
-it("keeps Plan selection fenced while an autosave is in flight", async () => {
+it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"])("keeps Plan selection fenced during autosave - %s", async scenario => {
   const firstId = "autosave-switch-a";
   const secondId = "autosave-switch-b";
   const firstRecord = worldPlanRecord(firstId, worldId, 7);
@@ -4258,13 +4258,26 @@ it("keeps Plan selection fenced while an autosave is in flight", async () => {
   fireEvent.input(firstEditor.querySelector("[contenteditable]")!, {
     target: { textContent: "First Plan edited before switching." },
   });
-  await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  const switchPlan = () => fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
+  if (scenario === "failed save") commit.mockRejectedValueOnce(new Error("Lost receipt"));
+  await act(async () => {
+    if (scenario === "in flight") await vi.advanceTimersByTimeAsync(700);
+    if (scenario === "new Plan") fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
+    else switchPlan();
+  });
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(commit).toHaveBeenCalledTimes(1);
-
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
+  if (scenario === "failed save") {
+    expect(screen.getByText("Lost receipt")).toBeInTheDocument();
+    switchPlan();
+    expect(screen.getByLabelText("Plan title")).toHaveValue(firstRecord.title);
+    expect(commit).toHaveBeenCalledTimes(1);
+    return;
+  }
   expect(screen.getByLabelText("Plan title")).toHaveValue("Of Conks Session Plan");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("First Plan edited before switching.");
+  if (scenario === "newer edit") fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Still editing" } });
   await act(async () => resolveCommit({
     schema_version: "dmb_tiptap_markdown_write_commit_v2",
     scope_mode: "world",
@@ -4281,9 +4294,18 @@ it("keeps Plan selection fenced while an autosave is in flight", async () => {
     writer_phase: "commit",
     diagnostics: [],
   }));
-  expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
-  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  if (scenario === "new Plan") {
+    expect(screen.getByLabelText("Plan title")).toHaveValue("Plan");
+    return;
+  }
+  if (scenario === "newer edit") {
+    expect(screen.getByLabelText("Plan title")).toHaveValue("Still editing");
+    return;
+  }
+  if (scenario === "in flight") {
+    expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
+    await act(async () => { switchPlan(); });
+  }
   expect(screen.getByLabelText("Plan title")).toHaveValue("Second Plan");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Second Plan");
   expect(document.querySelector(".durable-save-status time")).toHaveAttribute(
@@ -4563,11 +4585,12 @@ it("drops a validated Plan parse on fidelity rejection and ignores the retired e
 });
 
 it("imports the new Plan after switching identity and refuses the previous validated editor", async () => {
-  const a = mockSavedPlanForAgent(); const b = { ...worldPlanRecord("parse-reuse-plan-b", worldId, 3), title: "Second Plan" };
+  const bodyA = savedAgentPlanText.replace("\n", "\n\n");
+  const a = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, bodyA); const b = { ...worldPlanRecord("parse-reuse-plan-b", worldId, 3), title: "Second Plan" };
   vi.mocked(liveApi.listWorldOwnedPlans).mockResolvedValue({ schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: worldId, records: [a, b] });
   const bodyB = "# Second Plan\n\n> [!READ-ALOUD]\n> A bell sounds above the water.\n";
   vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockImplementation(async id => ({ schema_version: "dmb_workspace_document_snapshot_v2", record: id === b.document_id ? b : a,
-    markdown: id === b.document_id ? bodyB : savedAgentPlanText, content_sha256: "b".repeat(64), file_fingerprint: "postgres", file_exists: true, loaded_revision: id === b.document_id ? 3 : 7 }));
+    markdown: id === b.document_id ? bodyB : bodyA, content_sha256: "b".repeat(64), file_fingerprint: "postgres", file_exists: true, loaded_revision: id === b.document_id ? 3 : 7 }));
   const imports = vi.spyOn(markdownImporter, "markdownToTiptapDoc");
   render(<StrictMode><SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${a.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider></StrictMode>);
   const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
@@ -4575,6 +4598,7 @@ it("imports the new Plan after switching identity and refuses the previous valid
   const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Accepted in A only."); });
+  await act(async () => { editor.commands.undo(); });
   imports.mockClear();
   await act(async () => { fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: b.document_id } }); });
   expect(surface).toHaveTextContent("A bell sounds above the water.");
