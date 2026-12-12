@@ -105,14 +105,23 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_
     monkeypatch.setattr(inspection, "EntityReadService", lambda: SimpleNamespace(
         get_complete_entity=lambda *args: SimpleNamespace(
             found=True, completeness=SimpleNamespace(status="complete"),
-            assertions=[SimpleNamespace(subject_entity_id="creature", assertion_id="assertion:reviewed")],
+            assertions=[
+                SimpleNamespace(subject_entity_id="creature", assertion_id=f"assertion:{name}")
+                for name in ("reviewed", "later")
+            ],
         ),
     ))
-    monkeypatch.setattr(inspection, "EvidenceReadService", lambda: SimpleNamespace(
-        get_assertion_evidence=lambda *args: SimpleNamespace(
+    evidence_reads = []
+
+    def read_evidence(context, assertion_id):
+        evidence_reads.append(assertion_id)
+        return SimpleNamespace(
             available=True, completeness=SimpleNamespace(status="complete"),
             evidence=[SimpleNamespace(evidence_ref_id=ref, evidence_role="support") for ref in ids],
-        ),
+        )
+
+    monkeypatch.setattr(inspection, "EvidenceReadService", lambda: SimpleNamespace(
+        get_assertion_evidence=read_evidence,
     ))
     reads = []
 
@@ -124,8 +133,9 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_
         )
 
     monkeypatch.setattr(inspection, "open_admitted_native_text", open_text)
-    result = inspection.statblock_pdf_support(reference, (region,), object())
+    result = inspection.statblock_pdf_support(reference, (region, region), object())
     if has_stored_passage:
+        assert evidence_reads == ["assertion:reviewed"]
         assert reads == [region_text_id]
         assert result["support"] == [{
             "assertion_id": "assertion:reviewed",
@@ -133,5 +143,6 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_
             "text": "Stored passage.",
         }]
     else:
+        assert evidence_reads == ["assertion:reviewed", "assertion:later"]
         assert reads == []
         assert result["support"] == []
