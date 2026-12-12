@@ -12,6 +12,19 @@ function setup(){const x=w(),scope={worldId:x.request.source.managedWorldId,docu
  return {x,scope,value:journal.freshRecovery(scope,{stage:'manual',request:x.request,plan:x.plan,witnessText:x.witnessText})};}
 beforeEach(()=>{vi.stubGlobal('crypto',webcrypto);localStorage.clear();Object.defineProperty(navigator,'locks',{configurable:true,value:{request:(_key:string,fn:()=>unknown)=>Promise.resolve(fn())}});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
+it('reads only candidate recovery values but counts all keys toward the discovery limit',()=>{
+ const {scope,value}=setup();
+ for(let i=0;i<510;i++)localStorage.setItem('other:'+i,'unrelated');
+ localStorage.setItem(journal.recoveryKey({...scope,worldId:'foreign'}),'{broken');
+ const key=journal.recoveryKey(scope);
+ localStorage.setItem(key,JSON.stringify(value));
+ const read=vi.spyOn(Storage.prototype,'getItem');
+ expect(journal.discover(scope).native?.key).toBe(key);
+ expect(read).toHaveBeenCalledTimes(1);
+ expect(read).toHaveBeenCalledWith(key);
+ localStorage.setItem('extra','over limit');
+ expect(()=>journal.discover(scope)).toThrow(/Too many saved records/);
+});
 it('stores exact original request/plan and discovers independently of current run/head',async()=>{
  const {scope,value}=setup();const stored=await journal.store(scope,value,null);await journal.verifyRecovery(stored.value);
  expect(journal.discover(scope).native).toEqual(stored);expect(journal.discover({...scope,worldId:'foreign'})).toEqual({native:null,legacy:null});
