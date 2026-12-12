@@ -204,9 +204,12 @@ export function BuildDocumentSelector({
     return groups;
   }, [activeRecord, documents, preferredCampaignId, guest, selectedWorld]);
 
+  const directStatblockId = !guest && activeStatblock && activeStatblock.worldId === worldId
+    ? buildSavedStatblockHref({ worldId: activeStatblock.worldId, draftId: activeStatblock.draftId, revisionId: activeStatblock.revisionId })
+    : null;
   const activeId = activeNative && worldId ? nativeDocumentHref(worldId, activeNative)
     : activePdf && worldId ? retainedPdfBuildHref(worldId, activePdf)
-    : activeStatblock ? buildSavedStatblockHref(activeStatblock) : activeDocumentId;
+    : directStatblockId ?? activeDocumentId;
   const entries: PickerEntry[] = [
     ...groupedOptions.flatMap(group => group.options.map(option => ({
       ...option, category: "Pages" as const, detail: group.label,
@@ -243,9 +246,6 @@ export function BuildDocumentSelector({
   const pageRecords = new Map((documents ?? []).map(record => [record.document_id, record]));
   if (activeRecord) pageRecords.set(activeRecord.document_id, activeRecord);
   const byId = new Map(entries.map(entry => [entry.id, entry]));
-  const directStatblockId = !guest && activeStatblock && activeStatblock.worldId === worldId
-    ? buildSavedStatblockHref({ worldId: activeStatblock.worldId, draftId: activeStatblock.draftId, revisionId: activeStatblock.revisionId })
-    : null;
   const directDeleteReadFinished = currentCatalog?.refresh === directDeleteRequest && associations?.refresh === directDeleteRequest;
   const confirmationTarget = directDeleteId
     ? directDeleteReadFinished && directDeleteId === directStatblockId ? byId.get(directDeleteId) : undefined

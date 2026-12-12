@@ -276,6 +276,32 @@ describe("BuildDocumentSelector", () => {
     }
   });
 
+  it("matches a published PDF review to its saved revision in Recent", async () => {
+    const previous = window.location.href;
+    const href = "/build?world=published&draft=creature&revision=saved";
+    window.history.replaceState({}, "", href + "&sourceReview=review");
+    setNativeGraphAccessToken("fixture");
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(
+      String(url).includes("world-mechanics/associations")
+        ? [{ request: { draft_id: "creature", target: { campaign_scope: null } }, proof: { locator: { revision_id: "saved" } } }]
+        : { total: 1, drafts: [{ world_id: "published", draft_id: "creature", version: 1, name: "Guardian" }] },
+    ));
+    try {
+      render(<BuildDocumentSelector worldId="published" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const entry = await within(openCategory("Recent")).findByRole("button", { name: "Guardian" });
+      expect(entry).toHaveAttribute("aria-current", "page");
+      expect(entry).toHaveAttribute("data-document-id", href);
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      request.mockRestore();
+      localStorage.removeItem("buddy:build:recent:published");
+      window.history.replaceState({}, "", previous);
+      setNativeGraphAccessToken(null);
+    }
+  });
+
   it("loads the current World’s catalogs while the picker is open", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
