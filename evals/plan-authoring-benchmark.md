@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+In Adventure Prep, clear question focus and refresh **Choose section**. Only headings fully inside the current Scene body should be offered. Verify that an inner heading selects its passage, and that the parent Beat and neighboring Scenes are absent before Send. [Focused and whole-document checks](../apps/live-control-ui/src/planSurface/WorldPlanAgentReviewedEdit.integration.test.tsx)
+
 To check whether a signed-in World send was saved after its first acknowledgement was lost, read its outcome by original client turn key. Verify the recovered origin, one durable row and one provider dispatch. The check reads across an active-conversation switch. [Saved-turn recovery checks](../tests/test_saved_turn_recovery.py)
 
 In a focused Plan card, use Scene context to add a reviewed graph reference under its role and open it in the existing World viewer. Verify the same reference projects in Play from the saved scene and that removing an explicit scene reference preserves the other scenes. Reject a cross-World choice or a stale active scene. [Focused scene authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts)

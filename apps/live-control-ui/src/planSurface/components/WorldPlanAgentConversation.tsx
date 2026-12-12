@@ -133,9 +133,10 @@ import {
   type WorldPlanEditBridge,
   type WorldPlanEditContextualPreview,
   PlanEditGuardError,
+  editablePlanSections,
   worldPlanSectionUnavailableReason,
 } from "../agentEdit/planAgentEditProposal";
-import { planSectionTargets, type PlanSectionTarget } from "../agentEdit/planSectionTarget";
+import type { PlanSectionTarget } from "../agentEdit/planSectionTarget";
 import { WorldPlanAgentAnswer, type InlineAnswerCitation } from "./WorldPlanAgentAnswer";
 import { BuddySourceProvenance, sourceCitationTitle } from "./BuddySourceProvenance";
 import {
@@ -6925,7 +6926,8 @@ export function WorldPlanAgentConversation({
         setSectionTargetStatus({ kind: "error", message: "The Plan or editor selection changed while reading headings. Refresh the section list." });
         return;
       }
-      const targets = planSectionTargets(captured.editor).map((target) => ({
+      const sections = editablePlanSections(captured.editor);
+      const targets = sections.targets.map((target) => ({
         ...target,
         unavailableReason: worldPlanSectionUnavailableReason(captured.editor, target),
       }));
@@ -6935,7 +6937,11 @@ export function WorldPlanAgentConversation({
       setSectionTargets(targets);
       setSectionTargetStatus({
         kind: "status",
-        message: targets.length
+        message: sections.scoped
+          ? targets.length
+            ? `${availableCount} of ${targets.length} heading sections inside this scene are available.`
+            : "No heading sections inside this scene. Select text in the scene to edit a passage."
+          : targets.length
           ? `${availableCount} of ${targets.length} heading sections are available for proposals.${unavailableCount ? ` ${unavailableCount} section${unavailableCount === 1 ? " is" : "s are"} unavailable because their Markdown round-trip is not safe; unavailable sections are labeled in the list.` : ""} Text before the first heading stays outside the list; select it directly in the editor.`
           : "This safe Plan draft has no nonempty root-level headings. Select text or place a caret directly in the editor.",
       });
@@ -7034,7 +7040,7 @@ export function WorldPlanAgentConversation({
         || current.request.draft_sha256 !== scan.captured.request.draft_sha256) {
         throw new Error("The mounted Plan draft changed. Refresh the section list before selecting a heading.");
       }
-      const target = planSectionTargets(current.editor).find((candidate) => candidate.id === sectionId);
+      const target = editablePlanSections(current.editor).targets.find((candidate) => candidate.id === sectionId);
       if (!target) throw new Error("That Plan heading is no longer available. Refresh the section list.");
       const unavailableReason = worldPlanSectionUnavailableReason(current.editor, target);
       if (unavailableReason) throw new Error(unavailableReason);

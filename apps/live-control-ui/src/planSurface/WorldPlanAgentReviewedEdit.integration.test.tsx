@@ -8,6 +8,7 @@ import { Editor } from "@tiptap/core";
 
 import * as liveApi from "../api/liveApi";
 import * as conversationLibrary from "../api/conversationLibraryApi";
+import * as projection from "./components/WorldPlanCardProjection";
 import * as planEdit from "./agentEdit/planAgentEditProposal";
 import type { WorldOwnedPlanRecordV2 } from "../api/types";
 import { SelectedWorldProvider, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
@@ -566,12 +567,6 @@ async function currentSectionRoundTrip(
 ) {
   setupWorldApi();
   const current = setupPlanAuthoringIntegration(planRecord(), sourceMarkdown, replacementForDraft);
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? { request: async (_name: string, work: () => unknown) => work() }
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const tree = () => <StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>;
@@ -642,12 +637,55 @@ async function currentSectionRoundTrip(
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 }
 
-it.each(session29SectionCases)("targets a Session 29 $label and explicitly saves its reviewed subtree", async (sectionCase) => {
+it.each(["nested", "Session 29"])("limits section proposals to the focused Scene after clearing Ask focus (%s)", async fixture => {
+  setupWorldApi();
+  const source = fixture === "Session 29" ? session29Markdown : protectedScenePlanMarkdown.replace("A clearly synthetic", "#### Inside the scene\n\nA clearly synthetic");
+  const current = setupPlanAuthoringIntegration(planRecord(), source, "No change");
+  const location = `/plan?world=${worldId}&documentId=${documentId}`;
+  window.history.replaceState({}, "", location);
+  const view = render(<SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider>);
+  try {
+    await screen.findByRole("region", {name: "Focused Plan scene"});
+    fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
+    const conversation = within(await screen.findByRole("region", {name: "World conversation"}));
+    await waitFor(() => expect(conversation.getByRole("region", {name: "World conversation transcript"})).toHaveAttribute("aria-busy", "false"));
+    fireEvent.change(conversation.getByLabelText("Message DungeonBuddy"), {target: {value: "Revise this section."}});
+    fireEvent.click(conversation.getByText(/^(Automatic|Plan change) · Change$/));
+    fireEvent.click(conversation.getByRole("button", {name: "Request a Plan change"}));
+    fireEvent.click(screen.getByTitle("Conversation options"));
+    fireEvent.click(screen.getByRole("button", {name: "Show context"}));
+    fireEvent.click(screen.getByRole("button", {name: "Clear Ask target"}));
+    fireEvent.click(conversation.getByText("Choose section"));
+    fireEvent.click(conversation.getByRole("button", {name: "Refresh sections"}));
+    const select = conversation.getByRole("combobox", {name: "Plan section (optional)"});
+    await conversation.findByText(/inside this scene|no heading sections/i);
+    if (fixture === "nested") {
+      const inside = await within(select).findByRole("option", {name: /Inside the scene/});
+      expect(inside).toBeEnabled();
+      fireEvent.change(select, {target: {value: (inside as HTMLOptionElement).value}});
+      await waitFor(() => expect(conversation.getByLabelText("Actual Plan change target")).toHaveTextContent("Replace selected editor text"));
+    } else {
+      for (const {heading} of session29SectionCases) expect(select).not.toHaveTextContent(heading);
+    }
+    expect(select).not.toHaveTextContent(/Smoke test|Quiet test scene/);
+    expect(current.post).not.toHaveBeenCalled();
+    expect(current.readSaved().markdown).toBe(source);
+  } finally {
+    view.unmount();
+    sessionStorage.clear();
+  }
+});
+
+it.each(session29SectionCases)("saves a reviewed Session 29 $label subtree in the unscoped editor", async (sectionCase) => {
+  // Exercise whole-document authoring separately from the focused Scene editor.
+  const project = projection.projectWorldPlanDocument;
+  vi.spyOn(projection, "projectWorldPlanDocument").mockImplementation(input => ({
+    ...project(input), model: {status: "empty" as const},
+  }));
   expect(session29V2Markers(session29Markdown)).toHaveLength(90);
   expect(session29NodeLinks(session29Markdown)).toHaveLength(72);
   await currentSectionRoundTrip(session29Markdown, sectionCase.heading,
