@@ -440,10 +440,13 @@ type PlanDraftWrite = Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "mar
   & PlanPresentationFields
   & Partial<Pick<WorldPlanLocalDraftV2, "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
 
-function persistWorldPlanLocalDraft(worldId: string, scope: string, draft: PlanDraftWrite): void {
+function persistWorldPlanLocalDraft(
+  worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null,
+): void {
   try {
-    const previous = readWorldPlanLocalDraft(worldId, scope,
-      draft.document_id === null ? draft.local_draft_id ?? undefined : undefined);
+    // Reuse only a synchronous read of this slot. Null means it was empty.
+    const previous = prior === undefined ? readWorldPlanLocalDraft(worldId, scope,
+      draft.document_id === null ? draft.local_draft_id ?? undefined : undefined) : prior;
     const uncertainCreateDraft = Object.hasOwn(draft, "uncertain_create_draft")
       ? draft.uncertain_create_draft ?? null
       : previous?.uncertain_create_draft ?? null;
@@ -700,8 +703,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const localDraftIdRef = useRef(localDraftId);
   const readDraft = () => readWorldPlanLocalDraft(worldId, draftScope);
   const readMountedBlank = () => readWorldPlanLocalDraft(worldId, draftScope, localDraftIdRef.current);
-  const persistDraft = (draft: PlanDraftWrite) => persistWorldPlanLocalDraft(worldId, draftScope,
-    draft.document_id === null ? { ...draft, local_draft_id: draft.local_draft_id ?? localDraftIdRef.current } : draft);
+  const persistDraft = (draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null) => persistWorldPlanLocalDraft(worldId, draftScope,
+    draft.document_id === null ? { ...draft, local_draft_id: draft.local_draft_id ?? localDraftIdRef.current } : draft, prior);
   const revisionRef = useRef<number | null>(initialLocalDraft?.revision ?? null);
   const titleRef = useRef(initialLocalDraft?.title ?? "Plan");
   const markdownRef = useRef(initialLocalDraft?.markdown ?? "");
@@ -1781,7 +1784,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         edit_generation: beforePrepare?.edit_generation ?? submittedGeneration,
         create_uncertain: false,
         pending_write: preparing,
-      });
+      }, beforePrepare);
       const scope = {
         schema_version: "dmb_tiptap_markdown_write_prepare_v2" as const,
         scope_mode: "world" as const,
@@ -1817,7 +1820,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         edit_generation: afterPrepare?.edit_generation ?? submittedGeneration,
         create_uncertain: false,
         pending_write: preparedWrite,
-      });
+      }, afterPrepare);
 
       const committed = await commitWorldOwnedPlanMarkdownWrite({
         schema_version: "dmb_tiptap_markdown_write_commit_v2",
@@ -1865,8 +1868,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       const finalTitle = preserveLatest ? latest.title : committed.title;
       const finalMarkdown = preserveLatest ? latest.markdown : submittedMarkdown;
       const finalGeneration = preserveLatest ? latest.edit_generation ?? submittedGeneration : submittedGeneration;
-      const currentRecovery = readDraft()?.uncertain_create_draft
-        ?? uncertainCreateDraftRef.current;
+      const currentRecovery = latest?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
       const recoveryWasSubmitted = currentRecovery?.bound_document_id === exactId
         && currentRecovery.edit_generation <= submittedGeneration
         && currentRecovery.markdown === submittedMarkdown;
@@ -1880,7 +1882,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         create_uncertain: false,
         uncertain_create_draft: remainingRecovery,
         pending_write: null,
-      });
+      }, latest);
       uncertainCreateDraftRef.current = remainingRecovery;
       if (isCurrent()) {
         setUncertainCreateDraft(remainingRecovery);
@@ -2179,7 +2181,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       create_uncertain: isPendingCreate,
       uncertain_create_draft: nextRecovery ?? null,
       pending_write: saved?.pending_write ?? pendingWriteRef.current,
-    });
+    }, latest);
   };
 
   const saveRef = useRef(save);

@@ -2970,6 +2970,7 @@ it("keeps an unbound recovery through a reconciled commit for another Plan", asy
 it("does not bind an unbound recovery to the empty-ID blank Plan while editing it", async () => {
   const documentId = "saved-plan-for-blank-transition";
   const record = worldPlanRecord(documentId, worldId, 4);
+  record.title = "Saved Plan";
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
   localStorage.setItem(key, JSON.stringify({
     schema_version: "dmb_plan_promotion_recovery_v2",
@@ -3976,7 +3977,13 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   let mounted = render(tree);
   await screen.findByTestId("world-owned-plan");
   await waitFor(() => expect(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Plan" })).toBeEnabled());
-  if (mode !== "legacy") fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "  Renamed Plan  " } });
+  if (mode !== "legacy") {
+    const reads = vi.spyOn(Storage.prototype, "getItem");
+    fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "  Renamed Plan  " } });
+    const draftReads = reads.mock.calls.filter(([name]) => name === key);
+    reads.mockRestore();
+    expect(draftReads).toHaveLength(1);
+  }
   fireEvent.click(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Plan" }));
   if (mode === "legacy") {
     await screen.findByText("Saved to this World.");
@@ -5838,7 +5845,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
       act(() => { editor.commands.undo(); });
       expect(surface().querySelector("[data-page-row]")).toBeNull();
     }
-    fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
   }
   await screen.findByText("Saved to this World.");
   if (receipt === "lost acknowledgement then Undo") {
