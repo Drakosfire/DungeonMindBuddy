@@ -18,6 +18,21 @@ Workspace document IDs are also a **separate namespace from SourceArtifact IDs**
 
 ---
 
+### First-save allocation
+
+World Build pages and World Plans accept an optional UUIDv4 `first_save_id`.
+It identifies one creation attempt. The server derives the opaque document
+UUID from the authenticated subject, World and operation. A retry must pass
+the same authorization and match the original type, normalized title, scope
+and metadata. Content records only the allocated UUID in the same transaction
+as creation. It survives deletion to prevent resurrection on retry.
+Only an active, untouched revision 1 without committed
+content or working copy can replay. A conflict returns 409 without writing.
+The response verifies allocation only. Verify saved content independently.
+
+Guests, connected pages and imports keep their own creation paths. Ordinary
+requests without this key allocate independently. Never reuse a title as a key.
+
 ## 2. Record shape
 
 Registry schema: `dmb_workspace_document_registry_v1`  

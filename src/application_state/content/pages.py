@@ -117,6 +117,7 @@ def create_page(
     metadata: PageMetadata | None = None,
     document_id: str | None = None,
     authorize_allocation=None,
+    first_save: bool = False,
 ) -> PageState:
     """Allocate one page. Connected intent approval belongs to its operation owner."""
     if not world_id or world_id != world_id.strip() or get_world(world_id) is None:
@@ -124,6 +125,8 @@ def create_page(
             "registered World is required for an authored page"
         )
     metadata = PageMetadata.model_validate((metadata or PageMetadata()).model_dump())
+    if first_save and (not document_id or metadata.connected_page_operation_id is not None):
+        raise ApplicationStateValidationError("A first save needs its own page allocation")
     ident = content._require_uuid(document_id) if document_id else uuid4()
     if metadata.connected_page_operation_id is not None and document_id is None:
         raise ApplicationStateValidationError(
@@ -133,6 +136,13 @@ def create_page(
         with unit_of_work(_dsn()) as conn:
             if authorize_allocation is not None:
                 authorize_allocation(conn, world_id)
+            if first_save and repo.first_save_allocation(
+                conn, ident, kind="worldbuilding_source", world_id=world_id, title=title, campaign_id=campaign_id,
+            ) is not None:
+                existing = _state(conn, str(ident), world_id)
+                if existing.metadata != metadata:
+                    raise ApplicationStateConflictError("Changed page metadata on first-save retry")
+                return existing
             _insert_page(conn, ident, world_id, title, campaign_id, metadata)
             return _state(conn, str(ident), world_id)
     except psycopg.IntegrityError:

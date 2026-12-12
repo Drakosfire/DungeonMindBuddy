@@ -209,6 +209,13 @@ when present. Recheck at application. A changed target keeps the reply in chat
 without applying it. Switching Worlds must isolate history, draft storage and
 pending actions. Keep identifiers and control metadata host-side.
 
+Retain one random [first-save key](../Design/CONTRACT-workspace-document-identity-v1.md#first-save-allocation)
+with the exact creation request before dispatch. Reuse it to reconcile
+a missing response. Never search by title or mint a replacement key on
+timeout. Content serializes matching requests and returns the untouched
+allocation only. APP 0244 retains the consumed UUID across deletion.
+A conflicting or deleted allocation requires recovery, never overwrite.
+
 Record the draft generation submitted for first save. Bind only the matching
 acknowledgment and preserve newer edits as dirty. Clear only the acknowledged
 draft copy after durable content is verified. A late acknowledgment cannot

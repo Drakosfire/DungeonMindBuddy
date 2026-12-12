@@ -8081,3 +8081,59 @@ def test_hosted_document_delete_requires_world_owner(hosted, application_state_d
     result = hosted.client.request("POST", remove, json=body)
     assert result.status_code == 200, result.text
     assert hosted.client.request("GET", preview).status_code == 404
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_owner_first_save_replays_one_world_allocation(hosted, application_state_dsn, surface):
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    base = "/api/live/workspace-documents"
+    path = base if surface == "build" else base + "/world-plans"
+    body = {"world_id": "managed", "first_save_id": str(uuid4()), "title": "Beacon"}
+    if surface == "build":
+        body.update(kind="worldbuilding_source", campaign_id="managed", source_domain="worldbuilding",
+                    document_class="lore", authority_state="draft", visibility_state="internal")
+
+    def send(**changes):
+        return hosted.client.request("POST", path, json={**body, **changes})
+
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    first = send()
+    assert first.status_code == 200, first.text
+    saved = first.json()
+    assert saved["document_id"] != body["first_save_id"]
+    assert saved["revision"] == 1 and saved["content_status"] == "draft"
+    replay = send()
+    assert replay.status_code == 200, replay.text
+    assert replay.json() == saved
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    assert send(title="Another title").status_code == 409
+    if surface == "build":
+        assert send(document_class="location").status_code == 409
+        rename = hosted.client.request("PATCH", f"{base}/{saved['document_id']}",
+                                       json={"title": "Changed", "expected_revision": 1})
+        assert rename.status_code == 200, rename.text
+        assert send().status_code == 409
+    else:
+        listed = hosted.client.request("GET", path + "?world_id=managed")
+        assert [row["document_id"] for row in listed.json()["records"]] == [saved["document_id"]]
+    key = str(uuid4())
+    distinct = send(first_save_id=key)
+    assert distinct.status_code == 200 and distinct.json()["document_id"] != saved["document_id"]
+    folder = "pages" if surface == "build" else "adventures"
+    url = f"/api/live/world-workspace/{folder}/{distinct.json()['document_id']}"
+    preview = url + "/deletion?world_id=managed"
+    confirmation = hosted.client.request("GET", preview).json()["confirmation"]
+    deleted = hosted.client.request("POST", url + "/delete?world_id=managed", json={"confirmation": confirmation})
+    assert deleted.status_code == 200, deleted.text
+    assert send(first_save_id=key).status_code == 409
+    assert hosted.client.request("GET", preview).status_code == 404
+
+
+def test_first_save_rejects_padded_world():
+    from fastapi import HTTPException
+    from apps.live_control_server.routes.workspace_documents import CreateWorldOwnedPlanRequestV2, _first_save_document
+
+    body = CreateWorldOwnedPlanRequestV2(world_id=" managed ", title="Beacon", first_save_id=uuid4())
+    with pytest.raises(HTTPException) as error:
+        _first_save_document(None, body)
+    assert error.value.status_code == 422

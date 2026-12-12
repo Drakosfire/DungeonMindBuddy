@@ -1346,3 +1346,24 @@ def test_page_deletion_preserves_connected_page_and_removes_layout(composed_page
     assert document_deletion(**keys, confirmation=preview["confirmation"])["deleted"]
     assert pages.find_page(ident(composed_page)) is None
     assert pages.get_page(ident(reserved), world_id=world) == reserved
+
+
+@pytest.mark.parametrize("kind", ["plan", "worldbuilding_source"])
+def test_concurrent_first_save_replays_one_allocation(world, kind):
+    barrier = Barrier(2)
+    document = str(uuid4())
+    create = service.create_world_plan if kind == "plan" else pages.create_page
+    request = dict(world_id=world, document_id=document, title="Beacon", first_save=True)
+
+    def allocate(_):
+        barrier.wait(timeout=10)
+        return create(**request)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, second = pool.map(allocate, range(2))
+    assert first == second
+    with pytest.raises(ApplicationStateConflictError):
+        create(**{**request, "title": "Different"})
+    other = pages.create_page if kind == "plan" else service.create_world_plan
+    with pytest.raises(ApplicationStateConflictError):
+        other(**request)

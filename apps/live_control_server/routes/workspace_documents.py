@@ -71,7 +71,7 @@ from apps.live_control_server.services.tiptap_markdown_write import (
     prepare_tiptap_markdown_write,
 )
 
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid5
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
 from apps.live_control_server.models.connected_page import ConnectedPageRequest
 from apps.live_control_server.services.connected_page_authoring import (
@@ -180,6 +180,25 @@ def get_workspace_page_inventory(
     )
 
 
+def _first_save_document(request: Request, body: CreateWorkspaceDocumentRequest | CreateWorldOwnedPlanRequestV2) -> str | None:
+    """The client names an attempt. Only the host can assign its document identity."""
+    operation, world_id = body.first_save_id, body.world_id
+    if operation is None:
+        return None
+    if world_id and world_id != world_id.strip():
+        raise HTTPException(422, detail="Expected an exact World ID")
+    if not world_id or getattr(request.state, "guest_build_world", None) is not None:
+        raise HTTPException(403, detail="First save requires an authorized World")
+    from apps.live_control_server.services import hosted_auth
+
+    subject = "local"
+    if hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        if isinstance(body, CreateWorkspaceDocumentRequest):
+            require_hosted_build_page_world(request, world_id)
+        subject = request.state.dms_principal.subject
+    return str(uuid5(NAMESPACE_URL, f"buddy:first-save:{subject}:{world_id}:{operation}"))
+
+
 @router.post("/workspace-documents", response_model=WorkspaceDocumentRecord)
 def post_workspace_document(body: CreateWorkspaceDocumentRequest, request: Request) -> dict[str, Any]:
     try:
@@ -187,6 +206,7 @@ def post_workspace_document(body: CreateWorkspaceDocumentRequest, request: Reque
         guest = getattr(request.state, "guest_build_world", None)
         record = create_workspace_document(
             repo_root(),
+            first_save_document=_first_save_document(request, body),
             **({"authorize_allocation": lambda conn, world: guest_write_capacity(request, conn, world, creating=True)} if guest else {}),
             title=body.title,
             campaign_id=body.campaign_id,
@@ -277,6 +297,7 @@ def post_world_owned_plan(body: CreateWorldOwnedPlanRequestV2, request: Request)
         guest = getattr(request.state, "guest_build_world", None)
         record = create_world_owned_plan_v2(
             _managed_world_root(), world_id=body.world_id, title=body.title,
+            first_save_document=_first_save_document(request, body),
             **({"authorize_allocation": lambda conn, world: guest_write_capacity(request, conn, world, creating=True)} if guest else {}),
         )
     except WorkspaceDocumentRegistryError as exc:
