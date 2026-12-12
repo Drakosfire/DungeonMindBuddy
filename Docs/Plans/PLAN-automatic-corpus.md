@@ -144,6 +144,29 @@ binding. Adapt that boundary explicitly before reusing publication. Keep
 assertion admission tied to the saved document revision so later edits use the
 same support withdrawal path as Markdown.
 
+#### Disposable hosted recap fixture
+
+Use an owner-accessible test World with two registered campaigns. Within that
+World, set the campaign and session on each empty Build recap page before
+saving its prose. Use the following original text on three separate pages.
+
+| Campaign and session | Page | Recap prose |
+| --- | --- | --- |
+| First campaign, session 1 | `[TEST] Harrow Gate ledger` | Rowan Testvale, the courier who carries the blue ledger, arrived at Harrow Gate. Rowan delivered the blue ledger to Captain Nera Voss at Harrow Gate. After the delivery, Nera raised the gate. The party planned to visit Frost Quay next week. Nera suspected that the ledger was cursed. |
+| First campaign, session 2 | `[TEST] Harrow Gate return` | Rowan Testvale, the same courier who delivered the blue ledger to Nera Voss last session, returned to Harrow Gate. Rowan handed Nera a sealed letter at Harrow Gate. After the handover, Nera rang the watch bell. |
+| Second campaign, session 1 | `[TEST] Copper Fen namesake` | Rowan Testvale is a lighthouse keeper at Copper Fen. Rowan lit the beacon at Copper Fen. After the beacon was lit, a fishing boat entered the harbor. |
+
+Use the normal Save action and let ingestion settle. Reload Graph and open
+the recap citations for both deliveries. Compare the object IDs from the
+first campaign's two sessions and the second campaign. Verify the two
+deliveries share one courier, the lighthouse keeper is separate, and the
+campaign sources resolve to the saved revisions. Check the played order of
+each explicit event pair. The Frost Quay visit remains a plan, and the curse
+remains Nera's suspicion. In a fresh signed-in chat, ask what Rowan did in
+each campaign and open the cited evidence. Reopen the saved recap pages and
+check that the same Graph records and receipts remain. Use the focused
+post-commit retry check to verify recovery without duplicate writes.
+
 ## Images and maps
 
 ### C7 — Admit visual assets and explicit depictions
