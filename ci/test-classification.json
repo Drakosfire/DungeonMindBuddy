@@ -315,8 +315,6 @@
       "apps/live-control-ui/src/planSurface/components/NativeStatementAnswer.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanCardDeck.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanConversationDockAdapter.test.tsx",
-      "apps/live-control-ui/src/planSurface/components/PlanDocumentCreateControl.test.tsx",
-      "apps/live-control-ui/src/planSurface/components/PlanDocumentSelector.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanEditReview.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanSurfaceContext.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanSavedSourcePicker.test.tsx",
