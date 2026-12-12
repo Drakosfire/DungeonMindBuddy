@@ -1,7 +1,4 @@
-"""Play orchestration adopts native retrieval and the configured shared writer.
-
-Run work remains immutable; this has no Plan destination or placement stage.
-"""
+"""Shared discussion loop for World questions and immutable Run work."""
 import asyncio
 import logging
 
@@ -14,13 +11,12 @@ from .plan_jev_rules_runtime import PlanRulesRuntime
 from .plan_jev_writer import PlanJevWriter
 
 
-class PlayJevHarness(PlanJevHarness):
-    descriptor=AgentRuntimeDescriptor('buddy-play-jev','generationengine','play-jev-one-writer','graph')
+class DiscussionJevHarness(PlanJevHarness):
+    descriptor = AgentRuntimeDescriptor("buddy-world-jev", "generationengine", "world-jev-one-writer", "graph")
 
-    def configured_budget(self,request):
-        from .agent_turn_service import _governed_graph_turn
-        if request.surface.surface_id!='play' or not _governed_graph_turn(request):
-            raise ValueError('Play Jev requires the actual governed Run question')
+    def configured_budget(self, request):
+        if not request.world_question:
+            raise ValueError("World discussion requires a question without work")
         return request_budget()
 
     def execute(self,adapter,*,dialogue=(),retained_navigation=()):
@@ -48,7 +44,21 @@ class PlayJevHarness(PlanJevHarness):
                 try:adapter.stop()
                 except Exception:
                     if not failed:raise
-                    logging.getLogger(__name__).exception('Play claim cleanup failed; preserving original failure')
+                    logging.getLogger(__name__).exception('Discussion claim cleanup failed; preserving original failure')
+
+
+def default_discussion_runtime():
+    return DiscussionJevHarness()
+
+
+class PlayJevHarness(DiscussionJevHarness):
+    descriptor=AgentRuntimeDescriptor('buddy-play-jev','generationengine','play-jev-one-writer','graph')
+
+    def configured_budget(self,request):
+        from .agent_turn_service import _governed_graph_turn
+        if request.surface.surface_id!='play' or not _governed_graph_turn(request):
+            raise ValueError('Play Jev requires the actual governed Run question')
+        return request_budget()
 
 
 def default_play_jev_runtime():

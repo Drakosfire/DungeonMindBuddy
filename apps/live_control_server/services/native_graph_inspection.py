@@ -425,11 +425,13 @@ def statblock_pdf_support(reference, regions, principal, *, expected_source_epoc
         return _response(bound, pin, support=[])
     reviewed_ids = {pdf_region_text_evidence_id(pin.native_world_id, region) for region in regions}
     support = {}
-    repository = _repository()
+    evidence = EvidenceReadService()
     for assertion in entity.assertions:
+        if len(support) == len(reviewed_ids):
+            break
         if assertion.subject_entity_id != reference.node_id:
             continue
-        result = EvidenceReadService().get_assertion_evidence(read, assertion.assertion_id)
+        result = evidence.get_assertion_evidence(read, assertion.assertion_id)
         if not result.available or result.completeness.status != "complete":
             continue
         for item in result.evidence:
@@ -449,7 +451,7 @@ def statblock_pdf_support(reference, regions, principal, *, expected_source_epoc
                 "evidence_ref_id": ref_id,
                 "text": text,
             }
-    if support and repository.open_native_source_view(pin.native_world_id).epoch != opened_epoch:
+    if support and _repository().open_native_source_view(pin.native_world_id).epoch != opened_epoch:
         raise InspectionUnavailable("statblock_pdf_source_epoch_changed")
     if expected_source_epoch is not None and support.keys() != reviewed_ids:
         raise InspectionUnavailable("statblock_pdf_review_incomplete")

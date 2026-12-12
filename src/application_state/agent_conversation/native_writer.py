@@ -99,7 +99,7 @@ def _validate_writer_binding(receipt, execution):
 def recoverable_writer_handoff(turn):
     """Recognize an ordinary reply at its durable writer boundary."""
     from .native_execution import (
-        NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1,
+        NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1, NativeWorldActionV1,
         NATIVE_PLAN_WORK_SELECTION_TYPES,
     )
     from .native_retrieval import NativePlayIntentSelectedV1, NativeReadBatchConcludedV1, native_selection_types
@@ -108,7 +108,7 @@ def recoverable_writer_handoff(turn):
     if turn.status != 'running' or execution is None or not execution.events:
         return False
     action = getattr(execution.policy, 'action', None)
-    if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1):
+    if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1, NativeWorldActionV1):
         return False
     events = execution.events
     writers = [event for event in events if type(event) in NATIVE_WRITER_TYPES]
@@ -130,6 +130,8 @@ def recoverable_writer_handoff(turn):
         work = next((event for event in events if type(event) is t.BuildRequestedWorkResolutionV1), None)
         return (work is not None and (work.requested_work, work.operation) == ('discuss', 'answer_from_sources')
                 and (finished or native_work_terminal(turn) is not None))
+    if type(action) is NativeWorldActionV1:
+        return finished
     if type(action) is NativePlayActionV1:
         return finished and any(type(event) is NativePlayIntentSelectedV1
                                 and event.requested_work in {'discuss', 'read_source'} for event in events)
@@ -293,6 +295,13 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         raise ValueError('Native writer work differs from its actual submission identity')
     if any(type(event) in NATIVE_WRITER_TYPES for event in execution.events):
         raise ValueError('Native work projection requires the prefix before its writer')
+    if action.surface_id == "world":
+        from .jev_retrieval_contract import RetrievalDialogue
+        if (not isinstance(work_proof, dict) or set(work_proof) != {"dialogue"}
+                or not isinstance(work_proof["dialogue"], (tuple, list))):
+            raise ValueError("World discussion only accepts conversation history")
+        dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
+        return dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
         from .build_draft_context import context_record, validate_native_record
@@ -419,7 +428,16 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
         from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
         from .native_plan_work_view import frame_in_request
         from .native_play_work import SCHEMA as PLAY_WORK_SCHEMA
-        if work_schema == PLAY_WORK_SCHEMA:
+        if execution.policy.action.surface_id == "world":
+            messages = body.get("input")
+            if not isinstance(messages, list) or len(messages) != 3 or not all(
+                    isinstance(row, dict) and row.get("role") == "user" and isinstance(row.get("content"), str)
+                    for row in messages):
+                raise ValueError("World discussion requires only conversation, rules and evidence")
+            work = strict_json(messages[0]["content"])
+            if not isinstance(work, dict) or set(work) != {"requested_work", "dialogue_reference"}:
+                raise ValueError("World discussion requires its exact conversation frame")
+        elif work_schema == PLAY_WORK_SCHEMA:
             from .native_play_work import frame_in_request as play_frame
             work = play_frame(body)
         elif work_schema == PLAN_WORK_SCHEMA:
@@ -577,6 +595,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     expected_wire_work = (build_work_view(expected_work,prefix,include_variant=variant_format,
         variant_edits=variant_edits, variant_passage_review=variant_passage_review,
         bind_lore_page="lore_page_destination" in work_frame["build_work"]) if build_local
+        else {k: v for k, v in expected_work.items() if k != 'schema'} if prefix.policy.action.surface_id == 'world'
         else play_work_view(expected_work) if play_local
         else prose_work if prose_work is not None
         else plan_work_view(expected_work,prefix) if authored_local else expected_work)

@@ -154,6 +154,11 @@ class NativePlanActionV1(Strict):
         return self
 
 
+class NativeWorldActionV1(Strict):
+    surface_id: Literal["world"] = "world"
+    intent: t.WorldQuestionIntentV1
+
+
 class NativePlayActionV1(Strict):
     surface_id: Literal["play"] = "play"
     intent: t.PlayGraphIntentV1
@@ -219,6 +224,7 @@ NativeAction = Annotated[
     | Annotated[NativePlanActionV1, Tag('plan')]
     | Annotated[NativePlanActionV2, Tag('plan_saved_pages')]
     | Annotated[NativePlanActionV3, Tag('plan_contextual_targets')]
+    | Annotated[NativeWorldActionV1, Tag('world')]
     | Annotated[NativePlayActionV1, Tag('play')],
     Discriminator(_action_kind),
 ]
@@ -269,12 +275,12 @@ class SurfaceNativeExecutionPolicyV1(Strict):
             raise ValueError("Request-owned opening requires unresolved Build work")
         if not isinstance(roles,t.GraphControllerWriterRolesV1):
             raise ValueError('Native surfaces require their actual controller/writer roles')
-        if isinstance(action,NativePlayActionV1):
+        if isinstance(action,(NativePlayActionV1, NativeWorldActionV1)):
             if roles.controller.identity() != ('typesafe','jev-1.14.0','decision'):
-                raise ValueError('Play requires its exact native retrieval controller')
+                raise ValueError('Discussion requires its exact native retrieval controller')
             if any(value is not None for value in (self.max_provider_attempts,
                     self.max_total_provider_input_tokens,self.max_total_provider_output_tokens)):
-                raise ValueError('Native Play uses provider-owned request allowances')
+                raise ValueError('Discussion uses provider-owned request allowances')
         if isinstance(action, NativeBuildActionV1):
             if (roles.controller.identity() != ("typesafe", "jev-1.14.0", "typesafe_decision")
                     or self.controller_continuation_accounting is None or self.writer_context_budget is None
@@ -1151,7 +1157,7 @@ class SurfaceNativeExecutionV1(Strict):
                 if isinstance(roles, t.GraphControllerWriterRolesV1):
                     if identity == roles.writer.identity() and type(event) not in NATIVE_WRITER_TYPES:
                         raise ValueError("Native writer requires its exact shared selected-read inclusion codec")
-                    if (isinstance(self.policy.action, (NativePlanActionV1,NativePlayActionV1))
+                    if (isinstance(self.policy.action, (NativePlanActionV1, NativePlayActionV1, NativeWorldActionV1))
                             and identity == roles.controller.identity()
                             and not isinstance(event, t.PlanJevProviderAuthorizedV1)):
                         raise ValueError("Native decision controller requires its actual producing codec")
@@ -1253,6 +1259,8 @@ def _validate_provider_accounting(assembled, execution, verified_prefix_count):
 def _join_context_binding(context, execution, *, record_prefix=None, verified_prefix_count=0):
     """Join components freshly validated by the calling construction owner."""
     action, work = execution.policy.action, context.work_context
+    if isinstance(action, NativeWorldActionV1) and action.intent.surface_id != getattr(work, "origin_surface_id", None):
+        raise ValueError("World question changed authoring surface")
     if (action.surface_id != work.surface_id or action.intent.world_id != work_world_id(work)
             or execution.context_receipt_sha256 != context.context_receipt_sha256
             or execution.policy.source_authority_sha256 != t.canonical_sha256(context.source_authority)

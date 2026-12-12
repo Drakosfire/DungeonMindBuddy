@@ -38,6 +38,15 @@ alone cannot authorize deletion. The [coordinated contract](https://github.com/D
 also requires the exact local inventory, durable consent, write protection,
 verified native receipt and recoverable cleanup. Production purge remains disabled.
 
+For one native PDF revision, use [locked_pdf_references](../../apps/live_control_server/services/pdf_purge_inventory.py)
+after checking hosted access. The guard takes the owner lock before reading
+reviews, retained acceptance requests, revision operations and encounter
+versions. It counts each referring record once, including historical templates
+and session copies. It requires an explicit artifact root. Verify the mount
+independently because an empty directory cannot prove recovery completeness.
+Reopen the guard at confirmation and hold it through the journal claim.
+Zero local counts still require native citation, publication and byte checks.
+
 ## Backup and recovery
 
 Keep the application-state database, DungeonMind World data, and the file-backed
@@ -91,13 +100,93 @@ digest independently and returns it on every retry. A conflicting readback
 must stop recovery. Only subsequent independent receipt verification permits
 recording the receipt. The digest alone never permits cleanup.
 
+### PDF review draft dependencies
+
+After verifying the exclusive World binding, obtain
+`pdf_statblock_review.locked_review_inventory` in the same READ COMMITTED
+transaction that will insert the confirmed journal claim. Recompute at
+confirmation. Never hold it while the user considers the preview. Match
+the exact revision ID, including unnamed drafts and all pages. Validate
+the byte digest separately at the native authority. A missing or malformed
+region identity stops deletion. For whole Worlds include every review.
+Each resulting pair identifies one review and its current revision.
+
+Ordinary saves share the World review lock and recheck committed claims
+in the next statement. A pending operation blocks saves in that World.
+Completed World or PDF deletions still prevent delayed extraction from
+recreating those references. Other Worlds remain independent. This check
+only covers editable reviews. Account separately for accepted mechanics,
+publications, saved encounters and agent evidence before enabling deletion.
+
+### Saved PDF mechanics revisions
+
+In the same transaction, call
+`mechanics_revisions.service.locked_pdf_operations` for the same World and
+optional exact source revision. It streams the World's operations and
+validates both request and input digests before trusting provenance.
+A removed or damaged reference must stop confirmation. Each pair identifies
+one operation and its immutable request digest, even across outcome changes.
+Treat matches as retained dependencies, including unresolved and refused
+requests that still contain the locators. These are operation counts, not
+counts of published statblocks.
+
+Editable definitions can change while source regions stay fixed. Keep the
+operation evidence independent of the draft's availability. New PDF append
+claims share the draft lock and check durable claims before insert. Replaying
+or settling an existing operation preserves its original references.
+Manual revisions without PDF provenance skip the PDF lock. This inventory
+does not cover initial acceptance, combat snapshots or whole-World write
+exclusion. Keep deletion disabled until those boundaries are covered.
+
+For an append, retain the JPEG and request in one transaction after both
+statblock and PDF admission checks. A rejected append must leave neither
+record. Initial publication also checks the reviewed regions against the
+journal before retaining artwork.
+
+### Initial PDF acceptance
+
+Call `statblock_acceptance_reconciliation.locked_pdf_acceptances` with
+the verified statblock storage root in the same transaction as draft and
+append inventory. The file journal is keyed by draft, so check every
+retained claim, including archived drafts. Only matching World and source
+references contribute draft ID, operation ID and immutable request digest.
+A damaged journal or unexpected file must stop confirmation.
+
+A new PDF claim holds its draft file lock before checking the shared
+World review lock and writing the request. Inventory takes the exclusive
+World lock first and reads each directory under its file lock. The writer
+uses a nonblocking database lock, so a conflicting claim can return before
+dispatch. A directory created after enumeration cannot admit a new PDF
+claim until the transaction ends. Recovery uses the recorded request and
+must remain available. Do not dispatch external calls under these locks.
+
+### Combat PDF dependencies
+
+Use `combat_encounters.repository.locked_pdf_encounters` in the same
+transaction as the confirmed claim. Each matching encounter ID and revision
+counts once, even if several actors cite the PDF or the current template
+also appears in version history. Include session instances and old template
+versions omitted by the picker. Verify saved snapshots and the effective
+version digest after any statblock redaction. A mismatched World, invalid
+snapshot or unresolved source must stop deletion.
+
+The common insert and draft replacement paths check all PDF-backed actors
+together before writing. A session materialization copies the source into a
+new encounter. The saved session receipt records initialization details and
+a template pin. Full saved mechanics in the preview are read-only.
+Encounters without PDF sources need no additional database reads.
+
 ### Native deletion reader deployment
 
-The DungeonMind #340 and WorldKeeper #22 merge commits must be consumed
-together, including Buddy's explicit DungeonMind source override. Apply and
-verify native migration `0026_confirmed_deletion` before deploying this
-reader. The separate PDF-only migration is superseded. APP 0242 covers
-Buddy's journal only. See [the coordinated release gates](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+Keep the DungeonMind and WorldKeeper pins together, including the explicit
+DungeonMind source override. These pins are integration candidates. The
+reader release is held under [DungeonOverMind #119](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+Never deploy native migration `0026_confirmed_deletion` alone. Its insert
+guard can prevent ordinary World creation and publication. Require the
+approved atomic upgrade through `0027_deletion_guard_owner`, verified
+restore evidence, effective runtime privileges and separate reader approval.
+Do not grant runtime writers receipt access. The separate PDF-only migration
+is superseded. APP 0242 covers Buddy's journal only.
 Keep production deletion disabled until all readers are upgraded and the
 confirmed workflow, writer exclusion, recovery and cleanup are verified.
 

@@ -425,7 +425,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/work-plans\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\/continue)?$/i.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/turns\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/variant-approval$/i.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/drafts\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\/variant-reviews\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}(?:\/(?:confirm|saved(?:\/portrait)?))?)?$/i.test(pathname)) return true;
-  if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/active\/messages$/.test(pathname)) return true;
+  if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations\/(?:active\/messages|turn-outcome)$/.test(pathname)) return true;
   if (/^\/api\/live\/agent\/worlds\/[^/]+\/conversations(?:\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/(?:name|turns|messages|resume|archive|trash|restore|delete))?$/i.test(pathname)) return true;
   if (/^\/api\/live\/connected-pages\/(?:prepare|confirm|[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.test(pathname)) return true;
   if (/^\/api\/live\/world-plan-edit\/actions\/[^/]+\/terminal-diagnostic$/.test(pathname)) return true;
@@ -1114,6 +1114,9 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     const body = requestBodyRecord(init?.body);
     return method === "POST" && body?.world_id === conversationLifecycle[1]
       && body.conversation_id === conversationLifecycle[2];
+  }
+  if (/^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/conversations\/turn-outcome\?client_turn_id=[a-zA-Z0-9_-]{1,128}(?:&expected_conversation_id=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.test(path)) {
+    return method === "GET" && init?.body == null;
   }
   const conversation = /^\/api\/live\/agent\/worlds\/[^/?]+\/(conversation(?:\/new|\/commands\/[0-9a-f-]+)?|conversations(?:\/active\/messages|\/[0-9a-f-]+\/(?:messages|turns|retry-context))?)(?:\?([^#]*))?$/.exec(path);
   if (conversation) {
@@ -2904,6 +2907,21 @@ interface WorldReplyTransportObserver {
   onTerminal?: () => void;
 }
 
+export function postWorldQuestion(
+  request: import("./types").WorldQuestionRequest,
+  onRetrieval: import("./buildConstructionStream").RetrievalObserver,
+  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
+  observer?: WorldReplyTransportObserver,
+): Promise<unknown> {
+  return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
+}
+
+export function getWorldTurnOutcome(world: string, turn: string, conversation: string | null): Promise<unknown> {
+  const query = new URLSearchParams({client_turn_id: turn});
+  if (conversation) query.set("expected_conversation_id", conversation);
+  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversations/turn-outcome?${query}`);
+}
+
 export function postWorldPlanAgentTurn(
   request: WorldPlanAgentTurnRequestV1,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
@@ -2939,7 +2957,7 @@ async function postWorldConversationTurn(
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
   observer?: WorldReplyTransportObserver,
 ): Promise<WorldPlanAgentTurnResponse> {
-  if ((!onRetrieval && request.primary_work.kind !== "build")
+  if ((!onRetrieval && request.primary_work?.kind !== "build")
     || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {

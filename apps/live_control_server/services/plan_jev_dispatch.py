@@ -137,22 +137,21 @@ def decision_client(*, authorize, record, transport=None, api_key=None, select_c
 
 def verify_initial_input(view, request, work, parent):
     from .agent_turn_service import _governed_graph_turn
-    from application_state.agent_conversation.jev_retrieval_contract import NativePlayRetrievalDecisionInputV1
-    if request.surface.surface_id=='play':
-        if (not isinstance(parent, NativePlayRetrievalDecisionInputV1) or not _governed_graph_turn(request)
-                or work.play_context_receipt is None or parent.question!=request.message
-                or (view.get('provider'),view.get('model'),view.get('apiMode'))!=(PROVIDER,MODEL,'decision')):
-            raise ValueError('Play Jev requires its exact governed Run question and provider')
-        raw=view['payloadJson'].encode()
-        if len(raw)!=view['payloadUtf8Bytes'] or sha256(raw).hexdigest()!=view['payloadSha256']:
-            raise ValueError('Play Jev wire bytes changed before claim')
-        validate_wire_body(parent,raw)
-        return
-    if (not isinstance(parent, (RetrievalDecisionInput, PlanSourceRetrievalDecisionInputV1, PlanRequestedWorkInputV1)) or request.surface.surface_id != "plan"
-            or not _governed_graph_turn(request) or work.content_basis is None
-            or not isinstance(work.plan_markdown, str) or parent.question != request.message
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        NativePlayRetrievalDecisionInputV1, NativeRetrievalDecisionInputV2,
+    )
+    if request.world_question:
+        valid_basis = type(parent) is NativeRetrievalDecisionInputV2 and work is None
+    elif request.surface.surface_id == "play":
+        valid_basis = (isinstance(parent, NativePlayRetrievalDecisionInputV1)
+                       and work is not None and work.play_context_receipt is not None)
+    else:
+        valid_basis = (request.surface.surface_id == "plan" and work is not None
+            and isinstance(parent, (RetrievalDecisionInput, PlanSourceRetrievalDecisionInputV1, PlanRequestedWorkInputV1))
+            and work.content_basis is not None and isinstance(work.plan_markdown, str))
+    if (not valid_basis or not _governed_graph_turn(request) or parent.question != request.message
             or (view.get("provider"), view.get("model"), view.get("apiMode")) != (PROVIDER, MODEL, "decision")):
-        raise ValueError("Plan Jev requires its exact governed Plan question and provider")
+        raise ValueError("Jev requires its exact governed question, work basis and provider")
     raw = view["payloadJson"].encode()
     if len(raw) != view["payloadUtf8Bytes"] or sha256(raw).hexdigest() != view["payloadSha256"]:
         raise ValueError("Plan Jev wire bytes changed before claim")
@@ -211,14 +210,8 @@ class PlanJevDispatch:
             provenance=(adapter.fence.turn.provenance if adapter.fence is not None else
                 _conversation_provenance(adapter.request,world_id=adapter.world_id,work=adapter.work,
                     playable_target=adapter.playable_target))
-            from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
-            from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1
-            available=isinstance(authority,NativeCorpusAuthorityV1)
-            query=adapter.native_query
-            pins=dict(source_authority_status='available' if available else 'unavailable',
-                source_revision=authority.revision_id if available else None,
-                graph_revision=query.authority.revision_id if isinstance(query,NativePlanQueryV1) else None)
-            from application_state.agent_conversation.native_retrieval import play_read_batch_enabled
+            from application_state.agent_conversation.native_retrieval import _source_pins, play_read_batch_enabled
+            pins = _source_pins(authority, adapter.native_query)
 
             codec = NativePlayRetrievalDecisionInputV1
             if play_intent_opening:
@@ -240,6 +233,10 @@ class PlanJevDispatch:
                 if source_expansion_selected(adapter.fence.turn):
                     fields['expanded_relevance_version'] = 'v1'
             self.parent = codec(**fields,**source_pins(receipt, adapter.fence.turn.graph_context_execution))
+        elif adapter.request.world_question and authority is not None:
+            from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
+            from application_state.agent_conversation.native_retrieval import _source_pins
+            self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
             available = isinstance(authority, NativeCorpusAuthorityV1)

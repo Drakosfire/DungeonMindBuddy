@@ -403,3 +403,63 @@ def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
         play_context, = [item["value"] for item in saved["attachments"] if item["kind"] == "play_context"]
         assert play_context["beat_id"] == "beat:hold-the-gate"
     assert len(runtime.invocations) == 1
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, interrupted):
+    import json
+    from apps.live_control_server.services import conversation_graph_write as commands
+
+    chat = world_chat
+    key = str(uuid4())
+    payload = {
+        **chat.payload, "turn_id": key, "client_thread_id": key,
+        "surface": {"surface_id": surface, "instance_id": key},
+        "client_work_state": "new_unsaved",
+        "graph_request": {"mode": "world", "world_id": chat.world, "campaign_id": None,
+                          "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        "message": "Create a person named Witness and connect it to Tower as located in.",
+    }
+    writes = []
+
+    def execute(command, *, principal, world_id, turn_id):
+        assert command.name == "Witness" and world_id == chat.world
+        writes.append(turn_id)
+        if interrupted and len(writes) == 1:
+            raise commands.GraphWriteUnverified("Commit reply interrupted")
+        return commands.CommittedGraphWrite("Saved Witness.", commands.ConversationGraphWriteReceipt(
+            node_id="witness", assertion_id="witness-at-tower"))
+
+    monkeypatch.setattr(commands, "execute", execute)
+    assert chat.client.post(TURN_URL, json=payload).status_code == 403
+    assert not writes
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: SimpleNamespace(
+        role="gm", subject="fixture", auth_method="hosted_owner"))
+    if interrupted:
+        first = chat.client.post(TURN_URL, json=payload)
+        assert first.status_code == 503, first.text[:300]
+        failed = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        assert failed["status"] == "failed" and failed["provenance"]["direct_graph_write"]
+        assert "graph_write_receipt" not in failed
+    stream = chat.client.post(TURN_URL, json=payload, headers={
+        "Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"})
+    assert stream.status_code == 200, stream.text[:300]
+    events = [json.loads(line[5:]) for line in stream.text.splitlines() if line.startswith("data:")]
+    assert [event["kind"] for event in events] == ["result"], events[-1]
+    reply = events[-1]["response"]
+    assert reply["graph_write_receipt"] == {"node_id":"witness","assertion_id":"witness-at-tower"}
+    saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+    assert saved["provenance"]["direct_graph_write"]
+    assert saved["provenance"]["primary_work"]["resolution"] == "absent"
+    assert saved["graph_write_receipt"] == reply["graph_write_receipt"]
+    replay = chat.client.post(TURN_URL, json=payload)
+    assert replay.status_code == 200, replay.text[:300]
+    assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
+    assert writes == [saved["turn_id"]] * (2 if interrupted else 1)
+    assert saved["turn_id"] == reply["graph_write_root_turn_id"]
+    active = chat.client.get(f"{_conversation_url(chat.world)}/active/messages")
+    assert active.status_code == 200, active.text[:300]
+    row, = active.json()["messages"]
+    assert row["graph_write_receipt"] == saved["graph_write_receipt"]
+    assert row["provenance"]["surface_id"] == surface

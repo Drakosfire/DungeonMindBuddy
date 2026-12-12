@@ -202,6 +202,9 @@ def project_saved_turn(
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
     meta, base = turn_parts(turn)
+    execution = getattr(base, "graph_context_execution", None)
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    intent = getattr(action, "intent", None)
     return {
         "schema": "dmb_saved_turn_v1",
         "world_id": meta.world_id,
@@ -209,6 +212,9 @@ def project_saved_turn(
         "turn_id": str(meta.turn_id),
         "idempotency_key": str(meta.idempotency_key),
         "client_turn_id": client_turn_id,
+        **({"graph_write_receipt": meta.graph_write_receipt.model_dump(mode="json")}
+           if getattr(meta, "graph_write_receipt", None) else {}),
+        **({"client_thread_id": intent.client_thread_id} if isinstance(intent, types.WorldQuestionIntentV1) else {}),
         "sequence": meta.sequence,
         "revision": meta.revision,
         "status": meta.status,

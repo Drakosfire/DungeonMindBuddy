@@ -5,6 +5,19 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [World command recovery](../tests/test_saved_turn_recovery.py) exercises
+  owner-only create and connect without work in Build and Adventure. Pair
+  with [Graph tests](../tests/test_native_graph_explorer.py) for atomicity,
+  ambiguous targets and non-writing discussion.
+- [World discussion](../tests/test_plan_jev_harness.py) checks authorized
+  retrieval, streaming and replay without primary work on both authoring surfaces.
+  [Client delivery](../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)
+  checks terminal identity and read-only recovery across tabs.
+  [Composer checks](../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx)
+  cover first send, lost delivery and clearing saved Build context.
+  Keep the [saved request controls](../tests/test_agent_turn_route.py)
+  strict when adding operations to this path.
+
 - [Agent action catalog](plan-authoring-benchmark.md#action-catalog): the
   canonical inventory of ordinary Agent choices, operator actions and requested
   capabilities, with the strongest verified boundary and remaining proof.

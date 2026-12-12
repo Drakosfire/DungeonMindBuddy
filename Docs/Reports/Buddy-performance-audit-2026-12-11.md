@@ -2,6 +2,8 @@
 
 Baseline `767fe504f92`. The first change to test is removing the second Plan snapshot on the way to a new Play session. For Worlds with many past sessions, measure the run listing separately. It finishes before either snapshot request starts.
 
+See the [revision coverage and remaining work](Buddy-audit-coverage-2026-12-12.md).
+
 ## Evidence and scope
 
 A byte inventory of all 9,870 tracked paths found 2,720,135 lines in files without NUL bytes, counting a final unterminated line. The UI tree excluding paths matching `.test.` or `/test/` has 1,005 files, the server 448 and src 719. These counts include assets and migrations. Dockerfile.production builds the browser distribution separately and installs src alongside the server. Deleting old reports, corpus examples or evaluation fixtures would not shorten that browser path.
@@ -174,3 +176,30 @@ exclude HTTP and rendering.
 
 The statement count is the regression check. Small timing changes can reflect
 local noise. The response and retained bytes still scale with history size.
+
+### Build PDF statblock reviews
+
+The review picker previously read the entire public PDF catalog before
+checking whether a World had reviews. Read the local review list first and
+retain only referenced revision and digest pairs. The picker still checks
+access and binding before and after the lookup. On the 201-document route
+fixture the catalog page count falls from three to zero for an empty picker,
+one for references on the first page and two for references spanning pages
+one and two. A missing revision still takes three reads and is excluded.
+Review reads, listing and saves now check the APP schema on the operation's
+own connection instead of opening a second connection for that check.
+
+### Statblock listing path resolution
+
+The store holds an exclusive lock while validating each indexed nonarchived
+draft. Resolve its directory once per list request. Draft names are validated
+UUIDs. Still resolve symbolic links and reject targets outside the directory.
+Continue checking embedded identity and parsing the complete record. No cache
+survives the lock.
+
+In a disposable directory with 101 World drafts and 50 drafts in a different
+World, listing offsets 0 and 100 with limit 100 took a median 13.27 ms on
+f6b11231b7b7 versus 7.02 ms after the change (nine local repetitions).
+Path resolutions fell from 604 to two for regular files. Each page still
+reads all 151 draft files. A future index would need atomic updates across
+all writers, including recovery and archival.

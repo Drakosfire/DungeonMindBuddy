@@ -553,3 +553,54 @@ def test_purge_binding_rejects_inactive_alias_with_python_whitespace(application
     assert service.get_world('inactive').record.native_graph_binding.native_world_id == 'native:reviewed'
     with pytest.raises(ApplicationStateConflictError), locked_purge_binding(actor_subject='subject:owner', world_id='reviewed'):
         pytest.fail("stored alias normalized by catalog was ignored")
+
+
+def test_pdf_references_require_owner_storage_and_exact_revision(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from application_state.errors import ApplicationStateNotFoundError, ApplicationStateUnavailableError
+    from application_state.mechanics_revisions.service import claim
+    from application_state.pdf_statblock_review import save_review
+    from apps.live_control_server.config import ARTIFACT_DATA_ROOT_ENV, ArtifactDataRootError
+    from apps.live_control_server.services.pdf_purge_inventory import PdfReferences, locked_pdf_references
+    from tests.application_state.test_mechanics_revisions_postgres import pdf_intent
+
+    record = _catalog().records[0].model_copy(update={"access_grants": []})
+    service.save_world(record, expected_revision=0)
+    keys = dict(actor_subject="subject:owner", world_id=record.world_id, source_revision_id="one")
+    monkeypatch.delenv(ARTIFACT_DATA_ROOT_ENV, raising=False)
+    with pytest.raises(ApplicationStateNotFoundError), locked_pdf_references(
+        **(keys | {"actor_subject": "subject:writer"})
+    ):
+        pytest.fail("non-owner inspected storage")
+    with pytest.raises(ApplicationStateValidationError), locked_pdf_references(
+        **(keys | {"source_revision_id": None})
+    ):
+        pytest.fail("missing revision became a World scan")
+    with pytest.raises(ApplicationStateUnavailableError), locked_pdf_references(**keys):
+        pytest.fail("used code checkout")
+    monkeypatch.setenv(ARTIFACT_DATA_ROOT_ENV, str(tmp_path / "missing"))
+    with pytest.raises(ArtifactDataRootError), locked_pdf_references(**keys):
+        pytest.fail("missing root counted as empty")
+    monkeypatch.setenv(ARTIFACT_DATA_ROOT_ENV, str(tmp_path))
+    (tmp_path / "out").symlink_to(tmp_path / "missing")
+    with pytest.raises(ApplicationStateUnavailableError), locked_pdf_references(**keys):
+        pytest.fail("followed broken storage link")
+    (tmp_path / "out").unlink()
+
+    def save():
+        save_review(world_id=record.world_id, review_id=uuid4(), expected_revision=0, definition={},
+                    regions=[dict(source_revision_id="one", page=i) for i in (1, 2)])
+
+    save()
+    claim(pdf_intent())
+    with locked_pdf_references(**keys) as (conn, binding, counts):
+        assert binding.managed_world_id == record.world_id
+        assert counts == PdfReferences("one", 1, 0, 1, 0)
+        assert not conn.closed
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            save()
+    save()
+    with locked_pdf_references(**keys) as (_, _, counts):
+        assert counts == PdfReferences("one", 2, 0, 1, 0)
+    with locked_pdf_references(**(keys | {"source_revision_id": "two"})) as (_, _, counts):
+        assert counts == PdfReferences("two", 0, 0, 0, 0)

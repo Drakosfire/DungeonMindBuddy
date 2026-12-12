@@ -2072,12 +2072,13 @@ def test_hosted_entity_read_returns_pdf_reference_without_rendering(hosted, monk
         return inspection_service.native.binding(scope.managed_world_id), None, None, scope, None
 
     class FixtureEntityReader:
-        def list_entities(self, read):
-            return SimpleNamespace(entities=[SimpleNamespace(entity_id=entity_id)])
-
         def get_complete_entity(self, read, selected_id):
             assert selected_id == entity_id
-            return {"evidence": [{"evidence_ref_id": evidence_id, "evidence_role": "support"}]}
+            return SimpleNamespace(
+                found=True,
+                assertions=[{"metadata": {}}],
+                evidence=[{"evidence_ref_id": evidence_id, "evidence_role": "support"}],
+            )
 
     def forbidden_render(*args, **kwargs):
         pytest.fail("Hosted entity inspection must not render PDF evidence")

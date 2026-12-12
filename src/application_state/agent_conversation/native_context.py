@@ -39,6 +39,12 @@ class PlanWorkContextV1(Strict):
     playable_target: PlanPlayableTargetReceiptV1 | None
 
 
+class WorldDiscussionContextV1(Strict):
+    surface_id: Literal["world"] = "world"
+    origin_surface_id: Literal["build", "plan"]
+    world_id: str
+
+
 class PlayWorkContextV1(Strict):
     surface_id: Literal["play"] = "play"
     play_basis: PlayRunTurnContextReceiptV2
@@ -47,12 +53,14 @@ class PlayWorkContextV1(Strict):
 
 
 SurfaceWorkContext = Annotated[
-    BuildWorkContextV1 | PlanWorkContextV1 | PlayWorkContextV1,
+    BuildWorkContextV1 | PlanWorkContextV1 | PlayWorkContextV1 | WorldDiscussionContextV1,
     Field(discriminator="surface_id"),
 ]
 
 
 def work_world_id(work: SurfaceWorkContext) -> str:
+    if isinstance(work, WorldDiscussionContextV1):
+        return work.world_id
     if isinstance(work, BuildWorkContextV1):
         return work.source_basis.world_id
     if isinstance(work, PlanWorkContextV1):
@@ -307,7 +315,7 @@ def _join_work_context(context, provenance, *, play_context_receipt=None):
     if (canonical_sha256(provenance) != context.provenance_sha256
         or provenance.world_id != work_world_id(work)
         or provenance.surface_resolution != "resolved"
-        or provenance.surface_id != work.surface_id or not provenance.surface_instance_id
+        or provenance.surface_id != getattr(work, "origin_surface_id", work.surface_id) or not provenance.surface_instance_id
         or provenance.selected_object.resolution != "absent"):
         raise ValueError("Native context differs from its actual work provenance")
     if isinstance(work, PlayWorkContextV1):
@@ -316,6 +324,10 @@ def _join_work_context(context, provenance, *, play_context_receipt=None):
         t.validate_play_context_receipt(work.play_basis, provenance.world_id, provenance)
     elif play_context_receipt is not None:
         raise ValueError("Non-Play native work cannot acquire a Run context")
+    elif isinstance(work, WorldDiscussionContextV1):
+        if (provenance.primary_work.resolution != "absent" or provenance.supporting_work
+                or provenance.direct_graph_write or provenance.graph_write_root_turn_id):
+            raise ValueError("World discussion cannot claim work or write authority")
     elif isinstance(work, PlanWorkContextV1):
         from .plan_source_context import validate_source_provenance
         validate_source_provenance(work, provenance)

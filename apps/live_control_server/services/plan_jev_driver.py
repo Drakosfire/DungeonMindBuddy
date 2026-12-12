@@ -64,7 +64,7 @@ class PlanJevDriver:
             self.saved_statblocks = {}
             self.prior_statblock_read = None
             self.attempted_statblocks = set()
-            if (adapter.request.surface.surface_id == "build"
+            if (adapter._is_build_turn()
                     and adapter.fence is not None
                     and isinstance(adapter.fence.turn.graph_context_receipt, t.SurfaceNativeContextReceiptV1)
                     and getattr(getattr(adapter, "native_principal", None), "role", None) == "gm"):
@@ -135,7 +135,7 @@ class PlanJevDriver:
 
     def _anchored_discussion(self):
         adapter = self.adapter
-        if adapter.request.surface.surface_id != "build":
+        if not adapter._is_build_turn():
             return False
         from application_state.agent_conversation.build_intentional_response import is_anchored_discussion, selected_action
 
@@ -145,7 +145,7 @@ class PlanJevDriver:
         return is_anchored_discussion(selected_action(execution))
 
     def _variant_approval(self):
-        if self.adapter.request.surface.surface_id != "build":
+        if not self.adapter._is_build_turn():
             return False
         from application_state.agent_conversation.build_intentional_response import is_variant_approval
 

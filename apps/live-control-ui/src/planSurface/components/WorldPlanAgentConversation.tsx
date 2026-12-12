@@ -1,3 +1,5 @@
+import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
+import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
 import { PlanCitationTargetContext, type PlanCitationTarget } from "./SourceCitationEvidence";
 import { isEvidenceSubmit, isSceneRulingSubmit, sceneRulingRequest, sceneSourcePassageRequest } from "../../rulesLookup/sceneRulingRequest";
@@ -17,7 +19,7 @@ import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
 import { isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
-import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
+import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
 import { BuildGeneratedImageReview } from '../../buildSurface/BuildGeneratedImageReview';
 import { BuildImageMoveReview } from '../../buildSurface/BuildImageMoveReview';
@@ -152,16 +154,6 @@ import "./WorldPlanAgentConversation.css";
 import "../../agentInteraction/WorldConversationPresentation.css";
 
 const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "live retrieval trail");
-
-const BUILD_SOURCE_REQUIRED_DESCRIPTION_ID = "world-plan-agent-build-source-required";
-
-function focusBuildSourceSelector(): void {
-  document.querySelector<HTMLButtonElement>("[data-testid='build-document-select']")?.focus({ preventScroll: false });
-}
-
-function buildSourceRequiredMessage(): string {
-  return "Buddy needs a saved source before you can ask about your lore. Choose one, or create/import a source in Build and save it there.";
-}
 
 const AgentTraceInspector = deferredComponent(() => import("../../agentInteraction/trace/AgentTraceInspector").then(module => ({ default: module.AgentTraceInspector })), "execution details");
 
@@ -1420,16 +1412,6 @@ function isWorldPlanGraphCompletion(
   return graphClaims.length > 0 && citationMap !== null && value.answer_basis === expectedBasis;
 }
 
-function isWorldPlanGraphExecution(value: unknown): value is WorldPlanGraphExecutionProjectionV1 {
-  return hasExactKeys(value, ["schema", "claimability", "authorization_state", "automatic_redispatch"])
-    && value.schema === "dmb_agent_plan_world_graph_execution_projection_v1"
-    && ["safe_to_reclaim_without_dispatch", "explicit_new_attempt_required", "blocked_unknown_or_sent", "completed"]
-      .includes(String(value.claimability))
-    && ["none", "authorized", "sdk_entered", "response_received", "known_not_sent", "outcome_unknown"]
-      .includes(String(value.authorization_state))
-    && value.automatic_redispatch === false;
-}
-
 function isWorldPlanSourceOpenTargets(
   value: unknown,
   receipt: WorldPlanGraphContextReceiptV1 | WorldBuildGraphReceiptV1,
@@ -1610,6 +1592,14 @@ function isRulesUnclaimedContext(value: unknown, worldId: string,
     || value.execution.authorization_state !== 'response_received' || !isRecord(value.receipt)) return false;
   const receipt = value.receipt;
   if(receipt.schema==='dmb_surface_native_context_receipt_v1'||receipt.schema==='dmb_build_pending_context_receipt_v1') {
+    if (!request && isRecord(provenance) && provenance.surface_resolution === "resolved"
+        && (provenance.surface_id === "build" || provenance.surface_id === "plan")
+        && isRecord(provenance.primary_work) && provenance.primary_work.resolution === "absent"
+        && isSurfaceNativeReceipt(receipt, worldDiscussionWork(worldId, provenance.surface_id))) {
+      const query = receipt.native_query;
+      return value.completion == null && query !== null && (query.schema === "dmb_native_plan_query_unavailable_v1"
+        || "question" in query && query.question === question);
+    }
     if(isSharedBuildReceipt(receipt,worldId)) {
       if(value.completion!==undefined&&value.completion!==null&&(!isSurfaceNativeCompletion(value.completion,receipt)
         ||value.completion.answer_segments.length!==0||value.completion.collaboration===null||value.completion.answer_context_status!=='discussion'))return false;
@@ -1822,6 +1812,17 @@ function isLoreSaveReviewReference(value: unknown): value is import("../../api/t
     && typeof value.title === 'string' && value.title.length > 0;
 }
 
+function isWorldDiscussionHistory(context: unknown, owner: unknown, world: string, question: unknown):
+  context is import("../../api/types").AgentSurfaceNativeContextResponseV1 {
+  if (!isRecord(owner) || owner.world_id !== world || owner.surface_resolution !== "resolved"
+      || (owner.surface_id !== "build" && owner.surface_id !== "plan")
+      || !isRecord(owner.primary_work) || owner.primary_work.resolution !== "absent"
+      || !isSurfaceNativeContext(context, worldDiscussionWork(world, owner.surface_id), isWorldPlanGraphExecution, true)) return false;
+  const query = context.receipt.native_query;
+  return query !== null && (query.schema === "dmb_native_plan_query_unavailable_v1"
+    || "question" in query && query.question === question);
+}
+
 function isHistoryTurn(
   value: unknown,
   schema: "dmb_agent_conversation_history_v1" | "dmb_agent_conversation_history_v2" | "dmb_agent_conversation_history_v3" | "dmb_agent_conversation_history_v4",
@@ -1914,7 +1915,7 @@ function isHistoryTurn(
         || !isRecord(_rules) || !isRecord(_rules.accepted_binding) || _rules.accepted_binding.base_disposition !== 'absent')) return false;
       if (!isHistoryTurn(envelope, 'dmb_agent_conversation_history_v3', worldId)) return false;
       return isRulesAnswerContext(value.rules_context, value.assistant_text, worldId, base =>
-        isRecord(base) && ((base.schema === 'dmb_build_graph_context_response_v1'||base.schema==='dmb_agent_build_pending_context_response_v1'||base.schema==='dmb_agent_surface_native_context_response_v1'&&isRecord(base.receipt)&&isSharedBuildReceipt(base.receipt,worldId))
+        isWorldDiscussionHistory(base, value.provenance, worldId, value.user_text) || isRecord(base) && ((base.schema === 'dmb_build_graph_context_response_v1'||base.schema==='dmb_agent_build_pending_context_response_v1'||base.schema==='dmb_agent_surface_native_context_response_v1'&&isRecord(base.receipt)&&isSharedBuildReceipt(base.receipt,worldId))
           ? isBuildKnowledgeContext(base, worldId, true) && isHistoryBuildReceiptBound(base.receipt, value.provenance as Record<string, unknown>, worldId,value.user_text)
           : base.schema === 'dmb_agent_play_world_graph_context_response_v1'
             ? isWorldPlayContextProjection(base, isWorldPlanGraphExecution, undefined, true) && isPlayContextProvenanceBound(base.receipt, value.provenance, worldId)
@@ -1985,6 +1986,13 @@ function isHistoryTurn(
   }
   if (!hasPlanContext) return true;
   if (schema === "dmb_agent_conversation_history_v1") return false;
+  if (isWorldDiscussionHistory(value.plan_context, provenance, worldId, value.user_text)) {
+    const completion = value.plan_context.completion;
+    return value.lifecycle_status === "completed"
+      ? completion?.schema === "dmb_surface_native_completion_v1"
+        && value.assistant_text === completion.answer_segments.map(segment => segment.text).join("\n")
+      : completion === null;
+  }
   if (!isWorldPlanContextProjection(value.plan_context, undefined, true)
     || !isHistoryPlanReceiptBound(value.plan_context.receipt, provenance, worldId,value.user_text)) return false;
   const hasCompletion = value.plan_context.completion !== null;
@@ -2261,6 +2269,9 @@ async function isHistoryReceiptDigestBound(turn: unknown): Promise<boolean> {
   }
   if (!isRecord(turn.plan_context)) return true;
   const context = turn.plan_context;
+  if (isRecord(turn.provenance) && typeof turn.provenance.world_id === "string"
+      && isWorldDiscussionHistory(context, turn.provenance, turn.provenance.world_id, turn.user_text))
+    return isReceiptDigestBound(context.receipt);
   return isWorldPlanContextProjection(context, undefined, true)
     && isReceiptDigestBound(context.receipt);
 }
@@ -2832,7 +2843,9 @@ export function WorldPlanAgentConversation({
   savePlanEnabled = false,
   imagePromptHost,
 }: WorldPlanAgentConversationProps) {
-  const localOperator = useHostedAuthStatus().status === "local_operator";
+  const auth = useHostedAuthStatus();
+  const localOperator = auth.status === "local_operator";
+  const account = localOperator ? "local" : auth.status === "authenticated" && auth.subject ? "user:" + auth.subject : null;
   const guidance=useGuidedTour();
   const selectedWorld = useSelectedWorld();
   const agent = useAgentInteraction();
@@ -2901,6 +2914,7 @@ export function WorldPlanAgentConversation({
   // The chrome mounts this host after opening the pane. Follow the viewport once its portal exists.
   const portalHost = isReadOnly && !presentationHosts ? askSlot?.hostElement : null;
   const currentReadOnlyContext = isBuild ? buildMode?.savedSource : playMode?.admittedRun;
+  const worldOnly = !guestBuildActive() && (isBuild ? !buildMode?.savedSource : !isReadOnly && !documentId && pageReady);
   const planReady = Boolean(!isReadOnly && pageReady
     && verifiedWorldId === worldId
     && documentId
@@ -2917,7 +2931,7 @@ export function WorldPlanAgentConversation({
     sourceEnvelope: null,
   }) : null, [documentId, namespace, visible, isReadOnly]);
   usePublishAgentSurfaceContext(surfaceContext);
-  useRegisterAskPluginPresence(visible && (planReady || (isReadOnly && verifiedWorldId === worldId)));
+  useRegisterAskPluginPresence(visible && (planReady || ((worldOnly || isReadOnly) && verifiedWorldId === worldId)));
 
   const scopeMatches = Boolean(namespace
     && documentId
@@ -3311,6 +3325,8 @@ export function WorldPlanAgentConversation({
   } | null>(null);
   const sourceReadEpochRef = useRef(0);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
+  const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
+  const questionRecovery = useWorldQuestionRecovery(account, worldOnly ? verifiedWorldId : null, refreshWorldHistory);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -3874,7 +3890,7 @@ export function WorldPlanAgentConversation({
     }
     setOlderLoading(false);
     const reconcilingPendingPlay = sharedConversation?.pendingTurn?.surface === "play" || sharedConversation?.pendingTurn?.surface === "build";
-    if (((!isReadOnly && (!scopeMatches || !documentId)) && !reconcilingPendingPlay)
+    if (((!worldOnly && !isReadOnly && (!scopeMatches || !documentId)) && !reconcilingPendingPlay)
       || verifiedWorldId !== worldId || (!visible && !reconcilingPendingPlay) || !historyRequested) {
       setHistoryLoading(false);
       return () => { active = false; };
@@ -4132,7 +4148,7 @@ export function WorldPlanAgentConversation({
       });
     return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
       observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
-  }, [historyRequested, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
+  }, [historyRequested, worldOnly, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
     sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
 
   useEffect(() => {
@@ -5902,6 +5918,81 @@ export function WorldPlanAgentConversation({
     }
   }
 
+  async function submitWorldQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const pointer = historySnapshotRef.current;
+    const message = composerMessage.trim();
+    if (!worldOnly || sendDisabled || !visible || !account || !pointer || pointer.world_id !== verifiedWorldId
+        || verifiedWorldId !== worldId || pointer.conversation_id !== pointer.active_conversation_id) return;
+    const surface = isBuild ? "build" : "plan";
+    const turn = crypto.randomUUID();
+    const token = requestOwner.begin(requestOwnerId.current, scopeKey, requestFenceKey, "world-question");
+    if (!token) return;
+    const timing = new BrowserReplyTiming(surface, scopeKey, turn, performance.now());
+    const conversation = pointer.conversation_id;
+    timing.conversationId = conversation;
+    replyTiming.current = timing;
+    captureReplyFollowOrigin(turn, surface);
+    const current = () => requestOwner.owns(token) && latestRef.current.mounted
+      && latestRef.current.verifiedWorldId === worldId;
+    const presenting = () => current() && surfaceVisibleRef.current && replyTiming.current === timing
+      && historySnapshotRef.current?.conversation_id === conversation;
+    const paint = createReplyProsePaintBuffer(delta => {
+      if (presenting()) appendReplyProse(surface, scopeKey, conversation, turn, delta);
+    });
+    setError(null);
+    setSubmittedMessage({id:turn,scopeKey,conversationId:conversation,pointerRevision:pointer.pointer_revision,
+      message,kind:"discuss"});
+    const originalGeneration = composerEditGenerationRef.current;
+    const observer = observeReplyTransport(timing);
+    let delivered = false;
+    try {
+      timing.correlation = worldTurnIdempotencyKey(worldId, turn);
+      timing.idempotencyKey = await timing.correlation;
+      if (!current()) return;
+      setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
+      const result = await deliverWorldQuestion(account, {
+        schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
+        conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
+        // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
+        surface:{surface_id:surface,instance_id:turn},
+        owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:"new_unsaved",
+        graph_request:{mode:"world",world_id:worldId,campaign_id:null,revision_pin:null,
+          focus:{kind:"none",session_id:null,campaign_id:null}},graph_selection:null,message,
+      }, frames => {
+        if (presenting()) setPendingRetrieval(row => ({scopeKey,conversationId:conversation,turnId:turn,surface,
+          idempotencyKey:timing.idempotencyKey,frames:[...(row?.turnId === turn ? row.frames : []),...frames]}));
+      }, event => {
+        if (!presenting()) return;
+        if (event.kind === "context_ready") timing.mark("context-ready");
+        else paint.append(event);
+      }, {...observer, onDispatch: () => {
+        observer?.onDispatch();
+        if (current() && originalGeneration === composerEditGenerationRef.current)
+          setComposerMessage(previous => previous === composerMessage ? "" : previous);
+      }});
+      delivered = true;
+      if (!current()) return;
+      timing.conversationId = result.conversationId;
+      timing.mark("reply-validated");
+      refreshWorldHistory();
+    } catch {
+      if (!current()) return;
+      const outcome = await questionRecovery.check();
+      if (!current() || outcome?.status === "completed") return;
+      if (outcome?.status === "graph") refreshWorldHistory();
+      if ((outcome === null || outcome?.status === "unseen" || outcome?.status === "failed")
+          && originalGeneration === composerEditGenerationRef.current)
+        setComposerMessage(previous => previous || composerMessage);
+      if (outcome === null) setError("Buddy couldn’t send your question. Your message was kept.");
+    } finally {
+      paint.close(delivered);
+      setPendingRetrieval(row => row?.turnId === turn ? null : row);
+      setSubmittedMessage(row => row?.id === turn ? null : row);
+      requestOwner.finish(token);
+    }
+  }
+
   function submitReadOnlyComposer(event: FormEvent<HTMLFormElement>) {
     if (sendDisabled) { event.preventDefault(); return; }
     const accent = isBuild && composerReferencesReady && composerReferences.length === 0
@@ -6160,9 +6251,6 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function refreshWorldHistory() {
-    setHistoryRefreshNonce((nonce) => nonce + 1);
-  }
 
   function exportLegacyLocalHistory() {
     const thread = legacyThreadForDisplay;
@@ -7477,11 +7565,8 @@ export function WorldPlanAgentConversation({
   // Keep recovery and launcher hooks active without constructing a hidden transcript.
   if (isReadOnly && !presentationHosts && !agent.paneState.isOpen) return null;
   if (!isReadOnly && !pageReady) return presentAvailability("Loading Plan conversation context…");
-  if (!isReadOnly && !documentId) {
-    if (presentationHosts) return presentAvailability("Save this Plan to start an Agent conversation.");
-    return <p className="world-plan-agent-draft-note" role="status">Save this Plan to start an Agent conversation.</p>;
-  }
-  if (!isReadOnly && (!planReady || !askSlot?.hostElement || !scopeMatches)) return presentAvailability("Verifying saved Plan conversation context…");
+  if (!isReadOnly && !worldOnly && (!planReady || !askSlot?.hostElement || !scopeMatches))
+    return presentAvailability("Verifying saved Plan conversation context…");
 
   const currentReviewBefore = editReview ? worldPlanEditReviewBefore(editReview.captured) : null;
   const currentReview = editReview
@@ -7524,11 +7609,15 @@ export function WorldPlanAgentConversation({
   const detectedComposerIntent = continuationOfActionId ? "propose" : composerIntentCorrection?.message === composerMessage
     ? composerIntentCorrection.intent
     : "discuss";
-  const buildSourceMissing = isBuild && !buildMode?.savedSource;
   const pendingPlayRecoveryHydrating = Boolean(verifiedWorldId && pendingPlayLoadedWorldId !== verifiedWorldId);
+  const graphRetry = questionRecovery.pending && typeof questionRecovery.pending !== "string"
+    && questionRecovery.pending.status === "graph" ? questionRecovery.pending : null;
+  const canRetryGraph = graphRetry && history?.conversation_id === graphRetry.conversationId
+    && history.active_conversation_id === graphRetry.conversationId && !historyLoading && !historyError
+    && !conversationSwitching && !newConversationSending;
   const availability = conversationAvailability({
     world: worldId, verifiedWorld: verifiedWorldId,
-    surface: isReadOnly ? {
+    surface: worldOnly ? {kind: "world", authorized: !!account} : isReadOnly ? {
       kind: isBuild ? "build" : "play", workWorld: currentReadOnlyContext?.worldId,
       preparing: surfacePreparing || buildCompose.busy || playCompose.busy,
     } : {
@@ -7539,7 +7628,7 @@ export function WorldPlanAgentConversation({
     },
     switching: conversationSwitching || newConversationSending,
     running: sending || (!isReadOnly && composing),
-    recovering: Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
+    recovering: Boolean((worldOnly && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
   const { intentBusy } = availability;
@@ -7995,9 +8084,8 @@ export function WorldPlanAgentConversation({
     const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
     const graphWriteReply = graphWrite ? <>
       <p>{turn.assistant_text}</p>
-      <p>
+      <p className="world-plan-agent-conversation__source-actions">
         <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})}>Open saved node</a>
-        {" · "}
         <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge: graphWrite.assertion_id})}>Open saved relationship</a>
       </p>
     </> : null;
@@ -8403,7 +8491,7 @@ export function WorldPlanAgentConversation({
             ) : null}
           </div>
   );
-  const buildContextDetails = <><LoadedWorldGraphExplorer />{buildMode?.savedSource ? <p>Buddy uses the saved source “{buildMode.savedSource.title}”. Unsaved edits stay in the editor. Source material is separate from admitted World Graph facts.</p> : <p role="note">No source context is loaded. World retrieval alone cannot start a Buddy turn.</p>}
+  const buildContextDetails = <><LoadedWorldGraphExplorer />{buildMode?.savedSource ? <p>Buddy uses the saved source “{buildMode.savedSource.title}”. Unsaved edits stay in the editor. Source material is separate from admitted World Graph facts.</p> : null}
     <button type="button" aria-pressed={useWorldGraphForAsk} disabled={!buildMode?.savedSource} onClick={() => setUseWorldGraphForAsk(value => !value)}>
       Use {worldName} facts · {useWorldGraphForAsk ? "On" : "Off"}</button></>;
   const playContextDetails = <><p>Buddy uses the verified current World Run. Each submitted turn keeps its original moment.</p>
@@ -8427,7 +8515,8 @@ export function WorldPlanAgentConversation({
       )}
     </>
   );
-  const contextDetails = isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
+  const contextDetails = worldOnly ? <><LoadedWorldGraphExplorer />
+    <p>Buddy can use {worldName} lore and conversation history. Your unsaved text stays in the editor.</p></> : isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
     <div className="world-plan-agent-conversation__header-context" role="group" aria-label="What Buddy uses and where changes go">
           <section className="world-plan-agent-conversation__context-section" aria-label="Question sources">
             <LoadedWorldGraphExplorer />
@@ -8490,7 +8579,7 @@ export function WorldPlanAgentConversation({
           {playEditMode ? <p>Review a change to the current scene in this session copy. The Plan stays intact.</p> : null}
         </div> : null}
       <BuddyReadiness worldId={verifiedWorldId ?? undefined} active={visible && agent.paneState.isOpen && Boolean(verifiedWorldId)} surface={isBuild ? "build" : isReadOnly ? "play" : "plan"}
-        worldGraph={useWorldGraphForAsk} blockedReason={availability.blockedReason} />
+        worldGraph={worldOnly || useWorldGraphForAsk} blockedReason={availability.blockedReason} />
       {localOperator && settingsOpen ? connectionSettings : null}
       {isReadOnly ? <details><summary>Advanced</summary>
         {playMode?.admittedRun ? <p>Run {playMode.admittedRun.runId} · revision {playMode.admittedRun.runRevision}</p> : null}
@@ -8501,7 +8590,7 @@ export function WorldPlanAgentConversation({
         <p>Configured for this page. Each reply’s Prompt shows the tools actually exposed to the model.</p>
         <dl>
           <dt>Read saved page</dt><dd>{isBuild ? buildMode?.savedSource ? "Connected" : "Save or choose a page first" : isReadOnly ? currentReadOnlyContext ? "Connected" : "Open a Run first" : scopeMatches ? "Connected" : "Open a saved Plan first"}</dd>
-          <dt>World Graph and sources</dt><dd>{useWorldGraphForAsk ? "Enabled" : "Off"}</dd>
+          <dt>World Graph and sources</dt><dd>{worldOnly || useWorldGraphForAsk ? "Enabled" : "Off"}</dd>
           <dt>Propose page changes</dt><dd>{isBuild ? buildMode?.composeBridge ? "Editor connected; insertion is checked when sending. Preview and approval required." : "No editable page connected" : isReadOnly ? playMode?.sceneEditBridge ? "Current scene connected; preview and approval required. Changes save to the session copy." : "Open a saved session scene first" : editBridge ? "Preview and approval required" : "No editable Plan connected"}</dd>
           <dt>Generate images</dt><dd>{isBuild ? buildMode?.composeBridge ? "Prepare an image prompt from this page and conversation, then review it in Image Studio. Generate, Save and Insert are explicit." : "Open an editable saved page first." : "Not exposed on this surface."}</dd>
         </dl>
@@ -8835,7 +8924,7 @@ export function WorldPlanAgentConversation({
             : <a href={dungeonMindLoginHref(window.location.href)}>Sign in to DungeonMind</a>}
         </section>
       ) : null}
-      {saveInFlight ? (
+      {!worldOnly && saveInFlight ? (
         <p className="world-plan-agent-conversation__saving" role="status">Conversation paused while the Plan is saving.</p>
       ) : null}
       <section className="world-plan-agent-conversation__turns" aria-label="World conversation transcript" aria-live="polite" aria-busy={historyLoading || !history}>
@@ -8981,10 +9070,24 @@ export function WorldPlanAgentConversation({
         <AppearanceControl proposedAccent={appearanceProposal} onApplied={() => setAppearanceProposal(null)} />
         <button type="button" onClick={() => setAppearanceProposal(null)}>Dismiss</button>
       </section>}
-      <form onSubmit={isReadOnly ? submitReadOnlyComposer : submitComposer}>
+      {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
+        <span role="alert">{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
+          : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
+          : graphRetry ? canRetryGraph ? `Unverified Graph change: ${graphRetry.request.message}`
+            : "Return to the original conversation to retry its Graph change."
+          : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
+          : "Your last question has no completed reply. It was not sent again."}</span>
+        <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null || result?.status === "graph") refreshWorldHistory(); })}>Check reply</button>
+        {canRetryGraph && <button type="button" onClick={() => {
+          if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void questionRecovery.retryGraph();
+        }}>Retry Graph change</button>}
+        {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending" && questionRecovery.pending.status !== "graph"
+          && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
+      </div>}
+      <form onSubmit={worldOnly ? submitWorldQuestion : isReadOnly ? submitReadOnlyComposer : submitComposer}>
 
 
-        {!isReadOnly ? <p className="world-plan-agent-conversation__context" aria-label="Actual Plan change target">{displayedEditScope}</p> : null}
+        {!worldOnly && !isReadOnly ? <p className="world-plan-agent-conversation__context" aria-label="Actual Plan change target">{displayedEditScope}</p> : null}
         {!isReadOnly && detectedComposerIntent === "propose" && !effectiveEditTarget && !editorSelectionActive ? (
           <details className="world-plan-agent-conversation__target-disclosure">
             <summary>
@@ -9038,8 +9141,8 @@ export function WorldPlanAgentConversation({
           }}
           onKeyDown={handleComposerKeyDown}
           disabled={availability.context !== null}
-          placeholder={isReadOnly ? (isBuild ? "Ask about your World, or ask me to add something to this page…" : playEditMode ? "Tell Buddy what to change in this scene…" : "Ask about this Run…") : "Ask Buddy, or tell it what to change…"}
-          aria-describedby={`world-plan-agent-composer-hint${buildSourceMissing ? ` ${BUILD_SOURCE_REQUIRED_DESCRIPTION_ID}` : ""}`}
+          placeholder={worldOnly ? "Ask about your World…" : isReadOnly ? (isBuild ? "Ask about your World, or ask me to add something to this page…" : playEditMode ? "Tell Buddy what to change in this scene…" : "Ask about this Run…") : "Ask Buddy, or tell it what to change…"}
+          aria-describedby="world-plan-agent-composer-hint"
         />
         {referenceWorld&&referencePage&&<>
           <SurfaceGraphReferenceInput triggerHost={referenceTriggerHost} worldId={referenceWorld} label={isBuild?"Message Graph context":isReadOnly?"Play request references":"Plan request references"} value={composerReferences} disabled={availability.context !== null ||!composerReferencesReady||isReadOnly&&!isBuild&&playEditMode} onChange={changeComposerReferences}/>
@@ -9049,21 +9152,13 @@ export function WorldPlanAgentConversation({
           {unreadableReferenceCopy?.key===referenceScopeKey&&<button type="button" disabled={referenceRecoveryBusy} onClick={()=>void recoverUnreadableReferences()}>Retain unreadable copy and reset references</button>}
         </>}
         <div className="world-plan-agent-conversation__composer-footer">
-          {buildSourceMissing ? <>
-            <p id={BUILD_SOURCE_REQUIRED_DESCRIPTION_ID} className="world-plan-agent-conversation__notice" role="note" style={{ gridColumn: "1 / -1" }}>
-              {buildSourceRequiredMessage()}
-            </p>
-            <button type="button" aria-describedby={BUILD_SOURCE_REQUIRED_DESCRIPTION_ID} onClick={focusBuildSourceSelector}>Choose a source</button>
-          </> : null}
-          {(isBuild||!isReadOnly) && !useWorldGraphForAsk ? <p role="note">Discussion only. Page proposals are available with World facts enabled.</p> : null}
+          {!worldOnly && (isBuild||!isReadOnly) && !useWorldGraphForAsk ? <p role="note">Discussion only. Page proposals are available with World facts enabled.</p> : null}
           <p id="world-plan-agent-composer-hint" className="sr-only">
-            {buildSourceMissing
-              ? "Sending is disabled until a saved source is available."
-              : !isReadOnly && detectedComposerIntent === "propose"
+            {!worldOnly && !isReadOnly && detectedComposerIntent === "propose"
               ? `Plan change${effectiveEditTarget ? ` · ${(playableEditTarget ? playableEditTargetLabel : playableTargetLabel) || effectiveEditTarget.id}` : editorSelectionActive ? " · selected text" : ""} · Buddy will show a preview before anything is applied.`
               : "Enter to send · Shift+Enter for a new line."}
           </p>
-          {!isReadOnly && composerMessage.trim() ? (
+          {!worldOnly && !isReadOnly && composerMessage.trim() ? (
             <details className="world-plan-agent-conversation__route-correction">
               <summary>{detectedComposerIntent === "propose" ? "Plan change · Change" : "Automatic · Change"}</summary>
               <div role="group" aria-label="Choose how Buddy handles this message">
@@ -9079,12 +9174,11 @@ export function WorldPlanAgentConversation({
           <button
             type="submit"
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
-            aria-describedby={buildSourceMissing ? BUILD_SOURCE_REQUIRED_DESCRIPTION_ID : undefined}
             disabled={sendDisabled}
           >
             {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
-          {!guestBuildActive() && (showRuling || !isReadOnly) && (
+          {!worldOnly && !guestBuildActive() && (showRuling || !isReadOnly) && (
             <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">
               {showRuling && (
                 <button type="submit" value="scene-ruling"

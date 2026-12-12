@@ -175,10 +175,10 @@ def test_validation_gate_blocks_without_claim(mock_validate, tmp_path: Path) -> 
 
 
 @patch.object(acceptance, "validate_definition", side_effect=_validate_ok)
-def test_pdf_review_provenance_is_host_owned(mock_validate, tmp_path: Path) -> None:
+def test_pdf_review_provenance_is_host_owned(mock_validate, tmp_path: Path, application_state_dsn) -> None:
     draft = _create_draft(tmp_path)
     request = _accept_request(draft)
-    provenance = {"world_id": draft.world_id, "review_id": "review-a", "revision": 3, "regions": []}
+    provenance = {"world_id": draft.world_id, "review_id": "review-a", "revision": 3, "regions": [{"source_revision_id": "one"}]}
     key = acceptance.PDF_REVIEW_PROVENANCE
     client = FakeStatblockClient(result=_create_result())
     forged = request.model_copy(update={"accepted_through": {key: provenance}})
@@ -204,7 +204,7 @@ def test_pdf_review_provenance_is_host_owned(mock_validate, tmp_path: Path) -> N
 
 
 @pytest.mark.parametrize("interruption", ["none", "dispatch", "reconciliation"])
-def test_pdf_acceptance_rejects_stale_review_and_replays_original(tmp_path, monkeypatch, interruption):
+def test_pdf_acceptance_rejects_stale_review_and_replays_original(tmp_path, monkeypatch, interruption, application_state_dsn):
     from uuid import UUID
 
     from fastapi import FastAPI
@@ -215,11 +215,11 @@ def test_pdf_acceptance_rejects_stale_review_and_replays_original(tmp_path, monk
     draft = _create_draft(tmp_path)
     request = _accept_request(draft)
     review_id = UUID("813957cd-06ce-4a3e-9795-811194409517")
-    review = {"revision": 2, "definition": request.definition.model_dump(mode="json"), "regions": []}
+    review = {"revision": 2, "definition": request.definition.model_dump(mode="json"), "regions": [{"source_revision_id": "one"}]}
     client = FakeStatblockClient(result=_create_result())
     begin = acceptance.begin_or_resume_acceptance
     recover = acceptance.recover_acceptance_operation
-    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: None)
+    monkeypatch.setattr("apps.live_control_server.services.hosted_native_graph_access.enforce_native_graph_gm", lambda _: None)
     monkeypatch.setattr(agent, "_verified_world_id", lambda world_id: world_id)
     monkeypatch.setattr(agent, "get_pdf_statblock_review", lambda *_: review)
     monkeypatch.setattr(statblock_storage, "statblock_data_root", lambda _: tmp_path)
@@ -1241,3 +1241,127 @@ def test_reconciled_mismatched_draft_never_reports_mechanics_saved(
         )
     assert result.result_label == "accepted_ref_conflict"
     assert result.authority_state == "reconciled"
+
+
+def test_pdf_acceptance_inventory_and_late_claim(tmp_path, application_state_dsn, monkeypatch):
+    import psycopg
+    from apps.live_control_server.services.statblock_acceptance_reconciliation import locked_pdf_acceptances
+    from tests.application_state.test_purge_journal import _insert
+
+    monkeypatch.setattr(acceptance, "validate_definition", _validate_ok)
+    draft = _create_draft(tmp_path)
+    request = _accept_request(draft)
+    client = FakeStatblockClient(result=_create_result())
+    world = draft.world_id
+    review = dict(world_id=world, review_id=str(uuid.uuid4()), revision=2,
+                  regions=[dict(source_revision_id="one", page=i) for i in (1, 2)])
+
+    def accept(target, body, provenance=review):
+        return begin_or_resume_acceptance(tmp_path, draft_id=target.draft_id, request=body,
+                                          client=client, pdf_review=provenance)
+
+    assert accept(draft, request, review | {"world_id": "other"}).result_label == "acceptance_blocked"
+    with psycopg.connect(application_state_dsn) as conn:
+        assert locked_pdf_acceptances(conn, tmp_path, world_id=world) == []
+        assert accept(draft, request).result_label == "acceptance_blocked"
+        assert not client.create_calls
+        assert get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=request.operation_id) is None
+
+    assert accept(draft, request).result_label == "mechanics_saved"
+    saved = get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=request.operation_id)
+    from application_state.world_catalog.service import save_world
+    from apps.live_control_server.services.pdf_purge_inventory import PdfReferences, locked_pdf_references
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    owner = _world(world, binding=_catalog().records[0].native_graph_binding)
+    save_world(owner.model_copy(update={"access_grants": []}), expected_revision=0)
+    with locked_pdf_references(
+        actor_subject=owner.owner_subject, world_id=world, source_revision_id="one",
+    ) as (_, _, counts):
+        assert counts == PdfReferences("one", 0, 1, 0, 0)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert locked_pdf_acceptances(conn, tmp_path, world_id="other") == []
+        assert locked_pdf_acceptances(conn, tmp_path, world_id=world, source_revision_id="two") == []
+        expected = [(draft.draft_id, request.operation_id, saved.create_request_digest)]
+        assert locked_pdf_acceptances(conn, tmp_path, world_id=world, source_revision_id="one") == expected
+        assert locked_pdf_acceptances(conn, tmp_path, world_id=world) == expected
+        _insert(conn, world=world, target_kind="pdf_revision", target_id="one")
+    late = _create_draft(tmp_path)
+    assert accept(late, _accept_request(late)).result_label == "acceptance_blocked"
+    assert accept(draft, request).result_label == "mechanics_saved"
+    assert len(client.create_calls) == 1
+
+
+def test_pdf_acceptance_inventory_rejects_hidden_or_damaged_claims(tmp_path, application_state_dsn):
+    import psycopg
+    from apps.live_control_server.services.statblock_acceptance_reconciliation import (
+        AcceptanceReconciliationError, acceptance_root, locked_pdf_acceptances,
+    )
+
+    directory = acceptance_root(tmp_path) / str(uuid.uuid4())
+    directory.mkdir(parents=True)
+    path = directory / f"{uuid.uuid4()}.json"
+    with psycopg.connect(application_state_dsn) as conn:
+        path.write_text("{}")
+        with pytest.raises(AcceptanceReconciliationError):
+            locked_pdf_acceptances(conn, tmp_path, world_id="world_1")
+        path.unlink()
+        path.symlink_to(tmp_path / "absent")
+        with pytest.raises(AcceptanceReconciliationError):
+            locked_pdf_acceptances(conn, tmp_path, world_id="world_1")
+
+
+def test_pdf_inventory_waits_for_file_after_writer_disconnect(tmp_path, application_state_dsn, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import psycopg
+    from apps.live_control_server.services import statblock_acceptance_reconciliation as journal
+
+    monkeypatch.setattr(acceptance, "validate_definition", _validate_ok)
+    draft = _create_draft(tmp_path)
+    request = _accept_request(draft)
+    client = FakeStatblockClient(result=_create_result())
+    review = dict(world_id=draft.world_id, review_id=str(uuid.uuid4()), revision=1,
+                  regions=[{"source_revision_id": "one"}])
+    disconnected, scanning, release = (threading.Event() for _ in range(3))
+    check = journal.require_writable_reviews
+    write = journal._write_operation_unlocked
+    lock = journal._draft_acceptance_lock
+
+    def disconnect(conn, *args):
+        check(conn, *args)
+        conn.close()
+        disconnected.set()
+        assert release.wait(timeout=10)
+
+    def interrupt(root, operation):
+        write(root, operation)
+        raise RuntimeError("stop before dispatch")
+
+    def observe_lock(*args):
+        if disconnected.is_set():
+            scanning.set()
+        return lock(*args)
+
+    def scan():
+        with psycopg.connect(application_state_dsn) as conn:
+            return journal.locked_pdf_acceptances(conn, tmp_path, world_id=draft.world_id)
+
+    monkeypatch.setattr(journal, "require_writable_reviews", disconnect)
+    monkeypatch.setattr(journal, "_write_operation_unlocked", interrupt)
+    monkeypatch.setattr(journal, "_draft_acceptance_lock", observe_lock)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        writer = pool.submit(begin_or_resume_acceptance, tmp_path, draft_id=draft.draft_id,
+                             request=request, client=client, pdf_review=review)
+        try:
+            assert disconnected.wait(timeout=5)
+            inventory = pool.submit(scan)
+            assert scanning.wait(timeout=5)
+            assert not inventory.done()
+        finally:
+            release.set()
+        with pytest.raises(RuntimeError, match="stop before dispatch"):
+            writer.result(timeout=5)
+        saved = get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=request.operation_id)
+        assert inventory.result(timeout=5) == [(draft.draft_id, request.operation_id, saved.create_request_digest)]
+    assert not client.create_calls

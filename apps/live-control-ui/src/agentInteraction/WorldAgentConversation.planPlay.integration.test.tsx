@@ -19,12 +19,13 @@ import type {BuildObjectConstructionProgress} from '../api/buildConstructionStre
 import {authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey,recoverComposerReferences} from './authoredGraphReferences';
 import {getWorkPlan,continueWorkPlan} from '../api/conversationWorkPlanApi';
 vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../api/conversationWorkPlanApi')>(),getWorkPlan:vi.fn(async()=>null),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
-vi.mock('../api/conversationLibraryApi',()=>({
+vi.mock('../api/conversationLibraryApi',async original=>({
+ isConversationGraphWriteReceipt:(await original<typeof import('../api/conversationLibraryApi')>()).isConversationGraphWriteReceipt,
  changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
  readActiveConversationMessages:vi.fn(async(world:string)=>{
    const page=await getWorldAgentConversationHistory(world);
    return {schema:'dmb_active_conversation_messages_v5',world_id:page.world_id,conversation_state:page.conversation_state,conversation_id:page.conversation_id,active_conversation_id:page.active_conversation_id,pointer_revision:page.pointer_revision,next_before_sequence:page.next_before_sequence,
-     messages:page.turns.map(row=>({turn_id:row.turn_id,sequence:row.sequence,status:row.lifecycle_status,user_text:row.user_text,assistant_text:row.assistant_text,citation_preview:null,reply_object:null,authored_references:row.authored_references??null,author_interaction:row.retry_context?.author_interaction,...(row.retry_context && (row.retry_context.predecessor_id || row.retry_context.successor_id) ? {retry_lineage:{root_id:row.retry_context.root_id,predecessor_id:row.retry_context.predecessor_id,successor_id:row.retry_context.successor_id,ordinal:row.retry_context.ordinal}} : {}),revision:'revision' in row?row.revision:1,idempotency_key:'idempotency_key' in row?row.idempotency_key:`11111111-1111-4111-8111-${String(row.sequence).padStart(12,'0')}`,provenance:row.provenance}))};
+     messages:page.turns.map(row=>({...(row.graph_write_receipt ? {graph_write_receipt:row.graph_write_receipt} : {}),turn_id:row.turn_id,sequence:row.sequence,status:row.lifecycle_status,user_text:row.user_text,assistant_text:row.assistant_text,citation_preview:null,reply_object:null,authored_references:row.authored_references??null,author_interaction:row.retry_context?.author_interaction,...(row.retry_context && (row.retry_context.predecessor_id || row.retry_context.successor_id) ? {retry_lineage:{root_id:row.retry_context.root_id,predecessor_id:row.retry_context.predecessor_id,successor_id:row.retry_context.successor_id,ordinal:row.retry_context.ordinal}} : {}),revision:'revision' in row?row.revision:1,idempotency_key:'idempotency_key' in row?row.idempotency_key:`11111111-1111-4111-8111-${String(row.sequence).padStart(12,'0')}`,provenance:row.provenance}))};
  }),
  listConversations:vi.fn(async(world:string,status:string)=>({schema:'dmb_conversation_library_v1',world_id:world,status,items:[{conversation_id:'33333333-3333-4333-8333-333333333333',world_id:world,title:'Archived named work',status:'archived',name_revision:1,turn_count:1,created_at:'2026-10-24T00:00:00Z',updated_at:'2026-10-24T00:00:00Z'}],next_before:null})),
  readConversationName:vi.fn(async(world:string,id:string)=>({conversation_id:id,world_id:world,title:'Archived named work',status:'archived',name_revision:1,turn_count:1,created_at:'2026-10-24T00:00:00Z',updated_at:'2026-10-24T00:00:00Z'})),
@@ -55,7 +56,7 @@ import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
+import { getWorldTurnOutcome, postWorldQuestion, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import type { SavedWorldBuildConversationContext } from "./WorldAgentConversation";
@@ -103,6 +104,8 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   postWorldPlanAgentTurn: vi.fn(),
   postWorldPlayAgentTurn: vi.fn(),
   postWorldBuildAgentTurn: vi.fn(),
+  postWorldQuestion: vi.fn(),
+  getWorldTurnOutcome: vi.fn(),
   postWorldGraphSourceAnchorRead: vi.fn(),
   postWorldPlanDocumentEditProposal: vi.fn(),
 }));
@@ -186,9 +189,9 @@ function turn(surface: "plan" | "play", sequence: number, answer: string) {
     },
   };
 }
-function PlanPublisher({ documentId, editBridge = null }: { documentId: string; editBridge?: WorldPlanEditBridge | null }) {
+function PlanPublisher({ documentId, editBridge = null }: { documentId: string | null; editBridge?: WorldPlanEditBridge | null }) {
   const registration = (presentationHosts: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
-    surfaceInstanceId="plan-instance" revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
+    surfaceInstanceId={documentId ? "plan-instance" : "local-plan:" + "a".repeat(154)} revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
     savedDirty={false} pageReady saveInFlight={false} />;
   return <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
     {registration}
@@ -256,8 +259,8 @@ function SceneEditorFixture({ content, allowed, onUnsubmitted }: { content: Play
 }
 function OpenGuidance({repeatCorrelation}:{repeatCorrelation?:string}){const tour=useGuidedTour();return <><button onClick={()=>tour?.open()}>Open guidance</button>{repeatCorrelation?<button onClick={()=>tour?.recordConversationDispatch(repeatCorrelation,tour.captureScope())}>Repeat request registration</button>:null}</>;}
 function TourBoundary({enabled,world,children,repeatCorrelation}:{enabled:boolean;world:string;children:ReactNode;repeatCorrelation?:string}){return enabled?<WorldGuidedTour worldId={world}><OpenGuidance repeatCorrelation={repeatCorrelation}/>{children}</WorldGuidedTour>:children;}
-function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, parentPlanId }: {
-  guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;
+function Harness({ blank=false,guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, parentPlanId }: {
+  blank?:boolean;guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;
   parentPlanId?: string;
 }) {
   const [surface, setSurface] = useState(initial);
@@ -274,7 +277,7 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
       <button type="button" onClick={() => setRunRevision(value => value === 3 ? 4 : 3)}>Switch Run revision</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
       <ProposalFixture /><NewerPendingFixture />
-      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
+      {surface === "plan" ? <PlanPublisher documentId={blank ? null : documentId} editBridge={editBridge} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
       {editContent ? <SceneEditorFixture content={editContent} allowed={!sessionCopy} onUnsubmitted={setSessionCopy} /> : null}
       <AgentInteractionChrome />
       <WorldAgentConversation surface={surface} worldId={world} worldName="Test World" />
@@ -4252,14 +4255,153 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps Build composer closed to unverified or unsaved source context", async () => {
-    render(<Harness initial="build" admitted={false} />);
+  it.each(["build","plan"] as const)("sends a World question from unsaved %s without editor work", async initial => {
+    vi.mocked(postWorldQuestion).mockImplementationOnce(() => new Promise(() => {}));
+    render(<Harness initial={initial} admitted={false} blank />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
-    expect(await screen.findByLabelText("Message DungeonBuddy")).toBeDisabled();
-    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    const box = await screen.findByLabelText("Message DungeonBuddy");
+    await screen.findByText("Original Plan answer");
+    vi.clearAllMocks();
+    fireEvent.change(box, {target:{value:"Who lives in Mirathorn?"}});
+    await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    if (initial === "build") fireEvent.keyDown(box, {key:"Enter"});
+    else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await waitFor(() => expect(postWorldQuestion).toHaveBeenCalledTimes(1));
+    const request = vi.mocked(postWorldQuestion).mock.calls[0]![0];
+    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:"new_unsaved",
+      owner_scope:{world_id:WORLD},message:"Who lives in Mirathorn?",graph_request:{mode:"world",world_id:WORLD}});
+    expect(request.surface.instance_id).toBe(request.turn_id);
+    expect(request.surface.instance_id.length).toBeLessThanOrEqual(128);
+    expect(request.conversation_baseline.expected_active_conversation_id).toBe(history().conversation_id);
+    for (const fn of [getWorldAgentConversationHistory,getWorkspaceDocumentSnapshot,getCommittedPageSnapshot,
+      getWorldOwnedPlanCommittedRevision,postWorldBuildAgentTurn,postWorldPlanAgentTurn,
+      createWorkspaceDocument,postWorldPlanDocumentEditProposal]) expect(fn).not.toHaveBeenCalled();
   });
 
-  it("explains empty Build, enables only the selected saved source, and clears its context on return to empty", async () => {
+  it.each([true,false])("recovers a committed World answer without resending or repopulating the composer (delayed %s)", async delayed => {
+    const row = turn("plan", 2, "A courier lives there.");
+    vi.mocked(postWorldQuestion).mockImplementationOnce(async (req, _frames, _reply, observer) => {
+      observer?.onDispatch?.();
+      const provenance = {...row.provenance,surface_instance_id:req.surface.instance_id,primary_work:row.provenance.selected_object};
+      const saved = {...row,turn_id:"22222222-2222-4222-8222-222222222222",user_text:req.message,provenance};
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([saved]));
+      if (delayed) vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+        ...saved,schema:"dmb_saved_turn_v1",status:"running",world_id:WORLD,conversation_id:history().conversation_id,
+        client_turn_id:req.turn_id,client_thread_id:req.client_thread_id,assistant_text:null}});
+      vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+        ...saved,schema:"dmb_saved_turn_v1",status:"completed",world_id:WORLD,conversation_id:history().conversation_id,
+        client_turn_id:req.turn_id,client_thread_id:req.client_thread_id}});
+      throw new Error("lost connection");
+    });
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    const box = screen.getByLabelText("Message DungeonBuddy");
+    fireEvent.change(box,{target:{value:"Who lives here?"}});
+    await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    fireEvent.submit(box.closest("form")!);
+    if (delayed) fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
+    expect(await screen.findByText(row.assistant_text)).toBeVisible();
+    expect(box).toHaveValue("");
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(delayed ? 2 : 1);
+  });
+
+  it("preserves a new message when a different tab owns the World question slot", async () => {
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    const box = screen.getByLabelText("Message DungeonBuddy");
+    const previous = turn("plan", 2, "The older answer.");
+    const other = {schema:"dmb_agent_turn_request_v1",client_thread_id:"other",turn_id:"old",
+      conversation_baseline:{expected_active_conversation_id:history().conversation_id,expected_pointer_revision:1},
+      surface:{surface_id:"plan",instance_id:"plan-instance"},owner_scope:{kind:"world",world_id:WORLD},
+      primary_work:null,client_work_state:"new_unsaved",graph_request:{mode:"world",world_id:WORLD,
+        campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
+      graph_selection:null,message:previous.user_text};
+    localStorage.setItem("dmb:world-question:v1:local:" + WORLD, JSON.stringify(other));
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+      ...previous,turn_id:"22222222-2222-4222-8222-222222222222",schema:"dmb_saved_turn_v1",status:"completed",
+      world_id:WORLD,conversation_id:history().conversation_id,client_turn_id:"old",client_thread_id:"other",
+      provenance:{...previous.provenance,primary_work:previous.provenance.selected_object}}});
+    fireEvent.change(box,{target:{value:"My new question"}});
+    await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    fireEvent.submit(box.closest("form")!);
+    await waitFor(() => expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+    expect(box).toHaveValue("My new question");
+  });
+
+  it("retains corrupt World question bytes and refreshes the pointer before the next Send", async () => {
+    const key = "dmb:world-question:v1:local:" + WORLD;
+    localStorage.setItem(key, "{broken");
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([turn("plan",1,"New thread answer")]),
+      pointer_revision:2,conversation_id:"22222222-2222-4222-8222-222222222222",active_conversation_id:"22222222-2222-4222-8222-222222222222"});
+    fireEvent.click(await screen.findByRole("button",{name:"Keep a copy and reset"}));
+    expect(await screen.findByText("New thread answer")).toBeVisible();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(Object.keys(localStorage).filter(k => k.startsWith(key+":retained:")).map(k => localStorage.getItem(k))).toEqual(["{broken"]);
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+  });
+
+  it.each(["build","plan"] as const)("links both saved Graph records after an interrupted %s command", async initial => {
+    const message = "Create a person named Witness and connect it to Tower as located in.";
+    const receipt = {node_id:"person:witness",assertion_id:"edge:tower"};
+    const root = "22222222-2222-4222-8222-222222222222";
+    const prior = turn("plan", 2, "Saved Witness.");
+    vi.mocked(postWorldQuestion).mockImplementation(async (req, _frames, _reply, observer) => {
+      observer?.onDispatch?.();
+      const provenance = {...prior.provenance, surface_id:initial, surface_instance_id:req.surface.instance_id,
+        primary_work:prior.provenance.selected_object, direct_graph_write:true as const, graph_write_root_turn_id:root};
+      const row = {...prior,turn_id:root,provenance,user_text:message,graph_write_receipt:receipt};
+      if (vi.mocked(postWorldQuestion).mock.calls.length === 1) {
+        vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:{
+          schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+          client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
+        throw new Error("lost Graph receipt");
+      }
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([row]));
+      return {
+        schema:"dmb_agent_turn_response_v1",client_thread_id:req.client_thread_id,turn_id:req.turn_id,
+        conversation:{conversation_id:history().conversation_id,client_thread_id:req.client_thread_id,turn_id:req.turn_id},
+        surface:{...req.surface,status:"resolved"},owner_scope:{status:"resolved",kind:"world",owner_id:WORLD},
+        primary_work:{status:"absent"},client_work_state_reported:"new_unsaved",answer:{status:"ok",text:row.assistant_text},
+        graph:{status:"not_requested"},graph_write_root_turn_id:root,graph_write_receipt:receipt,
+      };
+    });
+    render(<Harness initial={initial} admitted={false} blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:message}});
+    fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await screen.findByRole("button",{name:"Retry Graph change"});
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Open saved node")).not.toBeInTheDocument();
+    expect(screen.getByText(/Unverified Graph change:/)).toHaveTextContent(message);
+    const other = "33333333-3333-4333-8333-333333333333";
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:other,active_conversation_id:other});
+    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    await screen.findByText(/Return to the original conversation/);
+    await waitFor(() => expect(screen.queryByText("Original Plan answer")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button",{name:"Retry Graph change"})).not.toBeInTheDocument();
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
+    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Retry Graph change"}));
+    expect(await screen.findByRole("link",{name:"Open saved node"})).toHaveAttribute("href","/graph?world="+WORLD+"&node=person%3Awitness");
+    expect(screen.getByRole("link",{name:"Open saved relationship"})).toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Atower");
+    const calls = vi.mocked(postWorldQuestion).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toEqual(calls[0][0]);
+    expect(createWorkspaceDocument).not.toHaveBeenCalled();
+    vi.mocked(postWorldQuestion).mockReset();
+  });
+
+  it("clears saved Build context and keeps World chat available on return to empty", async () => {
     const source = buildSourceSnapshot();
     vi.mocked(listWorkspacePageInventory).mockResolvedValue({
       schema_version: "dmb_workspace_document_registry_v1", records: [source.record],
@@ -4275,12 +4417,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
 
     const emptyComposer = await screen.findByLabelText("Message DungeonBuddy");
-    expect(emptyComposer).toBeDisabled();
-    expect(emptyComposer.getAttribute("aria-describedby")).toContain("world-plan-agent-build-source-required");
-    expect(screen.getByText(/Buddy needs a saved source before you can ask about your lore/)).toBeVisible();
+    expect(emptyComposer).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Choose a source" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Choose a source" }));
-    expect(sourceSelector).toHaveFocus();
     expect(screen.queryByRole("button", { name: "Open source actions" })).not.toBeInTheDocument();
     fireEvent.submit(emptyComposer.closest("form")!);
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
@@ -4302,9 +4441,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByTestId("build-surface-empty");
     openConversationOptions();
     fireEvent.click(screen.getByRole("button", { name: "Show context" }));
-    expect(await screen.findByText(/Buddy needs a saved source before you can ask about your lore/)).toBeVisible();
+    expect(await screen.findByText(/Your unsaved text stays in the editor/)).toBeVisible();
     expect(screen.queryByText(/Buddy uses the saved source “City of Mirathorn”/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Message DungeonBuddy")).toBeDisabled();
+    expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled();
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
     fireEvent.submit(screen.getByLabelText("Message DungeonBuddy").closest("form")!);
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
