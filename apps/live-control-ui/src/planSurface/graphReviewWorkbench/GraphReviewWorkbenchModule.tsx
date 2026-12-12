@@ -447,11 +447,17 @@ export function GraphReviewWorkbenchModule({
           );
           return;
         }
-        if (
-          sourceReviewOnlyForCurrentRun
-          && packageResponse.worldId?.trim()
-          && packageResponse.worldId.trim() !== context.campaignId.trim()
-        ) {
+        const selectedWorld = (managedWorldId ?? context.campaignId).trim();
+        const sourceWorld = packageResponse.worldId?.trim();
+        const binding = run.lineage?.world_campaign_ingest_context as {
+          managed_world_id?: unknown; native_world_id?: unknown; campaign_id?: unknown;
+        } | undefined;
+        const nativeRecapMatchesWorld = run.source_domain === "recap"
+          && binding?.managed_world_id === selectedWorld
+          && binding.native_world_id === sourceWorld
+          && binding.campaign_id === runCampaign;
+        if (sourceReviewOnlyForCurrentRun && sourceWorld
+          && sourceWorld !== selectedWorld && !nativeRecapMatchesWorld) {
           setExactReview(null);
           setExactReviewStatus("error");
           setExactReviewError(
