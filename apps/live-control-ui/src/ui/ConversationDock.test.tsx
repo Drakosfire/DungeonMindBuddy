@@ -35,7 +35,9 @@ describe("ConversationDock", () => {
     expect(mounted).toHaveBeenCalledTimes(1);
     const query = screen.getByLabelText("Context query");
     fireEvent.change(query, { target: { value: "Saved search" } });
+    fireEvent.click(screen.getByTitle("Conversation options"));
     fireEvent.click(screen.getByRole("button", { name: "Hide Context" }));
+    expect(screen.getByTitle("Conversation options")).toHaveFocus();
     view.rerender(<ConversationDock {...props} contextDetails={<Context label="Updated scope" />} />);
     fireEvent.click(screen.getByRole("button", { name: "Collapse" }));
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }));
@@ -174,10 +176,27 @@ describe("ConversationDock", () => {
     expect(messages.scrollTop).toBe(137);
   });
 
+  it("dismisses options on outside pointer input and releases both document listeners", () => {
+    const add = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    render(<Fixture expanded />);
+    const captures = () => add.mock.calls.filter(([type,, capture]) =>
+      (type === "pointerdown" || type === "keydown") && capture === true);
+    const menu = screen.getByTitle("Conversation options");
+    expect(captures()).toHaveLength(0);
+    fireEvent.click(menu);
+    expect(captures()).toHaveLength(2);
+    fireEvent.pointerDown(screen.getByLabelText("Reader draft"));
+    expect(menu.parentElement).not.toHaveAttribute("open");
+    for (const call of captures()) expect(remove).toHaveBeenCalledWith(...call);
+  });
+
   it("names context visibility explicitly and closes it on submit without clearing input", () => {
     render(<ConversationDock reader="Page" messages="Reply" initialExpanded contextLabel="context" contextDetails="Saved page" composer={<form><textarea defaultValue="Keep my draft" /><button type="submit">Send</button></form>} />);
     fireEvent.click(screen.getByTitle("Conversation options"));
     fireEvent.click(screen.getByRole("button", {name:"Show context"}));
+    expect(screen.getByText("Saved page")).toBeVisible();
+    fireEvent.click(screen.getByTitle("Conversation options"));
     expect(screen.getByRole("button", {name:"Hide context"})).toHaveAttribute("aria-expanded","true");
     fireEvent.submit(screen.getByRole("textbox").closest("form")!);
     expect(screen.getByRole("button", {name:"Show context"})).toHaveAttribute("aria-expanded","false");
@@ -195,8 +214,10 @@ describe("ConversationDock", () => {
     expect(onExpandedChange).toHaveBeenCalledWith(true);
     const scope = screen.getByLabelText("Context scope");
     await user.selectOptions(scope, "Whole Plan");
+    await user.click(screen.getByTitle("Conversation options"));
     await user.click(context);
     expect(context).toHaveAttribute("aria-expanded", "false");
+    await user.click(screen.getByTitle("Conversation options"));
     await user.click(context);
     expect(screen.getByLabelText("Context scope")).toBe(scope);
     expect(scope).toHaveValue("Whole Plan");
@@ -327,6 +348,11 @@ it("keeps context in one icon menu without a second reply-details gate or losing
   await user.click(screen.getByRole("button",{name:"Show context"}));
   expect(screen.getByLabelText("Context filter")).toBeVisible();
   expect(screen.getByLabelText("Draft")).toHaveValue("Keep this");
+  expect(menu.parentElement).not.toHaveAttribute("open");
+  expect(screen.getByRole("group", {name:"context"})).toHaveFocus();
+  await user.tab();
+  expect(screen.getByLabelText("Context filter")).toHaveFocus();
+  await user.click(menu);
   fireEvent.keyDown(menu,{key:"Escape"});
   expect(menu.parentElement).not.toHaveAttribute("open");
   expect(menu).toHaveFocus();

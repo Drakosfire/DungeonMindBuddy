@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
 import "./ConversationDock.css";
 import { useConversationPlacement } from "./conversationPlacement";
 
@@ -49,21 +49,27 @@ export function ConversationDock({
   const ownMenu = useRef<HTMLDetailsElement>(null);
   const menu = menuRef ?? ownMenu;
   const [menuOpen, setMenuOpen] = useState(false);
+  const contextPanel = useRef<HTMLDivElement>(null);
+  const dismissOptions = useCallback((returnFocus: boolean) => {
+    if (menu.current) menu.current.open = false;
+    setMenuOpen(false);
+    if (returnFocus) menu.current?.querySelector<HTMLElement>("summary")?.focus({preventScroll:true});
+  }, [menu]);
   useEffect(() => {
+    if (!menuOpen) return;
     const outside = (event: globalThis.PointerEvent) => {
-      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) { menu.current.open = false; setMenuOpen(false); }
+      if (menu.current?.open && event.target instanceof Node && !menu.current.contains(event.target)) dismissOptions(false);
     };
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape" && menu.current?.open) {
         if (event.target instanceof Element && event.target.closest("dialog")?.closest("dialog:modal")) return;
-        event.preventDefault(); event.stopPropagation(); menu.current.open = false; setMenuOpen(false);
-        menu.current.querySelector<HTMLElement>("summary")?.focus({preventScroll:true});
+        event.preventDefault(); event.stopPropagation(); dismissOptions(true);
       }
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("keydown", escape, true);
     return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape, true); };
-  }, [menu]);
+  }, [dismissOptions, menu, menuOpen]);
   const root = useRef<HTMLDivElement>(null);
   const messageRegion = useRef<HTMLDivElement>(null);
   const composerRegion = useRef<HTMLDivElement>(null);
@@ -139,7 +145,8 @@ export function ConversationDock({
 
   useLayoutEffect(() => {
     if (!hasContext) setContextOpen(false);
-  }, [hasContext]);
+    else if (contextOpen && expanded) contextPanel.current?.focus({preventScroll:true});
+  }, [hasContext, contextOpen, expanded]);
 
   function changeExpanded(next: boolean) {
     if (next === expanded) return;
@@ -301,7 +308,7 @@ export function ConversationDock({
                 </div>
                 {narrowWorkspace && placement === "side" && <p>Side placement uses Bottom at this width.</p>}
                 {hasContext && <button type="button" aria-expanded={contextOpen} aria-controls={`${id}-context`}
-                  onClick={() => { changeExpanded(true); setContextVisited(true); setContextOpen(!contextOpen); }}>
+                  onClick={() => { dismissOptions(contextOpen); changeExpanded(true); setContextVisited(true); setContextOpen(!contextOpen); }}>
                   {contextOpen ? "Hide" : "Show"} {contextLabel}
                 </button>}
                 {menuActions}
@@ -316,7 +323,7 @@ export function ConversationDock({
             {expanded ? <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={collapseMode === "launcher" ? "M6 6l12 12M18 6 6 18" : "m6 9 6 6 6-6"} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg> : "Open chat"}
           </button>
         </header>
-        <div id={`${id}-context`} className="conversation-dock__context" hidden={!contextOpen}>{contextVisited ? contextDetails : null}</div>
+        <div ref={contextPanel} role="group" aria-label={contextLabel} tabIndex={-1} id={`${id}-context`} className="conversation-dock__context" hidden={!contextOpen}>{contextVisited ? contextDetails : null}</div>
         <div ref={messageRegion} id={`${id}-messages`} className="conversation-dock__messages" role="log"
           aria-label={`${title} messages`} hidden={!expanded}
           onScroll={() => { if (expanded) scrollPosition.current = messageRegion.current?.scrollTop ?? 0; }}>{messages}</div>

@@ -549,7 +549,6 @@ async function disablePlanWorldFacts() {
   openConversationOptions();
   fireEvent.click(screen.getByRole("button", { name: "Show context" }));
   fireEvent.click(await screen.findByRole("button", { name: "Use Test World facts · On" }));
-  fireEvent.click(screen.getByTitle("Conversation options"));
 }
 
 describe("one App-level World conversation host across Plan and Play", () => {

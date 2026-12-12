@@ -159,6 +159,9 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
 - Use the shared conversation dock and a text-first composer. Let ordinary
   requests refer to the current page, selection, or saved artwork by description.
   Ask the user to choose a target when context leaves a meaningful ambiguity.
+- **Show context** closes Conversation options and focuses the revealed panel
+  so keyboard users can scroll it or tab into its controls. **Hide context**
+  returns focus to Conversation options. Preserve drafts and context selections.
 - Stream real answer text as it arrives. Keep progress, failures, and recovery
   legible without reshaping the composer or bouncing an open Details panel.
   Preserve the draft or saved turn and offer an explicit recovery action when
