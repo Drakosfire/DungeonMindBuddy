@@ -326,12 +326,6 @@ it("reopens and saves a native suggestion for the second identical selection", a
   const source = "# Plan\n\nSame passage.\n\nOther prose.\n\nSame passage.\n";
   setupWorldApi();
   const current = setupPlanAuthoringIntegration(planRecord(), source, "Only second changed.");
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? {request: async (_name: string, work: () => unknown) => work()}
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const tree = () => <StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>;
@@ -392,7 +386,6 @@ it("reopens and saves a native suggestion for the second identical selection", a
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 }, 30_000);
@@ -452,12 +445,6 @@ it("keeps a Scene target available when a sibling Option has multiple paragraphs
 it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a live %s edit on the mounted editor", async (label, sourceMarkdown, replacementMarkdown, expectedAppliedText) => {
   setupWorldApi();
   const current = setupPlanAuthoringIntegration(planRecord(), sourceMarkdown, replacementMarkdown);
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? { request: async (_name: string, work: () => unknown) => work() }
-      : Reflect.get(target, key, target),
-  }));
   const location = "/plan?world=" + worldId + "&documentId=" + documentId;
   window.history.replaceState({}, "", location);
   const tree = () => <StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>;
@@ -540,7 +527,7 @@ it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a li
       const reopenedEditor = (reopened.querySelector(".ProseMirror") as HTMLElement & {editor: Editor}).editor;
       expect(reopenedEditor.getJSON()).toEqual(after);
     });
-    expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenLastCalledWith(documentId);
+    expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenLastCalledWith(documentId, expect.any(AbortSignal));
     fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
     await screen.findByRole("region", {name: "World conversation"});
     fireEvent.click(await screen.findByText("Trace", {selector: "summary"}));
@@ -553,7 +540,6 @@ it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a li
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 });
@@ -821,12 +807,6 @@ it.each([
   setupWorldApi();
   const current = setupPlanAuthoringIntegration(planRecord(), initialMarkdown, "A distant bell sounds.");
   current.post.mockRejectedValueOnce(failure());
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? {request: async (_name: string, work: () => unknown) => work()}
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const tree = () => <StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>;
@@ -887,7 +867,6 @@ it.each([
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 });
@@ -907,12 +886,6 @@ it("rejects an initial native proposal whose origin key differs from its sealed 
     returnedOrigin = response.plan_proposal.origin.idempotency_key;
     return response;
   });
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? { request: async (_name: string, work: () => unknown) => work() }
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const view = render(<StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>);
@@ -951,7 +924,6 @@ it("rejects an initial native proposal whose origin key differs from its sealed 
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 });
@@ -995,12 +967,6 @@ it("rejects a conversation switch during deferred native Save without changing t
     return {schema: "dmb_agent_new_conversation_response_v1", world_id: worldId,
       conversation_id: nextConversation, active_conversation_id: nextConversation, pointer_revision: 5};
   });
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? { request: async (_name: string, work: () => unknown) => work() }
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const view = render(<StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>);
@@ -1056,7 +1022,6 @@ it("rejects a conversation switch during deferred native Save without changing t
   } finally {
     release();
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 });
@@ -1067,12 +1032,6 @@ async function currentSceneBodyRoundTrip(
 ) {
   setupWorldApi();
   const current = setupPlanAuthoringIntegration(planRecord(), source, replacement);
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {
-    get: (target, key) => key === "locks"
-      ? { request: async (_name: string, work: () => unknown) => work() }
-      : Reflect.get(target, key, target),
-  }));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const tree = () => <StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>;
@@ -1081,7 +1040,7 @@ async function currentSceneBodyRoundTrip(
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor: Editor}).editor;
     const before = editor.getJSON();
-    const target = await resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId});
+    const target = await act(async () => resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId}));
     expect(target.targetBodyMarkdown).toBe(originalBody);
     const reader = await screen.findByRole("region", {name: "Focused Plan scene"});
     expect(within(reader).queryByRole("button", {name: "Select for Edit"})).not.toBeInTheDocument();
@@ -1142,17 +1101,16 @@ async function currentSceneBodyRoundTrip(
     expect(parsed.diagnostics.filter(diagnostic => diagnostic.level === "warning")).toEqual([]);
     expect(source.indexOf(originalBody)).toBe(source.lastIndexOf(originalBody));
     const canonicalReplacement = tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(replacement).doc);
-    // These fixtures end in the edited scene. Cards retains its two-newline
-    // scene separator at EOF; require that exact delimiter, not broad trimming.
+    // Only the selected body changes. Preserve the exact final Option delimiter.
     expect(source.endsWith("\n") && !source.endsWith("\n\n")).toBe(true);
-    expect(saved.markdown).toBe(source.replace(originalBody, canonicalReplacement) + "\n");
+    expect(saved.markdown).toBe(source.replace(originalBody, canonicalReplacement));
     expect(playableBodyProtectedStructureMatches(before, parsed.doc, target)).toBe(true);
     expect(session29V2Markers(saved.markdown)).toEqual(session29V2Markers(source));
     expect(session29NodeLinks(saved.markdown)).toEqual(session29NodeLinks(source));
     verifySaved(saved.markdown);
     const after = editor.getJSON();
     expect(tiptapJsonToSemanticMarkdown(after)).toBe(tiptapJsonToSemanticMarkdown(parsed.doc));
-    const savedTarget = await resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId});
+    const savedTarget = await act(async () => resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId}));
     expect(savedTarget.targetBodyMarkdown).toBe(tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(replacement).doc));
     view.unmount();
     window.history.replaceState({}, "", location);
@@ -1165,7 +1123,6 @@ async function currentSceneBodyRoundTrip(
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 }
@@ -1217,9 +1174,6 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
   let release!: () => void;
   const gate = new Promise<void>(resolve => {release = resolve;});
   current.post.mockImplementation(async request => {await gate; return respond(request);});
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {get: (target,key) => key === "locks"
-    ? {request: async (_name:string, work:()=>unknown) => work()} : Reflect.get(target,key,target)}));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const view = render(<StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>);
@@ -1250,7 +1204,7 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-  } finally {release(); view.unmount(); vi.unstubAllGlobals(); sessionStorage.clear();}
+  } finally {release(); view.unmount(); sessionStorage.clear();}
 });
 
 it("does not submit a newer Scene request while the first capture is pending", async () => {
@@ -1261,9 +1215,6 @@ it("does not submit a newer Scene request while the first capture is pending", a
   let release!: () => void;
   const gate = new Promise<void>(resolve => {release = resolve;});
   current.post.mockImplementation(async request => {await gate; return respond(request);});
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {get: (target,key) => key === "locks"
-    ? {request: async (_name:string, work:()=>unknown) => work()} : Reflect.get(target,key,target)}));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const view = render(<StrictMode><SelectedWorldProvider locationSnapshot={location}><CurrentIntegrationPage /></SelectedWorldProvider></StrictMode>);
@@ -1296,7 +1247,7 @@ it("does not submit a newer Scene request while the first capture is pending", a
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-  } finally {release(); view.unmount(); vi.unstubAllGlobals(); sessionStorage.clear();}
+  } finally {release(); view.unmount(); sessionStorage.clear();}
 });
 
 it("refuses Scene Save when the selected Scene changes during preparation", async () => {
@@ -1324,9 +1275,6 @@ it("keeps a native Plan suggestion read-only in Play and reviewable after return
   setupWorldApi();
   const source = "Opening image: three lantern flashes ripple across the eastern ridge.\n";
   const current = setupPlanAuthoringIntegration(planRecord(), source, "A lone watcher keeps vigil.");
-  const nativeNavigator = navigator;
-  vi.stubGlobal("navigator", new Proxy(nativeNavigator, {get: (target, key) => key === "locks"
-    ? {request: async (_name: string, work: () => unknown) => work()} : Reflect.get(target, key, target)}));
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
   const view = render(<StrictMode><SelectedWorldProvider locationSnapshot={location}><SwitchableNativeIntegrationPage /></SelectedWorldProvider></StrictMode>);
@@ -1364,7 +1312,6 @@ it("keeps a native Plan suggestion read-only in Play and reviewable after return
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(1);
   } finally {
     view.unmount();
-    vi.unstubAllGlobals();
     sessionStorage.clear();
   }
 });
