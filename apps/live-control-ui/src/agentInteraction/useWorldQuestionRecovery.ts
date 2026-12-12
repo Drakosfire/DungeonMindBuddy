@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion} from './worldQuestionDelivery';
+import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, retryWorldGraphCommand} from './worldQuestionDelivery';
 
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
 type Pending = Exclude<Outcome, null | {status:'completed'}>;
@@ -38,5 +38,14 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
       if (await check() === null) refresh();
     } catch { if (current === generation.current) setPending('error'); }
   }
-  return {pending, check, dismiss};
+  async function retryGraph() {
+    if (!account || !world || !pending || typeof pending === 'string' || pending.status !== 'graph'
+        || pending.request.owner_scope.world_id !== world) return;
+    const current = ++generation.current;
+    setPending('checking');
+    try { await retryWorldGraphCommand(account, pending); }
+    catch { /* Read back the original operation even if its response was lost again. */ }
+    if (current === generation.current && await check() === null) refresh();
+  }
+  return {pending, check, dismiss, retryGraph};
 }

@@ -5952,7 +5952,7 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       const result = await deliverWorldQuestion(account, {
-        schema:"dmb_agent_turn_request_v1", client_thread_id:crypto.randomUUID(), turn_id:turn,
+        schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
         surface:{surface_id:surface,instance_id:turn},
@@ -5980,6 +5980,7 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       const outcome = await questionRecovery.check();
       if (!current() || outcome?.status === "completed") return;
+      if (outcome?.status === "graph") refreshWorldHistory();
       if ((outcome === null || outcome?.status === "unseen" || outcome?.status === "failed")
           && originalGeneration === composerEditGenerationRef.current)
         setComposerMessage(previous => previous || composerMessage);
@@ -7609,6 +7610,11 @@ export function WorldPlanAgentConversation({
     ? composerIntentCorrection.intent
     : "discuss";
   const pendingPlayRecoveryHydrating = Boolean(verifiedWorldId && pendingPlayLoadedWorldId !== verifiedWorldId);
+  const graphRetry = questionRecovery.pending && typeof questionRecovery.pending !== "string"
+    && questionRecovery.pending.status === "graph" ? questionRecovery.pending : null;
+  const canRetryGraph = graphRetry && history?.conversation_id === graphRetry.conversationId
+    && history.active_conversation_id === graphRetry.conversationId && !historyLoading && !historyError
+    && !conversationSwitching && !newConversationSending;
   const availability = conversationAvailability({
     world: worldId, verifiedWorld: verifiedWorldId,
     surface: worldOnly ? {kind: "world", authorized: !!account} : isReadOnly ? {
@@ -9068,10 +9074,15 @@ export function WorldPlanAgentConversation({
       {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
         <span role="alert">{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
           : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
+          : graphRetry ? canRetryGraph ? `Unverified Graph change: ${graphRetry.request.message}`
+            : "Return to the original conversation to retry its Graph change."
           : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
           : "Your last question has no completed reply. It was not sent again."}</span>
-        <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null) refreshWorldHistory(); })}>Check reply</button>
-        {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending"
+        <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null || result?.status === "graph") refreshWorldHistory(); })}>Check reply</button>
+        {canRetryGraph && <button type="button" onClick={() => {
+          if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void questionRecovery.retryGraph();
+        }}>Retry Graph change</button>}
+        {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending" && questionRecovery.pending.status !== "graph"
           && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
       <form onSubmit={worldOnly ? submitWorldQuestion : isReadOnly ? submitReadOnlyComposer : submitComposer}>

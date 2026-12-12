@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A1a.3 live, A1b in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A1b live, A1c in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -244,7 +244,30 @@ context ready. Adventure showed the same transcript but two sends produced
 zero saved turns. Its local editor key was 165 characters for this World,
 over the transport limit of 128. The repair uses the turn UUID on both
 surfaces and the existing wrapping recovery notice to avoid clipping the
-buttons at 390 px. Repeat the signed-in Adventure test before closing A1b.
+buttons at 390 px. The recovery layout has focused coverage.
+
+[#6857](https://github.com/Drakosfire/DungeonMindBuddy/pull/6857) shipped
+`47add46aba6` in [49036404723](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49036404723).
+Eleven focused UI cases passed. Signed in on New Plan, the same question
+cited both sessions and opened the sealed letter source. At 390 px the
+follow-up distinguished evidence from inference. Text wrapped, focus was
+visible and Send stayed separate. Reload retained all four turns and New
+Plan. One sample each on the warm shared thread, one message refresh each.
+Writer costs remain unknown.
+
+| Unsaved Adventure | Dispatch | Context ready | First render | Saved render | Input / output | Partial list cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Desktop | 9.4 ms | 6,902.7 ms | 8,737.8 ms | 10,380.9 ms | 12,186 / 2,021 | $0.000365 |
+| Narrow follow-up | 13.3 ms | 9,006.1 ms | 10,911 ms | 12,502.5 ms | 11,902 / 2,037 | $0.000381 |
+
+### A1c deliberate Graph writes
+
+Removed the unsaved command rejection and the saved Build receipt
+dependency for verified commands without work. The existing Graph writer
+and transcript links serve both surfaces. Focused service checks cover
+owner denial, streaming, interrupted execution, same-key retry, replay
+and both record IDs. Client checks cover readback and deliberate retry.
+Verify both links, Graph reload and a non-writing suggestion live.
 
 ## Evidence and closeout
 
@@ -270,7 +293,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline cleanup pending. | A1a.2 |
 | 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
 | 2026-12-12 | A1a.3 | [Live delivery and recovery](#a1a3-delivery-evidence). | A1b |
-| 2026-12-12 | A1b | [Composer verification](#a1b-first-message). Release pending. | A1c after release |
+| 2026-12-12 | A1b | [Composer verification](#a1b-first-message) including Adventure repair. | A1c |
+| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Release pending. | A2a after verification |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

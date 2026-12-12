@@ -216,6 +216,11 @@ A saved Adventure is preparation. Conditional scenes cannot become played
 events through autosave, retrieval or publication. An explicit supported
 [Graph command](PLAN-shared-graph-writing.md) retains its separate authorization,
 atomicity, links and retry behavior. “What if we created a guild?” never commits.
+On empty Build and Adventure the server matches the entire user message
+and verifies the hosted owner before reconciliation. A local command has
+no retrieval or provider execution. Its saved turn binds the operation
+and both Graph links. Check reply reads that turn. Only an explicit retry
+of an incomplete command resubmits the original request and operation key.
 
 ## Boundaries of this proposal
 

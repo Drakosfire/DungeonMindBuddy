@@ -19,12 +19,13 @@ import type {BuildObjectConstructionProgress} from '../api/buildConstructionStre
 import {authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey,recoverComposerReferences} from './authoredGraphReferences';
 import {getWorkPlan,continueWorkPlan} from '../api/conversationWorkPlanApi';
 vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../api/conversationWorkPlanApi')>(),getWorkPlan:vi.fn(async()=>null),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
-vi.mock('../api/conversationLibraryApi',()=>({
+vi.mock('../api/conversationLibraryApi',async original=>({
+ isConversationGraphWriteReceipt:(await original<typeof import('../api/conversationLibraryApi')>()).isConversationGraphWriteReceipt,
  changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
  readActiveConversationMessages:vi.fn(async(world:string)=>{
    const page=await getWorldAgentConversationHistory(world);
    return {schema:'dmb_active_conversation_messages_v5',world_id:page.world_id,conversation_state:page.conversation_state,conversation_id:page.conversation_id,active_conversation_id:page.active_conversation_id,pointer_revision:page.pointer_revision,next_before_sequence:page.next_before_sequence,
-     messages:page.turns.map(row=>({turn_id:row.turn_id,sequence:row.sequence,status:row.lifecycle_status,user_text:row.user_text,assistant_text:row.assistant_text,citation_preview:null,reply_object:null,authored_references:row.authored_references??null,author_interaction:row.retry_context?.author_interaction,...(row.retry_context && (row.retry_context.predecessor_id || row.retry_context.successor_id) ? {retry_lineage:{root_id:row.retry_context.root_id,predecessor_id:row.retry_context.predecessor_id,successor_id:row.retry_context.successor_id,ordinal:row.retry_context.ordinal}} : {}),revision:'revision' in row?row.revision:1,idempotency_key:'idempotency_key' in row?row.idempotency_key:`11111111-1111-4111-8111-${String(row.sequence).padStart(12,'0')}`,provenance:row.provenance}))};
+     messages:page.turns.map(row=>({...(row.graph_write_receipt ? {graph_write_receipt:row.graph_write_receipt} : {}),turn_id:row.turn_id,sequence:row.sequence,status:row.lifecycle_status,user_text:row.user_text,assistant_text:row.assistant_text,citation_preview:null,reply_object:null,authored_references:row.authored_references??null,author_interaction:row.retry_context?.author_interaction,...(row.retry_context && (row.retry_context.predecessor_id || row.retry_context.successor_id) ? {retry_lineage:{root_id:row.retry_context.root_id,predecessor_id:row.retry_context.predecessor_id,successor_id:row.retry_context.successor_id,ordinal:row.retry_context.ordinal}} : {}),revision:'revision' in row?row.revision:1,idempotency_key:'idempotency_key' in row?row.idempotency_key:`11111111-1111-4111-8111-${String(row.sequence).padStart(12,'0')}`,provenance:row.provenance}))};
  }),
  listConversations:vi.fn(async(world:string,status:string)=>({schema:'dmb_conversation_library_v1',world_id:world,status,items:[{conversation_id:'33333333-3333-4333-8333-333333333333',world_id:world,title:'Archived named work',status:'archived',name_revision:1,turn_count:1,created_at:'2026-10-24T00:00:00Z',updated_at:'2026-10-24T00:00:00Z'}],next_before:null})),
  readConversationName:vi.fn(async(world:string,id:string)=>({conversation_id:id,world_id:world,title:'Archived named work',status:'archived',name_revision:1,turn_count:1,created_at:'2026-10-24T00:00:00Z',updated_at:'2026-10-24T00:00:00Z'})),
@@ -4345,6 +4346,59 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(localStorage.getItem(key)).toBeNull();
     expect(Object.keys(localStorage).filter(k => k.startsWith(key+":retained:")).map(k => localStorage.getItem(k))).toEqual(["{broken"]);
     expect(postWorldQuestion).not.toHaveBeenCalled();
+  });
+
+  it.each(["build","plan"] as const)("links both saved Graph records after an interrupted %s command", async initial => {
+    const message = "Create a person named Witness and connect it to Tower as located in.";
+    const receipt = {node_id:"person:witness",assertion_id:"edge:tower"};
+    const root = "22222222-2222-4222-8222-222222222222";
+    const prior = turn("plan", 2, "Saved Witness.");
+    vi.mocked(postWorldQuestion).mockImplementation(async (req, _frames, _reply, observer) => {
+      observer?.onDispatch?.();
+      const provenance = {...prior.provenance, surface_id:initial, surface_instance_id:req.surface.instance_id,
+        primary_work:prior.provenance.selected_object, direct_graph_write:true as const, graph_write_root_turn_id:root};
+      const row = {...prior,turn_id:root,provenance,user_text:message,graph_write_receipt:receipt};
+      if (vi.mocked(postWorldQuestion).mock.calls.length === 1) {
+        vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:{
+          schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+          client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
+        throw new Error("lost Graph receipt");
+      }
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([row]));
+      return {
+        schema:"dmb_agent_turn_response_v1",client_thread_id:req.client_thread_id,turn_id:req.turn_id,
+        conversation:{conversation_id:history().conversation_id,client_thread_id:req.client_thread_id,turn_id:req.turn_id},
+        surface:{...req.surface,status:"resolved"},owner_scope:{status:"resolved",kind:"world",owner_id:WORLD},
+        primary_work:{status:"absent"},client_work_state_reported:"new_unsaved",answer:{status:"ok",text:row.assistant_text},
+        graph:{status:"not_requested"},graph_write_root_turn_id:root,graph_write_receipt:receipt,
+      };
+    });
+    render(<Harness initial={initial} admitted={false} blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:message}});
+    fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await screen.findByRole("button",{name:"Retry Graph change"});
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Open saved node")).not.toBeInTheDocument();
+    expect(screen.getByText(/Unverified Graph change:/)).toHaveTextContent(message);
+    const other = "33333333-3333-4333-8333-333333333333";
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:other,active_conversation_id:other});
+    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    await screen.findByText(/Return to the original conversation/);
+    await waitFor(() => expect(screen.queryByText("Original Plan answer")).not.toBeInTheDocument());
+    expect(screen.queryByRole("button",{name:"Retry Graph change"})).not.toBeInTheDocument();
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
+    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    fireEvent.click(await screen.findByRole("button",{name:"Retry Graph change"}));
+    expect(await screen.findByRole("link",{name:"Open saved node"})).toHaveAttribute("href","/graph?world="+WORLD+"&node=person%3Awitness");
+    expect(screen.getByRole("link",{name:"Open saved relationship"})).toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Atower");
+    const calls = vi.mocked(postWorldQuestion).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toEqual(calls[0][0]);
+    expect(createWorkspaceDocument).not.toHaveBeenCalled();
+    vi.mocked(postWorldQuestion).mockReset();
   });
 
   it("clears saved Build context and keeps World chat available on return to empty", async () => {

@@ -6299,7 +6299,17 @@ def _completed_turn_replay(
     from application_state.agent_conversation.types import LoreSaveReviewReference
 
     lore_reference = turn.completion if not mixed and isinstance(turn.completion, LoreSaveReviewReference) else None
-    play_graph_binding = None if shared_native or pending_build else _stored_play_graph_binding(
+    direct_without_work = turn_meta.provenance.direct_graph_write and request.primary_work is None
+    if direct_without_work and (
+        turn_meta.provenance.primary_work.resolution != "absent"
+        or turn_meta.provenance.surface_id != request.surface.surface_id
+        or turn_meta.provenance.surface_instance_id != request.surface.instance_id
+        or turn_meta.provenance.graph_write_root_turn_id is None
+        or request.graph_request.mode != "none"
+    ):
+        raise AgentTurnServiceError("Graph command identity differs from its saved turn.",
+                                    code="turn_receipt_unverifiable", status_code=409)
+    play_graph_binding = None if shared_native or pending_build or direct_without_work else _stored_play_graph_binding(
         request, turn_meta.provenance, local_lore=lore_reference is not None,
     )
     segment_thread_id = request.client_thread_id if lore_reference is not None else _provider_segment_thread_id(
@@ -6417,6 +6427,9 @@ def _completed_turn_replay(
             "graph_grounded_partial",
         }
     response = AgentTurnResponse(
+        **({"graph_write_root_turn_id": turn_meta.provenance.graph_write_root_turn_id,
+            "graph_write_receipt": turn_meta.graph_write_receipt}
+           if direct_without_work and request.surface.surface_id in {"plan", "build"} else {}),
         plan_proposal=None if request.world_question else project_plan_authoring_proposal(turn),
         lore_save_review=lore_reference,
         client_thread_id=request.client_thread_id,
@@ -7676,19 +7689,20 @@ def execute_agent_turn(
     from . import conversation_graph_write
     from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
 
-    # Build and World chat can run the bounded command without compiling a
-    # provider context. The signed-in World owner and admitted text remain
-    # the authority, and the durable reply follows the local turn path.
+    # Only the submitted message can request a direct write. Saved Plan
+    # and Run operations keep their separate execution contracts.
     graph_command = (
         conversation_graph_write.parse_command(request.message)
-        if request.surface.surface_id in {"build", "index"} else None
+        if request.world_question or request.surface.surface_id in {"build", "index"} else None
     )
-    if graph_command is not None and request.world_question and request.client_work_state == "new_unsaved":
-        raise AgentTurnServiceError(
-            "Use Graph to create and connect objects from this workspace.",
-            code="conversation_graph_write_unavailable", status_code=422, provider_dispatched=False,
-        )
     if graph_command is not None:
+        if (conversation_service is None or native_principal is None or native_principal.role != "gm"
+                or request.owner_scope is None or request.owner_scope.kind != "world"
+                or native_principal.auth_method != "hosted_owner"):
+            raise AgentTurnServiceError(
+                "A signed-in World owner is required to write to Graph.",
+                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
+            )
         requested_graph_world = getattr(request.graph_request, "world_id", None)
         if (requested_graph_world is not None
                 and (request.owner_scope is None or requested_graph_world != request.owner_scope.world_id)):
@@ -7823,13 +7837,6 @@ def execute_agent_turn(
                 )
 
     if graph_command is not None:
-        if (conversation_service is None or native_principal is None or native_principal.role != "gm"
-                or canonical_world_id is None or owner is None
-                or native_principal.auth_method != "hosted_owner"):
-            raise AgentTurnServiceError(
-                "A signed-in World owner is required to write to Graph.",
-                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
-            )
         try:
             graph_command_work = (
                 work_resolver(request, owner) if durable_turn is None and request.primary_work is not None else None

@@ -5,6 +5,10 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [World command recovery](../tests/test_saved_turn_recovery.py) exercises
+  owner-only create and connect without work in Build and Adventure. Pair
+  with [Graph tests](../tests/test_native_graph_explorer.py) for atomicity,
+  ambiguous targets and non-writing discussion.
 - [World discussion](../tests/test_plan_jev_harness.py) checks authorized
   retrieval, streaming and replay without primary work on both authoring surfaces.
   [Client delivery](../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts)

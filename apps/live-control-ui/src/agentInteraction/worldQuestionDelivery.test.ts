@@ -1,7 +1,7 @@
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
-import {checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
+import {retryWorldGraphCommand, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
 vi.mock('../api/liveApi', () => ({getWorldTurnOutcome: vi.fn(), postWorldQuestion: vi.fn()}));
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -100,4 +100,49 @@ it('keeps uncertain delivery until explicit dismissal and preserves a newer requ
   await expect(deliverWorldQuestion('gm',{...request,turn_id:'next'},vi.fn())).rejects.toThrow('verified');
   expect(await forgetWorldQuestion('gm',request)).toBe(false);
   expect(localStorage.length).toBe(1);
+});
+
+it('recovers an acknowledged Graph operation by its turn identity and refuses a different root', async () => {
+  const command = {...request,turn_id:id,client_thread_id:id,surface:{...request.surface,instance_id:id},
+    message:'Create a person named Witness and connect it to Tower as located in.'};
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('offline'));
+  await expect(deliverWorldQuestion('gm', command, vi.fn())).rejects.toThrow('offline');
+  const saved = {schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,
+    client_turn_id:id,user_text:command.message,status:'completed',assistant_text:'Created Witness.',
+    graph_write_receipt:{node_id:'witness',assertion_id:'edge'},provenance:{world_id:world,surface_id:'build',
+      surface_instance_id:id,primary_work:{resolution:'absent'},direct_graph_write:true,graph_write_root_turn_id:conversation}};
+  for (const change of [{provenance:{...saved.provenance,graph_write_root_turn_id:id}},
+    {graph_write_receipt:{node_id:'witness'}}]) {
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{...saved,...change}});
+    await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('Graph operation');
+  }
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
+  expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',turnId:conversation});
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+});
+
+it('pins the first conversation and operation when retrying a Graph change', async () => {
+  const command = {...request,turn_id:id,client_thread_id:id,surface:{...request.surface,instance_id:id},
+    conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0}};
+  vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('offline'));
+  await expect(deliverWorldQuestion('gm',command,vi.fn())).rejects.toThrow('offline');
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{
+    schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,
+    client_turn_id:id,user_text:command.message,status:'failed',provenance:{world_id:world,surface_id:'build',
+      surface_instance_id:id,primary_work:{resolution:'absent'},direct_graph_write:true,graph_write_root_turn_id:conversation}}});
+  const retry = await recoverWorldQuestion('gm',world);
+  if (retry?.status !== 'graph') throw new Error('missing operation');
+  const reply = {schema:'dmb_agent_turn_response_v1',client_thread_id:id,turn_id:id,
+    conversation:{conversation_id:conversation,client_thread_id:id,turn_id:id},
+    surface:{...command.surface,status:'resolved'},owner_scope:{status:'resolved',kind:'world',owner_id:world},
+    primary_work:{status:'absent'},client_work_state_reported:'new_unsaved',answer:{status:'ok',text:'Saved.'},
+    graph:{status:'not_requested'},graph_write_root_turn_id:conversation};
+  for (const mismatch of [{graph_write_root_turn_id:id},{conversation:{...reply.conversation,conversation_id:id}}]) {
+    vi.mocked(postWorldQuestion).mockResolvedValueOnce({...reply,...mismatch});
+    await expect(retryWorldGraphCommand('gm',retry)).rejects.toThrow('original Graph operation');
+    expect(localStorage.length).toBe(1);
+  }
+  vi.mocked(postWorldQuestion).mockResolvedValueOnce(reply);
+  await retryWorldGraphCommand('gm',retry);
+  expect(localStorage.length).toBe(0);
 });

@@ -666,6 +666,8 @@ class AgentTurnResponse(BaseModel):
     graph: AgentTurnGraphResult
     conversation: AgentTurnConversationResult
     answer: AgentTurnAnswerResult
+    graph_write_root_turn_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
 
     lore_save_review: LoreSaveReviewReference | None = Field(default=None, exclude_if=lambda value: value is None)
     plan_proposal: PlanAuthoredProposalV1 | None = Field(
