@@ -368,7 +368,7 @@ describe("useBuildExtraction", () => {
     await waitFor(() => expect(result.current.statusLabel).toBe("Automatic extraction complete"));
     expect(result.current.automaticComplete).toBe(true);
     expect(result.current.run?.run_id).toBe(RUN_A);
-    expect(result.current.canOpenGraphReview).toBe(true);
+    expect(result.current.canOpenGraphReview).toBe(false);
     expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
     expect(localStorage.getItem(`dmb.buildExtractionRun.${DOC_A}`)).toBeNull();
     window.history.pushState({}, "", `/build?documentId=${DOC_B}`);

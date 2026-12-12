@@ -235,7 +235,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
             Refresh run
           </button>
           {target === undefined && reviewAction}
-          {!reviewAction && savedRecapSession == null &&
+          {!reviewAction && routineLaunchAllowed && savedRecapSession == null &&
             <span data-testid="build-open-graph-review-disabled">Review extracted knowledge</span>}
         </div>
       </div>

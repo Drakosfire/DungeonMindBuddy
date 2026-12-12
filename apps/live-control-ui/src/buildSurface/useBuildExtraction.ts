@@ -731,6 +731,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const canRefresh = !launching;
   const canOpenGraphReview = Boolean(
     !launching
+    && manualRun
     && run
     && handoff
     && run.status === "reviewable"
