@@ -86,6 +86,7 @@ def create_work_object(
     document_id: str | None = None,
     authorize_world: Callable[[str | None], None] | None = None,
     authorize_allocation: Callable | None = None,
+    first_save: bool = False,
 ) -> WorkObject:
     cleaned_world = world_id.strip() if world_id is not None else None
     cleaned_campaign = campaign_id.strip() if campaign_id is not None else None
@@ -125,6 +126,14 @@ def create_work_object(
             authorize_world(obj.world_id)
         if authorize_allocation is not None:
             authorize_allocation(conn, obj.world_id)
+        if first_save:
+            if kind != "plan" or not cleaned_world or not document_id:
+                raise ApplicationStateValidationError("A first save needs a World Plan allocation")
+            prior = repo.first_save_allocation(
+                conn, work_object_id, kind=kind, world_id=cleaned_world, title=title, campaign_id=None,
+            )
+            if prior is not None:
+                return _require_kind(prior, kind)
         return repo.insert_work_object(conn, obj)
 
 
@@ -155,6 +164,7 @@ def create_world_plan(
     target_relpath: str | None = None,
     document_id: str | None = None,
     authorize_allocation: Callable | None = None,
+    first_save: bool = False,
 ) -> WorkObject:
     return create_work_object(
         kind="plan",
@@ -165,6 +175,7 @@ def create_world_plan(
         target_relpath=target_relpath,
         document_id=document_id,
         authorize_allocation=authorize_allocation,
+        first_save=first_save,
     )
 
 

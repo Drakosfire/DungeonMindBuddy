@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A2a live, saved Build isolation in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A2a live, A2b allocation in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -306,7 +306,22 @@ prove who wrote an older local copy. Scope all hosted Build recovery keys
 through the existing canvas storage adapter. Six focused checks cover a
 real edit across two accounts, return to the original account, independent
 World and journal keys, untouched unassigned bytes, local and guest flows.
-Verify saved-page editing and reload live before first-save work.
+[#6869](https://github.com/Drakosfire/DungeonMindBuddy/pull/6869) shipped
+`432fa25a4b3` in [49040822289](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49040822289)
+after two SSH timeouts. The signed-in Lantern beacon fixture reopened
+with its saved paragraph. Reload during Unsaved changes recovered the
+exact edited text and dirty status. Autosave subsequently completed.
+The thread and Graph links survived first save but the unsent composer
+message was missing on the saved page. Carry that regression into A2b.
+
+### A2b first save
+
+Deliver serially within this row. First expose retryable World allocation
+on the existing creation routes. Then adopt it in Build and Adventure
+in separate PRs, each with first-save, late reply and composer checks.
+Eight focused service cases passed, including concurrent allocation,
+changed inputs, owner denial, retry after a rename, ordinary creation and
+connected-page controls. The browser does not supply a key until adoption.
 
 ## Evidence and closeout
 
@@ -335,7 +350,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A1b | [Composer verification](#a1b-first-message) including Adventure repair. | A1c |
 | 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Pointer retest passed. | A2a |
 | 2026-12-12 | A2a | [Scoped targets](#a2a-scoped-targets) verified. | Saved Build isolation |
-| 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation). Release pending. | A2b |
+| 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation) verified. | A2b |
+| 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save). Release pending. | A2b Build |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

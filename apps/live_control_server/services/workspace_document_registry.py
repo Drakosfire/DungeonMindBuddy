@@ -16,7 +16,7 @@ from uuid import UUID
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, UUID4, model_validator
 
 if TYPE_CHECKING:
     from application_state.content.service import CurrentWorldPlanRead
@@ -203,6 +203,7 @@ class WorldOwnedRunbooksResponseV2(BaseModel):
 
 
 class CreateWorkspaceDocumentRequest(BaseModel):
+    first_save_id: UUID4 | None = None
     title: str
     campaign_id: str | None = None
     world_id: str | None = None
@@ -216,6 +217,7 @@ class CreateWorkspaceDocumentRequest(BaseModel):
 
 
 class CreateWorldOwnedPlanRequestV2(BaseModel):
+    first_save_id: UUID4 | None = None
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal["dmb_workspace_document_create_v2"] = (
@@ -542,11 +544,15 @@ def create_workspace_document(
     authority_state: Literal["draft", "reviewed", "canonical"] | None = None,
     visibility_state: Literal["internal", "player_safe"] | None = None,
     _connected_reservation: tuple[str, str] | None = None,
+    first_save_document: str | None = None,
     authorize_allocation=None,
 ) -> WorkspaceDocumentRecord:
     from application_state.content import pages
     from application_state.errors import ApplicationStateError
 
+    if first_save_document and (kind != "worldbuilding_source" or _connected_reservation is not None
+                                or campaign_id != world_id):
+        raise WorkspaceDocumentRegistryError("First save requires a World page", status_code=422)
     cleaned_title = _validate_title(title)
     if kind == "worldbuilding_source":
         if target_relpath is not None or target_session is not None:
@@ -575,7 +581,8 @@ def create_workspace_document(
                 world_id=_validate_world_id(world_id),
                 title=cleaned_title,
                 campaign_id=campaign_id,
-                document_id=ident,
+                document_id=first_save_document or ident,
+                first_save=first_save_document is not None,
                 **({"authorize_allocation": authorize_allocation} if authorize_allocation is not None else {}),
                 metadata=pages.PageMetadata(
                     document_class=fields["document_class"],
@@ -648,7 +655,7 @@ def create_workspace_document(
 
 
 def create_world_owned_plan_v2(
-    root: Path, *, world_id: str, title: str, authorize_allocation=None
+    root: Path, *, world_id: str, title: str, authorize_allocation=None, first_save_document: str | None = None
 ) -> WorldOwnedPlanRecordV2:
     cleaned_world = _validate_world_id(world_id)
     cleaned_title = _validate_title(title)
@@ -666,8 +673,9 @@ def create_world_owned_plan_v2(
                 "selected World identity does not match the managed World record",
                 status_code=409,
             )
-        document_id = str(uuid.uuid4())
+        document_id = first_save_document or str(uuid.uuid4())
         obj = create_world_plan(
+            first_save=first_save_document is not None,
             world_id=cleaned_world,
             title=cleaned_title,
             target_relpath=_plan_workspace_target_relpath(document_id),
