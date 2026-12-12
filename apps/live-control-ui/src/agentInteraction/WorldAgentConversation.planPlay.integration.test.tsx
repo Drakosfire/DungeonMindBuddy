@@ -4959,7 +4959,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(getBuddyReadiness).toHaveBeenCalledTimes(1);
     expect(getBuddyReadiness).toHaveBeenCalledWith(initial, expect.any(Boolean), WORLD);
     fireEvent.click(screen.getByTitle("Conversation options"));
+    fireEvent(options, new Event("toggle"));
     openConversationOptions();
+    fireEvent(options, new Event("toggle"));
+    expect(getBuddyReadiness).toHaveBeenCalledTimes(1);
     fireEvent.click(within(options).getByText("Buddy · configured"));
     fireEvent.click(within(options).getByRole("button", { name: "Check readiness" }));
     await waitFor(() => expect(getBuddyReadiness).toHaveBeenCalledTimes(2));
