@@ -704,7 +704,9 @@ def prepare(request, principal):
     run = data.run
     from apps.live_control_server.services.build_worldbuilding_launch import build_review_authority
 
-    _require(run.lineage.get("build_launch", {}).get("automatic_recap") is not True, "automatic_recap_uses_shared_publisher")
+    launch = run.lineage.get("build_launch")
+    _require(not isinstance(launch, dict) or launch.get("automatic_recap") is not True,
+             "automatic_recap_uses_shared_publisher")
     _require(build_review_authority(run) == "manual", "manual_prepare_requires_manual_run")
     _require(run.revision == request.expected_run_revision, "candidate_run_changed")
     candidate_sha256 = hashlib.sha256(data.candidate_bytes).hexdigest()

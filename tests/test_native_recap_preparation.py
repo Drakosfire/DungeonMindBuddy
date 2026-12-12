@@ -2681,7 +2681,8 @@ def test_automatic_map_label_uses_native_writer_and_recovers_receipt(lane, appli
     assert read_map_publication(work)[0] == "published"
 
 
-def test_new_manual_preparation_declines_exact_automatic_markdown_run(lane):
+@pytest.mark.parametrize("malformed", [False, True])
+def test_new_manual_preparation_declines_exact_automatic_markdown_run(lane, malformed):
     from uuid import UUID
 
     from apps.live_control_server.services import build_worldbuilding_launch
@@ -2694,6 +2695,8 @@ def test_new_manual_preparation_declines_exact_automatic_markdown_run(lane):
         "request": request,
         "request_sha256": build_worldbuilding_launch._request_digest(request),
     }
+    if malformed:
+        lane.run.lineage["build_launch"] = None
     before = lane.repo.get_head(SPACE_ID)
     denied = lane.post(lane.body | {"run_id": automatic_id})
     assert denied.status_code == 409, denied.text
