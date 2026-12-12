@@ -5889,6 +5889,28 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if(change.startsWith('read-'))expect(bridge.capture).not.toHaveBeenCalled();
   });
 
+  it("renders Build composer changes without rescanning saved messages for each turn", async () => {
+    const rows = Array.from({ length: 19 }, (_, index) => turn("plan", index + 1, `Saved answer ${index + 1}`));
+    const prior = turn("plan", 20, "");
+    const failed = { ...prior, lifecycle_status: "failed" as const, assistant_text: null,
+      provenance: { ...prior.provenance, surface_id: "build", primary_work: { ...prior.provenance.primary_work,
+        kind: "build", object_id: "source-one" } } };
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([...rows, failed]));
+    const page = await readActiveConversationMessages(WORLD);
+    vi.mocked(readActiveConversationMessages).mockResolvedValueOnce(page);
+    const find = vi.spyOn(page.messages, "find");
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    expect(await screen.findByText("Saved answer 19")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+    const input = screen.getByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    find.mockClear();
+    fireEvent.change(input, { target: { value: "New question" } });
+    expect(input).toHaveValue("New question");
+    expect(find).not.toHaveBeenCalled();
+  });
+
   it.each(['details-failure','ineligible','ineligible-original','retained-failure','late-world','late-surface'] as const)('keeps a lightweight Build retry unsent after %s',async failure=>{
     const ineligible = failure === 'ineligible' || failure === 'ineligible-original';
     const prior=turn('plan',1,''),id='22222222-2222-4222-8222-000000000001',cid=history().conversation_id!;
