@@ -922,8 +922,12 @@ describe("canonical local guest entry", () => {
     const nav = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     await user.click(nav.getByRole("link", { name: tab, exact: true }));
     const newStart = within(await screen.findByRole("main", { name: heading }));
+    if (tab === "Graph") {
+      await user.click(newStart.getByRole("button", { name: "Load World" }));
+      expect(await newStart.findByText("No managed Worlds yet.")).toBeInTheDocument();
+    }
     await act(async () => { created = true; completeCreation(Response.json(world)); });
-    await user.click(newStart.getByRole("button", { name: "Load World" }));
+    if (tab === "Home") await user.click(newStart.getByRole("button", { name: "Load World" }));
     expect(await newStart.findByRole("button", { name: world.name })).toBeInTheDocument();
     expect(window.location.pathname + window.location.search).toBe(path);
   });
