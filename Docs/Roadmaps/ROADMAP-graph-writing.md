@@ -99,7 +99,15 @@ object showed the first session's red ledger and the second session's sealed
 letter with separate sources in the Harrow Gate campaign. The second run
 `5894914d-28ff-5b17-8901-ef89136aecd2` remains held for other candidates.
 The fixture World's active semantic profile does not admit the recap
-`precedes` predicate. Explicit chronology remains open in Graph.
+`precedes` predicate. The signed-in owner used the existing World capability
+adoption workflow to enable the additive profile in the disposable World.
+Copper Fen session two was then saved as revision 4 of
+`a371c11e-e02c-43e9-b6c6-f159bd7c9826` with two played events, an explicit
+ordering, and a future plan. The first extraction was interrupted during the
+[production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49017974383).
+Buddy started replacement run `12a703a7-91be-5cd4-a35a-7e4da07563cb`
+from the same saved revision. Graph chronology remains open pending publication
+and readback of the directed ordering.
 
 In a fresh signed-in test conversation, Buddy distinguished the Harrow Gate
 courier from the Copper Fen lighthouse keeper. The initial submission left
@@ -109,6 +117,14 @@ After reload, its citations opened the first Harrow Gate recap, the second
 session's sealed-letter Graph assertion, and the Copper Fen recap. Evidence
 read directly from a source can describe ordering independently of whether
 Graph published a chronology edge.
+
+An anonymous request for the exact first Harrow Gate run returned
+`401 authentication_required` with no source data. Three focused checks with
+Buddy's pinned DungeonMind dependency verified that player projection excludes
+claims supported only by a GM source, owner projection retains the claims,
+withdrawal removes the source proof, and a source change between audience reads
+invalidates the selection. Hosted verification covered signed-in owner readback
+and anonymous denial. The player projection check used a local governed source.
 
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
