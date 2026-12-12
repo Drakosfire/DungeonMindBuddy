@@ -99,7 +99,7 @@ def _validate_writer_binding(receipt, execution):
 def recoverable_writer_handoff(turn):
     """Recognize an ordinary reply at its durable writer boundary."""
     from .native_execution import (
-        NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1,
+        NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1, NativeWorldActionV1,
         NATIVE_PLAN_WORK_SELECTION_TYPES,
     )
     from .native_retrieval import NativePlayIntentSelectedV1, NativeReadBatchConcludedV1, native_selection_types
@@ -108,7 +108,7 @@ def recoverable_writer_handoff(turn):
     if turn.status != 'running' or execution is None or not execution.events:
         return False
     action = getattr(execution.policy, 'action', None)
-    if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1):
+    if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1, NativeWorldActionV1):
         return False
     events = execution.events
     writers = [event for event in events if type(event) in NATIVE_WRITER_TYPES]
@@ -130,6 +130,8 @@ def recoverable_writer_handoff(turn):
         work = next((event for event in events if type(event) is t.BuildRequestedWorkResolutionV1), None)
         return (work is not None and (work.requested_work, work.operation) == ('discuss', 'answer_from_sources')
                 and (finished or native_work_terminal(turn) is not None))
+    if type(action) is NativeWorldActionV1:
+        return finished
     if type(action) is NativePlayActionV1:
         return finished and any(type(event) is NativePlayIntentSelectedV1
                                 and event.requested_work in {'discuss', 'read_source'} for event in events)

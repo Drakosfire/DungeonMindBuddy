@@ -2563,7 +2563,7 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
             _chat_turn_principal(body, request)
         include_retrieval = request.headers.get("x-buddy-retrieval-stream") == "1"
         kind = getattr(body.primary_work, "kind", None)
-        retrieval_surface = (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
+        retrieval_surface = body.world_question or (body.surface.surface_id, kind) in {("plan", "plan"), ("play", "run")}
         if kind != "build" and not (include_retrieval and retrieval_surface):
             raise HTTPException(422, detail="This turn does not support the requested stream")
     if timing is not None:

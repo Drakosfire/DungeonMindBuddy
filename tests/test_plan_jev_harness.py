@@ -415,9 +415,20 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         monkeypatch.setattr(agent, name, forbidden)
     app = FastAPI()
     app.include_router(live_router)
-    async def post():
+    from apps.live_control_server.routes import conversation_library
+    app.include_router(conversation_library.router)
+    monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
+
+    async def post(*, stream=False):
+        headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1"} if stream else {}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-            return await client.post("/api/live/agent/turn", json=request.model_dump(mode="json", by_alias=True))
+            return await client.post("/api/live/agent/turn", json=request.model_dump(mode="json", by_alias=True),
+                                     headers=headers)
+
+    async def recover(conversation):
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            return await client.get(f"/api/live/agent/worlds/{world}/conversations/turn-outcome", params={
+                "client_turn_id": request.turn_id, "expected_conversation_id": str(conversation)})
 
     def denied(_):
         raise HTTPException(403)
@@ -426,10 +437,24 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
-    first = asyncio.run(post())
+    first = asyncio.run(post(stream=True))
     assert first.status_code == 200, first.text[:500]
-    result = first.json()
+    events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
+    assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
+    assert events[-1]["kind"] == "result", events[-1]
+    result = events[-1]["response"]
     reads = history.call_count
+    # Lose delivery after the commit. Recovery has only the original key and conversation.
+    conversation = wire.adapter.turn.conversation_id
+    assert asyncio.run(recover(uuid4())).status_code == 409
+    saved = asyncio.run(recover(conversation)).json()["saved_turn"]
+    assert saved["assistant_text"] == result["answer"]["text"]
+    assert saved["provenance"]["surface_id"] == surface
+    assert saved["provenance"]["primary_work"]["resolution"] == "absent"
+    assert saved["client_turn_id"] == request.turn_id
+    assert saved["client_thread_id"] == request.client_thread_id
+    assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
+    assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source)
     replay = asyncio.run(post()).json()
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
@@ -438,6 +463,18 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     assert turn.provenance.primary_work.resolution == "absent"
     assert turn.graph_context_execution.policy.action.intent.surface_id == surface
+    from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, recoverable_writer_handoff
+
+    execution = turn.graph_context_execution
+    start = next(i for i, event in enumerate(execution.events) if type(event) in NATIVE_WRITER_TYPES)
+
+    def can_resume(end):
+        prefix = execution.model_copy(update={"events": execution.events[:end]})
+        return recoverable_writer_handoff(turn.model_copy(update={"status": "running", "graph_context_execution": prefix}))
+
+    assert not can_resume(0)
+    assert can_resume(start) and can_resume(start + 1)
+    assert not can_resume(start + 2)
     assert preparations == [world]
     assert bool(turn.completion.native_assertion_citations) == published
     assert bool(turn.completion.native_body_citations) == source

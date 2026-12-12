@@ -142,7 +142,16 @@ retrieval controller, citation checks and writer shared with Play. Only
 discussion carries no work basis. It can cite admitted evidence, propose
 ideas or explain a gap. It cannot apply an edit, start a Run or attach a
 saved-page claim. Replay projects the stored answer and citations, even
-after the editor changes. Streaming and recovery follow in A1a.3.
+after the editor changes.
+
+A streamed preview grants no authority. Check the terminal against the
+original turn, thread, conversation baseline, World, surface instance and
+receipt. Keep one exact pending question per account and World across tabs.
+On lost delivery read the saved outcome by client turn ID and expected
+conversation. Never automatically send another question. Only a matching
+answer or explicit dismissal clears those exact bytes. Server recovery may
+resume a finished retrieval before writer SDK entry. After entry, prevent
+a second writer.
 
 ## What each state permits
 
