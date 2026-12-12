@@ -180,3 +180,20 @@ it('recovers the original native request after today’s source revision and can
   expect(first.confirmNativeFirstWorld).toHaveBeenCalledExactlyOnceWith({schema:'dmb_native_first_world_confirm_request_v1',plan});
   expect(first.prepareNativeFirstWorld).not.toHaveBeenCalled();
 });
+
+it('makes the first submission explicit after reload and recovers a lost response',async()=>{
+  await saveFirstWorldRecovery(review,plan,false,()=>true);
+  const confirm=vi.spyOn(first,'confirmNativeFirstWorld').mockRejectedValueOnce(new Error('Lost response')).mockResolvedValue(receipt);
+  render(<Parent/>);
+  const submit=await screen.findByRole('button',{name:'Confirm saved World creation'});
+  expect(screen.getByText(/publish the saved plan with 1 reviewed change\./)).toBeInTheDocument();
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Lost response');
+  expect(readFirstWorldRecovery(review)?.submitted).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'Recover saved creation result'}));
+  expect(await screen.findByText('1 source-backed change committed.')).toBeInTheDocument();
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(confirm.mock.calls[1]).toEqual(confirm.mock.calls[0]);
+  expect(first.prepareNativeFirstWorld).not.toHaveBeenCalled();
+});
