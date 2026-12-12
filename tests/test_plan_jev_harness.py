@@ -370,10 +370,24 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 segment = dict(kind="discussion", text="I could not find evidence in this World.")
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[segment],
                                         limitations=[], requested_detail_gaps=[]))
-            return await super().handle_async_request(req)
+            response = await super().handle_async_request(req)
+            if not json.loads(req.content).get("stream"):
+                return response
+            result = response.json()
+            item = result["output"][0]
+            frames = [
+                dict(type="response.output_item.added", output_index=0,
+                     item={**item, "status": "in_progress", "content": []}),
+                dict(type="response.output_text.delta", item_id=item["id"], output_index=0,
+                     content_index=0, delta=self.text),
+                dict(type="response.completed", response=result),
+            ]
+            body = "".join(f"data: {json.dumps(dict(frame, sequence_number=i))}\n\n"
+                           for i, frame in enumerate(frames))
+            return httpx.Response(200, request=req, headers={"content-type": "text/event-stream"}, content=body)
 
     decisions = SelectEvidence()
-    wire = Answer(None, "")
+    wire = Answer(None, "", phase="final_answer")
 
     class Harness(play_jev_harness.DiscussionJevHarness):
         def execute(self, adapter, **kwargs):
@@ -420,7 +434,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
 
     async def post(*, stream=False):
-        headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1"} if stream else {}
+        headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             return await client.post("/api/live/agent/turn", json=request.model_dump(mode="json", by_alias=True),
                                      headers=headers)
@@ -442,6 +456,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
     assert events[-1]["kind"] == "result", events[-1]
+    kinds = [event["kind"] for event in events]
+    assert kinds.index("reply_context_ready") < kinds.index("reply_text") < kinds.index("result")
     result = events[-1]["response"]
     reads = history.call_count
     # Lose delivery after the commit. Recovery has only the original key and conversation.

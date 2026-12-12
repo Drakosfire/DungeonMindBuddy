@@ -193,7 +193,7 @@ and stop before dispatch. They cannot prove current Plan behavior.
 
 ### A1a.3 delivery evidence
 
-The same six service cases now consume the retrieval stream, drop the
+The same six service cases now consume both retrieval and reply streams, drop the
 terminal after commit and read the exact saved turn. Wrong conversation
 returns 409. Readback and replay preserve citation presence, one retrieval
 and one writer. The saved-work control switches the active conversation

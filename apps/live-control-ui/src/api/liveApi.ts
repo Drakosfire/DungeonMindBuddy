@@ -1115,6 +1115,9 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
     return method === "POST" && body?.world_id === conversationLifecycle[1]
       && body.conversation_id === conversationLifecycle[2];
   }
+  if (/^\/api\/live\/agent\/worlds\/[a-z0-9][a-z0-9_-]{0,62}\/conversations\/turn-outcome\?client_turn_id=[a-zA-Z0-9_-]{1,128}(?:&expected_conversation_id=[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?$/.test(path)) {
+    return method === "GET" && init?.body == null;
+  }
   const conversation = /^\/api\/live\/agent\/worlds\/[^/?]+\/(conversation(?:\/new|\/commands\/[0-9a-f-]+)?|conversations(?:\/active\/messages|\/[0-9a-f-]+\/(?:messages|turns|retry-context))?)(?:\?([^#]*))?$/.exec(path);
   if (conversation) {
     if (conversation[1] === "conversation/new") {
