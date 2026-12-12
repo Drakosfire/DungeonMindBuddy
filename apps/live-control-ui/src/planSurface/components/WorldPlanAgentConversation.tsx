@@ -7418,6 +7418,8 @@ export function WorldPlanAgentConversation({
 
 
   if (!visible) return null;
+  // Keep recovery and launcher hooks active without constructing a hidden transcript.
+  if (isReadOnly && !presentationHosts && !agent.paneState.isOpen) return null;
   if (!isReadOnly && !pageReady) return presentAvailability("Loading Plan conversation context…");
   if (!isReadOnly && !documentId) {
     if (presentationHosts) return presentAvailability("Save this Plan to start an Agent conversation.");
@@ -9044,7 +9046,7 @@ export function WorldPlanAgentConversation({
     </section>
   );
   if (isReadOnly && !presentationHosts) {
-    if (!askSlot || !portalHost || !agent.paneState.isOpen) return null;
+    if (!askSlot || !portalHost) return null;
     const admittedRun = playMode?.admittedRun;
     return createPortal(
       <section className="world-plan-agent-conversation world-agent-conversation" aria-label="World conversation" data-testid="world-agent-conversation-host">
