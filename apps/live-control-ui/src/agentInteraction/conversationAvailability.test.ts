@@ -7,6 +7,14 @@ const ready = {world: "w", verifiedWorld: "w", surface: plan, switching: false,
   running: false, recovering: false, history: "ready"} as const;
 
 describe("conversation availability", () => {
+  it("admits an authorized World independently of editor readiness", () => {
+    const surface = {kind:"world", authorized:true} as const;
+    expect(decide({...ready, surface}).sendReady).toBe(true);
+    expect(decide({...ready, surface, verifiedWorld:"other"}).sendReady).toBe(false);
+    expect(decide({...ready, surface:{...surface,authorized:false}}).sendReady).toBe(false);
+    expect(decide({...ready, surface, recovering:true}).sendReady).toBe(false);
+  });
+
   it.each(["build", "play"] as const)("requires the admitted %s target in the active World", kind => {
     const surface = {kind, workWorld: "w", preparing: false};
     expect(decide({...ready, surface}).sendReady).toBe(true);

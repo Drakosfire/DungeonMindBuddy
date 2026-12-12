@@ -1,6 +1,7 @@
 // A projection of owner decisions for the composer. Never acquire context or
 // grant permissions here. The operation owner rechecks the live target at use.
 type Surface =
+  | { kind: "world"; authorized: boolean }
   | { kind: "build" | "play"; workWorld: string | undefined; preparing: boolean }
   | { kind: "plan"; scopeMatches: boolean; saving: boolean; reviewing: boolean;
       staleQuestion: boolean; action: "question" | "write" | "continue"; editTargetReady: boolean };
@@ -28,10 +29,10 @@ export function conversationAvailability(state: {
 }) {
   const { surface } = state;
   const plan = surface.kind === "plan" ? surface : null;
-  const workReady = surface.kind === "plan" ? surface.scopeMatches : surface.workWorld === state.world;
+  const workReady = surface.kind === "world" ? surface.authorized : surface.kind === "plan" ? surface.scopeMatches : surface.workWorld === state.world;
   const context = !state.verifiedWorld || state.verifiedWorld !== state.world ? "world"
     : !workReady ? "work" : null;
-  const busy = state.running || (surface.kind !== "plan" && surface.preparing);
+  const busy = state.running || ("preparing" in surface && surface.preparing);
   const intentBusy = busy || !!context || !!(plan?.saving || plan?.reviewing);
   const occupied = context ?? (busy ? "running" : state.recovering ? "recovery"
     : state.switching ? "switching" : intentBusy ? "work" : null);

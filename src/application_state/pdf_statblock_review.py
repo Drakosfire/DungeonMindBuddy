@@ -1,16 +1,12 @@
 """World-scoped storage for editable PDF statblock review drafts."""
 from psycopg.types.json import Jsonb
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
-from application_state.errors import ApplicationStateConflictError
-from application_state.unit_of_work import unit_of_work
+from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+from application_state.unit_of_work import checked_unit_of_work
 
 
 def read_review(*, world_id, review_id):
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         row = conn.execute(
             "SELECT revision, payload FROM public.pdf_statblock_review WHERE world_id = %s AND review_id = %s",
             (world_id, review_id),
@@ -21,9 +17,7 @@ def read_review(*, world_id, review_id):
 
 
 def list_reviews(*, world_id):
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return conn.execute(
             """SELECT review_id, payload #>> '{definition,identity,name}', payload->'regions'
                FROM public.pdf_statblock_review WHERE world_id = %s
@@ -32,13 +26,79 @@ def list_reviews(*, world_id):
         ).fetchall()
 
 
+def _lock_reviews(conn, world_id, *, writing):
+    # A subsequent statement needs a fresh snapshot after the lock succeeds.
+    lock = "pg_try_advisory_xact_lock_shared" if writing else "pg_try_advisory_xact_lock"
+    isolation, acquired = conn.execute(
+        f"SELECT current_setting('transaction_isolation'), {lock}(hashtextextended(%s, 0))",
+        ("pdf-reviews:" + world_id,),
+    ).fetchone()
+    if conn.autocommit or isolation != "read committed":
+        raise ApplicationStateIntegrityError("Review locking requires a read committed transaction.")
+    if not acquired:
+        raise ApplicationStateConflictError("PDF review inventory is busy.")
+
+
+def _revision_id(value):
+    if (not isinstance(value, str) or not value or value.strip() != value
+            or any(ord(char) < 32 for char in value)):
+        raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
+    return value
+
+
+def review_source_ids(regions):
+    if not isinstance(regions, list) or any(not isinstance(item, dict) for item in regions):
+        raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
+    return [_revision_id(item.get("source_revision_id")) for item in regions]
+
+
+def lock_review_inventory(conn, world_id, source_revision_id):
+    if source_revision_id is not None:
+        _revision_id(source_revision_id)
+    _lock_reviews(conn, world_id, writing=False)
+
+
+def locked_review_inventory(conn, *, world_id, source_revision_id=None):
+    """Hold until the caller commits its journal claim. Count each draft once.
+
+    The caller verifies exclusive native binding and target bytes separately.
+    Include unnamed and withdrawn drafts, even when absent from the picker.
+    """
+    lock_review_inventory(conn, world_id, source_revision_id)
+    rows = conn.execute(
+        """SELECT review_id, revision, payload->'regions'
+           FROM public.pdf_statblock_review WHERE world_id=%s ORDER BY review_id""",
+        (world_id,),
+    )
+    inventory = []
+    for review_id, revision, regions in rows:
+        ids = review_source_ids(regions)
+        if not ids:
+            raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
+        if source_revision_id is None or source_revision_id in ids:
+            inventory.append((str(review_id), revision))
+    return inventory
+
+
+def require_writable_reviews(conn, world_id, regions):
+    _lock_reviews(conn, world_id, writing=True)
+    # Recheck after locking. Extraction may have started before confirmation.
+    if conn.execute(
+        """SELECT 1 FROM workspace.purge_operation WHERE world_id=%s AND (
+               cleaned_at IS NULL OR request->>'target_kind'='world'
+               OR (request->>'target_kind'='pdf_revision' AND request->>'target_id'=ANY(%s::text[]))
+           ) LIMIT 1""",
+        (world_id, review_source_ids(regions)),
+    ).fetchone():
+        raise ApplicationStateConflictError("World or source is being deleted or no longer available.")
+
+
 def save_review(*, world_id, review_id, expected_revision, definition, regions, artwork=None):
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
     payload = {"definition": definition, "regions": regions}
     if artwork is not None:
         payload["artwork"] = artwork
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
+        require_writable_reviews(conn, world_id, regions)
         if expected_revision == 0:
             row = conn.execute(
                 """INSERT INTO public.pdf_statblock_review (world_id, review_id, revision, payload)

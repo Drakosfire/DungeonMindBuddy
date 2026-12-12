@@ -298,7 +298,7 @@ class PlanJevHarness:
         payload['answer']['trace']=final
         # The durable projection deliberately omits live work on a replay. A
         # fresh response must carry the committed basis resolved for this turn.
-        if adapter.request.surface.surface_id=='plan':
+        if adapter.request.surface.surface_id=='plan' and adapter.request.primary_work is not None:
             payload['primary_work']['content_basis']=adapter.work.content_basis.model_dump(mode='json')
         if payload.get('plan_context') is not None: payload['plan_context']['delivery_replay']=False
         if payload.get('play_context') is not None: payload['play_context']['delivery_replay']=False

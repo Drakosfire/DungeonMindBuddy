@@ -126,8 +126,36 @@ readiness into one decision for typing, Send, Enter, evidence actions and the
 readiness explanation. It receives values only. The editor still checks the
 actual selection and generation at apply time. Adventure’s toolbar and chat
 share the same save eligibility, while starting a Run uses the existing
-verified-edition check. A1a.1 retains the saved-work prerequisite until
-World-only requests can be recovered end to end.
+verified-edition check. For an unsaved Build page or Adventure, the composer uses
+the World decision directly. Bind the message to the observed conversation
+pointer and refresh the active messages once on success. Read the saved
+outcome on interrupted delivery. Keep draft text and editing tools out of
+this request until their separate capabilities are available.
+
+### World questions without a page
+
+Build and Adventure send the same explicit current-World question. Keep the
+actual workspace and instance on the turn. The discussion receipt binds that
+origin, the verified World and absent primary work. Use the client turn UUID
+as the discussion instance on both surfaces. Local editor keys stay local. APP 0243 checks these
+together. A saved request with a bad revision must still fail at its own
+boundary. Never reinterpret it as a question without work.
+
+Resolve conversation access before reading history. Reuse the native
+retrieval controller, citation checks and writer shared with Play. Only
+discussion carries no work basis. It can cite admitted evidence, propose
+ideas or explain a gap. It cannot apply an edit, start a Run or attach a
+saved-page claim. Replay projects the stored answer and citations, even
+after the editor changes.
+
+A streamed preview grants no authority. Check the terminal against the
+original turn, thread, conversation baseline, World, surface instance and
+receipt. Keep one exact pending question per account and World across tabs.
+On lost delivery read the saved outcome by client turn ID and expected
+conversation. Never automatically send another question. Only a matching
+answer or explicit dismissal clears those exact bytes. Server recovery may
+resume a finished retrieval before writer SDK entry. After entry, prevent
+a second writer.
 
 ## What each state permits
 
@@ -188,6 +216,12 @@ A saved Adventure is preparation. Conditional scenes cannot become played
 events through autosave, retrieval or publication. An explicit supported
 [Graph command](PLAN-shared-graph-writing.md) retains its separate authorization,
 atomicity, links and retry behavior. “What if we created a guild?” never commits.
+On empty Build and Adventure the server matches the entire user message
+and verifies the hosted owner before reconciliation. A local command has
+no retrieval or provider execution. Its saved turn binds the operation
+and both Graph links. Wrap between the links so each has a continuous
+click target. Check reply reads that turn. Only an explicit retry
+of an incomplete command resubmits the original request and operation key.
 
 ## Boundaries of this proposal
 

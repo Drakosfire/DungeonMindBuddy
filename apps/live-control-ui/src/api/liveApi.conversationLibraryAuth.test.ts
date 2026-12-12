@@ -123,3 +123,20 @@ it('admits only the exact same-origin hosted conversation name write',async()=>{
  }
  expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it('allows only exact hosted World question readback, with or without an active conversation', async () => {
+  vi.stubGlobal('window', { location: { href: 'https://buddy.example/build' }, dispatchEvent: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  const {live} = await modules();
+  const fetch = vi.spyOn(globalThis,'fetch').mockImplementation(async () => Response.json({status:'unseen'}));
+  const path = '/api/live/agent/worlds/world-one/conversations/turn-outcome?client_turn_id=' + id;
+  for (const expected of [null,id]) {
+    await expect(live.getWorldTurnOutcome('world-one',id,expected)).resolves.toEqual({status:'unseen'});
+    expect(fetch.mock.lastCall?.[0]).toBe(path + (expected ? '&expected_conversation_id=' + id : ''));
+    expect(fetch.mock.lastCall?.[1]).toMatchObject({credentials:'same-origin',redirect:'error'});
+  }
+  for (const invalid of [path+'&client_turn_id=x', path+'&expected_conversation_id=x', path+'&extra=1',path.split('?')[0]]) {
+    await expect(live.authenticatedApiFetch(invalid)).rejects.toThrow(/exact same-origin HTTPS route/);
+  }
+  await expect(live.authenticatedApiFetch(path,{method:'POST'})).rejects.toThrow(/exact same-origin HTTPS route/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});

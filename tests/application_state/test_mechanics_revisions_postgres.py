@@ -244,14 +244,14 @@ def test_statblock_purge_physically_removes_only_its_published_portrait(applicat
     artwork = b64encode(jpeg).decode("ascii")
     review = save_review(
         world_id=record.world_id, review_id=review_id, expected_revision=0,
-        definition={}, regions=[], artwork={"jpeg_base64": artwork},
+        definition={}, regions=[{"source_revision_id": "one"}], artwork={"jpeg_base64": artwork},
     )
     key = dict(statblock_id=record.origin.statblock_id, world_id=record.world_id,
                draft_id=record.draft_id, review_id=review_id)
     other = {**key, "statblock_id": "sb_other", "draft_id": uuid4()}
-    pdf_portraits.retain(**key, artwork=artwork)
-    pdf_portraits.retain(**key, artwork=artwork)
-    pdf_portraits.retain(**other, artwork=artwork)
+    pdf_portraits.retain(**key, artwork=artwork, regions=review["regions"])
+    pdf_portraits.retain(**key, artwork=artwork, regions=review["regions"])
+    pdf_portraits.retain(**other, artwork=artwork, regions=review["regions"])
     assert pdf_portraits.read(**key) == jpeg
     assert pdf_portraits.read(**{**key, "world_id": "foreign"}) is None
 
@@ -260,7 +260,7 @@ def test_statblock_purge_physically_removes_only_its_published_portrait(applicat
     )
     assert purge.claim(target, authorize=lambda: None) is False
     with pytest.raises(ApplicationStateConflictError, match="being deleted"):
-        pdf_portraits.retain(**key, artwork=artwork)
+        pdf_portraits.retain(**key, artwork=artwork, regions=review["regions"])
     purge.settle_after_cleanup(target, authorize=lambda: None)
     assert pdf_portraits.read(**key) is None
     assert pdf_portraits.read(**other) == jpeg
@@ -314,3 +314,80 @@ def test_statblock_batch_sees_claim_committed_while_waiting(application_state_ds
             ).fetchone()[0]
         with pytest.raises(ApplicationStateConflictError, match="deleted"):
             pending.result(timeout=10)
+
+
+def pdf_intent(source="one"):
+    from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+
+    record = intent()
+    review = dict(world_id=record.world_id, review_id=str(uuid4()), revision=2,
+                  regions=[dict(source_revision_id=source, page=page) for page in (1, 2)])
+    body = record.request_body
+    body["accepted_through"][PDF_REVIEW_PROVENANCE] = review
+    submitted = dict(operation_id=str(record.operation_id), world_id=record.world_id,
+                     base=record.base.model_dump(mode="json"), definition={}, change_summary="Edited",
+                     pdf_review=review)
+    return record.model_copy(update=dict(input_digest=digest(submitted), request_digest=digest(body)))
+
+
+def test_pdf_inventory_fences_append_and_preserves_recovery(application_state_dsn):
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert
+
+    record = pdf_intent()
+    world = record.world_id
+    with psycopg.connect(application_state_dsn) as conn:
+        assert service.locked_pdf_operations(conn, world_id=world) == []
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            service.claim(record)
+    service.claim(record)
+    with psycopg.connect(application_state_dsn) as conn:
+        assert service.locked_pdf_operations(conn, world_id="other") == []
+        assert service.locked_pdf_operations(conn, world_id=world, source_revision_id="two") == []
+        expected = [(str(record.operation_id), record.request_digest)]
+        assert service.locked_pdf_operations(conn, world_id=world, source_revision_id="one") == expected
+        assert service.claim(record) == (record, False)
+        unknown = service.settle(record, state="outcome_unknown")
+        service.settle(unknown, state="committed", result=record.origin.model_copy(update={
+            "revision_id": "rev_next", "definition_digest": record.definition_digest,
+        }))
+        assert service.locked_pdf_operations(conn, world_id=world) == expected
+        _insert(conn, world=world, target_kind="pdf_revision", target_id="one")
+    with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+        service.claim(pdf_intent())
+    # An unrelated manual edit has no PDF dependency.
+    service.claim(intent())
+
+
+def test_pdf_inventory_rejects_unresolved_history(application_state_dsn):
+    import psycopg
+    from application_state.errors import ApplicationStateIntegrityError
+
+    with pytest.raises(ApplicationStateIntegrityError, match="Unresolved"):
+        service.claim(pdf_intent("one "))
+    record = pdf_intent()
+    service.claim(record)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""UPDATE mechanics_revision.operation SET payload =
+            payload #- '{request_body,accepted_through,buddy_pdf_statblock_review}'""")
+        with pytest.raises(ApplicationStateIntegrityError, match="invalid"):
+            service.locked_pdf_operations(conn, world_id=record.world_id)
+
+
+def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monkeypatch):
+    from uuid import UUID
+    from application_state.mechanics_revisions import pdf_portraits
+    from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+
+    record = pdf_intent()
+    review = record.request_body["accepted_through"][PDF_REVIEW_PROVENANCE]
+    key = dict(statblock_id=record.base.statblock_id, world_id=record.world_id,
+               draft_id=record.draft_id, review_id=UUID(review["review_id"]))
+
+    def fail_serialization(payload):
+        raise RuntimeError("forced insert failure")
+
+    monkeypatch.setattr(service, "Jsonb", fail_serialization)
+    with pytest.raises(RuntimeError, match="forced insert failure"):
+        service.claim(record, pdf_artwork="/9hwb3J0cmFpdP/Z")
+    assert pdf_portraits.read(**key) is None

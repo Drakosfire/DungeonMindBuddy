@@ -154,6 +154,12 @@ resolve it before implementing the shared interaction.
   dialog. Keep the underlying workspace mounted when opening results and
   restore the query and result focus with Back.
   Use Switch Build document for the picker that replaces the active Build page.
+  Recent loads only the source catalogs needed for this World's recent links
+  and active source. Pages uses the existing page list. Search and All documents
+  omit extraction drafts. Load those only under Statblock drafts and verify
+  publication before showing them. Scope loading and errors to the selected
+  category. Reuse completed requests within the World and check the latest
+  version again when deleting an open statblock.
   Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.
@@ -181,6 +187,10 @@ the [Plan and Play navigation design](../Design/DESIGN-plan-play-cards-navigatio
 and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
 
 ## Conversation and evidence
+
+- Keep the same composer available on unsaved Build and Adventure pages.
+  Show the scope in **Show context**. A World question needs no source picker
+  or save prompt. Keep page-specific actions scoped to an eligible target.
 
 - In Adventure, keep Send beside the message field. Put evidence requests on
   a separate wrapping row so each action has its own click target. Enter activates

@@ -7146,13 +7146,20 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
 
     from apps.live_control_server.services import agent_turn_service as service
 
-    request = _request(
+    payload = dict(
         surface={"surface_id": "build", "instance_id": "build-main"},
         owner_scope={"kind": "world", "world_id": "test-world"},
         graph_request={"mode": "world", "world_id": world_id, "campaign_id": None,
                        "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         message="Create a person named Witness and connect it to Tower as located in.",
     )
+    if world_id != "test-world":
+        # World-only requests reject mismatched scope before dispatch.
+        with pytest.raises(ValueError, match="requires the current World"):
+            _request(**payload)
+        # Index also checks scope at the command boundary.
+        payload["surface"] = {"surface_id":"index", "instance_id":"home"}
+    request = _request(**payload)
     with pytest.raises(service.AgentTurnServiceError) as denied:
         service.execute_agent_turn(
             request, root=tmp_path, pointer_store=None,
