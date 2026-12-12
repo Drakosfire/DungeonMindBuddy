@@ -79,6 +79,42 @@ def test_overlap_deduplicates_and_attempted_records_cannot_reopen():
     assert not object_record_ids(other,handles,assertion=True)
 
 
+def test_relationship_endpoint_names_follow_the_edge_scope():
+    from apps.live_control_server.services.native_graph_reads import _relationship_name_matches
+
+    root, target, inaccessible = 'ent:root', 'ent:target', 'ent:hidden'
+
+    def assertion(identity, subject, predicate, value, campaign=None):
+        scope = () if campaign is None else (SimpleNamespace(axis='campaign', value=campaign),)
+        return SimpleNamespace(assertion_id=identity, subject_entity_id=subject,
+            predicate=predicate, value=value, metadata=SimpleNamespace(scope=scope))
+
+    def edge(identity, endpoint):
+        return assertion(identity, root, 'dnd5e:located_in',
+            SimpleNamespace(kind='entity_ref', entity_id=endpoint), 'c1')
+
+    def name(identity, subject, campaign=None):
+        return assertion(identity, subject, 'dnd5e:name',
+            SimpleNamespace(kind='literal', value=identity), campaign)
+
+    def entity(*rows, complete=True):
+        return SimpleNamespace(found=True, assertions=rows,
+            completeness=SimpleNamespace(status='complete' if complete else 'partial'))
+
+    records = (edge('asrt:edge', target), edge('asrt:hidden-edge', inaccessible))
+    offers = tuple(NativePlanAssertionMatchV1(assertion_id=row.assertion_id, subject_entity_id=root,
+        discovered_entity_ids=(root,), assertion_sha256='a' * 64, label='Known relation') for row in records)
+    visible = {root: entity(*records), target: entity(name('asrt:world', target),
+        name('asrt:matching', target, 'c1'), name('asrt:foreign', target, 'c2')),
+        inaccessible: entity(name('asrt:hidden', inaccessible), complete=False)}
+    matches = _relationship_name_matches({root: visible[root]}, offers,
+        read_names=lambda ids: {key: visible[key] for key in ids}, assertion_digest=lambda _: 'b' * 64)
+    assert {match.assertion_id for match in matches} == {
+        'asrt:edge', 'asrt:hidden-edge', 'asrt:world', 'asrt:matching',
+    }
+    assert all(match.discovered_entity_ids == (root,) for match in matches)
+
+
 def test_object_catalog_cannot_hide_or_invent_discovered_roots():
     raw=query().model_dump(by_alias=True)
     with pytest.raises(ValidationError):
