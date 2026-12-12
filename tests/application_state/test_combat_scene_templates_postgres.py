@@ -308,3 +308,87 @@ def test_deleted_statblock_is_removed_from_scene_history_under_original_pin(scen
     assert all(actor["mechanics_snapshot"] is None for actor in payload["draft"]["entities"])
     purge.remove_current_combat_copies(target)
     assert service.read_version(**scope, revision=start.revision) == reopened
+    from application_state.combat_encounters.repository import locked_pdf_encounters
+    from application_state.errors import ApplicationStateIntegrityError
+
+    with unit_of_work() as conn:
+        assert locked_pdf_encounters(conn, world_id=world_id) == []
+    with pytest.raises(ApplicationStateIntegrityError, match="identity/digest"), unit_of_work() as conn:
+        conn.execute("""UPDATE combat.scene_template_version SET redacted_digest=%s
+                        WHERE encounter_id=%s AND revision=%s""",
+                     ("sha256:" + "0" * 64, pin.encounter_id, pin.revision))
+        locked_pdf_encounters(conn, world_id=world_id)
+
+
+def test_pdf_inventory_covers_history_and_session_copies(scene_case, adoption_case):
+    from datetime import UTC, datetime
+    from application_state.combat_encounters import repository as repo
+    from application_state.combat_encounters.types import CombatMechanicsSnapshot
+    from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+    from application_state.play import session_encounters as sessions
+    from application_state.play.session_encounter_types import MaterializeSceneEncounterRequest
+    from tests.application_state.test_run_scene_encounters_postgres import request_for
+    from tests.application_state.test_purge_journal import _insert
+
+    world = "elderwyld"
+    template = service.create(world_id=world, request=CreateSceneTemplateRequest.model_validate(scene_case.body))
+    key = template.binding.encounter_id
+    draft = deepcopy(adoption_case.before["draft"])
+    for actor in draft["entities"]:
+        snapshot = actor["mechanics_snapshot"]
+        snapshot.pop("snapshot_digest")
+        snapshot["resource"]["provenance"] = {"accepted_through": {PDF_REVIEW_PROVENANCE: {
+            "world_id": world, "review_id": str(uuid4()), "revision": 1,
+            "regions": [{"source_revision_id": "one", "page": page} for page in (1, 2)],
+        }}}
+        snapshot["snapshot_digest"] = CombatMechanicsSnapshot.digest_payload(snapshot)
+
+    def replace(expected, body):
+        with service.unit_of_work() as conn:
+            return repo.cas_replace_draft(conn, encounter_id=key, world_id=world, expected_revision=expected,
+                                          draft=body, updated_at=datetime.now(UTC))
+
+    with service.unit_of_work() as conn:
+        assert repo.locked_pdf_encounters(conn, world_id=world) == []
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            replace(1, draft)
+    saved = replace(1, draft)
+    pin = dict(encounter_id=key, revision=2, digest=service.digest(saved.model_dump(mode="json")))
+    run_id = uuid4()
+    sessions.create_session(world_id=world, run_id=run_id, request=request_for(scene_case, pin))
+    scope = dict(world_id=world, run_id=run_id, scene_id="scene:gate")
+    preview = sessions.preview_encounter(**scope)
+    request = MaterializeSceneEncounterRequest(
+        schema_version="dmb_scene_encounter_materialize_v1", operation_id=uuid4(),
+        expected_preparation_digest=preview["preparation_digest"], template=preview["template"],
+        initialization_policy=preview["initialization_policy"], preview_digest=preview["preview_digest"],
+    )
+    with service.unit_of_work() as conn:
+        assert repo.locked_pdf_encounters(conn, world_id=world) == [(str(key), 2)]
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            sessions.materialize_encounter(**scope, request=request)
+    fight = sessions.materialize_encounter(**scope, request=request)["encounter"]
+    assert replace(2, template.encounter.draft.model_dump(mode="json", by_alias=True)).revision == 3
+    with service.unit_of_work() as conn:
+        assert repo.locked_pdf_encounters(conn, world_id="other") == []
+        assert repo.locked_pdf_encounters(conn, world_id=world, source_revision_id="two") == []
+        assert repo.locked_pdf_encounters(conn, world_id=world, source_revision_id="one") == sorted([
+            (str(key), 2), (str(fight.encounter_id), 1),
+        ])
+        _insert(conn, world=world, target_kind="pdf_revision", target_id="one")
+    with pytest.raises(ApplicationStateConflictError, match="being deleted"):
+        replace(3, draft)
+
+
+def test_non_pdf_combat_write_needs_no_extra_sql_and_cross_world_review_fails():
+    from application_state.combat_encounters.repository import _guard_pdf_draft
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+
+    accepted = {}
+    resource = {"provenance": {"accepted_through": accepted}}
+    draft = {"entities": [{"mechanics_snapshot": {"resource": resource}}, {"mechanics_snapshot": None}]}
+    _guard_pdf_draft(None, "world", draft)
+    accepted[PDF_REVIEW_PROVENANCE] = {"world_id": "other", "regions": [{"source_revision_id": "one"}]}
+    with pytest.raises(ApplicationStateIntegrityError):
+        _guard_pdf_draft(None, "world", draft)

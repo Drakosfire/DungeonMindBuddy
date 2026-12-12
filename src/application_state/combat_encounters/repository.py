@@ -16,6 +16,8 @@ from application_state.combat_encounters.manual_encounters import ManualEncounte
 from application_state.combat_encounters.types import CombatEncounterPickerRecord
 from application_state.errors import ApplicationStateValidationError
 from application_state.errors import ApplicationStateIntegrityError
+from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
+from application_state.pdf_statblock_review import lock_review_inventory, require_writable_reviews, review_source_ids
 
 _COLUMNS = """
     encounter_id, world_id, campaign_id, session_n, revision,
@@ -46,7 +48,79 @@ def _record(row: dict) -> CombatEncounterRecord:
     return decode_combat_record(payload)
 
 
+def _pdf_regions(world_id, resources):
+    regions = []
+    for resource in resources:
+        provenance = resource.get("provenance")
+        if provenance is None:
+            continue
+        if not isinstance(provenance, dict):
+            raise ApplicationStateIntegrityError("Invalid combat mechanics provenance")
+        accepted = provenance.get("accepted_through")
+        if accepted is None:
+            continue
+        if not isinstance(accepted, dict):
+            raise ApplicationStateIntegrityError("Invalid combat acceptance metadata")
+        if PDF_REVIEW_PROVENANCE not in accepted:
+            continue
+        review = accepted[PDF_REVIEW_PROVENANCE]
+        if (not isinstance(review, dict) or review.get("world_id") != world_id
+                or not isinstance(review.get("regions"), list) or not review["regions"]):
+            raise ApplicationStateIntegrityError("Unresolved combat PDF reference")
+        regions.extend(review["regions"])
+    return regions
+
+
+def _guard_pdf_draft(conn, world_id, draft):
+    regions = _pdf_regions(world_id, (
+        actor["mechanics_snapshot"]["resource"] for actor in draft["entities"]
+        if actor.get("mechanics_snapshot") is not None
+    ))
+    if regions:
+        require_writable_reviews(conn, world_id, regions)
+
+
+def locked_pdf_encounters(conn, *, world_id, source_revision_id=None):
+    """Return unique encounter revisions, including session copies and historical templates."""
+    from application_state.combat_encounters.scene_templates import digest
+    from application_state.combat_encounters.service import _require_integrity
+
+    lock_review_inventory(conn, world_id, source_revision_id)
+    matches = set()
+
+    def inspect(record):
+        _require_integrity(record)
+        regions = _pdf_regions(world_id, (
+            actor.mechanics_snapshot.resource for actor in record.draft.entities
+            if actor.mechanics_snapshot is not None
+        ))
+        if regions:
+            ids = review_source_ids(regions)
+            if source_revision_id is None or source_revision_id in ids:
+                matches.add((str(record.encounter_id), record.revision))
+
+    # The picker intentionally omits templates and run instances. Check all heads.
+    with conn.cursor(row_factory=dict_row) as cur:
+        with closing(cur.stream(f"SELECT {_COLUMNS} FROM combat.encounter WHERE world_id=%s", (world_id,))) as rows:
+            for row in rows:
+                inspect(_record(row))
+        with closing(cur.stream(
+            """SELECT v.encounter_id, v.revision, v.payload, COALESCE(v.redacted_digest, v.digest) AS expected
+               FROM combat.scene_template_version v JOIN combat.scene_template t USING (encounter_id)
+               WHERE t.world_id=%s""", (world_id,),
+        )) as rows:
+            for row in rows:
+                record = decode_combat_record(row["payload"])
+                if (record.encounter_id != row["encounter_id"] or record.world_id != world_id
+                        or record.revision != row["revision"] or digest(row["payload"]) != row["expected"]):
+                    raise ApplicationStateIntegrityError("Prepared encounter version identity/digest is invalid")
+                inspect(record)
+    return sorted(matches)
+
+
 def insert_encounter(conn: psycopg.Connection, record: CombatEncounterRecord) -> CombatEncounterRecord:
+    draft = record.draft.model_dump(mode="json", by_alias=True)
+    _guard_pdf_draft(conn, record.world_id, draft)
     if isinstance(record, ManualEncounterRecord):
         size = conn.execute("SELECT octet_length(%s::jsonb::text)",
             (Jsonb(record.ruleset.model_dump(mode="json", by_alias=True)),)).fetchone()[0]
@@ -71,7 +145,7 @@ def insert_encounter(conn: psycopg.Connection, record: CombatEncounterRecord) ->
                 "revision": record.revision,
                 "ruleset_snapshot": Jsonb(record.ruleset.model_dump(mode="json", by_alias=True)),
                 "ruleset_digest": record.ruleset_digest,
-                "draft": Jsonb(record.draft.model_dump(mode="json", by_alias=True)),
+                "draft": Jsonb(draft),
                 "created_at": record.created_at,
                 "updated_at": record.updated_at,
             },
@@ -156,6 +230,7 @@ def cas_replace_draft(
     draft: dict,
     updated_at: datetime,
 ) -> CombatEncounterRecord | None:
+    _guard_pdf_draft(conn, world_id, draft)
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
