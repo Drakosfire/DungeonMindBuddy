@@ -228,3 +228,19 @@ it('searches and links beyond the first 50 objects without expanding or reloadin
  expect(list.getAllByRole('listitem')).toHaveLength(50);
  expect(getNativeGraphCatalog).toHaveBeenCalledTimes(1);
 });
+
+it('puts exact names and aliases ahead of more than 50 longer matches', async () => {
+ const entities = Array.from({length: 52}, (_, i) => ({entity_id: `e${i}`}));
+ const assertions = entities.map((_, i) => record(i));
+ assertions[50] = {...record(50), value:{kind:'literal', value:'Object'}};
+ assertions.push({...record(51), assertion_id:'alias', value:{kind:'literal', value:'Object'}});
+ vi.mocked(getNativeGraphCatalog).mockResolvedValue({...packet, catalogue:{...packet.catalogue, entities}, assertions});
+ render(<NativeGraphInspection worldId="w" />);
+ fireEvent.change(await screen.findByRole('searchbox'), {target:{value:'object'}});
+ const list = within(screen.getByRole('navigation', {name:'Reviewed Graph objects'}));
+ const rows = list.getAllByRole('listitem');
+ expect(rows[0]).toHaveTextContent(/^Object$/);
+ expect(rows[1]).toHaveTextContent('Object / Object 51');
+ expect(rows[2]).toHaveTextContent('Object 0');
+ expect(list.getByRole('button', {name:'Show all 52 objects'})).toBeVisible();
+});
