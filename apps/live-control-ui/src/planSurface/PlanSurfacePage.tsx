@@ -2353,8 +2353,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     && !startingPlay
   );
   const tourVerificationScope = guidance?.tracking ? guidance.captureScope() : null;
-  const tourVerificationKey = JSON.stringify([tourVerificationScope?.walkthroughId, tourVerificationScope?.epoch,
-    worldId, documentId, savedBasis, markdown, title]);
+  const tourVerificationKey = tourVerificationScope ? JSON.stringify([tourVerificationScope.walkthroughId, tourVerificationScope.epoch,
+    worldId, documentId, savedBasis, markdown, title]) : null;
   // One owner predicate for explicit Play preview and read-only tour re-entry.
   // The caller owns cancellation; this function never creates a session.
   const verifySelectedSavedPlan = async (isCurrent: () => boolean) => {

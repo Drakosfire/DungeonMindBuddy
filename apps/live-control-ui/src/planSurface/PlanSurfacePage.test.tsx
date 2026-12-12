@@ -5695,9 +5695,17 @@ it('reverifies a resumed clean Plan on mount/remount without opening Play or wri
 });
 
 it('does not verify paused guidance until Resume and does not open a Play dialog', async () => {
-  const {committed,read,mount}=await resumedPlanFixture('paused');mount();
-  await screen.findByTestId('world-owned-plan-markdown-editor');
-  await waitFor(()=>expect(screen.getByTestId('world-plan-start-play')).toBeEnabled());
+  const {committed,read,mount}=await resumedPlanFixture('paused');
+  const stringify = vi.spyOn(JSON, 'stringify');
+  try {
+    mount();
+    await screen.findByTestId('world-owned-plan-markdown-editor');
+    await waitFor(()=>expect(screen.getByTestId('world-plan-start-play')).toBeEnabled());
+    expect(stringify.mock.calls.some(([value]) => Array.isArray(value)
+      && value.includes(worldId) && value.includes(currentTwoScenePlanMarkdown))).toBe(false);
+  } finally {
+    stringify.mockRestore();
+  }
   expect(read).not.toHaveBeenCalled();expect(planEncounterCapture.context?.verifiedPlan).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));
   fireEvent.click(screen.getByRole('button',{name:'Resume',exact:true}));
