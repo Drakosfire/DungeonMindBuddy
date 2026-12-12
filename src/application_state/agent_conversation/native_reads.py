@@ -909,6 +909,24 @@ def following_passage_grants(events, last_observation):
     return tuple(grants)
 
 
+def committed_source_events(events, event_ids, *, include_passages=False):
+    """Find a fresh suffix or older replay in request order on the unique event ledger."""
+    if len(event_ids) == 1 and not include_passages and events and events[-1].event_id == event_ids[0]:
+        return (events[-1],)
+    remaining = set(event_ids)
+    matches = {}
+    for event in reversed(events):
+        if event.event_id in remaining:
+            matches[event.event_id] = event
+            remaining.remove(event.event_id)
+            if not remaining:
+                break
+    exported = tuple(matches[event_id] for event_id in event_ids)
+    if include_passages:
+        exported += following_passage_grants(events, exported[-1])
+    return exported
+
+
 def saved_page_passage_handles(selected):
     """Find the single passage group eligible to share a saved-page append."""
     pages = tuple(handle for handle in selected if handle.startswith('saved-authored-page:'))

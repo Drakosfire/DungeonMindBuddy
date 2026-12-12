@@ -1375,3 +1375,33 @@ def test_body_owner_accepts_shared_writer_without_second_inclusion_manifest(lane
     execution.events=[*missing,shared.model_copy(update={"sequence":len(missing)})]
     with pytest.raises(ValueError,match="unresolved native body read"):
         validate_native_body_events(execution)
+
+
+def test_committed_source_events_stop_at_batch_and_replay_in_request_order():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_reads import committed_source_events
+
+    older, first, second, later = (SimpleNamespace(event_id=uuid4()) for _ in range(4))
+    ids = (second.event_id, first.event_id)
+    # Any visit to the unrelated prefix would fail on its absent event_id.
+    assert committed_source_events([object(), first, second], ids) == (second, first)
+    history = [older, first, second, later]
+    assert committed_source_events(history, ids) == (second, first)
+    with pytest.raises(KeyError):
+        committed_source_events(history, (first.event_id, uuid4()))
+
+
+def test_navigation_exports_lexical_grant_with_direct_observation():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_reads import following_lexical_grant_id
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    observed = SimpleNamespace(event_id=uuid4())
+    grant = SimpleNamespace(event_id=following_lexical_grant_id(observed.event_id))
+    turn = SimpleNamespace(graph_context_execution=SimpleNamespace(events=[object(), observed, grant]))
+    fence = SimpleNamespace(turn=turn, commit_session_source_events=lambda *a, **kw: None,
+                            commit=lambda *a, **kw: (turn, True))
+    adapter = SimpleNamespace(fence=fence)
+    result = NativeBodyNavigation._commit(SimpleNamespace(adapter=adapter), 'observe_native_direct_sources',
+        reads=({'event_id': observed.event_id},), authorize_following_search=True)
+    assert result == (observed, grant)
