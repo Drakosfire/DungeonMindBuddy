@@ -10,7 +10,7 @@ requires no preliminary save, source selection or routine review.
 
 ## Delivery order
 
-Use serial PRs from freshly fetched main, one row at a time in listed order.
+Deliver A1a–A8 in order, one serial PR at a time from freshly fetched main.
 The dependency column names the minimum prerequisite. The sequence keeps
 shared conversation and editor changes out of competing branches. Each PR
 includes focused tests and relevant documentation. A milestone closes only
@@ -31,6 +31,36 @@ operation to A7.
 | A6b · Adventure tools | A5b | Author scenes and conditional encounters using Adventure structure. Preserve the saved edition requirement for Play. | Save a conditional encounter, open the correct Run and check fresh chat against actual recap evidence. No planned event reported as played. |
 | A7 · Continuity | A1c, A6a, A6b | Finish cross-surface continuity through first save, navigation, reload and interrupted creation. Reconcile draft identity and unsent text. | Delay a reply across first save, switch documents and return. Recover an uncertain save once. Verify one document, one turn, no stray edit and isolation after changing Worlds. |
 | A8 · Retirement | A7 | Remove superseded save-first notices, duplicate readiness checks and obsolete tests after replacement proof. Leave unrelated runtime paths alone. | Run the journey below, verify saved Build, Plan and Play regressions, inspect remaining save gates and record why each retained gate is needed. |
+
+## Workspace lifecycle and performance lane
+
+The optimization audit owns L1–L6. The World-first authoring thread owns
+**A1a** and the A sequence, including admission, composer readiness, working
+context, editor bridges, provider execution and conversation continuity.
+The audit can measure these paths. Coordinate changes to shared contracts
+and files before editing. Neither lane waits for unrelated PRs in the other.
+
+| Scope | Responsibility | Evidence |
+| --- | --- | --- |
+| L1 · Shell | Keep navigation and projections compact across workspaces. | Measure usable desktop space and first usable content on cold and warm entry. |
+| L2 · World library | Browse and permanently delete Worlds and objects with explicit confirmation. | Verify owner, affected and protected records, stale versions, interrupted operations, retry and readback using disposable data. |
+| L3 · Lifecycle | Open, switch, close and recover work without stale selections. | Check pending edits, first save, back navigation and isolation across Worlds and accounts with the authoring owner. |
+| L4 · Data acquisition | Remove redundant requests, snapshots, SQL and blocking reads. | Compare request counts, rows and elapsed time on the same workloads. Preserve authorization and revision checks. |
+| L5 · Performance | Establish desktop Build and Adventure baselines before and after relevant A milestones. | Measure composer readiness and first visible reply. Check that a World question needs no placeholder save, draft serialization or edit preparation. |
+| L6 · Retirement | Remove duplicate paths as replacements prove themselves. | Record retained checks and reasons by revision and line range. Reconcile with A8 and current main. |
+
+Start with the PDF folder and direct-open release ([#6833](https://github.com/Drakosfire/DungeonMindBuddy/pull/6833),
+[#6834](https://github.com/Drakosfire/DungeonMindBuddy/pull/6834)). Then integrate
+[confirmed World, graph and PDF deletion](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+Buddy owns local dependencies, confirmation and recovery. WorldKeeper verifies
+the operation and DungeonMind owns durable native deletion. Keep production
+purge disabled until the paired releases, migration and recovery checks pass.
+Continue independent lifecycle and measurement work while dependencies settle.
+
+Track the [full repository audit](../Reports/Buddy-performance-audit-2026-12-11.md)
+separately from A-row acceptance. Preserve file and line coverage, purpose,
+disposition, before/after evidence and remaining gaps across revisions. Close
+each change with focused checks and production verification for shipped behavior.
 
 ## Signed-in acceptance journey
 
