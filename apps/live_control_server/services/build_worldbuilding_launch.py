@@ -28,6 +28,42 @@ def _request_digest(request: dict) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+def build_review_authority(run) -> str:
+    """Classify exact stored launches and their derived candidates."""
+    seen = set()
+    while run.run_id not in seen and len(seen) < 32:
+        seen.add(run.run_id)
+        launch = run.lineage.get("build_launch", {})
+        if not isinstance(launch, dict):
+            return "unavailable"
+        if launch.get("automatic_recap") is True:
+            return "automatic"
+        if launch.get("schema") == _SCHEMA:
+            try:
+                request = launch["request"]
+                request_id = UUID(request["request_id"])
+                if launch["request_sha256"] == _request_digest(request):
+                    if run.run_id == _identity(request_id, automatic=True):
+                        return "automatic"
+                    if run.run_id == _identity(request_id):
+                        return "manual"
+            except (KeyError, TypeError, ValueError, AttributeError):
+                pass
+            return "unavailable"
+        parent_id = run.lineage.get("parent_run_id")
+        if not parent_id:
+            return "manual"
+        try:
+            parent = get_extraction_run(parent_id)
+        except (GraphRunRegistryError, ValueError):
+            return "unavailable"
+        if (parent.run_id != parent_id or parent.source_artifact_id != run.source_artifact_id
+                or parent.source_domain != run.source_domain):
+            return "unavailable"
+        run = parent
+    return "unavailable"
+
+
 def recover_build_worldbuilding_launch(
     *, request_id: UUID, document_id: UUID, managed_world_id: str, automatic: bool = False,
 ):

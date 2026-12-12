@@ -3209,6 +3209,7 @@ export interface ExtractionRunComponentRef {
 }
 
 export interface ExtractionRunRecord {
+  review_authority?: "manual" | "automatic" | "unavailable";
   revision?: number;
   schema_version: "dmb_extraction_run_v1";
   version: string;
