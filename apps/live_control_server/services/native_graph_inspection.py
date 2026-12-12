@@ -339,11 +339,18 @@ def inspect(
                     )
                 if selection.include_depictions:
                     from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions
+                    from application_state.map_publication import map_evidence_links
                     from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
 
                     target = GraphDepictionTarget(pin.managed_world_id, pin.native_world_id, pin.binding_version, selection.entity_id)
                     owner = hosted_world_media_owner(pin.managed_world_id) if principal.auth_method == "hosted_owner" else principal.subject
-                    related_context["depictions"] = jsonable_encoder(list_graph_depictions(target, media_owner=owner))
+                    depictions = list_graph_depictions(target, media_owner=owner)
+                    related_context["depictions"] = jsonable_encoder(depictions)
+                    if depictions:
+                        regions = {region["region_id"] for depiction in depictions for region in depiction.visual_regions or []}
+                        related_context["map_evidence_regions"] = {
+                            evidence: region for evidence, region in map_evidence_links(target).items() if region in regions
+                        }
         entity = jsonable_encoder(result, sqlalchemy_safe=False)
         for assertion in entity["assertions"]:
             assertion["metadata"].pop("evidence_groups", None)

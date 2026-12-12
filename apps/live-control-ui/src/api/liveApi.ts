@@ -382,7 +382,7 @@ function isNativeManualTransport(path: string, body: Record<string, unknown> | n
   return false;
 }
 
-const mediaImportPath = /^\/api\/live\/media\/images\/worlds\/[a-z][a-z0-9_-]{0,62}\/import$/;
+const mediaImportPath = /^\/api\/live\/media\/images\/worlds\/[a-z][a-z0-9_-]{0,62}\/import(?:-map)?$/;
 const graphDepictionsPath = /^\/api\/live\/graph-authoring\/worlds\/[a-z][a-z0-9_-]{0,62}\/graph-depictions$/;
 
 function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {

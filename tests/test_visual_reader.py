@@ -95,3 +95,17 @@ def test_expired_claim_cannot_dispatch_a_model_call(monkeypatch):
         asyncio.run(reader.read_visual_evidence(
             original.getvalue(), current_work=claim, transport=httpx.MockTransport(handle),
         ))
+
+
+def test_map_labels_require_one_world_place_and_explicit_depiction():
+    from apps.live_control_server.services.automatic_map_grounding import MapPlaceMatch, match_map_label
+    from apps.live_control_server.services.automatic_markdown_identity import PublicationIdentity
+
+    place = PublicationIdentity("gate", None, "location", ("Harrow Gate",))
+    namesake = PublicationIdentity("other", "campaign", "location", ("Harrow Gate",))
+    character = PublicationIdentity("npc", None, "character", ("Harrow Gate",))
+    assert match_map_label("HARROW GATE", (place, character), selected_place_id="gate") == MapPlaceMatch("gate", "HARROW GATE")
+    assert match_map_label("HARROW GATE", (place, namesake), selected_place_id="gate") is None
+    assert match_map_label("HARROW GATE", (namesake,), selected_place_id="other") is None
+    assert match_map_label("HARROW GATE", (place, character), selected_place_id="npc") is None
+    assert match_map_label("GATE", (place,), selected_place_id="gate") is None

@@ -109,6 +109,12 @@ async def run_visual_reader(stop: asyncio.Event, *, poll_seconds: float = 15) ->
                     _LOG.warning("Visual reading could not be completed (%s)", type(error).__name__)
                     await asyncio.to_thread(settle_visual_reading, work, None)
                 continue
+            from apps.live_control_server.config import world_graph_authority_database_url
+
+            if world_graph_authority_database_url():
+                from apps.live_control_server.services.automatic_map_publication import reconcile_map_publications
+
+                await asyncio.to_thread(reconcile_map_publications, stop)
         except Exception as error:
             _LOG.warning("Visual reading deferred (%s)", type(error).__name__)
         try:

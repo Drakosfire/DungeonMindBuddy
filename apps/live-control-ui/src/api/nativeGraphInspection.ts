@@ -23,7 +23,7 @@ export type GraphDepiction = {
  visual_width?: number | null; visual_height?: number | null;
  visual_regions?: VisualEvidenceRegion[] | null;
 };
-export type NativeGraphEntity={schema:'dmb_native_graph_entity_v1';scope:InspectionPin;tagged_documents?:TaggedDocument[];depictions?:GraphDepiction[];entity:{found:boolean;
+export type NativeGraphEntity={schema:'dmb_native_graph_entity_v1';scope:InspectionPin;tagged_documents?:TaggedDocument[];depictions?:GraphDepiction[];map_evidence_regions?:Record<string,string>;entity:{found:boolean;
  assertions:NativeAssertion[];evidence:{evidence_ref_id:string;evidence_role:string}[];
  completeness:{status:'complete'|'partial';reason:string|null}}};
 export type NativeGraphSource={schema:'dmb_native_graph_source_v1';scope:InspectionPin;source:{status:'available';

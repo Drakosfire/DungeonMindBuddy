@@ -62,10 +62,10 @@ export function GraphDepictions({ entityId, scope, initial }: {
     });
   }
 
-  function importImage(file: File) {
+  function importImage(file: File, asMap: boolean) {
     void run(async signal => {
       const world = encodeURIComponent(scope.managed_world_id);
-      const { response } = await authenticatedApiFetch(`/api/live/media/images/worlds/${world}/import`, {
+      const { response } = await authenticatedApiFetch(`/api/live/media/images/worlds/${world}/${asMap ? "import-map" : "import"}`, {
         method: "POST",
         body: file,
         signal,
@@ -143,13 +143,13 @@ export function GraphDepictions({ entityId, scope, initial }: {
       <button type="button" disabled={busy} onClick={() => { setPicker(null); add.current?.focus(); }}>
         <span aria-hidden="true">× </span>Close image picker
       </button>
-      <label>Import image
+      {[false, true].map(asMap => <label key={String(asMap)}>{asMap ? "Import map" : "Import image"}
         <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} onChange={event => {
           const file = event.currentTarget.files?.[0];
           event.currentTarget.value = "";
-          if (file) importImage(file);
+          if (file) importImage(file, asMap);
         }} />
-      </label>
+      </label>)}
       {picker.images.filter(image => !depictions.some(existing => existing.asset_id === image.asset_id)).map(image => {
         const label = image.provenance.authored_prompt ?? image.provenance.prompt ?? (image.provenance.origin === "import" ? "Imported image" : "Saved image");
         return <div key={image.asset_id} className="graph-depictions__row">

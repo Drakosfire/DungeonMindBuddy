@@ -28,6 +28,12 @@ def match_map_label(
         if node_type_class(row.node_type) == "place"
         and any(normalize_for_match(name) == normalized for name in row.names)
     }
-    if matched == {selected_place_id}:
+    world_place = any(
+        row.entity_id == selected_place_id and row.campaign_id is None
+        and node_type_class(row.node_type) == "place"
+        and any(normalize_for_match(name) == normalized for name in row.names)
+        for row in identities
+    )
+    if world_place and matched == {selected_place_id}:
         return MapPlaceMatch(selected_place_id, label)
     return None

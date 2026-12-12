@@ -380,6 +380,7 @@ async def _read_bounded_request_body(request: Request, *, max_bytes: int = MAX_W
 
 BUILD_PDF_SOURCES_PATH = "/api/live/agent/worlds/{world_id}/build-pdf-sources"
 IMAGE_IMPORT_PATH = "/api/live/media/images/worlds/{world_id}/import"
+MAP_IMPORT_PATH = "/api/live/media/images/worlds/{world_id}/import-map"
 
 
 def _query_world_ids(request: Request) -> frozenset[str]:
@@ -715,7 +716,7 @@ def install_hosted_request_boundary(
         try:
             # These upload handlers stream and bound opaque bytes after World
             # and Origin authorization.
-            if method == "POST" and route_path in {BUILD_PDF_SOURCES_PATH, IMAGE_IMPORT_PATH}:
+            if method == "POST" and route_path in {BUILD_PDF_SOURCES_PATH, IMAGE_IMPORT_PATH, MAP_IMPORT_PATH}:
                 requested_world_ids = _query_world_ids(request)
             else:
                 # Sealed Worldbuilding plans include both managed and native IDs.

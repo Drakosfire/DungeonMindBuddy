@@ -290,6 +290,15 @@ def _public_record(row: dict) -> dict:
 
 @router.post("/worlds/{world_id}/import")
 async def import_original_image(world_id: str, request: Request, response: Response):
+    return await _import_original(world_id, request, response, is_map=False)
+
+
+@router.post("/worlds/{world_id}/import-map")
+async def import_original_map(world_id: str, request: Request, response: Response):
+    return await _import_original(world_id, request, response, is_map=True)
+
+
+async def _import_original(world_id: str, request: Request, response: Response, *, is_map: bool):
     """Retain an immutable, owner-only image without generation or delivery."""
     from apps.live_control_server.services.hosted_native_graph_access import (
         conversation_graph_principal, hosted_world_media_owner,
@@ -325,7 +334,7 @@ async def import_original_image(world_id: str, request: Request, response: Respo
         asset_id = uuid5(NAMESPACE_URL, f"buddy:imported-image:{owner}:{digest}")
         return media.stage_image(
             bytes(content), owner, {"origin": "import"}, asset_id=asset_id,
-            authorize_stage=authorize_stage, read_visual_evidence=True,
+            authorize_stage=authorize_stage, read_visual_evidence=True, map_original=is_map,
         )
 
     try:

@@ -11,6 +11,15 @@ export function nativeObjectEvidenceChoices(detail:NativeGraphEntity, records:re
  for(const assertion of records) for(const id of assertion.metadata.evidence_ref_ids) {
   if(!supporting.has(id)||seen.has(id)) continue;
   seen.add(id);
+  const region = detail.map_evidence_regions?.[id];
+  if (typeof region === "string" && /^[a-f0-9]{64}$/.test(region)) {
+   const query = new URLSearchParams({
+    world: detail.scope.managed_world_id, node: assertion.subject_entity_id, region,
+   });
+   choices.push({key:id,number:choices.length+1,title:'Map evidence',label:'Open supporting map region',kind:'passage',
+    load:async()=>({title:'Map evidence',content:'',mapRegionHref:`/graph?${query}`})});
+   continue;
+  }
   choices.push({key:id,number:choices.length+1,title:'Supporting source · exact excerpt',label:'Read supporting source',kind:'passage',load:async()=>{
    const packet=await inspectNativeGraph(detail.scope,{kind:'source',assertion_id:assertion.assertion_id,evidence_ref_id:id});
    if(!sameInspectionPin(packet.scope,detail.scope)) throw new Error('Source unavailable');
