@@ -7683,6 +7683,11 @@ def execute_agent_turn(
         conversation_graph_write.parse_command(request.message)
         if request.surface.surface_id in {"build", "index"} else None
     )
+    if graph_command is not None and request.world_question and request.client_work_state == "new_unsaved":
+        raise AgentTurnServiceError(
+            "Use Graph to create and connect objects from this workspace.",
+            code="conversation_graph_write_unavailable", status_code=422, provider_dispatched=False,
+        )
     if graph_command is not None:
         requested_graph_world = getattr(request.graph_request, "world_id", None)
         if (requested_graph_world is not None

@@ -114,8 +114,9 @@ export async function recoverWorldQuestion(account: string, world: string) {
   const key = slot(account, world);
   const bytes = localStorage.getItem(key);
   if (bytes === null) return null;
-  const request: unknown = JSON.parse(bytes);
-  if (!isQuestion(request, world)) throw new Error('The saved question is invalid. It was kept.');
+  let request: unknown;
+  try { request = JSON.parse(bytes); } catch { /* Preserve the unreadable copy below. */ }
+  if (!isQuestion(request, world)) return {status:'unreadable', bytes} as const;
   const result = await getWorldTurnOutcome(world, request.turn_id, request.conversation_baseline.expected_active_conversation_id);
   if (record(result) && result.status === 'unseen') return {status: 'unseen', request} as const;
   const turn = record(result) && result.status === 'found' ? result.saved_turn : null;
@@ -137,4 +138,14 @@ export function forgetWorldQuestion(account: string, request: WorldQuestionReque
   const world = request.owner_scope.world_id;
   return withPendingTurnSlot(world, () =>
     removeConversationRequest(localStorage, slot(account, world), JSON.stringify(request)));
+}
+
+
+export function retainUnreadableQuestion(account: string, world: string, bytes: string) {
+  const key = slot(account, world);
+  return withPendingTurnSlot(world, () => {
+    if (localStorage.getItem(key) !== bytes) return false;
+    saveConversationRequest(localStorage, key + ':retained:' + crypto.randomUUID(), bytes);
+    return removeConversationRequest(localStorage, key, bytes);
+  });
 }

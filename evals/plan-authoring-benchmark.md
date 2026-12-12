@@ -14,7 +14,9 @@ and count one writer across delivery, readback and replay. Ask a fresh question
 and a follow-up about a published assertion. Check that each cites the
 assertion, replay reuses it, and the unavailable-source control makes no
 claim. Deny unauthorized requests before retrieval. No editor, authoring or
-save permission follows from discussion. Browser acceptance belongs to A1b.
+save permission follows from discussion. On an unsaved page, ask by Enter
+and Send, open a citation and reload. Check a follow-up in the same history.
+Switch from saved Build to empty and verify the earlier source is absent.
 
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
