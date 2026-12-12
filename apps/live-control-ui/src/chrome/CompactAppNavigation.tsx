@@ -19,6 +19,13 @@ const WorldLibrary = lazy(() => import("../workspaceLifecycle/WorldLibrary"));
 function LibraryButton({ current }: {current?: string}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (!open && restoreFocus.current) {
+      restoreFocus.current = false;
+      trigger.current?.focus();
+    }
+  }, [open]);
   return <>
     <button ref={trigger} type="button" aria-label="World library" aria-haspopup="dialog" title="World library"
       onClick={() => setOpen(true)}>
@@ -27,7 +34,7 @@ function LibraryButton({ current }: {current?: string}) {
       </svg>
     </button>
     {open && <Suspense fallback={<span role="status">Opening…</span>}>
-      <WorldLibrary current={current} close={() => { setOpen(false); trigger.current?.focus(); }} />
+      <WorldLibrary current={current} close={() => { restoreFocus.current = true; setOpen(false); }} />
     </Suspense>}
   </>;
 }

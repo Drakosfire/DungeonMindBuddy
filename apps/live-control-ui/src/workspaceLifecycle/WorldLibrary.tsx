@@ -78,7 +78,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const [pending, setPending] = useState(false);
   const [refreshWorld, setRefreshWorld] = useState<{ id: string; version: number }>();
   const [notice, setNotice] = useState("");
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = dialog.current!;
     element.showModal();
     search.current?.focus();

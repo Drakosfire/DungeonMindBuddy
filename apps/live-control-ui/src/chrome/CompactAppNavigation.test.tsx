@@ -83,6 +83,29 @@ describe("compact command-board navigation", () => {
     view.rerender(<CompactAppNavigation activeRoute="build" />);
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/adventure");
   });
+  it("returns focus only after the modal library releases the workspace", async () => {
+    const user = userEvent.setup();
+    const modal = vi.fn(function(this: HTMLDialogElement) { this.open = true; });
+    const close = vi.fn(function(this: HTMLDialogElement) { this.open = false; });
+    const proto = HTMLDialogElement.prototype;
+    const saved = {showModal: proto.showModal, close: proto.close};
+    Object.assign(proto, {showModal: modal, close});
+    const list = vi.spyOn(await import("../api/liveApi"), "listWorldContainers")
+      .mockResolvedValue({schema_version:"dmb_world_container_registry_v1",records:[]});
+    try {
+      render(<CompactAppNavigation activeRoute="plan" />);
+      const trigger = screen.getByRole("button", {name:"World library"});
+      await user.click(trigger);
+      const dismiss = await screen.findByRole("button", {name:"Close library"});
+      const focus = vi.spyOn(trigger, "focus");
+      await user.click(dismiss);
+      expect(close.mock.invocationCallOrder.at(-1)).toBeLessThan(focus.mock.invocationCallOrder[0]);
+      expect(trigger).toHaveFocus();
+    } finally {
+      Object.assign(proto, saved);
+      list.mockRestore();
+    }
+  });
   it("places World selection before secondary World actions in keyboard order", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     const selector = screen.getByRole("button", { name: "Switch World: Elderwyld" });
