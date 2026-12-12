@@ -72,7 +72,6 @@ export function PlaySessionContentEditor({
     draftMarkdown: controller.state.draftMarkdown, applyReviewed: controller.applyReviewed, remount: () => setEditorEpoch(value => value + 1) };
   const sceneEditBridge = useMemo(() => createPlaySceneEditBridge(() => sceneEditorState.current), [identityKey]);
   usePublishPlaySceneEditBridge(sceneEditBridge);
-  const surfaceIdentity = buildSurfaceInteractionIdentity({ surfaceId: "play", instanceParts: ["play", content.world_id, content.run_id, content.origin.playable_artifact_id, String(content.origin.playable_revision), content.origin.playable_work_revision_id, content.origin.playable_content_sha256] });
 
   const updateFromVisual = useCallback((json: JSONContent, editor: Editor, meta: { programmatic: boolean }) => {
     if (meta.programmatic || !slice || !displayedSceneId || editor !== visualEditor) return;
@@ -159,6 +158,25 @@ export function PlaySessionContentEditor({
                 : controller.state.saveState === "rejected" ? "This edit was rejected"
                 : "Recovery storage needs attention";
 
+  const { world_id, run_id, origin } = content;
+  const { playable_artifact_id, playable_revision, playable_work_revision_id, playable_content_sha256 } = origin;
+  const saved = controller.state.saveState === "saved";
+  const saveStatus = useMemo(() => {
+    const identity = buildSurfaceInteractionIdentity({
+      surfaceId: "play",
+      instanceParts: ["play", world_id, run_id, playable_artifact_id, String(playable_revision),
+        playable_work_revision_id, playable_content_sha256],
+    });
+    return (
+      <PlaySurfaceContext id="play-editor-context" order={30} identity={identity}>
+        <SurfaceContextStatus data-testid="play-canvas-save-status" tone={saved ? "neutral" : "warning"}>
+          <span tabIndex={0} title={savedLabel}>{saved ? "Saved" : savedLabel}</span>
+        </SurfaceContextStatus>
+      </PlaySurfaceContext>
+    );
+  }, [world_id, run_id, playable_artifact_id, playable_revision, playable_work_revision_id,
+    playable_content_sha256, saved, savedLabel]);
+
   const contextPicker = (sceneId?: string) => (
     <WorldContextPicker worldId={content.world_id} collapsible onAdd={(pin, nodeId, label, role) => {
       if (pin.managed_world_id !== content.world_id || pin.scope_mode !== "world" || pin.campaign_id !== null) {
@@ -175,9 +193,7 @@ export function PlaySessionContentEditor({
 
   return (
     <>
-    <PlaySurfaceContext id="play-editor-context" order={30} identity={surfaceIdentity}>
-      <SurfaceContextStatus data-testid="play-canvas-save-status" tone={controller.state.saveState === "saved" ? "neutral" : "warning"}><span tabIndex={0} title={savedLabel}>{controller.state.saveState === "saved" ? "Saved" : savedLabel}</span></SurfaceContextStatus>
-    </PlaySurfaceContext>
+    {saveStatus}
     {planContextTarget && createPortal(contextPicker(), planContextTarget)}
     {sceneContextTarget && displayedSceneId && sceneContextTarget.dataset.sceneId === displayedSceneId &&
       createPortal(contextPicker(displayedSceneId), sceneContextTarget, displayedSceneId)}
