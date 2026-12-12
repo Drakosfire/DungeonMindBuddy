@@ -427,29 +427,31 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
         if set(labels) != ids:
             raise ApplicationStateIntegrityError('Source scene order disagrees with admitted membership')
         bindings = _lock_template_heads(conn, world_id, request.playable_artifact_id)
-        choices = []; display = []
-        for scene in scenes:
-            scene_id = scene['scene_id']; pin = None; encounter = None
-            if scene_id in bindings and admitted.work_object.kind == 'plan':
-                from application_state.combat_encounters import repository as encounters
-                encounter = encounters.get_encounter(conn, world_id=world_id, encounter_id=bindings[scene_id])
-                if encounter is None:
-                    raise ApplicationStateIntegrityError('Prepared scene encounter is missing')
-                version = _row(conn, 'SELECT digest FROM combat.scene_template_version WHERE encounter_id=%s AND revision=%s',
-                               (encounter.encounter_id, encounter.revision))
-                if version is None:
-                    raise ApplicationStateIntegrityError('Prepared scene encounter history is missing')
-                pin = {'encounter_id': str(encounter.encounter_id), 'revision': encounter.revision, 'digest': version['digest']}
-            choices.append({'scene_id': scene_id, 'template': pin})
-            display.append({'scene_id': scene_id, 'name': labels[scene_id],
-                            'encounter_name': encounter.draft.title if encounter else None,
-                            'enemies': [actor.name for actor in encounter.draft.entities] if encounter else [],
-                            'actors_without_starting_hp': _actors_without_starting_hp(encounter),
-                            'template': pin})
-        # Membership and encounter choices retain canonical identity order. The
-        # author-facing list and unspecified entry use the existing root traversal.
-        display_by_id = {scene['scene_id']: scene for scene in display}
-        display = [display_by_id[scene_id] for scene_id in labels]
+        from application_state.combat_encounters import repository as encounters
+        encounter_ids = [bindings[key] for key in ids & bindings.keys()] if admitted.work_object.kind == 'plan' else []
+        previews = {}
+        for encounter, version_digest in encounters.iter_template_heads(
+            conn, world_id=world_id, encounter_ids=encounter_ids,
+        ):
+            previews[encounter.encounter_id] = {
+                'encounter_name': encounter.draft.title,
+                'enemies': [actor.name for actor in encounter.draft.entities],
+                'actors_without_starting_hp': _actors_without_starting_hp(encounter),
+                'template': {'encounter_id': str(encounter.encounter_id), 'revision': encounter.revision,
+                             'digest': version_digest},
+            }
+        if len(previews) != len(encounter_ids):
+            raise ApplicationStateIntegrityError('Prepared scene encounter is missing')
+        # Display follows authored order. Capture keeps canonical membership order.
+        display = []
+        pins = {}
+        for scene_id, name in labels.items():
+            preview = previews.get(bindings.get(scene_id), {
+                'encounter_name': None, 'enemies': [], 'actors_without_starting_hp': [], 'template': None,
+            })
+            pins[scene_id] = preview['template']
+            display.append({'scene_id': scene_id, 'name': name, **preview})
+        choices = [{'scene_id': scene['scene_id'], 'template': pins[scene['scene_id']]} for scene in scenes]
         if entry_scene_id is not None and entry_scene_id not in ids:
             raise ApplicationStateConflictError('Selected entry scene is absent from saved source')
         selected = entry_scene_id if entry_scene_id is not None else next(iter(labels), None)
