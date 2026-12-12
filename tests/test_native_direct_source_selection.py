@@ -901,13 +901,20 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
 
         announce = native_retrieval_activity.observed_native_source_reads
 
+        interruptions = []
+        if interrupt_direct == 'after-first-read':
+            # A grouped transport consumes all announcements before its first I/O.
+            monkeypatch.setattr(core.DirectNativeSourceBatch, 'published_group_limit', 1)
+            monkeypatch.setattr(core.DirectNativeSourceBatch, 'worldbuilding_group_limit', 1)
+
         def interrupt_after_first(group):
-            if (type(group[0][1]) is NativeDirectSourceAuthorizedV1) != interrupt_direct:
+            if (type(group[0][1]) is NativeDirectSourceAuthorizedV1) != bool(interrupt_direct):
                 yield from announce(group)
                 return
             reads = iter(announce(group))
             yield next(reads)
-            raise ValueError('Synthetic interruption after the first selected read')
+            interruptions.append(len(group))
+            raise ValueError('Synthetic interruption after the first announcement')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
     selection = ('direct-then-passages' if after_direct else route if lexical_then_direct
@@ -935,8 +942,14 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert case.turn.status == 'interrupted'
         events = case.turn.graph_context_execution.events
         grants = [e for e in events if type(e) is NativeDirectSourceAuthorizedV1]
-        observed, = [e for e in events if type(e) is NativeDirectSourceObservedV1]
-        assert len(grants) == 2 and observed.authorization_event_id == grants[0].event_id
+        observed = [e for e in events if type(e) is NativeDirectSourceObservedV1]
+        assert len(grants) == 2
+        if interrupt_direct == 'after-first-read':
+            assert interruptions == [1]
+            assert [e.authorization_event_id for e in observed] == [grants[0].event_id]
+        else:
+            assert interruptions == [2]
+            assert not observed
         assert not any(type(e) is t.NativeBodyReadAuthorizedV1 for e in events)
         assert not selected_batches
         return
@@ -1078,9 +1091,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert (len(case.decisions.calls), len(case.writer.calls)) == calls
 
 
-def test_interrupted_direct_group_never_grants_following_passages(publication_lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('stage', ['before-batch', 'after-first-read'])
+def test_interrupted_direct_group_never_grants_following_passages(publication_lane, tmp_path, monkeypatch, stage):
     test_ordinary_build_registered_recap_reopens_exact_published_passage(
-        publication_lane, tmp_path, monkeypatch, 'broad-after-direct', False, interrupt_direct=True,
+        publication_lane, tmp_path, monkeypatch, 'broad-after-direct', False, interrupt_direct=stage,
     )
 
 
