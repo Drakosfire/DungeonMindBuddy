@@ -606,15 +606,24 @@ describe("canonical local guest entry", () => {
     expect(fetchMock.mock.calls.filter(([url]) => String(url) === "/api/live/index-graph/session")).toHaveLength(2);
   });
 
-  it("keeps expired guest document links separate from a fresh workspace", async () => {
+  it.each([
+    ["/build", "documentId", "/build", "Build"],
+    ["/plan", "documentId", "/adventure", "Adventure · Prep"],
+    ["/adventure?mode=run", "run", "/adventure?mode=run", "Adventure · Run"],
+  ])("keeps expired guest links separate from a fresh workspace on %s", async (route, selector, destination, label) => {
+    vi.stubEnv("VITE_HOSTED_GUEST_PLAN", "1");
+    vi.stubEnv("VITE_HOSTED_GUEST_PLAY", "1");
     vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => String(input) === "/api/auth/session"
       ? response(401, { status: "signed_out" }) : response(401, { code: "session_expired" }));
     vi.stubGlobal("fetch", fetchMock);
-    window.history.replaceState({}, "", "/build?documentId=11111111-1111-4111-8111-111111111111");
+    const expired = new URL(route, window.location.origin);
+    expired.searchParams.set(selector, "11111111-1111-4111-8111-111111111111");
+    window.history.replaceState({}, "", expired);
     render(<App />);
     const start = await screen.findByRole("link", { name: "Open workspace" });
-    expect(start).toHaveAttribute("href", "/build");
+    expect(start).toHaveAttribute("href", destination);
+    expect(screen.getByRole("main")).toHaveTextContent(label);
     const observeNavigation = vi.fn((event: MouseEvent) => {
       const wasIntercepted = event.defaultPrevented;
       event.preventDefault(); // JSDOM cannot follow a native navigation.
