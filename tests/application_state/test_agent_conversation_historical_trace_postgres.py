@@ -47,6 +47,12 @@ def historical_pair(application_state_dsn):
     service = AgentConversationService()
     world = "historical-source-" + uuid4().hex
     conversation = _new(service, world)
+    original, reference, passage = _record_source(service, world, conversation)
+    current, identity = _plain_turn(service, world, conversation)
+    return service, conversation, original, current, identity, reference, passage
+
+
+def _record_source(service, world, conversation, suffix=""):
     revision = uuid4()
     target = PlanPlayableTargetReceiptV1(schema="dmb_plan_playable_target_receipt_v1",
         kind="beat", id="beat:a", marker_grammar_version="v2")
@@ -72,7 +78,7 @@ def historical_pair(application_state_dsn):
         playable_target=SubmittedPlanPlayableTargetV1(schema="dmb_plan_playable_target_v1", kind="beat", id="beat:a"),
         graph_request=SubmittedGraphRequestIntentV1(mode="none"), graph_selection=None)
     accepted = service.accept_turn(TurnSubmission(world_id=world, conversation_id=conversation.conversation_id,
-        idempotency_key=uuid4(), expected_conversation_revision=1, user_text=intent.message, submitted_intent_v2=intent,
+        idempotency_key=uuid4(), expected_conversation_revision=service.get_conversation(world, conversation.conversation_id).revision, user_text=intent.message, submitted_intent_v2=intent,
         graph_context_receipt=receipt, graph_context_execution=execution,
         provenance=TurnProvenance(world_id=world, surface_resolution="resolved", surface_id="plan",
             surface_instance_id="plan-pane-source-read", primary_work=HistoricalReference(resolution="resolved", kind="plan",
@@ -89,7 +95,7 @@ def historical_pair(application_state_dsn):
         world_id=world, graph_revision=scope.graph_revision, anchors=scope.admitted_anchors, max_chars=12000)
     authorized, _ = service.authorize_source_read(world, conversation.conversation_id, original.turn_id,
         expected_revision=original.revision, expected_attempt=original.attempt, authorization=authorization)
-    text = "Exact persisted historical source — restored without another read."
+    text = "Exact persisted historical source — restored without another read." + suffix
     digest = hashlib.sha256(text.encode()).hexdigest()
     source = SourceReadAnchorReceiptV2(source_read_id="source-read:original", anchor_id="anchor-1",
         evidence_ref_id="evidence-1", source_artifact_id="artifact-1", source_revision_id="source-revision-1",
@@ -105,11 +111,10 @@ def historical_pair(application_state_dsn):
         expected_revision=authorized.revision, expected_attempt=original.attempt, receipt=event, source_passages=[passage])
     service.fail_turn(TurnFailure(world_id=world, conversation_id=conversation.conversation_id, turn_id=original.turn_id,
         expected_revision=recorded.revision, failure_code="synthetic_prior_terminal"), interrupted=True)
-    current, identity = _plain_turn(service, world, conversation)
     reference = TraceHistoricalSourceReferenceV1(world_id=world, conversation_id=conversation.conversation_id,
         turn_id=original.turn_id, attempt=original.attempt, trace_id=trace_id, source_read_event_id=event_id,
         source_read_id=source.source_read_id, content_sha256=digest)
-    return service, conversation, original, current, identity, reference, passage
+    return original, reference, passage
 
 
 def _snapshot(reference, route=None):
@@ -272,3 +277,19 @@ def test_shared_attempt_does_not_share_same_turn_permission(historical_pair, app
         snapshot.materials[0].historical_source_reads.append(ref.model_copy(update={"source_read_event_id": uuid4()}))
         assert not _historical_sources_available(conn, retry, snapshot, original.sequence, execution)
         assert permissions == [True, False]
+
+
+@pytest.mark.parametrize("bad_index", [None, 0, 1])
+def test_one_material_route_can_match_the_second_trace(application_state_dsn, bad_index):
+    service = AgentConversationService()
+    world = "historical-mixed-" + uuid4().hex
+    conversation = _new(service, world)
+    refs = [_record_source(service, world, conversation, suffix)[1] for suffix in ("first", "second")]
+    _, identity = _plain_turn(service, world, conversation)
+    second_digest = refs[1].content_sha256
+    if bad_index is not None:
+        refs[bad_index] = refs[bad_index].model_copy(update={"content_sha256": "b" * 64})
+    snapshot = _snapshot(refs[0], TraceRoute(route_id="second", world_id=world, graph_revision="graph-rev-11", content_sha256=second_digest))
+    snapshot.materials[0].historical_source_reads.append(refs[1])
+    saved = service.append_context_trace(**identity, observation=snapshot)
+    assert saved.capture_status == ("recording" if bad_index is None else "incomplete")
