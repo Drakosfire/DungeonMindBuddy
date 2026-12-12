@@ -126,6 +126,26 @@ withdrawal removes the source proof, and a source change between audience reads
 invalidates the selection. Hosted verification covered signed-in owner readback
 and anonymous denial. The player projection check used a local governed source.
 
+### Same-World release readback
+
+After a signed-in Graph reload in `[TEST] Graph Corpus Roadmap`:
+
+- Harrow Gate (`ent:711dfb04256d13822d9d9d2167df7d4f`) and Rowan Testvale
+  (`ent:d315a4bb724fde4e3cdfff9cac6b98a1`) still showed the directed
+  `located_in` relationship created in chat.
+- Related context on the Harrow Gate Tamsin opened the saved second-session
+  excerpt at its typed node link. Graph showed separate first- and
+  second-session claims on that same object.
+- The untagged Bellweather import had no World references in Build. Its Graph
+  object (`ent:267e7121441c7d19e981ceb68623dd17`) showed the cited blue-ledger
+  courier fact. This import used a separate identity from the recap.
+- Mira Testvale's saved private portrait rendered with the `MIRA TESTVALE`
+  nameplate and separate observations for glasses, scarf, and background.
+- Relinking the retained private map to Harrow Gate restored its label claim
+  and exact region citation after reload. The citation opened the highlighted
+  original region, and Zoom to region showed its crop. Rowan's separate
+  relationship remained visible.
+
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
 skips. All three recorded test IDs were absent on reload.
