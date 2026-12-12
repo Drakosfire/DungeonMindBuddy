@@ -494,12 +494,22 @@ function observedTurnSettled(stored: StoredPendingPlayTurn): boolean {
   catch { return false; }
 }
 
-function readKeptTurns(world: string): { items: StoredPendingPlayTurn[]; issues: number } {
+function readRetainedRequests(world: string, includeRejected: boolean) {
+  const rejectedPrefix = REJECTED_REFERENCE_REQUEST_PREFIX + encodeURIComponent(world) + ":";
+  const rejected: RetainedRejectedRequest[] = [];
+  let rejectedIssues = 0;
   const prefix = `${pendingPlayTurnStorageKey(world)}:retained:`;
   const items: StoredPendingPlayTurn[] = [];
   let issues = 0;
   for (let index = 0; index < localStorage.length; index++) {
     const key = localStorage.key(index);
+    if (includeRejected && key?.startsWith(rejectedPrefix)) {
+      try {
+        const bytes = localStorage.getItem(key);
+        if (bytes !== null) rejected.push(checkedRejectedReference(world, key, bytes));
+      } catch { rejectedIssues++; }
+      continue;
+    }
     if (!key?.startsWith(prefix)) continue;
     try {
       const stored = readPendingPlayTurn(world, localStorage.getItem(key));
@@ -507,7 +517,8 @@ function readKeptTurns(world: string): { items: StoredPendingPlayTurn[]; issues:
       items.push({...stored, storageKey: key});
     } catch { issues++; }
   }
-  return { items, issues };
+  rejected.sort((a, b) => a.storageKey.localeCompare(b.storageKey));
+  return { kept: { items, issues }, rejected, rejectedIssues };
 }
 
 const REJECTED_REFERENCE_REQUEST_PREFIX='dmb:rejected-authored-build:v1:';
@@ -521,16 +532,6 @@ function checkedRejectedReference(world:string,key:string,bytes:string):Retained
  if(!stored||r?.surface.surface_id!=='build'||(!r.build_authored_references&&value.reason_code!=='build_source_unavailable')||r.reviewed_step||r.primary_work.object_id!==value.document_id||r.turn_id!==value.turn_id||key!==rejectedReferenceKey(r))throw new Error('The retained rejection belongs to another request. Both copies were preserved.');
  return {storageKey:key,reasonCode:value.reason_code,stored};
 }
-function readRejectedReferences(world:string):{items:RetainedRejectedRequest[];issues:string[]}{
- const prefix=REJECTED_REFERENCE_REQUEST_PREFIX+encodeURIComponent(world)+':',items:RetainedRejectedRequest[]=[],issues:string[]=[];
- for(let i=0;i<localStorage.length;i++){
-  const key=localStorage.key(i);if(!key?.startsWith(prefix))continue;
-  try{const bytes=localStorage.getItem(key);if(bytes!==null)items.push(checkedRejectedReference(world,key,bytes));}
-  catch{issues.push('A retained rejected request could not be displayed. Its bytes were preserved.');}
- }
- return {items:items.sort((a,b)=>a.storageKey.localeCompare(b.storageKey)),issues};
-}
-
 // Check every retained same-ID record, including rejections for another page.
 // Unrelated damaged records remain independently inspectable and do not block this turn.
 function assertSavedTurnIdentity(stored: StoredPendingPlayTurn): void {
@@ -3309,10 +3310,6 @@ export function WorldPlanAgentConversation({
   const [pendingCommands, setPendingCommands] = useState<StoredPendingNewConversation[]>([]);
   const [rejectedRequests,setRejectedRequests]=useState<{world:string;items:RetainedRejectedRequest[]}|null>(null);
   const [rejectedRequestError,setRejectedRequestError]=useState<string|null>(null);
-  function refreshRejectedRequests(world:string){
-    try{const retained=readRejectedReferences(world);setRejectedRequests({world,items:retained.items});setRejectedRequestError(retained.issues.length?`${retained.issues.length} retained rejection ${retained.issues.length===1?'copy needs':'copies need'} inspection. Their bytes were preserved.`:null);}
-    catch(reason){setRejectedRequests(null);setRejectedRequestError(String(reason));}
-  }
   const [pendingPlayTurn, setPendingPlayTurn] = useState<StoredPendingPlayTurn | null>(null);
   const [observedReadOnlyRecoveries, setObservedReadOnlyRecoveries] = useState<{
     stored: StoredPendingPlayTurn;
@@ -3329,9 +3326,26 @@ export function WorldPlanAgentConversation({
   const [pausedReadOnlyCheck, setPausedReadOnlyCheck] = useState<{key: string; offline: boolean} | null>(null);
   const resumeReadOnlyCheck = useRef<(() => void) | null>(null);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
-  function refreshKeptTurns(world: string) {
-    try { setKeptTurns({world, ...readKeptTurns(world)}); }
-    catch { setError('Retained requests could not be read. Their recovery copies were kept.'); }
+  function refreshKeptTurns(world: string, includeRejected = false) {
+    try {
+      const { kept, rejected, rejectedIssues } = readRetainedRequests(world, includeRejected);
+      setKeptTurns({ world, ...kept });
+      if (includeRejected) {
+        setRejectedRequests({ world, items: rejected });
+        setRejectedRequestError(rejectedIssues
+          ? `${rejectedIssues} retained rejection ${rejectedIssues === 1 ? "copy needs" : "copies need"} inspection. Their bytes were preserved.`
+          : null);
+      }
+      return kept.items;
+    } catch (reason) {
+      if (includeRejected) {
+        setRejectedRequests(null);
+        setRejectedRequestError(String(reason));
+        setPendingPlayLoadError(reason instanceof Error ? reason.message : "Saved Play request recovery is unavailable.");
+      }
+      setError("Retained requests could not be read. Their recovery copies were kept.");
+      return null;
+    }
   }
   const [pendingPlayLoadError, setPendingPlayLoadError] = useState<string | null>(null);
   const [pendingPlayLoadedWorldId, setPendingPlayLoadedWorldId] = useState<string | null>(null);
@@ -3800,10 +3814,10 @@ export function WorldPlanAgentConversation({
         conversationId: stored.originConversationId ?? ("build_draft_context" in stored.request
           ? stored.request.build_draft_context?.conversation_id ?? null : null),
       }], pendingReadStartedAt);
-      const retained = readKeptTurns(verifiedWorldId);
+      const retained = refreshKeptTurns(verifiedWorldId, true);
       retainedRead = true;
-      setKeptTurns({world: verifiedWorldId, ...retained});
-      const recoveries = [stored, ...retained.items].flatMap(item =>
+      if (!retained) return;
+      const recoveries = [stored, ...retained].flatMap(item =>
         item?.originConversationId && !observedTurnSettled(item) ? [{stored: item, conversationId: item.originConversationId}] : []);
       if (recoveries.length) {
         setObservedReadOnlyRecoveries(current => {
@@ -3822,10 +3836,7 @@ export function WorldPlanAgentConversation({
         setPendingPlayLoadedWorldId(verifiedWorldId);
       }
     } finally {
-      if (active) {
-        refreshRejectedRequests(verifiedWorldId);
-        if (!retainedRead) refreshKeptTurns(verifiedWorldId);
-      }
+      if (active && !retainedRead) refreshKeptTurns(verifiedWorldId, true);
     }
     })();
     return ()=>{active=false;};
