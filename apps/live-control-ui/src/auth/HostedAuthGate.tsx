@@ -26,13 +26,13 @@ export type HostedAuthStatus = "checking" | "authenticated" | "signed_out" | "un
 
 interface HostedAuthContextValue {
   readonly status: HostedAuthStatus;
-  readonly refreshWarning: boolean;
   /** Presentation scope only. The server remains the owner/access authority. */
   readonly subject: string | null;
   readonly displayName: string | null;
 }
 
-const HostedAuthContext = createContext<HostedAuthContextValue>({ status: "local_operator", refreshWarning: false, subject: null, displayName: null });
+const localSession: HostedAuthContextValue = { status: "local_operator", subject: null, displayName: null };
+const HostedAuthContext = createContext(localSession);
 
 type HostedAuthGateProps = {
   children: ReactNode;
@@ -57,10 +57,11 @@ export function dungeonMindLoginHref(locationHref: string): string {
 }
 
 export function HostedAuthGate({ children, enabled, allowSignedOutChildren = false }: HostedAuthGateProps) {
-  const [session, setSession] = useState<{ status: HostedAuthStatus; subject: string | null; displayName: string | null }>({
+  const [session, setSession] = useState<HostedAuthContextValue>({
     status: enabled ? "checking" : "local_operator", subject: null, displayName: null,
   });
-  const { status, subject, displayName } = enabled ? session : { status: "local_operator" as const, subject: null, displayName: null };
+  const current = enabled ? session : localSession;
+  const { status, subject } = current;
   const requestSequence = useRef(0);
 
   const refreshSession = useCallback(async () => {
@@ -71,7 +72,10 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
       if (nextStatus === "authenticated" || nextStatus === "local_operator") {
         markRecoveryStartup("Hosted session accepted");
       }
-      setSession({ status: nextStatus, subject: nextSubject, displayName: nextDisplayName });
+      setSession(previous => previous.status === nextStatus && previous.subject === nextSubject
+        && previous.displayName === nextDisplayName
+        ? previous
+        : { status: nextStatus, subject: nextSubject, displayName: nextDisplayName });
     };
     try {
       markRecoveryStartup("First hosted session check started");
@@ -127,7 +131,7 @@ export function HostedAuthGate({ children, enabled, allowSignedOutChildren = fal
     return (
       <HostedAuthContext.Provider
         key={JSON.stringify([status, subject])}
-        value={{ status, subject, displayName, refreshWarning: false }}
+        value={current}
       >
         {children}
       </HostedAuthContext.Provider>

@@ -227,7 +227,7 @@ it("stops before extraction for name review and sends only explicit decisions",a
 
 it("loads the hosted Ingest catalog without mounting local Graph access", async () => {
   vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", refreshWarning: false, subject: "owner", displayName: "Owner",
+    status: "authenticated", subject: "owner", displayName: "Owner",
   });
   mount();
   await waitFor(() => expect(savedApi.getSavedRecapRuns).toHaveBeenCalled());

@@ -1477,7 +1477,7 @@ describe("World Plan conversation consumer", () => {
     "loads legacy Plan action projections only for the local operator (%s)",
     async (status) => {
       vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-        status, refreshWarning: false, subject: status === "authenticated" ? "pilot-owner" : null,
+        status, subject: status === "authenticated" ? "pilot-owner" : null,
         displayName: null,
       });
       const api = setupApi(history("conversation-a", 4, []));

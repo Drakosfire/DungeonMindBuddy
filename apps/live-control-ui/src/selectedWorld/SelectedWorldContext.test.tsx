@@ -431,7 +431,7 @@ it("cancels a pending catalog read when World selection changes", () => {
 
 it("starts the explicit hosted World read before the document resolves and waits for both", async () => {
   const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", subject: "test-subject", displayName: null, refreshWarning: false,
+    status: "authenticated", subject: "test-subject", displayName: null,
   });
   try {
     const pendingDocument = deferred<WorkspaceDocumentRecord>();
@@ -460,7 +460,7 @@ it.each([
   { name: "a different World", overrides: { world_id: "foreign-world" }, expected: "error" },
 ])("admits a hosted Plan deep link using its owned snapshot: $name", async ({ path = "/plan", overrides, expected }) => {
   const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", subject: "test-subject", displayName: null, refreshWarning: false,
+    status: "authenticated", subject: "test-subject", displayName: null,
   });
   const planId = "e514b109-c83a-4630-904f-6fe12fe5a20e";
   const record: WorldOwnedPlanRecordV2 = {

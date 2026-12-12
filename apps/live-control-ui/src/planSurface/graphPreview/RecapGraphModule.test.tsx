@@ -324,7 +324,7 @@ describe("RecapGraphModule PR380B World Graph authority", () => {
 it.each([false, true])("drills into a native recap object and renders only its matching excerpt (hosted=%s)", async hosted => {
   vi.restoreAllMocks();
   if (hosted) vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", subject: "owner", displayName: "Owner", refreshWarning: false,
+    status: "authenticated", subject: "owner", displayName: "Owner",
   });
   window.history.replaceState({}, "", "/plan?world=elderwyld&session=session-24");
   const scope = {

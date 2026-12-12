@@ -224,7 +224,7 @@ it("opens an exact hosted Plan with one snapshot read", async () => {
   const { records: [world] } = await liveApi.listWorldContainers();
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
   vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", subject: "plan-admission-test", displayName: null, refreshWarning: false,
+    status: "authenticated", subject: "plan-admission-test", displayName: null,
   });
   render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><AgentEnabledPlanPage /></SelectedWorldProvider>);
 
@@ -294,7 +294,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   });
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
   vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", subject: "plan-history-test", displayName: null, refreshWarning: false,
+    status: "authenticated", subject: "plan-history-test", displayName: null,
   });
 
   function AdmittedPlan() {
@@ -403,7 +403,7 @@ it("keeps another signed-in account's blank Plan recovery out of the current dra
   const { records: [world] } = await liveApi.listWorldContainers();
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
   const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-    status: "authenticated", subject: "current-account", displayName: null, refreshWarning: false,
+    status: "authenticated", subject: "current-account", displayName: null,
   });
   const foreignKey = worldPlanLocalDraftKey(world.world_id, "account:different-account");
   const foreign = JSON.stringify({
@@ -423,7 +423,7 @@ it("keeps another signed-in account's blank Plan recovery out of the current dra
   });
   expect(localStorage.getItem(foreignKey)).toBe(foreign);
   current.unmount();
-  auth.mockReturnValue({ status: "authenticated", subject: "different-account", displayName: null, refreshWarning: false });
+  auth.mockReturnValue({ status: "authenticated", subject: "different-account", displayName: null });
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
   render(tree);
   await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Foreign title"));
