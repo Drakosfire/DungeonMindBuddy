@@ -1,8 +1,8 @@
 import './NativeGraphInspection.css';
-import {sameInspectionPin,isCatalogForWorld} from '../api/nativeGraphInspection';
+import {sameInspectionPin,isObjectIndexForWorld} from '../api/nativeGraphInspection';
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
-import {getNativeGraphCatalog,inspectNativeGraph} from '../api/liveApi';
-import type {NativeGraphCatalog,NativeGraphEntity,InspectionPin} from '../api/nativeGraphInspection';
+import {getNativeGraphObjects,inspectNativeGraph} from '../api/liveApi';
+import type {NativeGraphObjectIndex,NativeGraphEntity,InspectionPin} from '../api/nativeGraphInspection';
 import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
 
 function errorText(error: unknown) {
@@ -14,14 +14,14 @@ function errorText(error: unknown) {
 
 const INITIAL_OBJECT_LIMIT = 50;
 
-const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphCatalog>; controller: AbortController; readers: number }>();
+const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphObjectIndex>; controller: AbortController; readers: number }>();
 
 function acquirePickerCatalog(worldId: string) {
  const scope = { managed_world_id: worldId, scope_mode: 'world' as const, campaign_id: null };
  let pending = pendingPickerCatalogs.get(worldId);
  if (!pending) {
   const controller = new AbortController();
-  const request = getNativeGraphCatalog(scope, controller.signal).finally(() => {
+  const request = getNativeGraphObjects(scope, controller.signal).finally(() => {
    if (pendingPickerCatalogs.get(worldId)?.request === request) pendingPickerCatalogs.delete(worldId);
   });
   pending = { request, controller, readers: 0 };
@@ -42,7 +42,7 @@ function acquirePickerCatalog(worldId: string) {
 export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
  const queryInput=useRef<HTMLInputElement>(null);
- const [catalog,setCatalog]=useState<NativeGraphCatalog|null>(null);
+ const [catalog,setCatalog]=useState<NativeGraphObjectIndex|null>(null);
  const [failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0);
  const [query,setQuery]=useState('');
@@ -56,8 +56,8 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   setShowAll(false);
   setCatalog(null);setFailure(null);setSelected(null);setDetail(null);setDetailFailure(null);
   const shared = compactPicker ? acquirePickerCatalog(worldId) : null;
-  (shared?.request ?? getNativeGraphCatalog({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal))
-   .then(packet=>{if(epoch===generation.current){if(!isCatalogForWorld(packet,worldId))throw new Error('The World changed; refresh this view.');setCatalog(packet);}})
+  (shared?.request ?? getNativeGraphObjects({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal))
+   .then(packet=>{if(epoch===generation.current){if(!isObjectIndexForWorld(packet,worldId))throw new Error('The World changed; refresh this view.');setCatalog(packet);}})
    .catch(e=>{if(epoch===generation.current&&!abort.signal.aborted)setFailure(errorText(e));});
   return()=>{generation.current++;abort.abort();shared?.release();};
  },[worldId,refresh,compactPicker]);
@@ -70,34 +70,21 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    .catch(e=>{if(active&&!abort.signal.aborted)setDetailFailure(errorText(e));});
   return()=>{active=false;abort.abort();};
  },[catalog,selected]);
- const { namesBySubject, labels, connections } = useMemo(() => {
-  const namesBySubject=new Map<string,Set<string>>();
-  let connections = 0;
-  for(const a of catalog?.assertions??[]) {
-   if (a.value.kind === 'entity_ref') connections++;
-   if(a.predicate==='dnd5e:name'&&a.value.kind==='literal'&&typeof a.value.value==='string') {
-    const names=namesBySubject.get(a.subject_entity_id)??new Set<string>();
-    names.add(a.value.value);namesBySubject.set(a.subject_entity_id,names);
-   }
-  }
-  const labels = new Map<string, string>();
-  for (const {entity_id} of catalog?.catalogue.entities ?? []) {
-   const names = namesBySubject.get(entity_id);
-   labels.set(entity_id, names?.size ? [...names].sort().join(' / ') : entity_id);
-  }
-  return { namesBySubject, labels, connections };
- }, [catalog]);
+ const labels = useMemo(() => new Map((catalog?.objects ?? []).map(({id, names}) =>
+  [id, names.length ? [...new Set(names)].sort().join(' / ') : id] as const
+ )), [catalog]);
  const term = query.trim().toLocaleLowerCase();
  const results = useMemo(() => {
   const matches = [];
-  for (const [id, label] of labels) {
+  for (const {id, names} of catalog?.objects ?? []) {
+   const label = labels.get(id) ?? id;
    const key = compactPicker && term ? id.toLocaleLowerCase() : '';
    const text = term ? label.toLocaleLowerCase() : '';
    if (term && !key.includes(term) && !text.includes(term)) continue;
    let priority = 0;
    if (term && key !== term && text !== term) {
     priority = text.startsWith(term) ? 1 : 2;
-    for (const name of namesBySubject.get(id) ?? []) {
+    for (const name of names) {
      const alias = name.toLocaleLowerCase();
      if (alias === term) { priority = 0; break; }
      if (alias.startsWith(term)) priority = 1;
@@ -112,7 +99,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    matches.sort((a,b) => a.priority - b.priority);
   }
   return matches;
- }, [labels, namesBySubject, term, compactPicker]);
+ }, [catalog, labels, term, compactPicker]);
  if (compactPicker && onChoose) {
   const limit = term ? 20 : 3;
   const occurrences = new Map<string,number>();
@@ -144,7 +131,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   <p role="note">{onChoose?(selectionAction==='Insert link'?'Insert a link to an existing object in this World.':'Select an object as context. Its sources are read when your request runs.'):'Read-only reviewed material. Question sources and publication are selected separately.'}</p>
   <button type="button" onClick={()=>{setCatalog(null);setDetail(null);setSelected(null);setRefresh(v=>v+1);}}>Refresh reviewed Graph</button>
   {failure?<p role="alert">{failure}</p>:!catalog?<p role="status">Loading reviewed Graph…</p>:<>
-   <p role="status">{catalog.catalogue.entities.length} objects · {connections} connections · {catalog.catalogue.completeness.status==='complete'?'Complete for this view':'Partial view'}</p>
+   <p role="status">{catalog.objects.length} objects · {catalog.connections} connections · {catalog.completeness.status==='complete'?'Complete for this view':'Partial view'}</p>
    <p>This describes the selected published revision, not the completeness of your sources.</p>
    <div className="native-graph-inspection__layout"><nav aria-label="Reviewed Graph objects">
     <label htmlFor={queryId}>Find an object</label><input id={queryId} type="search" autoFocus={Boolean(onChoose)} value={query} onChange={e=>{setQuery(e.target.value);setShowAll(false);}}/>
@@ -156,7 +143,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
     )}
     <ul>{visible.map(({id, label})=><li key={id}><button type="button" aria-label={onChoose&&label!==id?`${label} ${id}`:label} aria-current={selected===id?'true':undefined}
      onClick={()=>{if(selected===id)return;setDetail(null);setDetailFailure(null);setSelected(id);}}>{label}{onChoose&&<small>{id}</small>}</button>{onChoose&&<button type="button" disabled={disabled} aria-label={selectionAction==='Insert link'?`Insert link to ${label}`:`Use ${label} as context`} onClick={()=>{if(!disabled&&catalog.scope.managed_world_id===worldId)onChoose(catalog.scope,id,label);}}>{selectionAction}</button>}</li>)}</ul>
-    {!results.length?<p>{catalog.catalogue.entities.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
+    {!results.length?<p>{catalog.objects.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
    </nav><article aria-label="Reviewed object details">
     {!selected?<p>Select an object to inspect its records and sources.</p>:detailFailure?<p role="alert">{detailFailure}</p>:!detail?<p role="status">Loading selected object…</p>:<>
      <NativeGraphObjectDetails detail={detail} entityId={selected} label={labels.get(selected)??selected} labels={labels}/>

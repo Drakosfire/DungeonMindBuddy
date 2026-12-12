@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  getNativeGraphObjects,
   activateStatblockRetrieval,
   commitTiptapMarkdownWrite,
   invalidateHostedGraphAccess,
@@ -93,6 +94,21 @@ import type {
 } from "./types";
 
 afterEach(() => setNativeGraphAccessToken(null));
+
+it("requests only the Graph object index for the selected World", async () => {
+  setNativeGraphAccessToken("test-only-local-operator-credential-value");
+  const scope = {managed_world_id: "world-a", scope_mode: "world" as const, campaign_id: null};
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse({objects: []}));
+  try {
+    await getNativeGraphObjects(scope);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toBe("/api/live/native-graph-inspection/catalog");
+    expect(JSON.parse(String(init?.body))).toEqual({...scope, view: "objects"});
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
 
 describe("Index Agent turn transport", () => {
   afterEach(() => vi.restoreAllMocks());

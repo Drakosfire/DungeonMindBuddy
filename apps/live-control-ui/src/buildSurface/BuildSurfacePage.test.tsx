@@ -139,7 +139,7 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     prepareTiptapMarkdownWrite: vi.fn(),
     commitTiptapMarkdownWrite: vi.fn(),
     postWorldGraphProjection: vi.fn(),
-    getNativeGraphCatalog: vi.fn(),
+    getNativeGraphObjects: vi.fn(),
     inspectNativeGraph: vi.fn(),
     listWorldMechanicsAssociations: vi.fn(),
   };
@@ -231,7 +231,7 @@ describe("BuildSurfacePage", () => {
     vi.mocked(liveApi.getCommittedPageSnapshot).mockImplementation(id => liveApi.getWorkspaceDocumentSnapshot(id));
     vi.clearAllMocks();
     const scope = {managed_world_id:"eldyrwild",native_world_id:"eldyrwild",binding_version:3,revision_id:"native-rev",scope_mode:"world" as const,campaign_id:null};
-    vi.mocked(liveApi.getNativeGraphCatalog).mockResolvedValue({schema:"dmb_native_graph_catalog_v1",scope,catalogue:{identity:{space_id:"eldyrwild",revision_id:"native-rev"},entities:[{entity_id:"ent:glowkindle"}],admitted_assertion_ids:[],completeness:{status:"complete",reason:null},request_sha256:"request",result_digest:"result"},assertions:[]});
+    vi.mocked(liveApi.getNativeGraphObjects).mockResolvedValue({schema:"dmb_native_graph_objects_v1",scope,identity:{space_id:"eldyrwild",revision_id:"native-rev"},objects:[{id:"ent:glowkindle",names:[]}],connections:0,completeness:{status:"complete",reason:null}});
     vi.mocked(liveApi.inspectNativeGraph).mockResolvedValue({schema:"dmb_native_graph_entity_v1",scope,entity:{found:true,assertions:[],evidence:[],completeness:{status:"complete",reason:null}}});
     vi.mocked(liveApi.listWorldMechanicsAssociations).mockResolvedValue([]);
     localStorage.clear();
@@ -1715,7 +1715,7 @@ describe("BuildSurfacePage", () => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
     });
     await screen.findByRole("searchbox",{name:"Find an object"});
-    const projectionCallsBefore = vi.mocked(liveApi.getNativeGraphCatalog).mock.calls.length;
+    const projectionCallsBefore = vi.mocked(liveApi.getNativeGraphObjects).mock.calls.length;
     expect(projectionCallsBefore).toBeGreaterThan(0);
 
     await user.click(screen.getByTestId("build-document-rename-open"));
@@ -1727,7 +1727,7 @@ describe("BuildSurfacePage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("build-canvas-title")).toHaveTextContent("Ironveil Manufactory Grounds");
     });
-    expect(vi.mocked(liveApi.getNativeGraphCatalog).mock.calls.length).toBe(projectionCallsBefore);
+    expect(vi.mocked(liveApi.getNativeGraphObjects).mock.calls.length).toBe(projectionCallsBefore);
 
     await user.type(screen.getByRole("searchbox",{name:"Find an object"}), "glow");
     await user.click(screen.getByRole("button", { name: "ent:glowkindle", exact:true }));

@@ -1,9 +1,9 @@
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import {SurfaceGraphReferenceInput} from '../surface/SurfaceGraphReferenceInput';
-import {listWorkspacePageInventory,inspectNativeGraph,listWorldMechanicsAssociations,getNativeGraphCatalog,getNativeSourceCatalog} from '../api/liveApi';
+import {listWorkspacePageInventory,inspectNativeGraph,listWorldMechanicsAssociations,getNativeGraphObjects,getNativeSourceCatalog} from '../api/liveApi';
 import type {AuthoredGraphReferenceV1} from '../api/types';
-vi.mock('../api/liveApi',()=>({inspectNativeGraph:vi.fn(),listWorldMechanicsAssociations:vi.fn(),getNativeGraphCatalog:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorkspacePageInventory:vi.fn().mockResolvedValue({records:[]})}));
+vi.mock('../api/liveApi',()=>({inspectNativeGraph:vi.fn(),listWorldMechanicsAssociations:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorkspacePageInventory:vi.fn().mockResolvedValue({records:[]})}));
 const ref:AuthoredGraphReferenceV1={schema:'dmb_authored_graph_reference_v1',managed_world_id:'world',native_world_id:'native',binding_version:2,graph_revision:'captured',node_id:'ooze',label:'Ooze'};
 const pin={managed_world_id:'world',native_world_id:'native',binding_version:2,revision_id:'captured',scope_mode:'world' as const,campaign_id:null};
 beforeAll(()=>{
@@ -12,13 +12,13 @@ beforeAll(()=>{
 });
 afterEach(cleanup);beforeEach(()=>{vi.resetAllMocks();
  vi.mocked(listWorkspacePageInventory).mockRejectedValue(new Error("No saved page fixture."));
- vi.mocked(getNativeGraphCatalog).mockResolvedValue({schema:'dmb_native_graph_catalog_v1',scope:pin,catalogue:{identity:{space_id:pin.native_world_id,revision_id:pin.revision_id},entities:[{entity_id:ref.node_id}],admitted_assertion_ids:[],completeness:{status:'complete',reason:null},request_sha256:'fixture-request',result_digest:'fixture-result'},assertions:[]});
+ vi.mocked(getNativeGraphObjects).mockResolvedValue({schema:'dmb_native_graph_objects_v1',scope:pin,identity:{space_id:pin.native_world_id,revision_id:pin.revision_id},objects:[{id:ref.node_id,names:[]}],connections:0,completeness:{status:'complete',reason:null}});
  vi.mocked(getNativeSourceCatalog).mockResolvedValue({schema:'dmb_native_source_catalog_v1',scope:pin,catalogue:{space_id:pin.native_world_id,revision_id:pin.revision_id,source_authority_epoch:1,sources:[],complete:true},navigation_complete:true});
 vi.mocked(listWorldMechanicsAssociations).mockResolvedValue([]);vi.mocked(inspectNativeGraph).mockResolvedValue({schema:'dmb_native_graph_entity_v1',scope:pin,entity:{found:true,assertions:[],evidence:[],completeness:{status:'complete',reason:null}}});});
 it.each([false,true])('inspects selected surface/composer references without editing or submitting (readOnly=%s)',async readOnly=>{
  const change=vi.fn();render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={change} readOnly={readOnly}/>);
  expect(inspectNativeGraph).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));
- const dialog=screen.getByRole('dialog',{name:'Object · Ooze'});await within(dialog).findByText('No statblock linked in this view.');expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphCatalog).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
+ const dialog=screen.getByRole('dialog',{name:'Object · Ooze'});await within(dialog).findByText('No statblock linked in this view.');expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
  fireEvent.click(within(dialog).getByRole('button',{name:'Close object preview'}));expect(screen.queryByRole('dialog')).toBeNull();expect(screen.getByRole('button',{name:'Inspect Ooze'})).toBeVisible();
 });
 it('fails closed on a changed inspection pin and retries without changing the reference',async()=>{
@@ -35,7 +35,7 @@ it('retains the popup across equivalent reference hydration, and closes it on se
 
 it('uses the selected object label for its own records without a whole catalogue read',async()=>{
  vi.mocked(inspectNativeGraph).mockResolvedValueOnce({schema:'dmb_native_graph_entity_v1',scope:pin,entity:{found:true,assertions:[{assertion_id:'name',subject_entity_id:'ooze',predicate:'dnd5e:name',value:{kind:'literal',value:'Ooze'},metadata:{scope:[],visibility:{kind:'public'},epistemic_basis:'asserted',claim_mode:'fact',standing:'provisional',evidence_ref_ids:[],temporal_scope:null,domain_metadata:[]}}],evidence:[],completeness:{status:'complete',reason:null}}});
- render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));expect(await screen.findByText('Ooze · name: Ooze')).toBeInTheDocument();expect(getNativeGraphCatalog).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();
+ render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));expect(await screen.findByText('Ooze · name: Ooze')).toBeInTheDocument();expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();
 });
 
 it('ignores a queued close event when the preview is already open again', async () => {
