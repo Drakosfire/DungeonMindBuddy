@@ -3360,6 +3360,9 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     assert [record["run_id"] for record in listed["records"]] == [run_id]
     selected = f"{runs}?world_id=managed&playable_artifact_id={plan.document_id}"
     assert hosted.client.request("GET", selected).json() == listed
+    assert hosted.client.request("GET", selected + "&latest_only=true").json() == listed
+    assert hosted.client.request("GET", selected + "&latest_only=true&latest_only=false").status_code == 403
+    assert hosted.client.request("GET", run_path + "&latest_only=true").status_code == 403
     absent = hosted.client.request("GET", f"{runs}?world_id=managed&playable_artifact_id={uuid4()}")
     assert absent.json()["records"] == [] and absent.json()["source_titles"] == {}
     assert hosted.client.request("GET", selected, session="other-session").status_code == 403

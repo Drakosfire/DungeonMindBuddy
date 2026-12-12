@@ -3109,6 +3109,8 @@ describe("World Play V2 API transport", () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toContain(
       `/api/live/world-play-runs/v2?world_id=world%20one&playable_artifact_id=${documentId}`,
     );
+    await listWorldPlayRuns(worldId, { artifactId: documentId, latestOnly: true });
+    expect(fetchSpy.mock.calls[1]?.[0]).toContain(`&playable_artifact_id=${documentId}&latest_only=true`);
   });
 
   it("rejects foreign and campaign-shaped V2 ownership responses", async () => {

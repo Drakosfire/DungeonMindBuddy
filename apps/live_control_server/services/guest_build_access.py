@@ -313,7 +313,7 @@ async def admit_guest_build_request(request: Request) -> str:
             if path == _PLAY_ROOT + "/preparation":
                 allowed.add("entry_scene_id")
             elif path == _PLAY_ROOT and request.method == "GET":
-                allowed.add("playable_artifact_id")
+                allowed.update({"playable_artifact_id", "latest_only"})
             if set(key for key, _ in query) - allowed or request.query_params.get("world_id") != world_id:
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
             if request.method == "GET" and await request.body():

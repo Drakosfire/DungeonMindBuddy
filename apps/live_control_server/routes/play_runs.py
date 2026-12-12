@@ -195,6 +195,7 @@ def get_world_play_runs_v2(
     world_id: Annotated[str, Query(min_length=1)],
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
+    latest_only: bool = False,
 ) -> dict[str, Any]:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -203,6 +204,7 @@ def get_world_play_runs_v2(
         response = list_world_play_runs(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
+            latest_only=latest_only,
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

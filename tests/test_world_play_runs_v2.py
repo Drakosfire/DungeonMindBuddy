@@ -1105,3 +1105,41 @@ def test_world_rebase_is_same_owner_newer_only_and_uses_run_revision_cas(
     ).json()["manifest"] == sealed
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")
+
+
+def test_latest_adventure_session_is_active_scoped_and_deterministic(
+    application_state_dsn: str, client: TestClient
+) -> None:
+    import psycopg
+
+    world = "demo-world-a"
+    plan = create_world_plan(title="Adventure", world_id=world)
+    plan, revision = commit_plan(
+        str(plan.work_object_id), SOURCE_MARKDOWN, expected_world_id=world,
+        expected_revision=plan.object_revision,
+    )
+    path = "/api/live/world-play-runs/v2"
+    for run_id in (WORLD_RUN_ID, WORLD_RUN_ID_2):
+        created = client.put(f"{path}/{run_id}", params={"world_id": world}, json=_create_body(plan, revision))
+        assert created.status_code == 200, created.text
+
+    def runs(**changes):
+        params = dict(world_id=world, playable_artifact_id=str(plan.work_object_id), latest_only=True)
+        response = client.get(path, params=params | changes)
+        assert response.status_code == 200, response.text
+        return [item["run_id"] for item in response.json()["records"]]
+
+    assert runs() == [WORLD_RUN_ID_2]
+    assert runs(world_id="demo-world-b") == []
+    assert runs(playable_artifact_id=str(uuid4())) == []
+    assert client.get(path, params={"world_id": world, "latest_only": True}).status_code == 422
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE play.run SET updated_at=now() WHERE world_id=%s", (world,))
+        assert runs() == [WORLD_RUN_ID]
+        assert runs(latest_only=False) == [WORLD_RUN_ID_2, WORLD_RUN_ID]
+        conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (WORLD_RUN_ID,))
+        assert runs() == [WORLD_RUN_ID_2]
+        conn.execute("DELETE FROM play.run_manifest WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params={
+            "world_id": world, "playable_artifact_id": str(plan.work_object_id), "latest_only": True,
+        }).status_code == 500

@@ -678,7 +678,7 @@ async def resolve_hosted_play_read(request: Request) -> str:
     if await request.body():
         raise _denied()
     if request.url.path == "/api/live/world-play-runs/v2":
-        return await _resolve_hosted_play_world(request, optional_keys={"playable_artifact_id"})
+        return await _resolve_hosted_play_world(request, optional_keys={"playable_artifact_id", "latest_only"})
     return await _resolve_hosted_play_world(request)
 
 

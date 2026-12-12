@@ -866,6 +866,7 @@ def list_world_play_runs(
     *,
     world_id: str,
     playable_artifact_id: str | None = None,
+    latest_only: bool = False,
 ) -> WorldPlayRunsListResponse:
     from application_state.errors import ApplicationStateError
     from application_state.play.service import list_world_play_run_aggregates
@@ -880,6 +881,7 @@ def list_world_play_runs(
         aggregates = list_world_play_run_aggregates(
             world_id=canonical_world_id,
             playable_artifact_id=resolved_artifact_id,
+            latest_only=latest_only,
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc

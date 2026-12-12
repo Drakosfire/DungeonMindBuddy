@@ -167,7 +167,7 @@ export function StartRunPanel({
       const raw=localStorage.getItem(sessionKey);
       if(raw&&exactIntent(JSON.parse(raw))!==exactIntent(binding))throw new Error('Resolve the existing retained session creation first.');
       if (reuseExistingRun && binding.playableKind === "plan") {
-        const { records } = await listWorldPlayRuns(binding.worldId, { artifactId: binding.playableArtifactId });
+        const { records } = await listWorldPlayRuns(binding.worldId, { artifactId: binding.playableArtifactId, latestOnly: true });
         const existing = latestAdventureRun(records, binding.playableArtifactId);
         if (existing) {
           resolveExisting(existing.run_id);
