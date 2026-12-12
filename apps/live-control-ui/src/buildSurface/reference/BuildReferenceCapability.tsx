@@ -8,7 +8,7 @@ import { addDocumentWorldReference, removeDocumentWorldReference } from "../../w
 import { LAYOUT_EDITABILITY_EVENT } from '../../tiptap/pageComposer/contextualLayout';
 import { pageComposerActions } from '../../tiptap/pageComposer/PageRow';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Editor } from '@tiptap/core';
+import type { Editor, JSONContent } from '@tiptap/core';
 import { useAgentInteraction } from '../../agentInteraction/AgentInteractionProvider';
 import { usePublishSurfaceInteraction } from '../../agentInteraction/usePublishSurfaceInteraction';
 import type { InspectionPin } from '../../api/nativeGraphInspection';
@@ -130,8 +130,9 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     useStatblockWorkbenchProjection('build');
     useEffect(() => registerProjectionCatalog({ projectionId: BUILD_REFERENCE_SEARCH_PROJECTION_ID, surfaceId: 'build', kind: 'tool', preferredSize: 'wide', requiredBindingIds: [BUILD_REFERENCE_CONTEXT_BINDING_ID], render: ({ bindings }) => <BuildReferenceSearchProjection bindings={bindings}/> }), [registerProjectionCatalog]);
     const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: preview?.node_id ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { void openNode(nodeId, editor); }, exactGraphScope: null }), [preview?.node_id, openNode]);
-    const contextContent = owner.editor && !owner.editor.isDestroyed ? owner.editor.getJSON().content : undefined;
-    const contextReferences = worldContextReferences(contextContent ?? []);
+    const contextDoc = worldId && owner.editor && !owner.editor.isDestroyed ? owner.editor.state.doc : null;
+    const contextContent = useMemo<JSONContent['content']>(() => contextDoc?.toJSON().content, [contextDoc]);
+    const contextReferences = useMemo(() => worldContextReferences(contextContent ?? []), [contextContent]);
     const closeContextObject = () => {
         request.current?.abort();
         setOpening(null);
