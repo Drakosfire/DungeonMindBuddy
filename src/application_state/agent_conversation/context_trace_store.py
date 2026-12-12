@@ -209,19 +209,19 @@ def append_source_passages_locked(
         raise ApplicationStateConflictError("source-read passage observation changed")
     if len(candidates) != len({item.source_read_id for item in candidates}):
         raise ApplicationStateValidationError("source-read passage IDs must be unique")
-    all_attempt_rows = conn.execute(
-        "SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s",
-        (turn_id,),
-    ).fetchall()
-    observed_chars = sum(item.returned_chars for item in candidates)
-    for attempt_row in all_attempt_rows:
-        other = _load_trace(attempt_row[0])
-        prior_passages = [
-            item for item in other.observations
-            if isinstance(item, TraceSourcePassage)
-            and item.source_read_event_id != event_id
-        ]
-        observed_chars += sum(item.returned_chars for item in prior_passages)
+
+    def prior_chars(attempt_trace: TurnContextTraceV1) -> int:
+        return sum(
+            item.returned_chars for item in attempt_trace.observations
+            if isinstance(item, TraceSourcePassage) and item.source_read_event_id != event_id
+        )
+
+    observed_chars = prior_chars(trace) + sum(item.returned_chars for item in candidates)
+    for (payload,) in conn.execute(
+        "SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt<>%s",
+        (turn_id, attempt),
+    ):
+        observed_chars += prior_chars(_load_trace(payload))
     if observed_chars > MAX_SOURCE_PASSAGE_CHARS_PER_TURN:
         raise ApplicationStateValidationError("captured source passages exceed the 96,000 character turn ceiling")
     sequence = len(trace.observations)
