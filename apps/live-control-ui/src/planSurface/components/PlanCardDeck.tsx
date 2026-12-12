@@ -1,8 +1,6 @@
-import type { JSONContent } from "@tiptap/core";
-import { parseAssertionPdfCitationId, parseSavedTextCitationId } from "../../tiptap/references/runbookReferences";
 import { useState } from "react";
 import { Contents, type ContentsEntry } from "../../shared/Contents";
-import { planFocusedSceneChoices, type WorldPlanCardNode } from "./WorldPlanCardProjection";
+import type { WorldPlanCardNode } from "./WorldPlanCardProjection";
 import "./PlanCardDeck.css";
 
 export function planSceneEntries(scenes: readonly WorldPlanCardNode[], nodes: readonly WorldPlanCardNode[]) {
@@ -31,26 +29,6 @@ export function planSceneEntries(scenes: readonly WorldPlanCardNode[], nodes: re
     }
   }
   return entries;
-}
-
-export function countScenePassageLinks(scenes: readonly WorldPlanCardNode[], nodes: readonly WorldPlanCardNode[]) {
-  const beats = new Map(nodes.filter(node => node.kind === "beat").map(beat => [beat.id, beat]));
-  return new Map(scenes.map(scene => {
-    const links = new Set<string>();
-    function add(node: JSONContent) {
-      const id = node.attrs?.refId;
-      if (node.type === "runbookReference" && node.attrs?.kind === "ref"
-        && node.attrs.refType === "citation" && typeof id === "string"
-        && (parseSavedTextCitationId(id) || parseAssertionPdfCitationId(id))) links.add(id);
-      node.content?.forEach(add);
-    }
-    scene.bodyContent.forEach(add);
-    for (const choice of planFocusedSceneChoices(scene, beats.get(scene.parentId ?? "") ?? null)) {
-      choice.bodyContent?.forEach(add);
-      for (const option of choice.options) option.bodyContent?.forEach(add);
-    }
-    return [scene.id, links.size] as const;
-  }));
 }
 
 export function PlanCardDeck({ entries, sceneId, onSelect, visible, onInsertOnPath, flowMemoryKey, onOpenFlowScene }: {
