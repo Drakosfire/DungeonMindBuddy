@@ -3326,7 +3326,7 @@ export function WorldPlanAgentConversation({
   const sourceReadEpochRef = useRef(0);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
-  const questionRecovery = useWorldQuestionRecovery(account, verifiedWorldId, refreshWorldHistory);
+  const questionRecovery = useWorldQuestionRecovery(account, worldOnly ? verifiedWorldId : null, refreshWorldHistory);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -5943,7 +5943,8 @@ export function WorldPlanAgentConversation({
     setError(null);
     setSubmittedMessage({id:turn,scopeKey,conversationId:conversation,pointerRevision:pointer.pointer_revision,
       message,kind:"discuss"});
-    setComposerMessage("");
+    const originalGeneration = composerEditGenerationRef.current;
+    const observer = observeReplyTransport(timing);
     let delivered = false;
     try {
       timing.correlation = worldTurnIdempotencyKey(worldId, turn);
@@ -5964,7 +5965,11 @@ export function WorldPlanAgentConversation({
         if (!presenting()) return;
         if (event.kind === "context_ready") timing.mark("context-ready");
         else paint.append(event);
-      }, observeReplyTransport(timing));
+      }, {...observer, onDispatch: () => {
+        observer?.onDispatch();
+        if (current() && originalGeneration === composerEditGenerationRef.current)
+          setComposerMessage(previous => previous === composerMessage ? "" : previous);
+      }});
       delivered = true;
       if (!current()) return;
       timing.conversationId = result.conversationId;
@@ -5974,7 +5979,8 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       const outcome = await questionRecovery.check();
       if (!current() || outcome?.status === "completed") return;
-      setComposerMessage(previous => previous || message);
+      if (originalGeneration === composerEditGenerationRef.current)
+        setComposerMessage(previous => previous || composerMessage);
       if (outcome === null) setError("Buddy couldn’t send your question. Your message was kept.");
     } finally {
       paint.close(delivered);
@@ -7614,7 +7620,7 @@ export function WorldPlanAgentConversation({
     },
     switching: conversationSwitching || newConversationSending,
     running: sending || (!isReadOnly && composing),
-    recovering: Boolean(questionRecovery.pending || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
+    recovering: Boolean((worldOnly && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
   const { intentBusy } = availability;
@@ -9057,13 +9063,14 @@ export function WorldPlanAgentConversation({
         <AppearanceControl proposedAccent={appearanceProposal} onApplied={() => setAppearanceProposal(null)} />
         <button type="button" onClick={() => setAppearanceProposal(null)}>Dismiss</button>
       </section>}
-      {questionRecovery.pending && questionRecovery.pending !== "checking" && <div role="alert">
+      {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div role="alert">
         <p>{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
+          : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
           : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
           : "Your last question has no completed reply. It was not sent again."}</p>
         <button type="button" onClick={() => void questionRecovery.check()}>Check reply</button>
         {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending"
-          && <button type="button" onClick={() => void questionRecovery.dismiss()}>Dismiss question</button>}
+          && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
       <form onSubmit={worldOnly ? submitWorldQuestion : isReadOnly ? submitReadOnlyComposer : submitComposer}>
 

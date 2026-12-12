@@ -4278,7 +4278,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
   it("recovers a committed World answer without resending or repopulating the composer", async () => {
     const row = turn("plan", 2, "A courier lives there.");
     const provenance = {...row.provenance,primary_work:row.provenance.selected_object};
-    vi.mocked(postWorldQuestion).mockImplementationOnce(async req => {
+    vi.mocked(postWorldQuestion).mockImplementationOnce(async (req, _frames, _reply, observer) => {
+      observer?.onDispatch?.();
       const saved = {...row,turn_id:"22222222-2222-4222-8222-222222222222",user_text:req.message,provenance};
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([saved]));
       vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
@@ -4297,6 +4298,47 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(box).toHaveValue("");
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves a new message when a different tab owns the World question slot", async () => {
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    const box = screen.getByLabelText("Message DungeonBuddy");
+    const previous = turn("plan", 2, "The older answer.");
+    const other = {schema:"dmb_agent_turn_request_v1",client_thread_id:"other",turn_id:"old",
+      conversation_baseline:{expected_active_conversation_id:history().conversation_id,expected_pointer_revision:1},
+      surface:{surface_id:"plan",instance_id:"plan-instance"},owner_scope:{kind:"world",world_id:WORLD},
+      primary_work:null,client_work_state:"new_unsaved",graph_request:{mode:"world",world_id:WORLD,
+        campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
+      graph_selection:null,message:previous.user_text};
+    localStorage.setItem("dmb:world-question:v1:local:" + WORLD, JSON.stringify(other));
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+      ...previous,turn_id:"22222222-2222-4222-8222-222222222222",schema:"dmb_saved_turn_v1",status:"completed",
+      world_id:WORLD,conversation_id:history().conversation_id,client_turn_id:"old",client_thread_id:"other",
+      provenance:{...previous.provenance,primary_work:previous.provenance.selected_object}}});
+    fireEvent.change(box,{target:{value:"My new question"}});
+    await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    fireEvent.submit(box.closest("form")!);
+    await waitFor(() => expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+    expect(box).toHaveValue("My new question");
+  });
+
+  it("retains corrupt World question bytes and refreshes the pointer before the next Send", async () => {
+    const key = "dmb:world-question:v1:local:" + WORLD;
+    localStorage.setItem(key, "{broken");
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Original Plan answer");
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([turn("plan",1,"New thread answer")]),
+      pointer_revision:2,conversation_id:"22222222-2222-4222-8222-222222222222",active_conversation_id:"22222222-2222-4222-8222-222222222222"});
+    fireEvent.click(await screen.findByRole("button",{name:"Keep a copy and reset"}));
+    expect(await screen.findByText("New thread answer")).toBeVisible();
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(Object.keys(localStorage).filter(k => k.startsWith(key+":retained:")).map(k => localStorage.getItem(k))).toEqual(["{broken"]);
+    expect(postWorldQuestion).not.toHaveBeenCalled();
   });
 
   it("clears saved Build context and keeps World chat available on return to empty", async () => {

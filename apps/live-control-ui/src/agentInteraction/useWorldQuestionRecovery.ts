@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
-import {forgetWorldQuestion, recoverWorldQuestion} from './worldQuestionDelivery';
+import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion} from './worldQuestionDelivery';
 
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
 type Pending = Exclude<Outcome, null | {status:'completed'}>;
@@ -29,11 +29,14 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     return () => { generation.current++; };
   }, [check]);
   async function dismiss() {
-    if (!account || !world || !pending || typeof pending === 'string'
-        || pending.request.owner_scope.world_id !== world) return;
-    try { await forgetWorldQuestion(account, pending.request); }
-    catch { setPending("error"); return; }
-    await check();
+    if (!account || !world || !pending || typeof pending === 'string' || pending.status === 'pending') return;
+    const current = generation.current;
+    try {
+      if (pending.status === 'unreadable') await retainUnreadableQuestion(account, world, pending.bytes);
+      else if (pending.request.owner_scope.world_id === world) await forgetWorldQuestion(account, pending.request);
+      if (generation.current !== current) return;
+      if (await check() === null) refresh();
+    } catch { if (current === generation.current) setPending('error'); }
   }
   return {pending, check, dismiss};
 }
