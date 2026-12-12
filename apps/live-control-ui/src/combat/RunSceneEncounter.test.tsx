@@ -11,7 +11,7 @@ vi.mock('./CombatMechanicsInspection',()=>({
 }));
 const context={worldId:'elderwyld',runId:'run-a',sceneId:'scene:gate',sceneTitle:'Gate'};
 const preview={world_id:'elderwyld',run_id:'run-a',scene_id:'scene:gate',title:'Gate guardians',preparation_digest:'sha256:a',template:{encounter_id:'template-a',revision:2,digest:'sha256:b'},initialization_policy:'dmb_fresh_scene_encounter_v1',preview_digest:'sha256:c',actors:[{actor_id:'guard',name:'Gate guard',hp_before:2,hp_after:20,typed_maximum:true,temp_hp_before:7,conditions_before:['Prone'],defeated_before:true}]};
-beforeEach(()=>{Object.defineProperty(navigator,"locks",{configurable:true,value:testCombatLocks()});localStorage.clear();vi.resetAllMocks();api.read.mockResolvedValue(null);api.preview.mockResolvedValue(preview);});
+beforeEach(()=>{Object.defineProperty(navigator,"locks",{configurable:true,value:testCombatLocks()});localStorage.clear();vi.resetAllMocks();api.read.mockResolvedValue({state:'prepared',preview});});
 afterEach(cleanup);
 it('requires an explicit start and retains the exact request before dispatch',async()=>{
  api.create.mockImplementation(async(_world,scope,request)=>{expect(localStorage.getItem('dmb.scene.encounter.creation:'+JSON.stringify(['elderwyld','run-a','scene:gate']))).toContain(request.operation_id);return {state:'applied',encounter:{world_id:'elderwyld',encounter_id:'fight-a',draft:{title:'Gate guardians'}},receipt:{encounter_id:'fight-a',intent:{world_id:'elderwyld',run_id:scope.runId,scene_id:scope.sceneId,request}}};});
@@ -32,9 +32,24 @@ it('does not consult current preparation when a bound fight exists',async()=>{
 });
 
 it('offers the captured statblock in a modal before making any Start request',async()=>{
- api.preview.mockResolvedValue({...preview,saved_mechanics:[{snapshot_digest:'captured-revision'}]});
+ api.read.mockResolvedValue({state:'prepared',preview:{...preview,saved_mechanics:[{snapshot_digest:'captured-revision'}]}});
  render(<RunSceneEncounter context={context}/>);
  expect(await screen.findByRole('button',{name:'dialog · captured-revision'})).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'dialog · captured-revision'}));
  expect(api.create).not.toHaveBeenCalled();
+});
+
+it('shows an empty scene without a second request or a Start action',async()=>{
+ api.read.mockResolvedValue(null);
+ render(<RunSceneEncounter context={context}/>);
+ await screen.findByText(/No encounter was prepared/);
+ expect(api.read).toHaveBeenCalledOnce();
+ expect(api.preview).not.toHaveBeenCalled();
+ expect(screen.queryByRole('button',{name:'Start this encounter'})).toBeNull();
+});
+it('rejects another scene’s preparation before offering Start',async()=>{
+ api.read.mockResolvedValue({state:'prepared',preview:{...preview,scene_id:'scene:other'}});
+ render(<RunSceneEncounter context={context}/>);
+ await screen.findByText(/Preparation belongs to another session scene/);
+ expect(screen.queryByRole('button',{name:'Start this encounter'})).toBeNull();
 });

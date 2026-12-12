@@ -4,7 +4,7 @@ import {validPin} from '../guidedTour/protocol';
 import {CombatMechanicsInspection} from './CombatMechanicsInspection';
 import {CombatRosterModule} from '../surface/modules/CombatRosterModule';
 import {exactIntent,withIntentLock} from './exactIntent';
-import {materializeRunEncounter,previewRunEncounter,readRunEncounter,type EncounterApplied,type EncounterOutcome,type EncounterPreview,type MaterializeRequest,type RunEncounterScope} from './runEncountersApi';
+import {materializeRunEncounter,readRunEncounter,type EncounterApplied,type EncounterOutcome,type EncounterPreview,type MaterializeRequest,type RunEncounterScope} from './runEncountersApi';
 
 export type RunEncounterContext=RunEncounterScope&{worldId:string;sceneTitle:string;readOnly?:boolean;tourRun?:TourRunScope|null};
 function admittedTourScope(context:RunEncounterContext):TourRunScope|null{
@@ -27,9 +27,11 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
  useEffect(()=>{const generation=++epoch.current;setBusy(true);
   try{const raw=localStorage.getItem(key);if(raw){const request=JSON.parse(raw) as MaterializeRequest;if(!['dmb_scene_encounter_materialize_v1','dmb_scene_encounter_materialize_v2'].includes(request.schema_version)||!request.operation_id||!request.template)throw new Error('Stored encounter intent is invalid. It has been preserved.');setPending(request);setMessage('A creation is retained. Check, retry or cancel its exact request.');setBusy(false);return()=>{epoch.current++;};}}
   catch(error){setFatal(true);setMessage(String(error));setBusy(false);return()=>{epoch.current++;};}
-  readRunEncounter(worldId,context).then(async result=>{if(epoch.current!==generation)return;
-   if(result){if(result.encounter.world_id!==worldId||result.receipt.encounter_id!==result.encounter.encounter_id||result.receipt.intent.world_id!==worldId||result.receipt.intent.run_id!==runId||result.receipt.intent.scene_id!==sceneId)throw new Error('Saved encounter belongs to another session scene');setCurrent(result);return;}
-   const proposed=await previewRunEncounter(worldId,context);if(epoch.current!==generation)return;
+  readRunEncounter(worldId,context).then(result=>{if(epoch.current!==generation)return;
+   if(result===null){setMessage('No encounter was prepared for this scene when the session began.');return;}
+   if(result.state==='applied'){if(result.encounter.world_id!==worldId||result.receipt.encounter_id!==result.encounter.encounter_id||result.receipt.intent.world_id!==worldId||result.receipt.intent.run_id!==runId||result.receipt.intent.scene_id!==sceneId)throw new Error('Saved encounter belongs to another session scene');setCurrent(result);return;}
+   if(result.state!=='prepared')throw new Error('Invalid session encounter response');
+   const proposed=result.preview;
    if(proposed.world_id!==worldId||proposed.run_id!==runId||proposed.scene_id!==sceneId)throw new Error('Preparation belongs to another session scene');setPreview(proposed);
   }).catch(error=>{if(epoch.current===generation)setMessage(String(error));}).finally(()=>{if(epoch.current===generation)setBusy(false);});
   return()=>{epoch.current++;};
