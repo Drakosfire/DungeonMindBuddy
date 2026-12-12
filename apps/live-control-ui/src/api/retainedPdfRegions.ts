@@ -1,6 +1,37 @@
 import { authenticatedApiFetch } from "./liveApi";
 
 export type PdfReceipt = { source_revision_id: string; content_sha256: string };
+export class PdfUploadError extends Error {}
+
+export async function uploadPdfSource(worldId: string, file: File, admission: {
+  id: string; createdAt: string;
+}): Promise<PdfReceipt> {
+  const tooLarge = "Choose a PDF of 32 MB or less.";
+  const retry = "Buddy couldn’t save this PDF. Check your connection and try again.";
+  if (file.size > 32 * 1024 * 1024) throw new PdfUploadError(tooLarge);
+  const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources`;
+  const result = await authenticatedApiFetch(`${path}?admission_id=${admission.id}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/pdf", "X-Pdf-Created-At": admission.createdAt },
+    body: file,
+  }).catch(() => null);
+  if (!result) throw new PdfUploadError(retry);
+  const { response } = result;
+  if (response.status === 413) throw new PdfUploadError(tooLarge);
+  if (response.status === 422) {
+    throw new PdfUploadError("Buddy couldn’t read this PDF. Export a new copy without a password and try again.");
+  }
+  if (response.status === 401 || response.status === 403) {
+    throw new PdfUploadError("Sign in with an account that can edit this World and try again.");
+  }
+  const receipt = response.ok ? await response.json().catch(() => null) : null;
+  if (typeof receipt?.source_revision_id !== "string" || !receipt.source_revision_id ||
+      typeof receipt.content_sha256 !== "string" || !/^[a-f0-9]{64}$/.test(receipt.content_sha256)) {
+    throw new PdfUploadError(retry);
+  }
+  return receipt;
+}
+
 export type PdfLocator = PdfReceipt & { page: number; left: number; top: number; right: number; bottom: number };
 
 export type RetainedPdf = { name: string; locator: PdfLocator };

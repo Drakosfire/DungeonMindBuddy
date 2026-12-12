@@ -82,7 +82,7 @@ export function StartPdfStatblockReview({
       }
       setSaved(true);
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Buddy could not create a statblock review.");
+      setError(failure instanceof Error && failure.message ? failure.message : "Buddy could not create a statblock review.");
     } finally {
       setPending(false);
     }
