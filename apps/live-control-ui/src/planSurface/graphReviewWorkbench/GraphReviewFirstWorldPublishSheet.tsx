@@ -1,6 +1,6 @@
 import "./GraphReviewPublicationReview.css";
 import {CandidateReviewSemantics} from './CandidateReviewSemantics';
-import {relationshipEndpoints, hasReviewSemantics, candidateSemanticDescription} from './candidateReviewSemantics';
+import {relationshipEndpoints, indexReviewSemantics, type ReviewSemantics} from './candidateReviewSemantics';
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -45,11 +45,11 @@ function isEvidenceBacked(assertion: ExactRunReviewAssertion): boolean {
   return assertion.evidence.length > 0;
 }
 
-function buildInitialKeepState(assertions: ExactRunReviewAssertion[]): Map<string, boolean> {
+function buildInitialKeepState(assertions: ExactRunReviewAssertion[], semantics: ReviewSemantics): Map<string, boolean> {
   const objectKeep = new Map<string, boolean>();
   for (const assertion of assertions) {
     if (assertion.kind === "object") {
-      objectKeep.set(assertion.assertionId, isEvidenceBacked(assertion) && hasReviewSemantics(assertion, assertions));
+      objectKeep.set(assertion.assertionId, isEvidenceBacked(assertion) && semantics.ready(assertion));
     }
   }
 
@@ -66,24 +66,17 @@ function buildInitialKeepState(assertions: ExactRunReviewAssertion[]): Map<strin
       && (objectKeep.get(endpoints[1]) ?? false);
     keep.set(
       assertion.assertionId,
-      isEvidenceBacked(assertion) && hasReviewSemantics(assertion, assertions) && endpointsKept,
+      isEvidenceBacked(assertion) && semantics.ready(assertion) && endpointsKept,
     );
   }
   return keep;
-}
-
-function relationshipEndpointIds(
-  assertion: ExactRunReviewAssertion,
-): [string, string] | null {
-  if (assertion.kind !== "relationship") return null;
-  return relationshipEndpoints(assertion);
 }
 
 function isRelationshipBlocked(
   assertion: ExactRunReviewAssertion,
   keepByAssertionId: Map<string, boolean>,
 ): boolean {
-  const endpoints = relationshipEndpointIds(assertion);
+  const endpoints = relationshipEndpoints(assertion);
   if (!endpoints) return false;
   return !keepByAssertionId.get(endpoints[0]) || !keepByAssertionId.get(endpoints[1]);
 }
@@ -215,8 +208,9 @@ function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}
   const worldId = review.worldId?.trim() ?? "";
   const worldDisplayName = worldId ? formatWorldDisplayName(worldId) : "this world";
 
+  const semantics = useMemo(() => indexReviewSemantics(review.assertions), [review.assertions]);
   const [keepByAssertionId, setKeepByAssertionId] = useState<Map<string, boolean>>(() =>
-    saved?new Map(firstWorldDecisions(saved.plan).map(row=>[row.assertionId,row.decision!=='reject'])):buildInitialKeepState(review.assertions),
+    saved?new Map(firstWorldDecisions(saved.plan).map(row=>[row.assertionId,row.decision!=='reject'])):buildInitialKeepState(review.assertions, semantics),
   );
   const [publishPhase, setPublishPhase] = useState<PublishPhase>(saved?"unknown_result":"idle");
   const [sealedPlan, setSealedPlan] = useState<NativeFirstWorldPlan | null>(null);
@@ -260,7 +254,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}
       if (assertion.kind === "object" && !nextKeep) {
         for (const candidate of review.assertions) {
           if (candidate.kind !== "relationship") continue;
-          const endpoints = relationshipEndpointIds(candidate);
+          const endpoints = relationshipEndpoints(candidate);
           if (!endpoints) continue;
           if (endpoints[0] === assertion.assertionId || endpoints[1] === assertion.assertionId) {
             next.set(candidate.assertionId, false);
@@ -352,7 +346,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}
 
       {failure ? <p role="status">
         {review.assertions.filter(a => Array.isArray(failure.candidate_assertion_ids) && failure.candidate_assertion_ids.includes(a.assertionId))
-          .map(a => `${a.label}: ${candidateSemanticDescription(a, review.assertions)}`).join('; ') || 'Review the rejected relationship'}.
+          .map(a => `${a.label}: ${semantics.describe(a)}`).join('; ') || 'Review the rejected relationship'}.
         Proposed predicate {String(failure.buddy_predicate ?? '')}
         {failure.subject_dm_kind || failure.object_dm_kind ? ` (${String(failure.subject_dm_kind ?? '?')} → ${String(failure.object_dm_kind ?? '?')})` : ''}.
         {String(failure.reason ?? 'Native validation rejected this choice.')}.
@@ -365,7 +359,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}
             const blocked =
               assertion.kind === "relationship"
               && isRelationshipBlocked(assertion, keepByAssertionId);
-            const semanticReady = hasReviewSemantics(assertion, review.assertions);
+            const semanticReady = semantics.ready(assertion);
             const disabled = selectionLocked || blocked || !semanticReady;
             const invalid = Array.isArray(failure?.candidate_assertion_ids)
               && failure.candidate_assertion_ids.includes(assertion.assertionId);
@@ -395,7 +389,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,saved,isScopeCurrent}
                         {assertion.kind}
                       </span>
                     </span>
-                    <CandidateReviewSemantics assertion={assertion} assertions={review.assertions}/>
+                    <CandidateReviewSemantics assertion={assertion} semantics={semantics}/>
                     <span>Candidate wording: {assertion.label}</span>
                     {assertion.kind === 'object' ? <span className="graph-review-extract-promote-item-summary">{assertion.summary}</span> : null}
                     {assertion.evidence[0]?.paragraphText ? (

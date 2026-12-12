@@ -1,3 +1,4 @@
+import {indexReviewSemantics} from './candidateReviewSemantics';
 import {CandidateReviewSemantics} from './CandidateReviewSemantics';
 import { useEffect, useMemo, useState } from "react";
 
@@ -38,6 +39,8 @@ export function GraphReviewExactRunProjection({
   onAbandonCorrection,
   onCorrectEvidence,
 }: GraphReviewExactRunProjectionProps) {
+  const semantics = useMemo(() => review.sourceDomain === 'worldbuilding'
+    ? indexReviewSemantics(review.assertions) : null, [review.sourceDomain, review.assertions]);
   const [selectedAssertionId, setSelectedAssertionId] = useState<string | null>(
     review.assertions[0]?.assertionId ?? null,
   );
@@ -190,8 +193,8 @@ export function GraphReviewExactRunProjection({
                 <strong>{assertion.label}</strong>
                 {assertion.evidence.some((item) => (item.invalidAnchorQuotes?.length ?? 0) > 0)
                   ? <span>Invalid evidence</span> : null}
-                {review.sourceDomain === 'worldbuilding'
-                  ? <CandidateReviewSemantics assertion={assertion} assertions={review.assertions}/>
+                {semantics
+                  ? <CandidateReviewSemantics assertion={assertion} semantics={semantics}/>
                   : <span>{assertion.kind}{assertion.summary ? ` · ${assertion.summary}` : ""}</span>}
               </button>
             </li>

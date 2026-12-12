@@ -1,8 +1,9 @@
+import {indexReviewSemantics} from './candidateReviewSemantics';
 import { WorldbuildingSupportEvidence } from "./WorldbuildingSupportEvidence";
 import {getNativeWorldbuildingContext, prepareNativeWorldbuilding, type NativeWorldbuildingConfirmation} from "../../api/nativeWorldbuildingPublicationApi";
 import {submitNativeWorldbuildingConfirmation} from "./worldbuildingPublicationRecovery";
 import {CandidateReviewSemantics} from './CandidateReviewSemantics';
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExtractPromoteApiError } from "../../api/extractPromoteApi";
 import { LiveApiError, postManagedWorldGraphProjection } from "../../api/liveApi";
 import type { ExactRunReviewPackage, ManagedWorldGraphProjectionResponse } from "../../api/types";
@@ -149,6 +150,7 @@ function NativePublicationRecovery({review, managedWorldId, isCurrent, onConfirm
 }
 
 function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, isCurrent}: Props & {managedWorldId: string; onReset: () => void}) {
+  const semantics = useMemo(() => indexReviewSemantics(review.assertions), [review.assertions]);
   const [saved] = useState(() => {
     try { return {recovery: readWorldbuildingPublicationRecovery(review, managedWorldId), error: null}; }
     catch (reason) { return {recovery: null, error: message(reason)}; }
@@ -285,7 +287,7 @@ function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, 
         <legend>Publication choices</legend>
         {review.assertions.map(a => <details key={a.assertionId}>
           <summary>{a.label} · {decisions[a.assertionId].decision}</summary>
-          <p><CandidateReviewSemantics assertion={a} assertions={review.assertions}/></p>
+          <p><CandidateReviewSemantics assertion={a} semantics={semantics}/></p>
           {a.kind === 'object' ? <p>{a.summary}</p> : null}
           {a.evidence.map((e, i) => <blockquote key={i}>{e.anchorQuotes.join("\n")}</blockquote>)}
           <label>Decision for {a.label}<select value={decisions[a.assertionId].decision}

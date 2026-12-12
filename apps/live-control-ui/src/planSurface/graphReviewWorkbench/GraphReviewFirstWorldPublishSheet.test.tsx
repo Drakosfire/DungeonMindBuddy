@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {indexReviewSemantics} from './candidateReviewSemantics';
 import * as extractPromoteApi from "../../api/nativeFirstWorldPublicationApi";
 import {ExtractPromoteApiError} from "../../api/extractPromoteApi";
 import type {NativeFirstWorldPlan as FirstWorldGraphPlan, NativeFirstWorldReceipt as FirstWorldGraphConfirmReceipt} from "../../api/nativeFirstWorldPublicationTypes";
@@ -147,6 +148,20 @@ describe("GraphReviewFirstWorldPublishSheet", () => {
     expect(row).toHaveTextContent('Candidate wording: stole property from');
     expect(row).not.toHaveTextContent('fake');
     expect(screen.getByRole('checkbox', {name:'Keep mystery puddles'}).closest('li')).toHaveTextContent('Structured type: faction');
+  });
+
+  it('rejects repeated IDs and unresolved endpoints without changing other reviews', () => {
+    const [left, right, edge] = structuredClone(baseReview.assertions);
+    const original = indexReviewSemantics([left, right, edge]);
+    const duplicate = indexReviewSemantics([left, right, edge, {...left}]);
+    expect(duplicate.ready(left)).toBe(false);
+    expect(duplicate.ready(edge)).toBe(false);
+    expect(duplicate.describe(edge)).toContain('Unresolved endpoint');
+    expect(indexReviewSemantics([right, edge]).ready(edge)).toBe(false);
+    const collision = indexReviewSemantics([left, right, edge, {...edge, assertionId: left.assertionId}]);
+    expect(collision.ready(edge)).toBe(false);
+    expect(collision.describe(edge)).toEqual(original.describe(edge));
+    expect(original.ready(edge)).toBe(true);
   });
 
   it('distinguishes opposite relations between same-named typed candidates', () => {
