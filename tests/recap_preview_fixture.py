@@ -27,6 +27,8 @@ def registry_path(tmp_path, monkeypatch) -> Path:
         for source in (root / cohort).glob("session_22_*/*.json"):
             if source.name in {"candidate_output.json", "validation_report.json", "run_summary.json"}:
                 copy(source.relative_to(root))
+    copy("corpus/eldyrwild-markdown/Longmont Campaign/Campaign 1/Session Recaps/"
+         "_normalized/Session 01 - Stonebridge and Glowkindle Rats.md")
     copy(Path(recap_artifacts.EVAL_GRAPH_INGEST_RUNS_REL) /
          "session_1_vocabulary_ablation_projection_dogfood/graph_ingest_run_manifest.json")
     runs = tmp_path / recap_artifacts.INGEST_RUNS_REL

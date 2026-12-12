@@ -118,6 +118,7 @@ def test_sync_merges_session_1_eval_projection_dogfood(registry_path: Path) -> N
         None,
     )
     assert record is not None
+    assert record.registry_source == "scan"
     assert record.run_manifest_uri.endswith(
         "session_1_vocabulary_ablation_projection_dogfood/graph_ingest_run_manifest.json"
     )
