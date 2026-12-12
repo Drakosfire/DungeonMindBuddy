@@ -10,17 +10,16 @@ import type { SurfaceContextContribution } from "./surfaceContextTypes";
 
 export type SurfaceContextContributions = Record<string, SurfaceContextContribution>;
 
-export interface SurfaceContextStore {
-  contributions: SurfaceContextContributions;
+export interface SurfaceContextActions {
   registerContribution: (contribution: SurfaceContextContribution) => () => void;
   updateContribution: (
     id: string,
     patch: Partial<Omit<SurfaceContextContribution, "id">>,
   ) => void;
-  unregisterContribution: (id: string) => void;
 }
 
-export const SurfaceContextStoreContext = createContext<SurfaceContextStore | null>(null);
+export const SurfaceContributionsContext = createContext<SurfaceContextContributions>({});
+export const SurfaceContextActionsContext = createContext<SurfaceContextActions | null>(null);
 
 interface SurfaceContextProviderProps {
   children: ReactNode;
@@ -80,29 +79,14 @@ export function SurfaceContextProvider({ children }: SurfaceContextProviderProps
     [],
   );
 
-  const unregisterContribution = useCallback((id: string) => {
-    setContributions((current) => {
-      if (!(id in current)) {
-        return current;
-      }
-      const { [id]: _removed, ...rest } = current;
-      return rest;
-    });
-  }, []);
-
-  const value = useMemo<SurfaceContextStore>(
-    () => ({
-      contributions,
-      registerContribution,
-      updateContribution,
-      unregisterContribution,
-    }),
-    [contributions, registerContribution, updateContribution, unregisterContribution],
-  );
+  const actions = useMemo(() => ({ registerContribution, updateContribution }),
+    [registerContribution, updateContribution]);
 
   return (
-    <SurfaceContextStoreContext.Provider value={value}>
-      {children}
-    </SurfaceContextStoreContext.Provider>
+    <SurfaceContextActionsContext.Provider value={actions}>
+      <SurfaceContributionsContext.Provider value={contributions}>
+        {children}
+      </SurfaceContributionsContext.Provider>
+    </SurfaceContextActionsContext.Provider>
   );
 }

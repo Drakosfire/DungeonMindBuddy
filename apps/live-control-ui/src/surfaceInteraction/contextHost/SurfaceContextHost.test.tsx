@@ -62,6 +62,30 @@ function renderHost(children: ReactNode) {
 }
 
 describe("SurfaceContextHost", () => {
+  it("updates the host without rerendering a neighboring publisher", async () => {
+    const identity = makeIdentity("play", ["play", "run"]);
+    let renders = 0;
+    function Neighbor() {
+      renders++;
+      useSurfaceContextContribution({ id: "neighbor", order: 2, surfaceIdentity: identity, content: "Tools" });
+      return null;
+    }
+    function Status() {
+      const [value, setValue] = useState("Saved");
+      return <>
+        <button onClick={() => setValue("Saving")}>Edit</button>
+        <TestContributor id="status" order={1} surfaceIdentity={identity} label="Status" value={value} />
+      </>;
+    }
+    renderHost(<><Status /><Neighbor /></>);
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+    const initial = renders;
+    await userEvent.click(screen.getByText("Edit"));
+    expect(screen.getByText("Saving")).toBeInTheDocument();
+    expect(screen.getByText("Tools")).toBeInTheDocument();
+    expect(renders - initial).toBe(0);
+  });
+
   it("renders nothing when there are zero contributions", () => {
     renderHost(null);
 

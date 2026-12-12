@@ -13,6 +13,6 @@ export {
 } from "./SurfaceContextPrimitives";
 export {
   useOptionalSurfaceContext,
-  useSurfaceContext,
+  useSurfaceContributions,
   useSurfaceContextContribution,
 } from "./useSurfaceContext";

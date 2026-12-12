@@ -65,9 +65,9 @@ vi.mock("../media/MediaImageWizard", () => ({ MediaImageWizard: (props: any) => 
 const chromeCapture = vi.hoisted(() => ({ editorTools: null as unknown }));
 
 vi.mock("../chrome/AppChrome", async () => {
-  const { SurfaceContextHost, SurfaceContextProvider, useSurfaceContext } = await import("../surfaceInteraction/contextHost");
+  const { SurfaceContextHost, SurfaceContextProvider, useSurfaceContributions } = await import("../surfaceInteraction/contextHost");
   function ContextIdentityProbe() {
-    const { contributions } = useSurfaceContext();
+    const contributions = useSurfaceContributions();
     return <output data-testid="world-plan-context-identity">{contributions["plan-world-context"]?.surfaceIdentity.instanceKey ?? "none"}</output>;
   }
   return {
