@@ -73,3 +73,13 @@
 .graph-depictions__picker input { max-width: 100%; }
 
 .graph-depictions__reading { grid-column: 1 / -1; }
+
+.graph-visual-region { margin: .5rem 0; min-width: 0; }
+.graph-visual-region__view { position: relative; overflow: hidden; margin-block-start: .5rem; }
+.graph-visual-region__view img { display: block; width: 100%; height: 100%; max-width: none; }
+.graph-visual-region__bounds {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid white;
+  box-shadow: inset 0 0 0 1px #152421, 0 0 0 1px #152421;
+}

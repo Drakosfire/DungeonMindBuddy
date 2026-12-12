@@ -142,6 +142,7 @@ function isNativeGraphEntityForPin(value: unknown, pin: InspectionPin): value is
           && item.visual_regions.every(region => isRecord(region)
             && (region.kind === "visible_text" || region.kind === "observation")
             && nonEmptyString(region.text)
+            && typeof region.region_id === "string" && /^[a-f0-9]{64}$/.test(region.region_id)
             && [region.left, region.top, region.right, region.bottom].every(Number.isSafeInteger)))))))
     || !Array.isArray(value.entity.assertions) || !value.entity.assertions.every(isNativeAssertion)
     || !Array.isArray(value.entity.evidence)
