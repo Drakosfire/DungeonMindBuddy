@@ -178,10 +178,11 @@ def _project_last_beat(data):
     # Same typed record and exact projector used by native recap _intent.
     from graph_memory.candidate_graph_preview import candidate_graph_preview_from_dict
     beat = candidate_graph_preview_from_dict(json.loads(data.candidate_bytes)).beats[-1]
-    return extract_promote.project_candidate_record_evidence(
-        assertion_id=beat.beat_id, kind="object", label=beat.title, summary="",
-        evidence_refs=beat.evidence_refs, source_prose=data.source_bytes.decode(),
+    project = extract_promote.candidate_evidence_projector(
+        source_prose=data.source_bytes.decode(),
         source_artifact_id=data.source_artifact.source_artifact_id, span_index=data.span_index)
+    return project(assertion_id=beat.beat_id, kind="object", label=beat.title, summary="",
+                   evidence_refs=beat.evidence_refs)
 
 
 def test_recap_beat_quote_correction_preserves_episode_and_source(monkeypatch, tmp_path):
