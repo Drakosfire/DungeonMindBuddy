@@ -5979,7 +5979,8 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       const outcome = await questionRecovery.check();
       if (!current() || outcome?.status === "completed") return;
-      if (originalGeneration === composerEditGenerationRef.current)
+      if ((outcome === null || outcome?.status === "unseen" || outcome?.status === "failed")
+          && originalGeneration === composerEditGenerationRef.current)
         setComposerMessage(previous => previous || composerMessage);
       if (outcome === null) setError("Buddy couldn’t send your question. Your message was kept.");
     } finally {
@@ -9068,7 +9069,7 @@ export function WorldPlanAgentConversation({
           : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
           : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
           : "Your last question has no completed reply. It was not sent again."}</p>
-        <button type="button" onClick={() => void questionRecovery.check()}>Check reply</button>
+        <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null) refreshWorldHistory(); })}>Check reply</button>
         {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending"
           && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}

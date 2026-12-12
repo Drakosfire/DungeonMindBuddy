@@ -4275,13 +4275,16 @@ describe("one App-level World conversation host across Plan and Play", () => {
       createWorkspaceDocument,postWorldPlanDocumentEditProposal]) expect(fn).not.toHaveBeenCalled();
   });
 
-  it("recovers a committed World answer without resending or repopulating the composer", async () => {
+  it.each([true,false])("recovers a committed World answer without resending or repopulating the composer (delayed %s)", async delayed => {
     const row = turn("plan", 2, "A courier lives there.");
     const provenance = {...row.provenance,primary_work:row.provenance.selected_object};
     vi.mocked(postWorldQuestion).mockImplementationOnce(async (req, _frames, _reply, observer) => {
       observer?.onDispatch?.();
       const saved = {...row,turn_id:"22222222-2222-4222-8222-222222222222",user_text:req.message,provenance};
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([saved]));
+      if (delayed) vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+        ...saved,schema:"dmb_saved_turn_v1",status:"running",world_id:WORLD,conversation_id:history().conversation_id,
+        client_turn_id:req.turn_id,client_thread_id:req.client_thread_id,assistant_text:null}});
       vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
         ...saved,schema:"dmb_saved_turn_v1",status:"completed",world_id:WORLD,conversation_id:history().conversation_id,
         client_turn_id:req.turn_id,client_thread_id:req.client_thread_id}});
@@ -4294,10 +4297,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(box,{target:{value:"Who lives here?"}});
     await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     fireEvent.submit(box.closest("form")!);
+    if (delayed) fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
     expect(await screen.findByText(row.assistant_text)).toBeVisible();
     expect(box).toHaveValue("");
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
-    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(delayed ? 2 : 1);
   });
 
   it("preserves a new message when a different tab owns the World question slot", async () => {
