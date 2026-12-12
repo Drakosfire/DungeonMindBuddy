@@ -72,6 +72,30 @@ it('offers all13/45 controls and preserves role, case-distinct aliases and descr
  fireEvent.click(screen.getByRole('button',{name:'Preview World change'}));await screen.findByRole('button',{name:'Confirm World change'});
  expect(vi.mocked(api.prepareManual).mock.calls[0][0].operation).toMatchObject({role:'keeper',aliases:['A','a'],description:'É description 🐉'});expect(screen.getByText('A, a')).toBeInTheDocument();
 });
+it('shows byte-exact overlapping passages and inclusive lines without re-encoding the source',async()=>{
+ markdown='Élan 🐉\n\nOak\nReed';
+ const bytes=new TextEncoder().encode(markdown);
+ context.source.bodySha256=await api.sha256(bytes);
+ context.nativeSource.body_sha256=context.source.bodySha256;
+ const oak=bytes.indexOf(79);
+ context.spans=await Promise.all([[oak,bytes.length],[0,oak-1],[0,bytes.length]].map(async([startByte,endByte],i)=>({
+  sourceSpanRefId:'span:'+i,startByte,endByte,sliceSha256:await api.sha256(bytes.slice(startByte,endByte)),
+ })));
+ mount();
+ const picker=await screen.findByLabelText('Frozen passage');
+ const encode=vi.spyOn(TextEncoder.prototype,'encode');
+ const details=picker.closest('fieldset')!.querySelector('details')!;
+ details.open=true;
+ fireEvent(details,new Event('toggle'));
+ const first=await screen.findByRole('button',{name:'Use passage · lines 3–4'});
+ expect(screen.getByRole('button',{name:'Use passage · lines 1–1'})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Use passage · lines 1–4'})).toBeVisible();
+ fireEvent.click(first);
+ expect(screen.getByLabelText('Exact witness or subrange')).toHaveValue('Oak\nReed');
+ fireEvent.change(picker,{target:{value:'span:1'}});
+ expect(screen.getByLabelText('Exact witness or subrange')).toHaveValue('Élan 🐉\n');
+ expect(encode.mock.calls.filter(([text])=>text===markdown)).toHaveLength(0);
+});
 it('uses exact selected text rather than whitespace-normalized proof and lazily renders passages',async()=>{
  mount();await screen.findByLabelText('Frozen passage');expect(screen.queryByRole('button',{name:/Use passage/})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Use selected document text'}));await waitFor(()=>expect(screen.getByLabelText('Name')).toHaveValue('Elderwyld'));
@@ -148,6 +172,22 @@ it('caches an empty identity result for unchanged coordinates',async()=>{
 it('invalidates endpoint hints after publication/context refresh so a new object is selectable',async()=>{
  const view=mount();await screen.findByLabelText('Declare');fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'relationship'}});await waitFor(()=>expect(live.getNativeAuthoringIdentities).toHaveBeenCalledTimes(1));fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'object'}});await preview();fireEvent.click(screen.getByRole('button',{name:'Confirm World change'}));await screen.findByText('Native World knowledge publication confirmed.');
  context.parentRevisionId='rev:new-child';context.sourceAuthorityEpoch++;vi.mocked(live.getNativeAuthoringIdentities).mockResolvedValue([{node_id:'ent:new',label:'New object',kind:'npc',role:'npc',summary:null,selectable:true}]);fireEvent.click(screen.getByRole('button',{name:'Continue with a fresh source review'}));await screen.findByLabelText('Declare');fireEvent.change(screen.getByLabelText('Declare'),{target:{value:'relationship'}});expect(await screen.findAllByRole('option',{name:'New object · npc'})).toHaveLength(2);fireEvent.change(screen.getByLabelText('From'),{target:{value:'ent:new'}});expect(screen.getByLabelText('From')).toHaveValue('ent:new');expect(live.getNativeAuthoringIdentities).toHaveBeenCalledTimes(2);view.unmount();
+});
+it('keeps the verified passage paired with its source after a failed refresh',async()=>{
+ mount();await choose();
+ const original=markdown.slice(1);
+ markdown=markdown.replace('Elderwyld','Riverwood');
+ context.source.documentRevision++;
+ context.source.bodySha256=await api.sha256(markdown);
+ context.nativeSource.body_sha256=context.source.bodySha256;
+ fireEvent.click(screen.getByRole('button',{name:'Refresh exact source context'}));
+ await screen.findByText('Frozen source interval does not match the saved bytes.');
+ fireEvent.change(screen.getByLabelText('Exact witness or subrange'),{target:{value:''}});
+ await choose();
+ expect(screen.getByLabelText('Exact witness or subrange')).toHaveValue(original);
+ fireEvent.click(screen.getByRole('button',{name:'Preview World change'}));
+ await screen.findByText(/source changed.*refresh/i);
+ expect(api.prepareManual).not.toHaveBeenCalled();
 });
 it('handles same-run revision changes with explicit readonly refresh, no unstable-function duplicate reads',async()=>{
  const view=mount();await choose();view.rerender(<NativeManualKnowledge scope={scope} initial={null} getFresh={()=>getFresh()} isCurrent={isCurrent} onRetained={vi.fn()}/>);await act(async()=>{});expect(api.readManualContext).toHaveBeenCalledTimes(1);

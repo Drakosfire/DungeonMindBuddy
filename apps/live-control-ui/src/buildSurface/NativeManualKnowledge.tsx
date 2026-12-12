@@ -10,9 +10,13 @@ export interface NativeManualProps {scope:Scope;initial:Located|null;getFresh:()
   isCurrent:()=>boolean;getSelectedText?:()=>string;onBusyChange?:(busy:boolean)=>void;onRetained:(value:Located|null)=>void}
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Manual authoring failed. The original request is retained.';
 
+function passage(bytes:Uint8Array,w:Witness){
+  return new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(w.startByte,w.endByte));
+}
+
 export function NativeManualKnowledge({scope,initial,getFresh,isCurrent,getSelectedText,onBusyChange,onRetained}:NativeManualProps){
   const [saved,setSaved]=useState(initial),[context,setContext]=useState<ManualContext|null>(null);
-  const [fresh,setFresh]=useState<FreshManualSource|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [fresh,setFresh]=useState<{selector:ManualSelector;bytes:Uint8Array}|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [validated,setValidated]=useState(!initial);
   const [externalChanged,setExternalChanged]=useState(false),syncVersion=useRef(0);
   const [collision,setCollision]=useState(false);
@@ -33,16 +37,17 @@ export function NativeManualKnowledge({scope,initial,getFresh,isCurrent,getSelec
   async function load(){
     active();if(savedRef.current)return;
     const snapshot=current.current.getFresh();
-    if(await sha256(snapshot.markdown)!==snapshot.selector.bodySha256)throw new Error('The committed source bytes do not match this run.');
-    active();setFresh(snapshot);
+    const bytes=new TextEncoder().encode(snapshot.markdown);
+    if(await sha256(bytes)!==snapshot.selector.bodySha256)throw new Error('The committed source bytes do not match this run.');
+    active();
+    const source={selector:snapshot.selector,bytes};
     try{const result=await readManualContext(snapshot.selector);active();
-      const bytes=new TextEncoder().encode(snapshot.markdown);
-      for(const w of result.spans){if(w.endByte>bytes.length||await sha256(bytes.slice(w.startByte,w.endByte))!==w.sliceSha256)throw new Error('Frozen source interval does not match the saved bytes.');
-        new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(w.startByte,w.endByte));}
-      active();setContext(result);setMissing(false);
+      for(const w of result.spans){if(w.endByte>bytes.length||await sha256(bytes.subarray(w.startByte,w.endByte))!==w.sliceSha256)throw new Error('Frozen source interval does not match the saved bytes.');
+        passage(bytes,w);}
+      active();setFresh(source);setContext(result);setMissing(false);
       if(identityCache.current?.key!==identityKey(result)){identityCache.current=null;setNodes([]);}
       if(mode==='relationship')await identities(result);
-    }catch(e){if(e instanceof ManualApiError&&e.code==='manual_source_not_admitted'){setMissing(true);setContext(null);}else throw e;}
+    }catch(e){if(e instanceof ManualApiError&&e.code==='manual_source_not_admitted'){setFresh(source);setMissing(true);setContext(null);}else throw e;}
   }
   useEffect(()=>{alive.current=true;if(!loaded.current){loaded.current=true;
     if(initial)void verifyRecovery(initial.value).then(()=>{if(alive.current)setValidated(true);}).catch(e=>{if(alive.current)setError(errorText(e));});
@@ -68,23 +73,31 @@ export function NativeManualKnowledge({scope,initial,getFresh,isCurrent,getSelec
     if(key!==identityKey(c))throw new Error('Graph authorization changed during identity lookup.');
     identityCache.current={key,rows};setNodes(rows);
   }
-  function choose(w:Witness){if(!fresh)return;const bytes=new TextEncoder().encode(fresh.markdown);setSpan(w.sourceSpanRefId);setQuote(new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(w.startByte,w.endByte)));}
+  function choose(w:Witness){if(!fresh)return;setSpan(w.sourceSpanRefId);setQuote(passage(fresh.bytes,w));}
+  const previews=useMemo(()=>{
+    if(!passagesOpen||!fresh||!context)return null;
+    // End offsets are exclusive. Count LF bytes once even for overlapping or unordered spans.
+    const offsets=context.spans.flatMap(w=>[w.startByte,w.endByte-1]).sort((a,b)=>a-b);
+    const lines=new Map<number,number>();
+    let cursor=0,line=1;
+    for(const offset of offsets){
+      while(cursor<offset)if(fresh.bytes[cursor++]===10)line++;
+      lines.set(offset,line);
+    }
+    return context.spans.map(w=>({w,text:passage(fresh.bytes,w),lines:lines.get(w.startByte)+'–'+lines.get(w.endByte-1)}));
+  },[passagesOpen,fresh,context]);
   function selectEditor(){
     if(!fresh||!context)throw new Error('Read the exact saved source first.');
     const value=getSelectedText?.()??'';if(!value.trim())throw new Error('Select exact saved text or choose a frozen passage.');
-    const bytes=new TextEncoder().encode(fresh.markdown);
-    const matches=context.spans.filter(w=>{const t=new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(w.startByte,w.endByte));
+    const matches=context.spans.filter(w=>{const t=passage(fresh.bytes,w);
       const at=t.indexOf(value);return at>=0&&t.indexOf(value,at+1)<0;});
     if(matches.length!==1)throw new Error('The editor text is not one exact frozen passage selection. Choose saved text explicitly.');
     setSpan(matches[0].sourceSpanRefId);setQuote(value);setName(value.trim());
   }
-  function passage(w:Witness){if(!fresh)return '';return new TextDecoder('utf-8',{fatal:true}).decode(new TextEncoder().encode(fresh.markdown).slice(w.startByte,w.endByte));}
-  function lines(w:Witness){if(!fresh)return '';const bytes=new TextEncoder().encode(fresh.markdown);
-    return new TextDecoder().decode(bytes.slice(0,w.startByte)).split('\n').length+'–'+new TextDecoder().decode(bytes.slice(0,Math.max(w.startByte,w.endByte-1))).split('\n').length;}
   async function witness():Promise<Witness>{
     if(!fresh||!context)throw new Error('Read the exact committed source first.');
     const selected=context.spans.find(w=>w.sourceSpanRefId===span);if(!selected||!quote.trim())throw new Error('Choose one exact frozen source passage or subrange.');
-    const bytes=new TextEncoder().encode(fresh.markdown),part=new TextDecoder('utf-8',{fatal:true}).decode(bytes.slice(selected.startByte,selected.endByte));
+    const part=passage(fresh.bytes,selected);
     const offset=part.indexOf(quote);if(offset<0||part.indexOf(quote,offset+1)>=0)throw new Error('The witness must occur exactly once inside the chosen frozen range.');
     const encoded=new TextEncoder().encode(quote);if(new TextDecoder('utf-8',{fatal:true}).decode(encoded)!==quote)throw new Error('Do not split a Unicode character.');
     const startByte=selected.startByte+new TextEncoder().encode(part.slice(0,offset)).length;
@@ -205,7 +218,7 @@ export function NativeManualKnowledge({scope,initial,getFresh,isCurrent,getSelec
     context?<fieldset disabled={busy||externalChanged}><legend>Source and assertion</legend>
       <button type="button" onClick={()=>void action(load)}>Refresh exact source context</button>
       <button type="button" onClick={()=>void action(async()=>selectEditor())}>Use selected document text</button>
-      <details onToggle={e=>setPassagesOpen(e.currentTarget.open)}><summary>Choose a saved passage</summary>{passagesOpen&&context.spans.map(w=><div key={w.sourceSpanRefId}><p>{passage(w)}</p><button type="button" onClick={()=>choose(w)}>Use passage · lines {lines(w)}</button></div>)}</details>
+      <details onToggle={e=>setPassagesOpen(e.currentTarget.open)}><summary>Choose a saved passage</summary>{previews?.map(({w,text,lines})=><div key={w.sourceSpanRefId}><p>{text}</p><button type="button" onClick={()=>choose(w)}>Use passage · lines {lines}</button></div>)}</details>
       <label>Frozen passage<select value={span} onChange={e=>{const w=context.spans.find(w=>w.sourceSpanRefId===e.target.value);if(w)choose(w);}}><option value="">Choose a saved passage</option>{context.spans.map((w,i)=><option key={w.sourceSpanRefId} value={w.sourceSpanRefId}>Saved passage {i+1}</option>)}</select></label>
       <label>Exact witness or subrange<textarea value={quote} onChange={e=>setQuote(e.target.value)}/></label>
       <label>Declare<select value={mode} onChange={e=>{setMode(e.target.value as 'object'|'relationship');if(e.target.value==='relationship')void action(identities);}}><option value="object">Object</option><option value="relationship">Relationship</option></select></label>
