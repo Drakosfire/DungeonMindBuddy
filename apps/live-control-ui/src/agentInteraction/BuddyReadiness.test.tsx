@@ -29,3 +29,21 @@ it("ignores stale surface checks and shows pending request blockers", async () =
   expect(screen.getByText("Buddy · needs attention")).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("Decision provider is not configured.");
 });
+
+it("only checks the current World when options open after a switch", async () => {
+  vi.mocked(getBuddyReadiness).mockResolvedValue(ready("plan"));
+  const menu = (worldId: string, active: boolean) => (
+    <details><summary>Conversation options</summary>
+      <BuddyReadiness active={active} surface="plan" worldGraph worldId={worldId} blockedReason={null} />
+    </details>
+  );
+  const view = render(menu("previous", true));
+  view.rerender(menu("selected", false));
+  fireEvent.click(screen.getByText("Conversation options"));
+  fireEvent(screen.getByText("Conversation options").closest("details")!, new Event("toggle"));
+  expect(getBuddyReadiness).not.toHaveBeenCalled();
+  view.rerender(menu("selected", true));
+  await screen.findByText("Buddy · configured");
+  expect(getBuddyReadiness).toHaveBeenCalledTimes(1);
+  expect(getBuddyReadiness).toHaveBeenCalledWith("plan", true, "selected");
+});
