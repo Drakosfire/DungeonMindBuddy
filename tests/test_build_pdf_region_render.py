@@ -70,8 +70,8 @@ def test_statblock_pdf_quote_must_match_the_selected_crop():
         resolve_statblock_pdf_quote(work, "pdf0:2", "Hit Points 207")
 
 
-@pytest.mark.parametrize("has_stored_passage", [False, True])
-def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_stored_passage):
+@pytest.mark.parametrize("passages", [0, 1, 2])
+def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, passages):
     from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
 
     from apps.live_control_server.services import native_graph_inspection as inspection
@@ -88,8 +88,8 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_
     )
     region_text_id = inspection.pdf_region_text_evidence_id("native", region)
     ids = ["pdf-region:reviewed"]
-    if has_stored_passage:
-        ids.append(region_text_id)
+    second = region.model_copy(update={"page": 2})
+    second_id = inspection.pdf_region_text_evidence_id("native", second)
     source_view = SimpleNamespace(epoch=1)
     access = SimpleNamespace(source_view=source_view)
     reference = SimpleNamespace(
@@ -105,14 +105,28 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_
     monkeypatch.setattr(inspection, "EntityReadService", lambda: SimpleNamespace(
         get_complete_entity=lambda *args: SimpleNamespace(
             found=True, completeness=SimpleNamespace(status="complete"),
-            assertions=[SimpleNamespace(subject_entity_id="creature", assertion_id="assertion:reviewed")],
+            assertions=[
+                SimpleNamespace(subject_entity_id="creature", assertion_id=f"assertion:{name}")
+                for name in ("reviewed", "later", "last")
+            ],
         ),
     ))
-    monkeypatch.setattr(inspection, "EvidenceReadService", lambda: SimpleNamespace(
-        get_assertion_evidence=lambda *args: SimpleNamespace(
+    evidence_reads = []
+
+    def read_evidence(context, assertion_id):
+        evidence_reads.append(assertion_id)
+        refs = ids.copy()
+        if passages and assertion_id == "assertion:reviewed":
+            refs.append(region_text_id)
+        if passages == 2 and assertion_id == "assertion:later":
+            refs.append(second_id)
+        return SimpleNamespace(
             available=True, completeness=SimpleNamespace(status="complete"),
-            evidence=[SimpleNamespace(evidence_ref_id=ref, evidence_role="support") for ref in ids],
-        ),
+            evidence=[SimpleNamespace(evidence_ref_id=ref, evidence_role="support") for ref in refs],
+        )
+
+    monkeypatch.setattr(inspection, "EvidenceReadService", lambda: SimpleNamespace(
+        get_assertion_evidence=read_evidence,
     ))
     reads = []
 
@@ -124,14 +138,13 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, has_
         )
 
     monkeypatch.setattr(inspection, "open_admitted_native_text", open_text)
-    result = inspection.statblock_pdf_support(reference, (region,), object())
-    if has_stored_passage:
-        assert reads == [region_text_id]
-        assert result["support"] == [{
-            "assertion_id": "assertion:reviewed",
-            "evidence_ref_id": region_text_id,
-            "text": "Stored passage.",
-        }]
-    else:
-        assert reads == []
-        assert result["support"] == []
+    regions = (region, second) if passages == 2 else (region, region)
+    result = inspection.statblock_pdf_support(reference, regions, object())
+    assertions = ["assertion:reviewed", "assertion:later", "assertion:last"]
+    assert evidence_reads == assertions[:passages or 3]
+    expected_refs = [region_text_id, second_id][:passages]
+    assert reads == expected_refs
+    assert result["support"] == [
+        {"assertion_id": assertions[i], "evidence_ref_id": ref, "text": "Stored passage."}
+        for i, ref in enumerate(expected_refs)
+    ]
