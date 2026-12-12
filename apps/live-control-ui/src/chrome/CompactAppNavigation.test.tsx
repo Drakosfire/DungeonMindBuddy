@@ -77,7 +77,7 @@ describe("compact command-board navigation", () => {
     const view = render(<CompactAppNavigation activeRoute="graph" />);
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/graph");
     view.rerender(<CompactAppNavigation activeRoute="build" />);
-    expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/plan");
+    expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/adventure");
   });
   it("places World selection before secondary World actions in keyboard order", () => {
     render(<CompactAppNavigation activeRoute="plan" />);

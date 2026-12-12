@@ -36,7 +36,7 @@ describe("World selector", () => {
     expect(listWorldContainers).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "World: Choose" }));
     await user.click(await screen.findByRole("button", { name: "World B" }));
-    expect(window.location.pathname).toBe("/plan");
+    expect(window.location.pathname).toBe("/adventure");
     expect(window.location.search).toBe("?world=world-b");
   });
 
@@ -126,9 +126,9 @@ describe("World selector", () => {
     render(<SelectedWorldProvider locationSnapshot="/plan"><WorldSelector /></SelectedWorldProvider>);
     await user.click(screen.getByRole("button", { name: "World: Choose" }));
     await user.type(screen.getByLabelText("New World name"), "The Glass Orchard");
-    await user.click(screen.getByRole("button", { name: "Create World and open Plan" }));
+    await user.click(screen.getByRole("button", { name: "Create World and open Adventure" }));
     await waitFor(() => expect(window.location.search).toBe("?world=glass-orchard"));
-    expect(window.location.pathname).toBe("/plan");
+    expect(window.location.pathname).toBe("/adventure");
     expect(createWorldContainer).toHaveBeenCalledWith({ name: "The Glass Orchard" });
   });
 
@@ -149,7 +149,7 @@ describe("World selector", () => {
     await user.click(screen.getByRole("button", { name: "Create World" }));
 
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/?world=graph-orchard"));
-    expect(window.location.pathname).not.toBe("/plan");
+    expect(window.location.pathname).not.toBe("/adventure");
   });
 
   it("does not redirect back to the starting index after a World switch while creation is pending", async () => {

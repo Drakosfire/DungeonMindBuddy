@@ -66,7 +66,7 @@ it("keeps an unsaved review when selecting or creating a World, and permits sele
   expect(window.location.search).toContain("world=world-a");
   await user.click(screen.getByRole("button", { name: "Start creating a World" }));
   await user.type(screen.getByLabelText("New World name"), "Another World");
-  await user.click(screen.getByRole("button", { name: "Create World and open Plan" }));
+  await user.click(screen.getByRole("button", { name: "Create World and open Adventure" }));
   expect(createWorldContainer).not.toHaveBeenCalled();
   expect(name).toHaveValue("Unsaved creature");
   await user.click(screen.getByRole("button", { name: "Save review draft" }));
@@ -90,7 +90,7 @@ it("does not leave edits made while World creation is in flight", async () => {
   const name = await screen.findByRole("textbox", { name: "Creature name" });
   await user.click(screen.getByRole("button", { name: "Start creating a World" }));
   await user.type(await screen.findByLabelText("New World name"), "World B");
-  await user.click(screen.getByRole("button", { name: "Create World and open Plan" }));
+  await user.click(screen.getByRole("button", { name: "Create World and open Adventure" }));
   fireEvent.change(name, { target: { value: "Edited during creation" } });
   resolveCreate({ schema_version: "dmb_world_container_record_v1", world_id: "world-b", name: "World B", source_root_relpath: "corpus/world-b", created_at: "2026-01-01T00:00:00Z" });
   expect(await screen.findByText("World created. Save your statblock review draft before changing Worlds.")).toBeInTheDocument();
@@ -123,7 +123,7 @@ it("protects an unsaved PDF review from header navigation and permits leaving af
   await waitFor(() => expect(screen.getByText("Draft saved")).toBeInTheDocument());
   await user.click(screen.getByRole("link", { name: "Adventure" }));
   expect(confirm).toHaveBeenCalledTimes(1);
-  expect(window.location.pathname + window.location.search).toBe("/plan?world=world-a");
+  expect(window.location.pathname + window.location.search).toBe("/adventure?world=world-a");
   confirm.mockRestore();
 });
 
