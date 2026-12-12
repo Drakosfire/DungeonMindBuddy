@@ -2,8 +2,8 @@
 
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
-deployed. C6 still needs signed-in recap publication evidence in a disposable
-World with registered campaigns. C7–C10 and the fresh-chat relationship
+deployed. The disposable World has both C6 campaigns and three saved recaps.
+C6 still needs signed-in publication evidence. C7–C10 and the fresh-chat relationship
 citation are verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
@@ -42,7 +42,8 @@ below before selecting the next slice.
 | C4 | A signed-in Markdown import opened immediately, extracted automatically, and retained completed extraction status across reload. [Reader and acceptance #6573](https://github.com/Drakosfire/DungeonMindBuddy/pull/6573) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48884424410) |
 | C5 | Signed-in Graph reload showed a cited fact and relationship from imported Markdown. Editing that source withdrew its fact and relationship while preserving the other import's relationship. Eligible authored prose uses the same reader. When a passage already has an incompatible evidence role, the affected candidate is skipped and independent groups can publish. [Authored prose #6590](https://github.com/Drakosfire/DungeonMindBuddy/pull/6590) · [Production acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/6594#issuecomment-7639101190) |
 | C6 source settings | Live and verified. Signed-in Build denied a campaign outside the selected World and restored saved campaign and session settings after reload. Verified with App 0237. [Saved settings #6599](https://github.com/Drakosfire/DungeonMindBuddy/pull/6599) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48903647640) · [Native campaign check #6605](https://github.com/Drakosfire/DungeonMindBuddy/pull/6605) |
-| C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Signed-in acceptance still needs a disposable World with registered campaigns. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
+| C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Three recaps are saved in two registered campaigns. Signed-in publication and readback remain open. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
+| C6 campaign setup | Verified. The owner created both fixture campaigns from Recap settings. An ordinary save reused the Harrow Gate campaign for session two, and source settings survived reload. [Campaign setup #6805](https://github.com/Drakosfire/DungeonMindBuddy/pull/6805) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49013480360) |
 | C7 visual originals and depictions | Verified with App 0239. In the signed-in disposable World, a private generated portrait opened on its selected Graph object after reload. Replacement rendered a different image and kept one link. Removing the link left both originals available in the picker. Focused hosted tests cover private file import, byte-identical reuse, original readback, and foreign-owner denial. The live file chooser did not complete. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48911189289) |
 | C8 visual evidence | Verified with App 0240. A signed-in Graph link started reading a retained private portrait automatically. After reload, Graph rendered the same portrait and showed the visible nameplate text alongside separate observations about clothing and background. Focused checks cover oriented pixels, transparency, interrupted work, repeated use and original access after reader failure. [Automatic visual reader #6624](https://github.com/Drakosfire/DungeonMindBuddy/pull/6624) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998135283) |
 | C9 addressable regions | Verified. Signed-in Graph opened the **HARROW GATE** label on an authorized retained map and zoomed to its cited pixels. After the map was detached and Graph reloaded, the old citation stayed unavailable. Focused tests cover oriented raster coordinates and authenticated original retrieval. [Region viewer #6774](https://github.com/Drakosfire/DungeonMindBuddy/pull/6774) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998952728) |
@@ -66,12 +67,11 @@ in a new signed-in conversation named Harrow Gate. Both the relationship
 support and the destination-name support opened from the reply.
 [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49006586674)
 
-C6 still needs a disposable World with two registered campaigns for positive
-recap publication, cross-session reuse, and campaign namesake isolation. The
+C6 needs production readback for automatic recap publication, cross-session
+reuse, and campaign namesake isolation. All three pages from the
 [hosted recap fixture](../Plans/PLAN-automatic-corpus.md#disposable-hosted-recap-fixture)
-supplies the three synthetic sources and the checks to run. The
-walkthrough World rejected its default campaign coordinate even after the
-untagged Markdown import published. Its saved recap test page is empty.
+were saved and reopened in the walkthrough World using the
+`roadmap-harrow-gate` and `roadmap-copper-fen` campaigns.
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
 skips. All three recorded test IDs were absent on reload.
