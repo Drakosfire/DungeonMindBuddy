@@ -5920,7 +5920,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if (change === "text") next.messages[0]!.assistant_text = "Updated answer";
     const second = { ...next.messages[0]!, turn_id: "turn-2", sequence: 2, assistant_text: "Refresh complete",
       idempotency_key: "11111111-1111-4111-8111-000000000002" };
-    vi.mocked(readActiveConversationMessages).mockResolvedValueOnce({ ...next, messages: [...next.messages, second] });
+    const messages = change === "same" ? [second, ...next.messages] : [...next.messages, second];
+    vi.mocked(readActiveConversationMessages).mockResolvedValueOnce({ ...next, messages });
     fireEvent.click(refresh);
     await screen.findByText("Refresh complete");
     expect(refresh).toHaveAttribute("data-verified-count", change === "same" ? "1" : "0");
