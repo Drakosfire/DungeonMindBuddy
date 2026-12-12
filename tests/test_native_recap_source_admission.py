@@ -159,6 +159,48 @@ def lane(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
     )
 
 
+def test_registered_campaign_survives_interrupted_recap_page_save(tmp_path, monkeypatch, application_state_dsn, native_core_dsn):
+    from apps.live_control_server.routes import workspace_documents
+    from apps.live_control_server.services import managed_world_graph_projection, recap_ingest_context
+    from apps.live_control_server.services.workspace_document_registry import create_workspace_document
+    from application_state.content import pages
+
+    monkeypatch.setenv(config.ARTIFACT_DATA_ROOT_ENV, str(tmp_path))
+    monkeypatch.setenv(config.MANAGED_WORLD_DATA_ROOT_ENV, str(tmp_path))
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setattr(config, "world_graph_authority_database_url", lambda: native_core_dsn)
+    monkeypatch.setattr(workspace_documents, "repo_root", lambda: tmp_path)
+    world = create_world_container(name="Recap campaign setup fixture", owner_subject="recap-owner")
+    binding = SimpleNamespace(managed_world_id=world.world_id,
+        native_world_id=world.native_graph_binding.native_world_id, binding_version=1)
+    monkeypatch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", lambda _: binding)
+    monkeypatch.setattr(recap_ingest_context, "resolve_managed_world_binding", lambda _: binding)
+    page = create_workspace_document(tmp_path, title="Recap campaign setup", kind="worldbuilding_source",
+        world_id=world.world_id, campaign_id=world.world_id, source_domain="worldbuilding",
+        document_class="lore", authority_state="draft", visibility_state="internal")
+    app = FastAPI()
+    app.include_router(workspace_documents.router)
+    client = TestClient(app)
+    path = f"/api/live/workspace-documents/{page.document_id}"
+    body = dict(expected_revision=page.revision, recap_campaign_id="disposable-new-campaign", recap_session=1)
+    assert client.patch(path, json=body).status_code == 404
+
+    with monkeypatch.context() as patch:
+        def interrupted(*args, **kwargs):
+            raise ApplicationStateConflictError("test interruption after Core commit")
+
+        patch.setattr(pages.repo, "update_work_object", interrupted)
+        assert client.patch(path, json={**body, "register_recap_campaign": True}).status_code == 409
+
+    saved = client.patch(path, json=body)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["recap_campaign_id"] == body["recap_campaign_id"]
+    assert saved.json()["revision"] == page.revision + 1
+    repeated = client.patch(path, json={**body, "expected_revision": saved.json()["revision"], "register_recap_campaign": True})
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["revision"] == saved.json()["revision"]
+
+
 def register_source(root, world, text):
     from apps.live_control_server.services.source_artifact_registry import create_recap_source_artifact
     artifact = create_recap_source_artifact(
