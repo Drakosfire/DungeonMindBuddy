@@ -38,6 +38,10 @@ def adventure_deletion(*, world_id: str, document_id: UUID, authorize: Callable[
             raise ApplicationStateConflictError("Adventure changed. Review it again before deleting.")
         conn.execute("DELETE FROM content.working_copy WHERE work_object_id=%s", (document_id,))
         conn.execute("UPDATE content.work_object SET current_revision_id=NULL WHERE work_object_id=%s", (document_id,))
+        conn.execute(
+            """DELETE FROM content.page_presentation p USING content.work_revision r
+               WHERE p.work_revision_id=r.work_revision_id AND r.work_object_id=%s""", (document_id,),
+        )
         conn.execute("DELETE FROM content.work_revision WHERE work_object_id=%s", (document_id,))
         conn.execute("DELETE FROM content.work_object WHERE work_object_id=%s", (document_id,))
         authorize()

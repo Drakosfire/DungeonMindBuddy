@@ -1,3 +1,5 @@
+import { forgetDeletedAdventure } from "../planSurface/clearTrashedPlanRecovery";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
@@ -80,12 +82,15 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const [refreshWorld, setRefreshWorld] = useState<{ id: string; version: number }>();
   const [notice, setNotice] = useState("");
   const navigation = useWorkspacePrimaryNavigation();
+  const auth = useHostedAuthStatus();
   const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
     const removal = target?.item.removal;
     if (!target || !removal) return;
     const session = removal.folder === "sessions";
-    if (new URLSearchParams(window.location.search).get(session ? "run" : "documentId") === removal.id) {
+    const query = new URLSearchParams(window.location.search);
+    const activeKeys = session ? ["run"] : ["documentId", "plan"];
+    if (activeKeys.some(key => query.get(key)?.trim().toLowerCase() === removal.id.toLowerCase())) {
       setNotice(session ? "Leave this session before deleting it." : "Leave this Adventure before deleting it.");
       return;
     }
@@ -143,7 +148,11 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       if (removal) {
         await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
         if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
-        else navigation?.forgetAdventure(world.world_id, removal.id);
+        else {
+          const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
+          forgetDeletedAdventure(world.world_id, removal.id, scope);
+          navigation?.forgetAdventure(world.world_id, removal.id);
+        }
       } else if (statblock) {
         await deleteBuildStatblock(world.world_id, statblock.draftId, statblock.version);
       } else return;

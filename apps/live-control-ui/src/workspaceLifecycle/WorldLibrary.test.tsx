@@ -158,3 +158,21 @@ it("confirms only the selected Adventure and names the data retained", async () 
   await screen.findByText("Deleted Brook.");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","adventures","a",5,{confirmation:"stamp"});
 });
+
+it.each(["mode=run&plan=%20a%20", "documentId=a"])("protects the open Adventure at %s", async query => {
+  const previous = window.location.href;
+  try {
+    history.replaceState(null, "", "/adventure?world=w&" + query);
+    vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
+      {...record, kind:"plan", revision:5}
+    ]} as never);
+    render(<WorldLibrary current="w" close={vi.fn()} />);
+    await click("Adventures");
+    await click("Delete Brook");
+    await screen.findByText(/Leave this Adventure/);
+    expect(screen.getByText("Delete permanently")).toBeDisabled();
+    expect(api.workspaceDeletion).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState(null, "", previous);
+  }
+});
