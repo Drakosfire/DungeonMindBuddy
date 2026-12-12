@@ -158,6 +158,8 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
   addProseMirrorPlugins() {
     const { worldId, onFollowScene, onEditSceneButton } = this.options;
     const editor = this.editor;
+    // Selection transactions retain the immutable document. Keep only this editor's last scene.
+    let cached: { doc: PMNode; sceneId: string | null; editable: boolean; set: DecorationSet } | undefined;
     return [new Plugin<CardScope>({
       key: planCardScopeKey,
       state: { init: () => unscoped, apply: (tr, state) => tr.getMeta(planCardScopeKey) ?? state },
@@ -179,7 +181,14 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
       props: {
         decorations(state) {
           const scope = planCardScopeKey.getState(state);
-          if (!scope?.active) return null;
+          if (!scope?.active) {
+            cached = undefined;
+            return null;
+          }
+          const editable = editor.isEditable;
+          if (cached?.doc === state.doc && cached.sceneId === scope.sceneId && cached.editable === editable) {
+            return cached.set;
+          }
           const range = planCardRange(state.doc, scope.sceneId);
           const decorations: Decoration[] = [];
           if (range && range.from === range.to) {
@@ -255,7 +264,7 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
                   group.append(edit);
                 }
                 return group;
-              }, { side: -1, key: JSON.stringify([option.optionId, targets, labels, plainLabel, editor.isEditable]), stopEvent: () => true }));
+              }, { side: -1, key: JSON.stringify([option.optionId, targets, labels, plainLabel, editable]), stopEvent: () => true }));
               return false;
             });
           }
@@ -269,17 +278,19 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
               if (widget) decorations.push(widget);
             }
           });
-          return DecorationSet.create(state.doc, decorations);
+          const set = DecorationSet.create(state.doc, decorations);
+          cached = { doc: state.doc, sceneId: scope.sceneId, editable, set };
+          return set;
         },
         handleKeyDown(view, event) {
           const scope = planCardScopeKey.getState(view.state);
           if (!scope?.active) return false;
-          const range = planCardRange(view.state.doc, scope.sceneId);
-          if (!range) return false;
           const all = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "a";
           const home = (event.ctrlKey || event.metaKey) && event.key === "Home";
           const end = (event.ctrlKey || event.metaKey) && event.key === "End";
           if (!all && !home && !end) return false;
+          const range = planCardRange(view.state.doc, scope.sceneId);
+          if (!range) return false;
           const start = TextSelection.near(view.state.doc.resolve(range.from), 1).from;
           const finish = TextSelection.near(view.state.doc.resolve(range.to), -1).to;
           view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end ? finish : start, all ? finish : end ? finish : start)));
