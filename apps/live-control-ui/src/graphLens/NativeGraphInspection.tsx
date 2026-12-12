@@ -1,6 +1,6 @@
 import './NativeGraphInspection.css';
 import {sameInspectionPin,isCatalogForWorld} from '../api/nativeGraphInspection';
-import {useEffect,useId,useRef,useState} from 'react';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {getNativeGraphCatalog,inspectNativeGraph} from '../api/liveApi';
 import type {NativeGraphCatalog,NativeGraphEntity,InspectionPin} from '../api/nativeGraphInspection';
 import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
@@ -66,19 +66,26 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    .catch(e=>{if(active&&!abort.signal.aborted)setDetailFailure(errorText(e));});
   return()=>{active=false;abort.abort();};
  },[catalog,selected]);
- const namesBySubject=new Map<string,Set<string>>();
- for(const a of catalog?.assertions??[]) {
-  if(a.predicate==='dnd5e:name'&&a.value.kind==='literal'&&typeof a.value.value==='string') {
-   const names=namesBySubject.get(a.subject_entity_id)??new Set<string>();
-   names.add(a.value.value);namesBySubject.set(a.subject_entity_id,names);
+ const { namesBySubject, labels, connections } = useMemo(() => {
+  const namesBySubject=new Map<string,Set<string>>();
+  let connections = 0;
+  for(const a of catalog?.assertions??[]) {
+   if (a.value.kind === 'entity_ref') connections++;
+   if(a.predicate==='dnd5e:name'&&a.value.kind==='literal'&&typeof a.value.value==='string') {
+    const names=namesBySubject.get(a.subject_entity_id)??new Set<string>();
+    names.add(a.value.value);namesBySubject.set(a.subject_entity_id,names);
+   }
   }
- }
- const labels=new Map((catalog?.catalogue.entities??[]).map(node=>{
-  const names=namesBySubject.get(node.entity_id);
-  return [node.entity_id,names?.size?[...names].sort().join(' / '):node.entity_id];
- }));
+  const labels = new Map<string, string>();
+  for (const {entity_id} of catalog?.catalogue.entities ?? []) {
+   const names = namesBySubject.get(entity_id);
+   labels.set(entity_id, names?.size ? [...names].sort().join(' / ') : entity_id);
+  }
+  return { namesBySubject, labels, connections };
+ }, [catalog]);
  const search = (compactPicker ? query.trim() : query).toLocaleLowerCase();
- const nodes=(catalog?.catalogue.entities??[]).filter(n=>
+ const entities = catalog?.catalogue.entities ?? [];
+ const nodes = !search ? entities : entities.filter(n=>
   (labels.get(n.entity_id)??n.entity_id).toLocaleLowerCase().includes(search)
   || (compactPicker && n.entity_id.toLocaleLowerCase().includes(search)));
  if (compactPicker && onChoose) {
@@ -122,7 +129,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   <p role="note">{onChoose?(selectionAction==='Insert link'?'Insert a link to an existing object in this World.':'Select an object as context. Its sources are read when your request runs.'):'Read-only reviewed material. Question sources and publication are selected separately.'}</p>
   <button type="button" onClick={()=>{setCatalog(null);setDetail(null);setSelected(null);setRefresh(v=>v+1);}}>Refresh reviewed Graph</button>
   {failure?<p role="alert">{failure}</p>:!catalog?<p role="status">Loading reviewed Graph…</p>:<>
-   <p role="status">{catalog.catalogue.entities.length} objects · {catalog.assertions.filter(a=>a.value.kind==='entity_ref').length} connections · {catalog.catalogue.completeness.status==='complete'?'Complete for this view':'Partial view'}</p>
+   <p role="status">{catalog.catalogue.entities.length} objects · {connections} connections · {catalog.catalogue.completeness.status==='complete'?'Complete for this view':'Partial view'}</p>
    <p>This describes the selected published revision, not the completeness of your sources.</p>
    <div className="native-graph-inspection__layout"><nav aria-label="Reviewed Graph objects">
     <label htmlFor={queryId}>Find an object</label><input id={queryId} type="search" autoFocus={Boolean(onChoose)} value={query} onChange={e=>setQuery(e.target.value)}/>
