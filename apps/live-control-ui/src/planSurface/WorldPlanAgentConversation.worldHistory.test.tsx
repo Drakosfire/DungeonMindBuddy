@@ -6913,3 +6913,26 @@ it("skips transcript grouping in a closed Run and shows saved history on reopeni
   expect(groups).not.toHaveBeenCalled();
   expect(screen.queryByText("Old reply")).toBeNull();
 });
+
+it("reports a shared stale scene once and keeps independent edit warnings", async () => {
+  setupApi(history("conversation-a", 2, [makeTurn(1, "turn-1", "Question", "Answer")]));
+  const messages = document.createElement("div");
+  const context = document.createElement("div");
+  const props: ConversationTestProps = {
+    presentationHosts: { header: null, context, messages, composer: null },
+    playableTarget: { kind: "scene", id: "scene:opening" },
+    playableTargetStale: true,
+  };
+  const view = render(conversationElement(props));
+  await within(messages).findByText("Answer");
+  expect(within(messages).getByRole("alert")).toHaveTextContent("Select the scene again before asking or proposing changes.");
+  expect(within(context).queryByRole("alert")).toBeNull();
+  view.rerender(conversationElement({
+    ...props,
+    playableEditTarget: { kind: "beat", id: "beat:arrival", generation: 1 },
+    playableEditTargetStale: true,
+  }));
+  expect(within(messages).getAllByRole("alert")).toHaveLength(2);
+  view.rerender(conversationElement({ ...props, playableTargetStale: false }));
+  expect(within(messages).queryByRole("alert")).toBeNull();
+});

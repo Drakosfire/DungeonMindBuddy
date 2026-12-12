@@ -8355,6 +8355,24 @@ export function WorldPlanAgentConversation({
   const playContextDetails = <><p>Buddy uses the verified current World Run. Each submitted turn keeps its original moment.</p>
     <button type="button" aria-pressed={useWorldGraphForAsk} disabled={!playMode?.admittedRun}
       onClick={() => setUseWorldGraphForAsk(value => !value)}>{`Use ${worldName} facts · ${useWorldGraphForAsk ? "On" : "Off"}`}</button></>;
+  const targetWarnings = effectiveEditTargetStale && !playableEditTarget ? (
+    <p className="world-plan-agent-conversation__target-warning" role="alert">
+      Select the scene again before asking or proposing changes.
+    </p>
+  ) : (
+    <>
+      {playableTargetStale && (
+        <p className="world-plan-agent-conversation__target-warning" role="alert">
+          The Ask target is stale. Select it again before asking.
+        </p>
+      )}
+      {effectiveEditTargetStale && (
+        <p className="world-plan-agent-conversation__target-warning" role="alert">
+          The edit target is stale. Select it again before composing a proposal.
+        </p>
+      )}
+    </>
+  );
   const contextDetails = isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
     <div className="world-plan-agent-conversation__header-context" role="group" aria-label="What Buddy uses and where changes go">
           <section className="world-plan-agent-conversation__context-section" aria-label="Question sources">
@@ -8393,16 +8411,7 @@ export function WorldPlanAgentConversation({
               </div>
             ) : null}
           </section>
-          {playableTargetStale ? (
-            <p className="world-plan-agent-conversation__target-warning" role="alert">
-              The Ask target is stale. Select it again or clear the target before asking.
-            </p>
-          ) : null}
-          {effectiveEditTargetStale ? (
-            <p className="world-plan-agent-conversation__target-warning" role="alert">
-              The edit target is stale. Select it again before composing a proposal.
-            </p>
-          ) : null}
+          {!presentationHosts?.messages && targetWarnings}
         </div>
   );
   const connectionSettings = (
@@ -8769,8 +8778,7 @@ export function WorldPlanAgentConversation({
     <div className="world-plan-agent-conversation__body">
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
       {pendingPlayLoadError ? <p role="alert">{pendingPlayLoadError}</p> : null}
-      {presentationHosts && playableTargetStale ? <p role="alert">The Ask target is stale. Select it again before asking.</p> : null}
-      {presentationHosts && effectiveEditTargetStale ? <p role="alert">The edit target is stale. Select it again before composing a proposal.</p> : null}
+      {presentationHosts && targetWarnings}
       {authorizationBlocked ? (
         <section className="world-plan-agent-conversation__auth-notice" role="alert">
           <p>{!localOperator ? "World authorization was rejected. Check your DungeonMind sign-in and World access, then refresh history." : pendingSavedAsk
