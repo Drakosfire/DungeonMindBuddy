@@ -100,3 +100,23 @@ reader. The separate PDF-only migration is superseded. APP 0242 covers
 Buddy's journal only. See [the coordinated release gates](https://github.com/Drakosfire/DungeonOverMind/issues/119).
 Keep production deletion disabled until all readers are upgraded and the
 confirmed workflow, writer exclusion, recovery and cleanup are verified.
+
+### Recovering an interrupted native confirmation
+
+The private Buddy integration `purge_recovery.recover_purge` accepts the
+host-selected native database, authenticated owner and original operation
+UUID. The host must check current access before calling it. Store the native
+request and preview as returned, the WorldKeeper preview as its dataclass
+JSON, and the exact consent as `{"confirmed_by": subject, "confirmation": echo}`.
+Readback uses the immutable journal after World removal. It cannot issue a
+new preview or confirmation. A successful result records the independently
+verified receipt and leaves cleanup pending. Missing, invalid or conflicting
+outcomes keep the claim. There is no browser endpoint in this slice.
+
+The paired disposable rehearsal used APP 0242 and DungeonMind 0026 on
+separate PostgreSQL instances. For each of World, entity, assertion and
+PDF revision, persist the confirmed preview before native dispatch, simulate
+a lost acknowledgement and unavailable first readback, then recover twice
+through Buddy against the actual native receipt. Check the original counts,
+purge identity and pending cleanup. The rehearsal used fixture admission
+and did not exercise ordinary writer exclusion or local cleanup.

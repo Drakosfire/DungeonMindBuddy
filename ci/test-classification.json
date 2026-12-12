@@ -673,6 +673,7 @@
       "tests/application_state/test_session_evidence_consumers.py",
       "tests/application_state/test_source_content_postgres.py",
       "tests/application_state/test_purge_journal.py",
+      "tests/application_state/test_purge_recovery.py",
       "tests/application_state/test_surface_native_completion.py",
       "tests/application_state/test_world_catalog_cutover_migration.py",
       "tests/application_state/test_world_catalog_postgres.py",
