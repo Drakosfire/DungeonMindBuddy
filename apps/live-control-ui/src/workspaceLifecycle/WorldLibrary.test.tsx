@@ -1,0 +1,80 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import * as api from "../api/liveApi";
+import WorldLibrary from "./WorldLibrary";
+import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
+
+vi.mock("../api/liveApi", () => ({
+  listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
+  listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
+}));
+const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
+const record = {world_id:"w", title:"Brook", status:"active", document_id:"a", kind:"worldbuilding_source"};
+const page = {records:[record], next_before_document_id:null, next_before_updated_at:null};
+const click = async (name:string) => fireEvent.click(await screen.findByRole("button",{name}));
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+  HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+beforeEach(() => {
+  vi.mocked(api.listWorldContainers).mockResolvedValue({ schema_version:"dmb_world_container_registry_v1",
+    records:[{...world, name:"Alpine", world_id:"a"}, world] });
+  vi.mocked(api.listWorldThreatDrafts).mockResolvedValue([{ world_id:"w", name:"Owl", saved_revision_id:"s", draft_id:"d", version:4 }]);
+});
+afterEach(() => vi.resetAllMocks());
+
+it("opens with current World first, filters Worlds, and only pages through an expanded folder", async () => {
+  vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce({...page, next_before_document_id:"a", next_before_updated_at:"t"} as never)
+    .mockResolvedValueOnce({...page, records:[{...record, document_id:"b", title:"Grove"}]} as never);
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await screen.findByText("Alpine");
+  expect(screen.getAllByRole("listitem")[0]).toHaveTextContent("Willow");
+  expect(api.listWorkspacePageInventory).not.toHaveBeenCalled();
+  await click("Pages");
+  expect(await screen.findByRole("link",{name:"Brook"})).toHaveAttribute("href","/build?world=w&documentId=a");
+  await click("Load more");
+  expect(await screen.findByText("Grove")).toBeVisible();
+  expect(api.listWorkspacePageInventory).toHaveBeenLastCalledWith({worldId:"w",status:"active"},{documentId:"a",updatedAt:"t"},expect.any(AbortSignal));
+  expect(api.listWorldPlayRuns).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:"ALP"}});
+  expect(screen.queryByText("Grove")).toBeNull();
+});
+
+it("rejects mismatched World data and preserves unsaved review guards", async () => {
+  vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValueOnce({ ...page, records:[{...record,kind:"plan",world_id:"a"}]} as never)
+    .mockResolvedValueOnce({...page, records:[{...record,kind:"plan"}]} as never);
+  const close = vi.fn();
+  render(<WorldLibrary current="w" close={close} />);
+  await click("Adventures");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t load");
+  expect(screen.queryByText("Brook")).toBeNull();
+  await click("Retry");
+  const link = await screen.findByRole("link",{name:"Brook"});
+  expect(link).toHaveAttribute("href","/adventure?world=w&documentId=a");
+  const cleanup = registerWorldChangeGuard(() => false);
+  try {
+    fireEvent.click(link);
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByRole("status")).toHaveTextContent("Save your statblock");
+  } finally { cleanup(); }
+});
+
+it("opens a specific session, without starting another one", async () => {
+  vi.mocked(api.listWorldPlayRuns).mockResolvedValue({records:[{world_id:"w",playable_artifact_id:"p",run_id:"r",created_at:"2026-10-15"}],source_titles:{p:"Ford"}} as never);
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Sessions");
+  expect(await screen.findByRole("link",{name:/Ford/})).toHaveAttribute("href","/adventure?world=w&run=r&mode=run");
+});
+
+it("requires confirmation and pins the exact World, draft and version", async () => {
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Statblocks");
+  await click("Delete Owl");
+  expect(screen.getByRole("heading",{name:/Permanently delete/})).toHaveTextContent("Owl");
+  await click("Cancel");
+  expect(api.deleteBuildStatblock).not.toHaveBeenCalled();
+  await click("Delete Owl");
+  await click("Delete permanently");
+  await waitFor(() => expect(api.deleteBuildStatblock).toHaveBeenCalledWith("w","d",4));
+  expect(await screen.findByText("Deleted Owl.")).toBeVisible();
+});

@@ -594,6 +594,7 @@
       "apps/live-control-ui/src/workspaceDocument/workspaceDraftCoordinator.test.ts",
       "apps/live-control-ui/src/workspaceDocument/workspaceTextDiff.test.ts",
       "apps/live-control-ui/src/workspaceLifecycle/WorkspaceTrashControl.test.tsx",
+      "apps/live-control-ui/src/workspaceLifecycle/WorldLibrary.test.tsx",
       "apps/live-control-ui/src/workspaceLifecycle/campaignTrashScope.test.tsx",
       "apps/live-control-ui/src/workspaceLifecycle/workspaceInventoryChange.test.tsx",
       "apps/live-control-ui/src/workspaceLifecycle/workspaceTrashApi.test.ts",

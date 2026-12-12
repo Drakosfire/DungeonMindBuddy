@@ -1,0 +1,162 @@
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
+import { deleteBuildStatblock, listWorldContainers } from "../api/liveApi";
+import type { WorldContainerRecord } from "../api/types";
+import { navigatePrimaryAppHref, shouldInterceptPrimaryNavigationClick } from "../chrome/appNavigation";
+import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
+import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
+import { WorkspaceTrashControl } from "./WorkspaceTrashControl";
+import { announceWorkspaceInventoryChange } from "./workspaceInventoryChange";
+import { folders, readFolder, type Cursor, type Entry, type Folder, type Page } from "./worldLibrary";
+import "./worldLibrary.css";
+
+type Selection = { world: WorldContainerRecord; item: Entry };
+type Actions = { open: (event: MouseEvent<HTMLAnchorElement>) => void; remove: (target: Selection) => void };
+
+function Contents({ world, folder, open, remove }: Actions & { world: WorldContainerRecord; folder: Folder }) {
+  const [page, setPage] = useState<Page>();
+  const [cursor, setCursor] = useState<Cursor>();
+  const [attempt, setAttempt] = useState(0);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  useEffect(() => {
+    const controller = new AbortController();
+    setStatus("loading");
+    void readFolder(world.world_id, folder, controller.signal, cursor).then(result => {
+      if (controller.signal.aborted) return;
+      setPage(prior => cursor && prior ? { items: [...prior.items, ...result.items], next: result.next } : result);
+      setStatus("ready");
+    }).catch(() => { if (!controller.signal.aborted) setStatus("error"); });
+    return () => controller.abort();
+  }, [world.world_id, folder, cursor, attempt]);
+  return <div className="world-library__files">
+    {page?.items.map(item => <div key={item.href} className="world-library__row">
+      <a href={item.href} onClick={open}>{item.name}</a>
+      {item.statblock && <button type="button" aria-label={`Delete ${item.name}`} title="Delete statblock"
+        onClick={() => remove({world, item})}>
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6" />
+        </svg>
+      </button>}
+    </div>)}
+    {status === "loading" ? <p role="status">Loading…</p> : status === "error"
+      ? <p role="alert">Couldn’t load {folder}. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
+      : page?.next ? <button onClick={() => setCursor(page.next)}>Load more</button>
+      : !page?.items.length && <p>Empty folder</p>}
+  </div>;
+}
+
+function Branch({ world, current, ...actions }: Actions & {world: WorldContainerRecord; current: boolean}) {
+  const [expanded, setExpanded] = useState(current);
+  const [folder, setFolder] = useState<Folder>();
+  return <li>
+    <button type="button" className="world-library__branch" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+      <span aria-hidden="true">{expanded ? "▾" : "▸"}</span> {world.name} {current && <small>Current</small>}
+    </button>
+    {expanded && <div className="world-library__folders">
+      <a href={"/build?" + new URLSearchParams({world: world.world_id})} onClick={actions.open}>Open in Build</a>
+      {folders.map(name => <div key={name}>
+        <button type="button" aria-expanded={folder === name} onClick={() => setFolder(folder === name ? undefined : name)}>
+          <span aria-hidden="true">{folder === name ? "▾" : "▸"}</span> {name}
+        </button>
+        {folder === name && <Contents {...actions} world={world} folder={name} />}
+      </div>)}
+      <WorkspaceTrashControl worldId={world.world_id} current={null} onTrashed={() => undefined} onRestored={() => setFolder(undefined)} />
+    </div>}
+  </li>;
+}
+
+export default function WorldLibrary({ current, close }: {current?: string; close: () => void}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const [worlds, setWorlds] = useState<WorldContainerRecord[]>();
+  const [attempt, setAttempt] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const [query, setQuery] = useState("");
+  const returnTo = useRef<HTMLElement | null>(null);
+  const [target, setTarget] = useState<Selection>();
+  const [pending, setPending] = useState(false);
+  const [refreshWorld, setRefreshWorld] = useState<{ id: string; version: number }>();
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    search.current?.focus();
+    return () => element.close();
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    setFailed(false);
+    void listWorldContainers(controller.signal).then(({records}) => {
+      if (!controller.signal.aborted) setWorlds([...records].sort((a,b) =>
+        Number(b.world_id === current) - Number(a.world_id === current) || a.name.localeCompare(b.name)));
+    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [attempt, current]);
+  useLayoutEffect(() => {
+    if (target || !returnTo.current) return;
+    (returnTo.current.isConnected ? returnTo.current : search.current)?.focus();
+    returnTo.current = null;
+  }, [target]);
+  function open(event: MouseEvent<HTMLAnchorElement>) {
+    if (!shouldInterceptPrimaryNavigationClick(event, event.currentTarget)) return;
+    event.preventDefault();
+    if (!canChangeWorld()) { setNotice("Save your statblock review draft before leaving."); return; }
+    const href = event.currentTarget.href;
+    close();
+    navigatePrimaryAppHref(href, { allowBuildTargetChange: true });
+  }
+  async function confirm() {
+    if (pending || !target?.item.statblock) return;
+    if (!canChangeWorld()) {
+      setNotice("Save your statblock review draft before deleting.");
+      return;
+    }
+    const {item, world} = target;
+    const {draftId, version} = target.item.statblock;
+    setPending(true);
+    try {
+      await deleteBuildStatblock(world.world_id, draftId, version);
+      announceWorkspaceInventoryChange(world.world_id);
+      if (!dialog.current) return;
+      setTarget(undefined);
+      setNotice(`Deleted ${item.name}.`);
+      const active = readSavedStatblockTarget(window.location.href);
+      if (active?.worldId === world.world_id && active.draftId === draftId) {
+        close();
+        navigatePrimaryAppHref("/build?" + new URLSearchParams({world: world.world_id}), {allowBuildTargetChange:true});
+      }
+    } catch {
+      setNotice("Couldn’t confirm deletion. Reopen the folder to check before trying again.");
+      setTarget(undefined);
+    } finally {
+      setPending(false);
+      setRefreshWorld(prior => ({ id: world.world_id, version: (prior?.version ?? 0) + 1 }));
+    }
+  }
+  const filtered = worlds?.filter(world => world.name.toLowerCase().includes(query.trim().toLowerCase()));
+  return createPortal(<dialog ref={dialog} className="world-library" aria-label="World library" onCancel={event => {
+    event.preventDefault();
+    if (!pending) target ? setTarget(undefined) : close();
+  }}>
+    <header><h2>World library</h2><button type="button" aria-label="Close library" disabled={pending} onClick={close}>×</button></header>
+    {notice && <p role="status">{notice}</p>}
+    {target ? <section aria-label="Confirm deletion">
+      <p>{target.world.name} / Statblocks</p>
+      <h3>Permanently delete “{target.item.name}”?</h3>
+      <p>All saved revisions and exclusive artwork will be deleted. Shared artwork, the World creature and saved encounters will remain. Links to deleted revisions will stop working. This cannot be undone.</p>
+      <button type="button" autoFocus disabled={pending} onClick={() => setTarget(undefined)}>Cancel</button>
+      <button type="button" className="world-library__delete" disabled={pending} onClick={() => void confirm()}>{pending ? "Deleting…" : "Delete permanently"}</button>
+    </section> : null}
+    <div hidden={!!target}>
+      <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
+      {failed ? <p role="alert">Couldn’t load Worlds. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
+        : !filtered ? <p role="status">Loading Worlds…</p> : !filtered.length ? <p>No Worlds found.</p>
+        : <ul>{filtered.map(world => <Branch key={world.world_id + ":" + (refreshWorld?.id === world.world_id ? refreshWorld.version : 0)} world={world} current={current === world.world_id}
+          open={open} remove={selection => {
+            returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            setNotice("");
+            setTarget(selection);
+          }} />)}</ul>}
+    </div>
+  </dialog>, document.body);
+}

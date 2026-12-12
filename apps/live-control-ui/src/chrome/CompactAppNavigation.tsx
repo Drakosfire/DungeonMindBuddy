@@ -2,7 +2,7 @@ import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope"
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
-import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { APP_NAV_ITEMS, matchesAppNavRoute, type AppRouteKey } from "./appChromeConfig";
 import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
@@ -13,6 +13,24 @@ import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
+
+const WorldLibrary = lazy(() => import("../workspaceLifecycle/WorldLibrary"));
+
+function LibraryButton({ current }: {current?: string}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return <>
+    <button ref={trigger} type="button" aria-label="World library" aria-haspopup="dialog" title="World library"
+      onClick={() => setOpen(true)}>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round">
+        <path d="M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18"/>
+      </svg>
+    </button>
+    {open && <Suspense fallback={<span role="status">Opening…</span>}>
+      <WorldLibrary current={current} close={() => { setOpen(false); trigger.current?.focus(); }} />
+    </Suspense>}
+  </>;
+}
 
 export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, documentActionsRef, primaryActionsRef, signInReturnTo = "/" }: {
   activeRoute: AppRouteKey;
@@ -147,7 +165,15 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
     <div className="app-nav-utilities">
-      {!localOnly ? <div className="app-nav-world-context"><WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
+      {(!localOnly || (auth.status === "authenticated" && world.kind === "legacy" && !guestBuildActive())) && <div className="app-nav-world-context">
+        {!localOnly && <WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
+        {campaignTrash && !localOnly
+          ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} />
+          : auth.status === "authenticated" || world.kind === "managed"
+            ? <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />
+            : null}
+        {!localOnly && <AppChromeWorldGraphStatus activeRoute={activeRoute} />}
+      </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
       {documentActionsRef && <div className="app-nav-document" ref={documentActionsRef} />}
       <AppearanceControl route={activeRoute} />
