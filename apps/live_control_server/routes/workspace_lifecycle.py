@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
+from application_state.content.deletion import adventure_deletion
 from application_state.play.lifecycle import session_deletion
 from apps.live_control_server.config import (
     ManagedWorldDataRootError,
@@ -116,32 +117,42 @@ def mutate_world_document_trash(
     return result
 
 
-class DeleteSessionRequest(BaseModel):
+class PermanentDeleteRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     confirmation: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-def _session_deletion(request: Request, world_id: str, run_id: UUID, confirmation: str | None = None):
+def _deletion(request: Request, world_id: str, operation, **kwargs):
     def authorize():
         _authorize_workspace_world(request, world_id)
 
     authorize()
     try:
-        return session_deletion(world_id=world_id, run_id=run_id, authorize=authorize, confirmation=confirmation)
+        return operation(world_id=world_id, authorize=authorize, **kwargs)
     except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     except Exception as exc:
         _raise(exc)
 
 
+@router.get("/adventures/{document_id}/deletion")
+def preview_adventure_deletion(document_id: UUID, request: Request, world_id: str = Query(min_length=1)):
+    return _deletion(request, world_id, adventure_deletion, document_id=document_id)
+
+
+@router.post("/adventures/{document_id}/delete")
+def delete_adventure(document_id: UUID, payload: PermanentDeleteRequest, request: Request, world_id: str = Query(min_length=1)):
+    return _deletion(request, world_id, adventure_deletion, document_id=document_id, confirmation=payload.confirmation)
+
+
 @router.get("/sessions/{run_id}/deletion")
 def preview_session_deletion(run_id: UUID, request: Request, world_id: str = Query(min_length=1)):
-    return _session_deletion(request, world_id, run_id)
+    return _deletion(request, world_id, session_deletion, run_id=run_id)
 
 
 @router.post("/sessions/{run_id}/delete")
-def delete_session(run_id: UUID, payload: DeleteSessionRequest, request: Request, world_id: str = Query(min_length=1)):
-    return _session_deletion(request, world_id, run_id, payload.confirmation)
+def delete_session(run_id: UUID, payload: PermanentDeleteRequest, request: Request, world_id: str = Query(min_length=1)):
+    return _deletion(request, world_id, session_deletion, run_id=run_id, confirmation=payload.confirmation)
 
 
 @router.post("/sessions/{run_id}/{action}")

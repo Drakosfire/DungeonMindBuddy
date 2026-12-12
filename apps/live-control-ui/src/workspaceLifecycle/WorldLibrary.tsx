@@ -1,7 +1,7 @@
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { deleteBuildStatblock, sessionDeletion, listWorldContainers } from "../api/liveApi";
+import { deleteBuildStatblock, workspaceDeletion, listWorldContainers } from "../api/liveApi";
 import type { WorldContainerRecord } from "../api/types";
 import { navigatePrimaryAppHref, shouldInterceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
@@ -32,7 +32,7 @@ function Contents({ world, folder, open, remove }: Actions & { world: WorldConta
   return <div className="world-library__files">
     {page?.items.map(item => <div key={item.href} className="world-library__row">
       <a href={item.href} onClick={open}>{item.name}{item.statblock && <small>Original revision</small>}</a>
-      {(item.statblock || item.session) && <button type="button" aria-label={`Delete ${item.name}`} title={item.session ? "Delete session" : "Delete statblock"}
+      {(item.statblock || item.removal) && <button type="button" aria-label={`Delete ${item.name}`} title={item.removal ? item.removal.folder === "sessions" ? "Delete session" : "Delete Adventure" : "Delete statblock"}
         onClick={() => remove({world, item})}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6" />
@@ -82,19 +82,21 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const navigation = useWorkspacePrimaryNavigation();
   const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
-    const session = target?.item.session;
-    if (!target || !session) return;
-    if (new URLSearchParams(window.location.search).get("run") === session.id) {
-      setNotice("Leave this session before deleting it.");
+    const removal = target?.item.removal;
+    if (!target || !removal) return;
+    const session = removal.folder === "sessions";
+    if (new URLSearchParams(window.location.search).get(session ? "run" : "documentId") === removal.id) {
+      setNotice(session ? "Leave this session before deleting it." : "Leave this Adventure before deleting it.");
       return;
     }
     const controller = new AbortController();
     const {signal} = controller;
-    setNotice("Checking session…");
-    void sessionDeletion(target.world.world_id, session.id, session.revision, {signal}).then(token => {
+    setNotice(session ? "Checking session…" : "Checking Adventure…");
+    void workspaceDeletion(target.world.world_id, removal.folder, removal.id, removal.revision, {signal}).then(token => {
       if (!signal.aborted) { setConfirmation(token); setNotice(""); }
     }).catch(() => {
-      if (!signal.aborted) setNotice("Cannot confirm this session. Refresh and check for linked combat, saved rolls or pending edits.");
+      if (!signal.aborted) setNotice(session ? "Cannot confirm this session. Refresh and check for linked combat, saved rolls or pending edits."
+        : "Cannot confirm this Adventure. Refresh and check for saved sessions or encounter templates.");
     });
     return () => controller.abort();
   }, [target]);
@@ -128,19 +130,20 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   }
   function cancel() { setNotice(""); setTarget(undefined); }
   async function confirm() {
-    if (pending || !target || (target.item.session && !confirmation)) return;
+    if (pending || !target || (target.item.removal && !confirmation)) return;
     if (!canChangeWorld()) {
       setNotice("Save your statblock review draft before deleting.");
       return;
     }
     const {item, world} = target;
-    const {session, statblock} = item;
+    const {removal, statblock} = item;
     setPending(true);
     setNotice("");
     try {
-      if (session) {
-        await sessionDeletion(world.world_id, session.id, session.revision, {confirmation});
-        navigation?.forgetRun(world.world_id, session.plan, session.id);
+      if (removal) {
+        await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
+        if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
+        else navigation?.forgetAdventure(world.world_id, removal.id);
       } else if (statblock) {
         await deleteBuildStatblock(world.world_id, statblock.draftId, statblock.version);
       } else return;
@@ -154,11 +157,12 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
         navigatePrimaryAppHref("/build?" + new URLSearchParams({world: world.world_id}), {allowBuildTargetChange:true});
       }
     } catch {
-      if (session) {
+      if (removal) {
         setTarget(undefined);
         setConfirmation("");
         announceWorkspaceInventoryChange(world.world_id);
-        setNotice("Deletion could not be confirmed. Reopen Sessions and select the session again if it is still listed.");
+        setNotice(removal.folder === "sessions" ? "Deletion could not be confirmed. Reopen Sessions and select the session again if it is still listed."
+          : "Deletion could not be confirmed. Reopen Adventures and select the Adventure again if it is still listed.");
         return;
       }
       setNotice("Deletion could not be confirmed. Retry to finish deleting this exact version.");
@@ -177,11 +181,12 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     <header><h2>World library</h2><button type="button" aria-label="Close library" disabled={pending} onClick={close}>×</button></header>
     {notice && <p role="status">{notice}</p>}
     {target ? <section aria-label="Confirm deletion">
-      <p>{target.world.name} / {target.item.session ? "Sessions" : "Statblocks"}</p>
+      <p>{target.world.name} / {target.item.removal ? target.item.removal.folder === "sessions" ? "Sessions" : "Adventures" : "Statblocks"}</p>
       <h3>Permanently delete “{target.item.name}”?</h3>
-      {target.item.session ? <p>Session notes, edits and reviews will be permanently deleted. The source Adventure will remain. This cannot be undone.</p> : <p>All saved revisions and exclusive artwork will be deleted. Shared artwork, the World creature and saved encounters will remain. Links to deleted revisions will stop working. This cannot be undone.</p>}
+      {target.item.removal?.folder === "adventures" ? <p>All saved versions and the working draft will be deleted. Chats and shared media will remain. This cannot be undone.</p>
+        : target.item.removal ? <p>Session notes, edits and reviews will be permanently deleted. The source Adventure will remain. This cannot be undone.</p> : <p>All saved revisions and exclusive artwork will be deleted. Shared artwork, the World creature and saved encounters will remain. Links to deleted revisions will stop working. This cannot be undone.</p>}
       <button type="button" autoFocus disabled={pending} onClick={cancel}>Cancel</button>
-      <button type="button" className="world-library__delete" disabled={pending || (!!target.item.session && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
+      <button type="button" className="world-library__delete" disabled={pending || (!!target.item.removal && !confirmation)} onClick={() => void confirm()}>{pending ? "Deleting…" : retry ? "Retry permanent deletion" : "Delete permanently"}</button>
     </section> : null}
     <div hidden={!!target}>
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />

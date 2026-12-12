@@ -6,7 +6,7 @@ import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 export const folders = ["Pages", "Adventures", "Sessions", "PDFs", "Statblocks"] as const;
 export type Folder = typeof folders[number];
 export type Cursor = { updatedAt: string; documentId: string };
-export type Entry = { name: string; href: string; session?: { id: string; revision: number; plan: string }; statblock?: { draftId: string; version: number } };
+export type Entry = { name: string; href: string; removal?: { id: string; revision: number } & ({folder:"sessions"; plan:string} | {folder:"adventures"}); statblock?: { draftId: string; version: number } };
 export type Page = { items: Entry[]; next?: Cursor };
 
 export async function readFolder(world: string, folder: Folder, signal: AbortSignal, before?: Cursor): Promise<Page> {
@@ -14,7 +14,7 @@ export async function readFolder(world: string, folder: Folder, signal: AbortSig
     const result = await listWorldPlayRuns(world, { signal });
     return { items: result.records.filter(run => run.lifecycle_status !== "trashed").map(run => ({
       name: (result.source_titles?.[run.playable_artifact_id] || "Session") + " · " + new Date(run.created_at).toLocaleString(),
-      session: { id: run.run_id, revision: run.run_revision, plan: run.playable_artifact_id },
+      removal: { folder:"sessions" as const, id: run.run_id, revision: run.run_revision, plan: run.playable_artifact_id },
       href: adventureHref("run", new URLSearchParams({ world, run: run.run_id })),
     })) };
   }
@@ -43,7 +43,9 @@ export async function readFolder(world: string, folder: Folder, signal: AbortSig
         throw new Error("Document does not match this folder.");
       }
       const params = new URLSearchParams({ world, documentId: record.document_id });
-      return { name: record.title, href: pages ? "/build?" + params : adventureHref("prep", params) };
+      return { name: record.title,
+        removal: pages ? undefined : {folder:"adventures" as const, id:record.document_id, revision:record.revision},
+        href: pages ? "/build?" + params : adventureHref("prep", params) };
     }),
     next: documentId && updatedAt ? { documentId, updatedAt } : undefined,
   };
