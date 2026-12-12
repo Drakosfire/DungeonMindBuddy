@@ -1121,7 +1121,7 @@ def test_managed_projection_reads_revision_and_source_once_reuses_parse_after_wi
     case = _managed_projection_case(inspection, monkeypatch)
     selected = case.worlds["managed"]
     pin = case.repo.get_head(selected.space).head_revision_id
-    monkeypatch.setattr(case.managed, "_managed_projection_parsed_cache", native_source_access.NativeParsedRevisionCache())
+    monkeypatch.setattr(case.managed, "managed_projection_parsed_cache", native_source_access.NativeParsedRevisionCache())
     counts = {"revision": [], "source": [], "parse": []}
     get_revision, source_view, parse = case.repo.get_revision, case.repo.open_native_source_view, native_source_access._parse_verified_revision
     def revision(space, revision_id):

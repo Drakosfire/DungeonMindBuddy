@@ -15,6 +15,7 @@ from application_state.errors import (
     ApplicationStateUnavailableError,
 )
 from application_state.world_mechanics.types import WorldMechanicsTarget
+from apps.live_control_server.services import managed_world_graph_projection as managed
 from apps.live_control_server.integrations.dungeonmind import (
     native_registry_source as native,
 )
@@ -60,7 +61,8 @@ def catalog(world_id, *, revision_id=None):
             raise ApplicationStateUnavailableError("Native World has no published head")
         revision = revision_id or head.head_revision_id
         read, access, _, _ = native.read_context(
-            repo, bound["native_world_id"], revision, None, "gm", scope_mode="world"
+            repo, bound["native_world_id"], revision, None, "gm", scope_mode="world",
+            parsed_cache=managed.managed_projection_parsed_cache,
         )
         listing = EntityReadService().list_entities(read)
         names, actors = {}, {}

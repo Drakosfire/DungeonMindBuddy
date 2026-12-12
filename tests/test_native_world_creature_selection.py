@@ -189,6 +189,8 @@ def test_pinned_identity_can_be_read_but_cannot_claim_current_head(selected):
         ),
         confirmed_by="local_operator",
     )
+    current = creatures.catalog("managed")
+    assert current.revision_id != old.revision_id
     pinned = creatures.catalog("managed", revision_id=old.revision_id)
     assert pinned.head_revision_id != pinned.revision_id
     assert creatures.require_target(target, pinned) == target
@@ -301,3 +303,21 @@ def test_explicit_world_and_campaign_assertions_keep_both_scope_choices(selected
     )
     for target in variants:
         assert creatures.require_target(target, view, head=True) == target
+
+
+def test_catalog_reuses_verified_parse_but_reopens_sources(selected, monkeypatch):
+    from unittest.mock import Mock
+    from dungeonmind.application.vnext import native_source_access
+
+    monkeypatch.setattr(
+        creatures.managed, "managed_projection_parsed_cache", native_source_access.NativeParsedRevisionCache()
+    )
+    repo = selected.lane.repo
+    parse = Mock(wraps=native_source_access._parse_verified_revision)
+    source = Mock(wraps=repo.open_native_source_view)
+    monkeypatch.setattr(native_source_access, "_parse_verified_revision", parse)
+    monkeypatch.setattr(repo, "open_native_source_view", source)
+    first = creatures.catalog("managed")
+    assert creatures.catalog("managed", revision_id=first.revision_id) == first
+    assert source.call_count == 2
+    assert parse.call_count == 1
