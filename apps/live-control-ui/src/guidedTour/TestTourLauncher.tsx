@@ -1,3 +1,4 @@
+import './guidedTour.css';
 /** Test-only access to retained tour logic after the product entry is retired. */
 import {useGuidedTour} from './GuidedTour';
 
