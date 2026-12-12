@@ -461,7 +461,8 @@ def test_guest_plan_discussion_uses_normal_native_request_shape(guests, monkeypa
     assert len(observed) == 1
 
 
-def test_guest_read_revalidation_does_not_block_own_session_lock(guests, application_state_dsn):
+@pytest.mark.parametrize("revocation", ["reset", "expiry"])
+def test_guest_read_revalidation_does_not_block_own_session_lock(guests, application_state_dsn, revocation):
     from types import SimpleNamespace
     from uuid import UUID
     from dataclasses import replace
@@ -469,15 +470,20 @@ def test_guest_read_revalidation_does_not_block_own_session_lock(guests, applica
     from application_state.engine import connect
     from application_state.errors import ApplicationStateConflictError
     from apps.live_control_server.services.hosted_native_graph_access import HostedGuestGraphPrincipal, require_guest_read_access
+    from apps.live_control_server.services.agent_turn_service import _pending_build_app_access
 
     (client, csrf, world), _ = guests[0]
     session_id = str(UUID(world.removeprefix('guest-')))
     request = SimpleNamespace(state=SimpleNamespace(guest_build_world=world, guest_build_session=session_id))
     principal = HostedGuestGraphPrincipal(subject='hosted_guest', role='gm', auth_method='hosted_guest',
         managed_world_id=world, session_id=session_id, request=request)
+    access = _pending_build_app_access(world, lambda _: pytest.fail("Re-entered guest cookie lock"), principal)
+    turn = SimpleNamespace(world_id=world)
     with connect(application_state_dsn) as conn:
         conn.execute('SELECT 1 FROM application_state.index_graph_sessions WHERE session_id=%s FOR UPDATE', (session_id,))
         require_guest_read_access(principal, world)
+        assert access(conn, turn, None) is True
+        assert access(conn, SimpleNamespace(world_id="foreign"), None) is False
     with pytest.raises(HTTPException):
         require_guest_read_access(replace(principal, auth_method='local_operator'), world)
     with connect(application_state_dsn) as conn:
@@ -485,11 +491,20 @@ def test_guest_read_revalidation_does_not_block_own_session_lock(guests, applica
         conn.execute("UPDATE application_state.index_graph_bindings SET value='foreign-space' WHERE session_id=%s AND key='space_id'", (session_id,))
     with pytest.raises(HTTPException):
         require_guest_read_access(principal, world)
+    with connect(application_state_dsn) as conn, pytest.raises(HTTPException):
+        access(conn, turn, None)
     with connect(application_state_dsn) as conn:
         conn.execute("UPDATE application_state.index_graph_bindings SET value=%s WHERE session_id=%s AND key='space_id'", (original, session_id))
-    assert client.post('/api/live/index-graph/reset', headers={'X-DMB-Index-Graph-CSRF': csrf}).status_code == 200
+    if revocation == "reset":
+        assert client.post('/api/live/index-graph/reset', headers={'X-DMB-Index-Graph-CSRF': csrf}).status_code == 200
+    else:
+        with connect(application_state_dsn) as conn:
+            conn.execute("UPDATE application_state.index_graph_sessions SET expires_at = clock_timestamp() "
+                         "- interval '1 second' WHERE session_id = %s::uuid", (session_id,))
     with pytest.raises(ApplicationStateConflictError):
         require_guest_read_access(principal, world)
+    with connect(application_state_dsn) as conn, pytest.raises(ApplicationStateConflictError):
+        access(conn, turn, None)
 
 
 @pytest.mark.parametrize('reset_during_read', [False, True])

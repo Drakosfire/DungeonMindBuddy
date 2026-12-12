@@ -7562,14 +7562,16 @@ def _interrupt_policy_delivery(
         ) from exc
 
 
-def _pending_build_app_access(world_id, authorize_world):
-    """Adapt the existing live route authorization owner for pending App checks.
-
-    This grants neither Core source access nor a new permission. The original
-    request-scoped owner rechecks current World access on every invocation.
-    """
+def _pending_build_app_access(world_id, authorize_world, principal=None):
+    """Recheck live access without relocking a guest session from another connection."""
+    from functools import partial
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from .hosted_native_graph_access import HostedGuestGraphPrincipal, require_guest_read_access
 
+    # Guest conversation writes already hold the session row until commit.
+    # Startup and response delivery still perform full cookie authorization.
+    if isinstance(principal, HostedGuestGraphPrincipal):
+        authorize_world = partial(require_guest_read_access, principal)
     return PendingBuildWorldAccess(world_id, authorize_world)
 
 
@@ -7623,7 +7625,7 @@ def _prepare_pending_build_startup(request, *, world_id, principal, durable_turn
         if authorize_world(world_id) is not None:
             raise AgentTurnServiceError('Current World access changed during Build observation.',
                 code='native_source_access_denied', status_code=403, provider_dispatched=False)
-    return observed, conversation, _pending_build_app_access(world_id, authorize_world)
+    return observed, conversation, _pending_build_app_access(world_id, authorize_world, principal)
 
 
 def execute_agent_turn(
@@ -7799,7 +7801,7 @@ def execute_agent_turn(
                                 authorize_world=authorize_build_world,
                             ):
                                 raise ApplicationStateConflictError('Pending proposal recovery lost its World owner')
-                            pending_access = _pending_build_app_access(canonical_world_id, authorize_build_world)
+                            pending_access = _pending_build_app_access(canonical_world_id, authorize_build_world, native_principal)
                         recovered = recover_prepared_proposal(
                             conversation_service, durable_turn, request.build_write_capability.idempotency_key,
                             authorize_current_access=pending_access,
@@ -9013,7 +9015,7 @@ def execute_agent_turn(
         if isinstance(selected_runtime, BuildJevHarness):
             adapter.build_intent_access = pending_build_access
             if adapter.build_intent_access is None and callable(authorize_build_world):
-                adapter.build_intent_access = _pending_build_app_access(canonical_world_id, authorize_build_world)
+                adapter.build_intent_access = _pending_build_app_access(canonical_world_id, authorize_build_world, native_principal)
             adapter.prepare_deferred_build_query = prepare_deferred_build_query
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
