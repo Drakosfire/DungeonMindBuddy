@@ -1501,6 +1501,26 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("reports scene note status changes without re-notifying the parent for each character", () => {
+    const notify = vi.fn();
+    const props = { mutationStatus: "idle" as const, onMutationStatus: vi.fn(), onAuthoritativeRun: vi.fn(), onNoteUnsubmittedChange: notify };
+    const run = currentWorldRun();
+    const view = render(<PlayCurrentMomentCockpit {...props} deck={readyWorldDeck(run)} />);
+    const field = sceneNoteField();
+    expect(notify).toHaveBeenLastCalledWith(false);
+    notify.mockClear();
+    for (const text of ["G", "Ga", "Gat", "Gate"]) {
+      fireEvent.change(field, { target: { value: text } });
+      expect(storedSceneNoteCache()?.value.text).toBe(text);
+    }
+    expect(notify.mock.calls).toEqual([[true]]);
+    notify.mockClear();
+    view.rerender(<PlayCurrentMomentCockpit {...props} deck={readyWorldDeck({ ...run, run_revision: run.run_revision + 1 })} />);
+    expect(notify).toHaveBeenLastCalledWith(true);
+    view.unmount();
+    expect(notify).toHaveBeenLastCalledWith(false);
+  });
+
   it("keeps a local draft unsaved when the server note changed before autosave", async () => {
     const user = userEvent.setup();
     const initial = currentWorldRun({
