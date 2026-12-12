@@ -5,7 +5,7 @@ import {App} from '../App';
 import {SurfaceWorldPicker} from "../shared/SurfaceWorldPicker";
 import * as api from '../api/liveApi';
 import * as combatApi from '../combat/combatApi';
-import {WorldPlanConversationRegistration} from '../agentInteraction/WorldAgentConversation';
+import {WorldPlanConversationRegistration,useWorldAgentConversationState} from '../agentInteraction/WorldAgentConversation';
 import {useSelectedWorld} from './SelectedWorldContext';
 import type {WorldPlanAgentConversationProps} from '../planSurface/components/WorldPlanAgentConversation';
 
@@ -19,13 +19,17 @@ vi.mock('../planSurface/components/WorldPlanAgentConversation',()=>({WorldPlanAg
   {props.visible&&props.editBridge ? <button onClick={()=>{void props.editBridge!.capture()}}>Use current Plan bridge</button>:null}
  </section>;
 }}));
+function TestBuddyLauncher(){
+ const conversation=useWorldAgentConversationState();
+ return <button onClick={conversation?.requestController}>Open Buddy</button>;
+}
 vi.mock('../planSurface/PlanSurfacePage',()=>({PlanWorkspace:()=>{
  const world=useSelectedWorld();const worldId=world.kind==='managed'?world.worldId:'';
  const doc=new URLSearchParams(window.location.search).get('documentId')??'doc-A';
  const props=useMemo<WorldPlanAgentConversationProps>(()=>({worldId,worldName:worldId,documentId:doc,surfaceInstanceId:doc,revision:1,
   editBridge:{capture:owner.capture,apply:vi.fn()},onSavePlan:owner.save,savePlanEnabled:true,draftGeneration:0,selectionGeneration:0,savedDirty:false,pageReady:true,saveInFlight:false}),[worldId,doc]);
  if (!worldId) return <SurfaceWorldPicker surface="plan" />;
- return <main data-testid="plan-page"><WorldPlanConversationRegistration {...props}/><button onClick={owner.capture}>Edit {doc}</button></main>;
+ return <main data-testid="plan-page"><WorldPlanConversationRegistration {...props}/><TestBuddyLauncher/><button onClick={owner.capture}>Edit {doc}</button></main>;
 }}));
 vi.mock('../playSurface/PlaySurfacePage',()=>({RunWorkspace:()=> <main data-testid="play-page">Play route</main>}));
 vi.mock('../buildSurface/BuildSurfacePage',()=>({BuildSurfacePage:()=> <main data-testid="build-page">Build route</main>}));
@@ -36,9 +40,14 @@ const worlds=['A','B'].map(id=>({schema_version:'dmb_world_container_record_v1' 
 function record(id:string,world='A'){return {schema_version:'dmb_world_owned_plan_record_v2',scope_mode:'world',document_id:id,title:id,world_id:world,campaign_id:null,kind:'plan',status:'active',content_status:'committed',revision:1} as never}
 function deferred<T>(){let resolve!:(value:T)=>void;let reject!:(reason:unknown)=>void;const promise=new Promise<T>((r,j)=>{resolve=r;reject=j});return{promise,resolve,reject}}
 function navigate(url:string){act(()=>{window.history.pushState({},'',url);window.dispatchEvent(new PopStateEvent('popstate'))})}
+async function openPlanBuddy(){
+ await screen.findByTestId('plan-page');
+ fireEvent.click(screen.getByRole('button',{name:'Open Buddy'}));
+ await screen.findByRole('textbox',{name:'Unsent World draft'});
+}
 async function start(url='/plan?world=A&documentId=doc-A'){
  window.history.replaceState({},'',url);const view=render(<App/>);
- await screen.findByTestId('plan-page');await screen.findByRole('textbox',{name:'Unsent World draft'});
+ await openPlanBuddy();
  return view;
 }
 beforeEach(()=>{
@@ -89,7 +98,7 @@ it('removes private old-World ownership immediately while a different World is b
  await start();const node=screen.getByTestId('world-controller');fireEvent.change(screen.getByRole('textbox',{name:'Unsent World draft'}),{target:{value:'A private'}});
  const gate=deferred<Awaited<ReturnType<typeof api.listWorldContainers>>>();vi.mocked(api.listWorldContainers).mockReturnValueOnce(gate.promise);
  navigate('/plan?world=B');expect(screen.queryByTestId('world-controller')).not.toBeInTheDocument();expect(node).not.toBeInTheDocument();expect(screen.getByRole('status')).toHaveTextContent('Verifying World');
- await act(async()=>gate.resolve({schema_version:'dmb_world_container_registry_v1',records:worlds}));await screen.findByTestId('plan-page');
+ await act(async()=>gate.resolve({schema_version:'dmb_world_container_registry_v1',records:worlds}));await openPlanBuddy();
  expect(screen.getByTestId('world-controller')).toHaveAttribute('data-world','B');expect(screen.getByRole('textbox',{name:'Unsent World draft'})).toHaveValue('');
  expect(owner.unmounts).toContain('A');
 });
@@ -99,7 +108,7 @@ it('fails closed for an incoming mismatched document and only admits a fresh own
  navigate('/plan?world=A&documentId=wrong');await screen.findByRole('alert');
  expect(screen.queryByTestId('world-controller')).not.toBeInTheDocument();expect(screen.queryByTestId('plan-page')).not.toBeInTheDocument();
  vi.mocked(api.getWorkspaceDocumentAny).mockResolvedValueOnce(record('wrong','A'));
- fireEvent.click(screen.getByRole('button',{name:'Retry selection'}));await screen.findByTestId('plan-page');
+ fireEvent.click(screen.getByRole('button',{name:'Retry selection'}));await openPlanBuddy();
  expect(screen.getByTestId('world-controller')).not.toBe(node);expect(screen.getByTestId('world-controller')).toHaveAttribute('data-document','wrong');
 });
 it.each(['resolve','reject'] as const)('ignores an abandoned document %s after returning to the accepted selector',async settlement=>{
@@ -124,7 +133,7 @@ it('never retains the previous private owner for an unknown requested World',asy
 });
 
 it('boots native Combat through the actual App with a verified World and no automatic write',async()=>{
- const list=vi.spyOn(combatApi,'listAnyWorldCombatEncounters').mockResolvedValue([]);
+ const list=vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([]);
  const create=vi.spyOn(combatApi,'createWorldCombatEncounter');const save=vi.spyOn(combatApi,'saveWorldCombatEncounter');
  const manualCreate=vi.spyOn(combatApi,'createManualCombatEncounter');const manualSave=vi.spyOn(combatApi,'saveManualCombatEncounter');
  window.history.replaceState({},'','/combat?world=A');render(<App/>);
@@ -136,7 +145,7 @@ it('boots native Combat through the actual App with a verified World and no auto
  expect(screen.queryByRole('heading',{name:'Command Board'})).not.toBeInTheDocument();
 });
 it('retains World dialogue across Plan→native Combat→Plan while suspending its Plan edit bridge',async()=>{
- vi.spyOn(combatApi,'listAnyWorldCombatEncounters').mockResolvedValue([]);
+ vi.spyOn(combatApi,'listWorldCombatEncounterPicker').mockResolvedValue([]);
  await start();const controller=screen.getByTestId('world-controller');
  fireEvent.change(screen.getByRole('textbox',{name:'Unsent World draft'}),{target:{value:'Unsent planning thought'}});
  navigate('/combat?world=A');await screen.findByRole('main',{name:'Combat encounters'});
@@ -163,6 +172,7 @@ it("loads the catalog for the picker and again for World admission", async () =>
   expect(api.listWorldContainers).toHaveBeenCalledTimes(1);
 
   fireEvent.click(choice);
+  await openPlanBuddy();
   await waitFor(() => expect(screen.getByTestId("world-controller")).toHaveAttribute("data-world", "A"));
   expect(api.listWorldContainers).toHaveBeenCalledTimes(2);
 });
