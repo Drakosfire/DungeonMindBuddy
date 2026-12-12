@@ -83,7 +83,8 @@ def settle_visual_reading(work: VisualReadingWork, reading: dict | None, *, retr
             """UPDATE media.visual_reading
                SET state = %s, lease_id = NULL, reading = %s,
                    due_at = clock_timestamp() + interval '1 minute'
-               WHERE asset_id = %s AND reader_version = %s AND lease_id = %s AND state = 'running'""",
+               WHERE asset_id = %s AND reader_version = %s AND lease_id = %s AND state = 'running'
+                 AND due_at > clock_timestamp()""",
             (state, Jsonb(reading) if reading is not None else None, work.asset_id, READER_VERSION, work.lease_id),
         )
         return result.rowcount == 1

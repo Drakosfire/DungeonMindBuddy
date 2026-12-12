@@ -123,6 +123,7 @@ def test_visual_reading_reclaims_work_and_preserves_original(application_state_d
             (image, READER_VERSION),
         )
     assert not renew_visual_reading(first)
+    assert not settle_visual_reading(first, None)
     recovered = claim_visual_reading()
     assert recovered.asset_id == image
     assert recovered.attempt == 2
