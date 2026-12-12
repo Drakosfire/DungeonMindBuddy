@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from "react";
+import { adventureHref } from "../chrome/appNavigation";
 import "./WorkspaceStart.css";
 
 const starts = {
@@ -11,6 +12,10 @@ const starts = {
 } as const;
 
 export type WorkspaceStartRoute = keyof typeof starts;
+
+export function workspaceStartHref(route: WorkspaceStartRoute): string {
+  return route === "plan" ? adventureHref("prep") : route === "play" ? adventureHref("run") : `/${route}`;
+}
 
 export function isWorkspaceStartRoute(route: string): route is WorkspaceStartRoute {
   return Object.prototype.hasOwnProperty.call(starts, route);
