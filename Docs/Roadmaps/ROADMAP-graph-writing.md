@@ -85,8 +85,15 @@ separately cited relationship to Copper Fen. Its retained run was
 `1f292553-05c1-5273-9121-e2d5ab53f2b4` and its character object was
 `ent:856a9cb89a095692facc7d206d43507c`. Harrow Gate's first extraction of the
 revised recap was retired as `interrupted_reader` after a deployment. The
-worker reserved a different run for the same saved revision without another
-user action. Final receipt and Graph checks for that retry are still open.
+worker retired two interrupted runs and published source-backed claims from
+the replacement run `aaaf1006-8543-5f1b-a93f-016f6cc55d06` without another
+save. Graph showed the Harrow Gate courier as
+`ent:f20fc2ce801e62ef0316ef58415c452e`, with a cited relationship to Lantern
+County. The Copper Fen lighthouse keeper retained its separate object and
+relationship. The Harrow Gate revision remains held for other candidates.
+The saved session-two recap explicitly links to the Harrow Gate character.
+Verify that publication adds session-two evidence to that same object and
+that the explicit chronology is readable from Graph.
 
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
