@@ -12,8 +12,10 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
     from dungeonmind.application.vnext import native_source_admission
 
     records = {}
+    validations = []
 
     def validate(body):
+        validations.append(body)
         if body != b"%PDF-1.7\n":
             raise ValueError("Invalid structure")
 
@@ -25,6 +27,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
 
         def retain_native_pdf_source(self, command, body):
             artifact, revision = build_native_pdf_source_records(command, body)
+            validate(body)
             records[command.space_id, revision.source_revision_id] = (artifact, revision, 1, body)
             return revision
 
@@ -70,6 +73,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
             **auth, "Content-Type": "application/pdf", "X-Pdf-Created-At": "2026-11-11T00:00:00Z",
         })
         assert admitted.status_code == 200, admitted.text
+        assert validations == [body + b"invalid", body]
         assert client.get(path).status_code == 401
         listed = client.get(path, headers=auth).json()
         assert listed["next"] is None
@@ -326,3 +330,38 @@ def test_review_picker_only_scans_until_requested_revisions_are_known(monkeypatc
         bindings = iter([binding, SimpleNamespace(native_world_id="changed")])
         monkeypatch.setattr(native_world_source_admission, "_source_world_binding", lambda *_: next(bindings))
         assert client.get(route).status_code == 409
+
+
+def test_pdf_first_upload_checks_structure_and_binding_before_genesis(monkeypatch):
+    from io import BytesIO
+
+    import pytest
+    from pypdf import PdfWriter
+
+    source = native_world_source_admission
+    binding = SimpleNamespace(native_world_id="space:one")
+    events = []
+    repo = SimpleNamespace(get_head=lambda _: None, retain_native_pdf_source=lambda *_: events.append("retain"))
+    monkeypatch.setattr(source, "_repository", lambda: repo)
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
+    monkeypatch.setattr(source, "_genesis_descriptors", lambda: (None, None))
+    monkeypatch.setattr(source, "get_world_container", lambda _: SimpleNamespace(created_at="2026-11-11T00:00:00Z"))
+    monkeypatch.setattr(source, "initialize_empty_knowledge_space", lambda **_: events.append("initialize"))
+    with pytest.raises(ValueError):
+        source.retain_pdf_in_bound_world("one", binding, None, b"%PDF-1.7\ninvalid")
+    assert events == []
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=72, height=72)
+    output = BytesIO()
+    writer.write(output)
+    body = output.getvalue()
+    reads = iter([binding, SimpleNamespace(native_world_id="space:other")])
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: next(reads))
+    with pytest.raises(source.NativeWorldSourceAdmissionError, match="binding changed"):
+        source.retain_pdf_in_bound_world("one", binding, None, body)
+    assert events == []
+
+    monkeypatch.setattr(source, "_source_world_binding", lambda *_: binding)
+    source.retain_pdf_in_bound_world("one", binding, None, body)
+    assert events == ["initialize", "retain"]
