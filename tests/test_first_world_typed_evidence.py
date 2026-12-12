@@ -681,6 +681,25 @@ def test_native_compiler_real_source_withdrawal_removes_aliases_and_citation():
     assert open_admitted_native_text(context, case.bindings[0].proof.evidence_ref_id).status == "unavailable"
 
 
+def test_native_compiler_checks_span_index_commitment_on_later_evidence():
+    from apps.live_control_server.models.native_first_world_compilation import FirstWorldCompilationError
+    from apps.live_control_server.services.native_first_world_compilation import compile_first_world_native_intent
+
+    case = _native_compilation_case()
+
+    def compile_review():
+        return compile_first_world_native_intent(case.effect, world_id="world", source_text=case.text, span_index=case.index)
+
+    digest = compile_review().audit["source_span_index_sha256"]
+    ref = case.effect["accepted_proposals"][-1]["value"]["evidence"][0]
+    ref["span_index_sha256"] = digest
+    assert compile_review().audit["source_span_index_sha256"] == digest
+    ref["span_index_sha256"] = "0" * 64
+    with pytest.raises(FirstWorldCompilationError) as error:
+        compile_review()
+    assert error.value.code == "reviewed_evidence_metadata_mismatch"
+
+
 @pytest.mark.parametrize("damage", ["body", "index_digest", "span_bounds", "unknown_value", "metadata", "role", "source_identity", "conflicting_evidence", "rejected_endpoint"])
 def test_native_compiler_refuses_damaged_reviewed_input_before_authority(damage):
     from copy import deepcopy

@@ -98,6 +98,8 @@ def _span_requirements(effect, source_text, span_index, world_id):
     for span in span_index.spans:
         _require(type(span.start_line) is int and type(span.end_line) is int
                  and 1 <= span.start_line <= span.end_line <= len(lines), "span_out_of_bounds")
+    index_data = source_span_index_to_dict(span_index)
+    index_digest = _sha(_json(index_data))
     requirements = {}
     for row in effect["accepted_proposals"]:
         _require(row["source_artifact_id"] == artifact and row["source_revision_id"] == "sha256:" + digest,
@@ -133,7 +135,7 @@ def _span_requirements(effect, source_text, span_index, world_id):
                         "end_byte": end, "slice_sha256": hashlib.sha256(body[start:end]).hexdigest()}
             optional = {"source_revision_id": "sha256:" + digest,
                         "source_content_sha256": digest, "span_content_sha256": expected["slice_sha256"],
-                        "span_index_sha256": _sha(_json(source_span_index_to_dict(span_index))),
+                        "span_index_sha256": index_digest,
                         "campaign_id": world_id, "session_id": None,
                         "can_open_source": True, "can_highlight_span": True, "evidence_role": "support"}
             _require(all(k not in ref or ref[k] == v for k, v in optional.items()), "reviewed_evidence_metadata_mismatch")
@@ -141,7 +143,7 @@ def _span_requirements(effect, source_text, span_index, world_id):
             prior = requirements.get(ref["evidence_ref_id"])
             _require(prior is None or prior == expected, "ambiguous_reviewed_evidence")
             requirements[ref["evidence_ref_id"]] = expected
-    return digest, [requirements[k] for k in sorted(requirements)]
+    return digest, [requirements[k] for k in sorted(requirements)], index_data, index_digest
 
 
 def compile_first_world_native_intent(effect, *, world_id, source_text, span_index):
@@ -164,7 +166,7 @@ def compile_first_world_native_intent(effect, *, world_id, source_text, span_ind
         _require(choice["candidate_kind"] in expected
                  and choice["decision"] in expected[choice["candidate_kind"]]
                  and choice.get("target_node_id") is None, "unsupported_decision")
-    digest, requirements = _span_requirements(effect, source_text, span_index, world_id)
+    digest, requirements, index_data, index_digest = _span_requirements(effect, source_text, span_index, world_id)
     nodes, edges = [], []
     owner_by_assertion = {identifier: candidate for candidate, identifiers in effect["candidate_effect_map"].items() for identifier in identifiers}
     custom = False
@@ -220,14 +222,14 @@ def compile_first_world_native_intent(effect, *, world_id, source_text, span_ind
             custom |= needs_custom
             native.update(target=row["target_node_id"], predicate=predicate)
             edges.append(native)
-    subjects = [n["subject"] for n in nodes]
-    _require(len(subjects) == len(set(subjects)), "duplicate_node_identity")
+    subjects = {n["subject"] for n in nodes}
+    _require(len(subjects) == len(nodes), "duplicate_node_identity")
     _require(all(e["subject"] in subjects and e["target"] in subjects for e in edges), "edge_endpoint_not_created")
     audit = {"policy": POLICY, "world_id": world_id, "reviewed_effect": effect,
              "effect_sha256": inventory.inventory.effect_sha256,
              "source_text": source_text, "source_body_sha256": digest,
-             "source_span_index": source_span_index_to_dict(span_index),
-             "source_span_index_sha256": _sha(_json(source_span_index_to_dict(span_index))),
+             "source_span_index": index_data,
+             "source_span_index_sha256": index_digest,
              "source_requirements": requirements, "nodes": nodes, "edges": edges,
              "required_profile_revision": "2" if custom else "1"}
     wire = _json(audit)
