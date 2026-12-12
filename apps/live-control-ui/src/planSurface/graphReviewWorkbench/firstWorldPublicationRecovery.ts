@@ -1,4 +1,4 @@
-import {hasReviewSemantics, relationshipEndpoints} from './candidateReviewSemantics';
+import {indexReviewSemantics, relationshipEndpoints} from './candidateReviewSemantics';
 import {ExtractPromoteApiError} from '../../api/extractPromoteApi';
 import type {NativeFirstWorldPlan, FirstWorldRetainedPlan, FirstWorldPublicationRequest, FirstWorldPublicationReceipt} from '../../api/nativeFirstWorldPublicationTypes';
 import type {ExactRunReviewPackage,FirstWorldDisposition,FirstWorldGraphPlan,FirstWorldGraphConfirmReceipt,FirstWorldConfirmNonapplication} from '../../api/types';
@@ -101,6 +101,7 @@ export function assertFirstWorldPlan(plan:FirstWorldRetainedPlan,review:ExactRun
     ||plan.sourceArtifactId!==review.sourceArtifactId||plan.sourceRevisionId!==review.sourceRevisionId||candidates.length!==review.assertions.length
     ||(decisions&&(decisions.length!==candidates.length||new Set(decisions.map(row=>row.assertionId)).size!==candidates.length)))
     throw new Error('The creation plan does not match this exact source, World and reviewed choices.');
+  const semantics=indexReviewSemantics(review.assertions);
   for(const candidate of review.assertions){
     const saved=candidates.find(c=>c.candidateId===candidate.assertionId);
     if(!saved||saved.kind!==(candidate.kind==='object'?'node':'edge')
@@ -110,7 +111,7 @@ export function assertFirstWorldPlan(plan:FirstWorldRetainedPlan,review:ExactRun
     const endpoints=relationshipEndpoints(candidate),row=saved.row,value=saved.value;
     const matches=candidate.kind==='object'?row.label===candidate.label&&value.kind===candidate.contributionKind
       :!!endpoints&&row.predicate===candidate.relationshipType&&row.subject_node_id===endpoints[0]&&row.target_node_id===endpoints[1];
-    if(!hasReviewSemantics(candidate,review.assertions)||!matches)
+    if(!semantics.ready(candidate)||!matches)
       throw new Error('The creation plan does not match the reviewed structured meaning.');
   }
   if(plan.schema==='dmb_native_first_world_plan_v1')assertNativeEnvelope(plan);
