@@ -75,6 +75,17 @@ def lock_work_object(
     return None if row is None else _work_object_from_row(row)
 
 
+def lock_work_objects(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, _StoredContentObject]:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""SELECT {_WORK_OBJECT_COLUMNS} FROM content.work_object
+                WHERE work_object_id = ANY(%s::uuid[])
+                ORDER BY work_object_id FOR UPDATE""",
+            (ids,),
+        )
+        return {row["work_object_id"]: _work_object_from_row(row) for row in cur}
+
+
 def list_work_objects(
     conn: psycopg.Connection,
     *,

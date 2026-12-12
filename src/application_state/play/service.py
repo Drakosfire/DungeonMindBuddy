@@ -11,6 +11,7 @@ from application_state.content.playable_admission import (
     admit_playable_revision,
     require_world_runbook_rebase_source,
     resolve_pinned_playable_revision,
+    verified_source_titles,
 )
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -64,8 +65,7 @@ def _require_campaign_run(run: PlayRun) -> None:
         )
 
 
-def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> PinnedPlayableRevision:
-    """Verify the run row against its canonical exact committed revision owner."""
+def _check_run_owner(run: PlayRun, world_id: str) -> None:
     requested_world_id = _require_world_id(world_id)
     if run.world_id is None:
         if run.campaign_id is not None:
@@ -77,15 +77,20 @@ def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> PinnedPlayab
         raise ApplicationStateNotFoundError(
             f"Play Run not found in World {requested_world_id}: {run.run_id}"
         )
+
+
+def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> PinnedPlayableRevision:
+    """Verify the run row against its canonical exact committed revision owner."""
+    _check_run_owner(run, world_id)
     pin = resolve_pinned_playable_revision(
         conn,
         run.playable_work_object_id,
         run.playable_revision_n,
         run.playable_work_revision_id,
         run.playable_content_sha256,
-        expected_world_id=requested_world_id,
+        expected_world_id=world_id,
     )
-    if pin.revision.world_id != requested_world_id:
+    if pin.revision.world_id != world_id:
         raise ApplicationStateIntegrityError(
             "Play Run binding does not match its exact World-owned playable revision"
         )
@@ -503,20 +508,12 @@ def list_world_play_run_aggregates(
             playable_work_object_id=artifact,
             latest_only=latest_only,
         )
-        titles: dict[UUID, str | None] = {}
-        # The object and retained revision stay locked for this transaction.
-        # Only identical owner and pin fields can share their verification.
-        verified = set()
+        pins = set()
         for run in runs:
-            pin = (
-                run.world_id, run.campaign_id, run.playable_work_object_id,
-                run.playable_revision_n, run.playable_work_revision_id, run.playable_content_sha256,
-            )
-            if pin not in verified:
-                source = _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-                titles[run.playable_work_object_id] = source.active_source_title
-                verified.add(pin)
-
+            _check_run_owner(run, canonical_world_id)
+            pins.add((run.playable_work_object_id, run.playable_revision_n,
+                      run.playable_work_revision_id, run.playable_content_sha256))
+        titles = verified_source_titles(conn, pins, world_id=canonical_world_id)
         manifests = repo.list_manifests(conn, [run.run_id for run in runs])
         return [
             WorldPlayRunAggregate(

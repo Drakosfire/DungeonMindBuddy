@@ -160,6 +160,14 @@ def resolve_pinned_playable_revision(
     current revision. The exact WorkObject and WorkRevision ownership and digest
     still have to agree.
     """
+    pin = _canonical_pin(work_object_id, revision_n, work_revision_id, expected_sha256, expected_world_id)
+    obj = repo.lock_work_object(conn, pin[0])
+    _check_object(obj, pin[0], expected_world_id)
+    revision = _lock_work_revision_for_share(conn, pin[0], revision_n)
+    return _check_revision(obj, revision, pin, expected_world_id)
+
+
+def _canonical_pin(work_object_id, revision_n, work_revision_id, expected_sha256, expected_world_id):
     if not isinstance(revision_n, int) or isinstance(revision_n, bool) or revision_n <= 0:
         raise ApplicationStateValidationError("revision_n must be a positive integer")
     if (
@@ -179,7 +187,10 @@ def resolve_pinned_playable_revision(
 
     object_id = _as_uuid(work_object_id, field_name="work_object_id")
     pinned_revision_id = _as_uuid(work_revision_id, field_name="work_revision_id")
-    obj = repo.lock_work_object(conn, object_id)
+    return object_id, revision_n, pinned_revision_id, expected_sha256
+
+
+def _check_object(obj, object_id, expected_world_id):
     if obj is None:
         raise ApplicationStateNotFoundError(
             f"workspace document not found: {object_id}"
@@ -195,7 +206,9 @@ def resolve_pinned_playable_revision(
     if obj.status not in {"active", "discarded"}:
         raise ApplicationStateConflictError("runbook workspace document is unavailable")
 
-    revision = _lock_work_revision_for_share(conn, object_id, revision_n)
+
+def _check_revision(obj, revision, pin, expected_world_id) -> PinnedPlayableRevision:
+    _, revision_n, pinned_revision_id, expected_sha256 = pin
     if revision is None:
         raise ApplicationStateNotFoundError(
             "historical revision bytes were never retained"
@@ -218,6 +231,47 @@ def resolve_pinned_playable_revision(
     return PinnedPlayableRevision(
         revision, obj.object_revision, obj.title if obj.status == "active" else None,
     )
+
+
+def verified_source_titles(
+    conn: psycopg.Connection, pins: set[tuple[UUID, int, UUID, str]], *, world_id: str,
+) -> dict[UUID, str | None]:
+    """Lock each source once, then verify every distinct claim against retained bytes."""
+    if not pins:
+        return {}
+    if len(pins) == 1:
+        claim, = pins
+        source = resolve_pinned_playable_revision(conn, *claim, expected_world_id=world_id)
+        return {source.revision.work_object_id: source.active_source_title}
+    claims = {}
+    for claim in pins:
+        pin = _canonical_pin(*claim, world_id)
+        claims.setdefault(pin[:2], []).append(pin)
+    pairs = sorted(claims)
+    object_ids = sorted({obj for obj, _ in pairs})
+    objects = repo.lock_work_objects(conn, object_ids)
+    for obj in object_ids:
+        _check_object(objects.get(obj), obj, world_id)
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT r.work_revision_id, r.work_object_id, r.world_id, r.revision_n,
+                      r.markdown, r.content_sha256, r.created_at
+               FROM content.work_revision r
+               JOIN unnest(%s::uuid[], %s::bigint[]) AS p(id, n)
+                 ON (r.work_object_id, r.revision_n) = (p.id, p.n)
+               ORDER BY r.work_object_id, r.revision_n FOR SHARE OF r""",
+            ([obj for obj, _ in pairs], [n for _, n in pairs]),
+        )
+        titles = {}
+        for row in cur:
+            revision = WorkRevision.model_validate(row)
+            key = (revision.work_object_id, revision.revision_n)
+            for pin in claims.pop(key):
+                source = _check_revision(objects[revision.work_object_id], revision, pin, world_id)
+                titles[revision.work_object_id] = source.active_source_title
+    if claims:
+        raise ApplicationStateNotFoundError("historical revision bytes were never retained")
+    return titles
 
 
 def _lock_work_revision_for_share(

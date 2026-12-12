@@ -151,3 +151,26 @@ match fell from three metadata requests to one, a second-page match from
 three to two. A missing revision still checks all three. The document picker
 keeps reading every page because it searches the full catalog. These are
 fixture request counts. They exclude PDF transfer and rendering.
+
+### Session history for distinct sources
+
+The World library and Adventure use the same active run listing. The old
+implementation deduplicated identical pins but still locked and fetched each
+distinct source separately. Lock objects in UUID order and read the requested
+revision pairs together. Keep the existing path for one distinct pin and
+validate all recorded identifiers, owners, retained bytes, progress and
+manifests. Discarded sources continue to omit their title.
+
+Disposable PostgreSQL, five service calls per size, one historical run per
+distinct Runbook using the World runtime fixture. Count SELECT statements
+through psycopg Cursor.execute. Baseline 4805833296c. Median milliseconds
+exclude HTTP and rendering.
+
+| Runs | SELECTs before → after | Median ms before → after |
+| --- | --- | --- |
+| 1 | 5 → 5 | 5.54 → 5.92 |
+| 10 | 23 → 5 | 7.74 → 6.55 |
+| 30 | 63 → 5 | 11.01 → 8.01 |
+
+The statement count is the regression check. Small timing changes can reflect
+local noise. The response and retained bytes still scale with history size.

@@ -102,9 +102,9 @@ def test_world_list_batches_manifests_and_checks_each_distinct_pin(
         listed = list_world_play_run_aggregates(world_id=world)
     assert [item.manifest for item in listed] == [third.manifest, second.manifest, first.manifest]
     assert sum("FROM play.run_manifest" in sql for sql in reads) == 1
-    assert sum("FROM content.work_revision" in sql for sql in reads) == 2
-    assert sum("FROM content.work_object" in sql for sql in reads) == 2
-    assert sum("FOR UPDATE" in sql for sql in reads) == 2
+    assert sum("FROM content.work_revision" in sql for sql in reads) == 1
+    assert sum("FROM content.work_object" in sql for sql in reads) == 1
+    assert sum("FOR UPDATE" in sql for sql in reads) == 1
 
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         # The older run shares an object and revision with the already checked second run.
@@ -469,3 +469,18 @@ def test_world_plan_rebase_rejected_even_for_same_target_retry(
         )
 
     assert fetch_play_runtime_state(application_state_dsn, RUN_ID_A) == before
+
+
+def test_list_verifies_multiple_retained_revisions_of_one_source(application_state_dsn):
+    world = "demo-world-a"
+    obj, first, original = _create_world_run(historical=True)
+    _, revision = commit_runbook(
+        str(obj.work_object_id), V2_SURVIVING_TARGET_MARKDOWN, expected_revision=obj.object_revision,
+    )
+    later = historical_world_run(
+        world_id=world, run_id=RUN_ID_B, playable_artifact_id=obj.work_object_id,
+        expected_playable_revision=revision.revision_n, expected_playable_content_sha256=revision.content_sha256,
+    )
+    listed = list_world_play_run_aggregates(world_id=world)
+    assert [item.manifest for item in listed] == [later.manifest, original.manifest]
+    assert {item.run.playable_revision_n for item in listed} == {first.revision_n, revision.revision_n}
