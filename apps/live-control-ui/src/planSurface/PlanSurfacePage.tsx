@@ -492,13 +492,16 @@ function persistWorldPlanLocalDraft(
     const worldKey = worldPlanLocalDraftKey(worldId, scope);
     const selection = next.document_id ? `plan:${next.document_id}` : value;
     const changing = select || (!next.document_id && !previous);
-    const priorSelection = changing ? localStorage.getItem(worldKey) : null;
+    let priorSelection = changing ? localStorage.getItem(worldKey) : null;
     if (priorSelection && !priorSelection.startsWith("plan:")) {
       // Move a pre-split saved draft before replacing its only recovery copy.
       const old = parseWorldPlanLocalDraft(worldId, priorSelection);
       if (old?.document_id && old.document_id !== next.document_id && (!old.history_scope || old.history_scope === scope)) {
         const key = planDocumentDraftKey(worldKey, old.document_id);
-        if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ ...old, history_scope: scope }));
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, JSON.stringify({ ...old, history_scope: scope }));
+          priorSelection = `plan:${old.document_id}`;
+        }
       }
     }
     if (next.document_id) localStorage.setItem(planDocumentDraftKey(worldKey, next.document_id), value);

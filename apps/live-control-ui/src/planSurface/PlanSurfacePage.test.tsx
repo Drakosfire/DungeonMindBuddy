@@ -4637,7 +4637,7 @@ it("drops a validated Plan parse on fidelity rejection and ignores the retired e
   expect(prepare).not.toHaveBeenCalled();
 });
 
-it("does not resurrect discarded recovery when returning to the first Plan", async () => {
+it.each(["direct", "picker"])("does not resurrect discarded recovery when returning to the first Plan via %s", async route => {
   const a = mockSavedPlanForAgent();
   const b = { ...a, document_id: "second-recovery", title: "Second Plan" };
   const original = await liveApi.getWorldOwnedPlanSnapshot(a.document_id);
@@ -4648,10 +4648,11 @@ it("does not resurrect discarded recovery when returning to the first Plan", asy
     document_id: a.document_id, title: a.title, markdown: original.markdown, revision: a.revision,
     uncertain_create_draft: { title: "Lost", markdown: "Keep until discarded", edit_generation: 1 },
   }));
+  if (route === "direct") window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${b.document_id}`);
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
   await screen.findByRole("button", { name: "Discard recovered draft" });
   await screen.findByRole("option", { name: b.title });
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: b.document_id } });
+  if (route === "picker") fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: b.document_id } });
   await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(b.title));
   fireEvent.click(screen.getByRole("button", { name: "Discard recovered draft" }));
   fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: a.document_id } });
