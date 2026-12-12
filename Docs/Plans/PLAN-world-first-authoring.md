@@ -90,6 +90,36 @@ flowchart TD
    later supply their own operations. No common file format, universal editor
    or new permission service is required.
 
+## Independent lifecycles and capability owners
+
+Conversation starts with an authorized World and survives editor changes.
+Authoring starts with an editable target and can end in discard. Persistence
+starts with an authorized save and can succeed, fail or need reconciliation.
+A pending save can block another save without blocking a World question.
+
+| Capability | Minimum requirement | Authoritative decision |
+| --- | --- | --- |
+| Converse | Authorized World | The conversation service resolves the principal and active World thread. |
+| Retrieve and cite | Authorized World with accessible evidence | The retrieval service checks scope and visibility and admits evidence for citation. Missing evidence cannot support a claim. |
+| Read working text | Valid editable context | The active workspace supplies the bounded draft or selection for this request. Saved evidence is a separate read. |
+| Apply an edit | Exact current target and generation | The editor checks identity, generation and relevant selection inside the transaction. |
+| Persist | Valid save authority | The owning save service checks permission and creation identity or expected revision. |
+| Start a session | Verified playable edition | Adventure's Run service verifies the saved edition and start authority. |
+
+Expose each owner's decision and reason through one shared view of available
+operations. Composer, keyboard submit, tools and retry consume that view.
+Avoid a separate readiness formula per entry point. The server enforces its
+own authority at execution, even if a client submits stale or forged state.
+Resolve expensive inputs on demand. A capability check must never fetch a
+snapshot or run retrieval just to decide whether to enable Send.
+
+**One Adventure workspace.** Preparation and running a session change the
+available operations in place. Keep the conversation and Adventure identity
+through that transition. Show the current editing destination, especially
+when a change applies to the session copy. Plan and Play remain internal
+contracts with distinct revision and evidence rules. Never require another
+conversation, a manual context transfer or a separate product to begin play.
+
 ## What each state permits
 
 | Target | Available to Buddy | Boundary |
@@ -101,15 +131,41 @@ flowchart TD
 | Saved with edits | Work on the current draft while retaining the saved basis | Keep the two versions distinguishable. Never silently overwrite either. |
 | Loading, failed or read-only editor | Continue authorized conversation | Withhold unavailable operations. A failed load is not a new blank draft. |
 
-**Identity and recovery.** Bind each turn to the authorized World, conversation,
+## First save and recovery
+
+Establish the identity contract in A2 before exposing draft text to Buddy.
+[Build entry](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx#L61)
+currently passes a null World for non-guest local draft IDs to both the
+[storage scope](../../apps/live-control-ui/src/buildSurface/buildStudioActions.ts)
+and the starter editor. This demonstrates missing scope, not a confirmed
+cross-World data leak. Use a verified World for World-bound work across
+creation, browser and volatile storage, restoration, transfer and cleanup.
+Keep genuinely unbound or ambiguous drafts recoverable by their owner outside
+World context. Never assign them by URL or current selection alone, feed them
+into chat or delete them during the transition. Leave guest boundaries intact.
+
+```mermaid
+flowchart LR
+  C[World and conversation] --> T[Turn and reply]
+  D[User, World, workspace and draft ID] --> S[First save operation]
+  S -->|Acknowledged| M[Bind draft to document ID and revision]
+  S -->|Unknown outcome| R[Retain draft and reconcile original operation]
+  R -->|Confirmed| M
+  R -->|Confirmed failure| D
+  M --> E[Continue editing the saved document]
+```
+
+Bind each turn to the authorized World, conversation,
 original surface and turn identity. Bind an edit separately to its editor,
 local draft or document ID, generation, selection when relevant and saved basis
 when present. Recheck at application. A changed target keeps the reply in chat
 without applying it. Switching Worlds must isolate history, draft storage and
 pending actions. Keep identifiers and control metadata host-side.
 
-On first save, retain the local draft until the server acknowledges the mapping
-to a document. Preserve the active conversation and unsent message. On uncertain
+Record the draft generation submitted for first save. Bind only the matching
+acknowledgment and preserve newer edits as dirty. Clear only the acknowledged
+draft copy after durable content is verified. A late acknowledgment cannot
+switch the active editor. Preserve the active conversation and unsent message. On uncertain
 creation, reconcile the original operation before retry. Never replay an edit
 into a replacement editor. Recover committed Graph writes by their original
 receipt. A conversation can outlive a browser draft without promising that

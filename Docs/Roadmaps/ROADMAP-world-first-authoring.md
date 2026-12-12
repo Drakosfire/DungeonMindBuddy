@@ -1,12 +1,43 @@
 # World-first conversation and authoring
 
-**Planned · 2026-12-12 · Next up A1a.** No implementation or hosted acceptance
+**Planned · 2026-12-12 · Next up A1a.1.** No implementation or hosted acceptance
 is claimed here. [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
 with Buddy, revise it, save and continue the same conversation. A new page
 requires no preliminary save, source selection or routine review.
+
+## Gates for every slice
+
+Use the [capability owners](../Plans/PLAN-world-first-authoring.md#independent-lifecycles-and-capability-owners)
+for every entry point. Preserve one Adventure workspace across preparation and
+execution. Apply the [first-save contract](../Plans/PLAN-world-first-authoring.md#first-save-and-recovery)
+from A2 onward. Remove superseded gates, branches and contrary tests in the
+same PR that replaces them. Record removals or explain any retained dependency.
+
+### Ordinary World question
+
+Use a question requiring World evidence without a page reference or edit.
+Compare the same authorized World, question and evidence on Build and Adventure,
+first with no saved work, then with a populated editor. Separate initial load
+from work caused by Send. A question about the current page is a separate control.
+
+- Require zero document creates, zero editor serializations, zero document
+  snapshot requests for the workspace and zero authoring preparation per
+  ordinary question. Assert these counts in focused tests with instrumented
+  boundaries. Evidence reads for a requested citation remain valid.
+- Require zero duplicate acquisitions of the same history or retrieval for
+  the same turn. Distinguish legitimate follow-up queries, revision changes
+  and recovery from repeated identical work. Include call counts in evidence.
+- From A1a.1 capture the existing saved-path baseline. From A1b record
+  [browser timing](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts)
+  from Send to first usable reply rendered in view, in milliseconds per
+  surface. Exclude spinners and progress indicators. Report sample count,
+  cold versus warm state and comparable before/after values. Mark the first
+  successful empty-workspace measurement as its baseline. Investigate and
+  resolve repeatable regressions before closure. A blocked turn has no latency
+  baseline. For service-only slices use route counts until the UI is available.
 
 ## Delivery order
 
@@ -19,18 +50,21 @@ operation to A7.
 
 | PR slice | Depends on | Outcome and scope | Proof before closing |
 | --- | --- | --- | --- |
-| A1a · World conversation | Current main | Admit and recover World-only Build and Adventure turns through the existing service, provider, stream and history. Preserve the true surface. | Exercise both surfaces at the route. Cite a known fact without primary work, reload the same turn, reject mismatched Worlds and unauthorized requests, retain saved-turn behavior. |
-| A1b · First message | A1a | Remove save-first controls and submit gates on both surfaces. Preserve World history, references where authorized and useful errors. | Signed in, ask from each unsaved workspace, follow a citation, ask a follow-up and reload. No document, ingestion job or mutation. Switch away from a saved page and prove its context cleared. |
+| A1a.1 · Capability decisions | Current main | Establish the shared capability view and reason codes on existing paths. Capture baseline timings and call counts. | Test each owner's allow and deny cases, including stale identity. Show saved paths still work and checking readiness initiates no editor or retrieval work. |
+| A1a.2 · World retrieval and execution | A1a.1 | Admit explicit World-only Build and Adventure requests through authorized retrieval, provider execution and durable receipts. Keep saved variants strict. | On both routes cite evidence without primary work, persist absent-work provenance, reject forged scope and verify saved paths. Check ordinary question counts. |
+| A1a.3 · Delivery and recovery | A1a.2 | Extend streaming, terminal validation and pending-turn recovery to World-only identities on both surfaces. | Interrupt delivery and recover the same receipt without duplicate execution. Reject wrong-thread responses. Cover saved and absent work. |
+| A1b · First message | A1a.1 | Remove save-first controls and submit gates on both surfaces. Preserve World history, references where authorized and useful errors. | Signed in, ask from each unsaved workspace, follow a citation, ask a follow-up and reload. Pass the ordinary question gates and verify no ingestion or mutation. Switch away from a saved page and prove its context cleared. |
 | A1c · Deliberate Graph writes | A1b | Expose the existing supported owner command on both empty surfaces, including Plan admission. Keep one writer and original receipt. | Brainstorm without writing. Create and connect in one command, open both links, reload Graph and retry without duplicates. Deny unauthorized writes. |
-| A2 · Working context | A1b | Share the distinction between no target, draft, clean and modified work. Adapt both existing editors and scope local identity to user and World. | Distinguish two blank drafts. A failed load, stale registration or read-only editor cannot become an editable target. Conversation still works. |
-| A3 · Empty workspaces | A2 | Give both surfaces a blank start. Offer the mill as an opt-in Build example. Preserve existing drafts and saved pages. | Open fresh, recover a populated draft, discard it and start again. No example content in an ordinary prompt or save. Verify desktop and narrow layouts. |
+| A2a · Scoped draft identity | A1b | Adapt both workspace identities and distinguish empty, populated, dirty, saved and unavailable targets. Resolve Build’s null World scope for local IDs before any draft-aware turn. | Reopen the same local ID across users and Worlds. Test storage fallback, unbound draft preservation, discard, stale registration and guest isolation. No unauthorized draft reaches Buddy. |
+| A2b · First save | A2a | Bind the original local draft and generation to the verified saved document on acknowledgment. Keep the conversation and unsent message independent. | On both surfaces test a delayed save with newer edits, uncertain creation, retry, reload and switching targets. Preserve newer text, one document and the same conversation. |
+| A3 · Empty workspaces | A2b | Give both surfaces a blank start. Offer the mill as an opt-in Build example. Preserve existing drafts and saved pages. | Open fresh, recover a populated draft, discard it and start again. No example content in an ordinary prompt or save. Verify desktop and narrow layouts. |
 | A4 · Draft-aware discussion | A3 | Supply bounded current text and selection for requests that need them. Separate draft, saved evidence and history. | Ask about an unsaved change and a conflicting saved fact. Verify attribution and citations. Switching targets cannot leak draft text. No write on discussion. |
 | A5a · Write the first passage | A4 | Apply a requested title or first prose to either empty editor as an undoable local change. | Ask Buddy to start a page, undo, redo and recover locally. Typing or switching while Buddy replies prevents stale application. No automatic placeholder record. |
 | A5b · Revise and append | A5a | Share selection replacement and append through native editor operations. Preserve unrelated content. | Revise one passage and append another on each surface. Move the selection mid-turn, retry and check that no replacement or insertion happens twice. |
 | A6a · Build tools | A5b | Connect Build structure and authorized references to the draft. Keep saved-only operations scoped to verified revisions. | Insert a World reference, save and reopen it. Check eligible related context through existing ingestion. Brainstormed alternatives stay out of Graph. |
-| A6b · Adventure tools | A5b | Author scenes and conditional encounters using Adventure structure. Preserve the saved edition requirement for Play. | Save a conditional encounter, open the correct Run and check fresh chat against actual recap evidence. No planned event reported as played. |
-| A7 · Continuity | A1c, A6a, A6b | Finish cross-surface continuity through first save, navigation, reload and interrupted creation. Reconcile draft identity and unsent text. | Delay a reply across first save, switch documents and return. Recover an uncertain save once. Verify one document, one turn, no stray edit and isolation after changing Worlds. |
-| A8 · Retirement | A7 | Remove superseded save-first notices, duplicate readiness checks and obsolete tests after replacement proof. Leave unrelated runtime paths alone. | Run the journey below, verify saved Build, Plan and Play regressions, inspect remaining save gates and record why each retained gate is needed. |
+| A6b · Adventure tools | A5b | Author scenes and conditional encounters using Adventure structure. Preserve the saved edition requirement for Play. | Save a conditional encounter, start the correct Run in the same Adventure and conversation and check fresh chat against actual recap evidence. No planned event reported as played. |
+| A7 · Continuity | A1c, A6a, A6b | Prove the A2 contract across all delivered operations, navigation and the transition into a session. Resolve integration gaps. | Delay a reply across first save, switch documents and return. Recover an uncertain save once. Verify one document, one turn, no stray edit and isolation after changing Worlds. |
+| A8 · Final reconciliation | A7 | Reconcile per-slice removals, capability ownership and performance evidence. Close residual gaps. | Run the journey below, verify saved Build, Plan and Play regressions, inspect remaining save gates and record why each retained gate is needed. |
 
 ## Signed-in acceptance journey
 
@@ -44,8 +78,9 @@ session recap. Use dedicated test conversations and retain their exact IDs.
    Explicitly create a leader connected to the existing faction. Reload Graph
    and follow the receipt. Save the page, then check its eligible source links.
 3. Continue in an empty Adventure in the same World. Ask where play ended,
-   outline three scenes and make combat conditional. Save and start Play from
-   that edition. Check that the prior Build document was untouched.
+   outline three scenes and make combat conditional. Save and start the session
+   from that edition in the same Adventure. Verify the thread survives, edits
+   target the session copy and the prior Build document remains untouched.
 4. Reload and continue the thread. In a fresh conversation verify the leader,
    the relationship and the recap citations. The hypothetical combat must
    remain hypothetical. Switch Worlds and check that no draft or turn follows.
@@ -54,8 +89,9 @@ session recap. Use dedicated test conversations and retain their exact IDs.
 
 For each row, update this file in the delivery PR or its immediate evidence
 follow-up. Record status, PR and merged revision, focused checks, hosted
-release and observed result, cleanup and the next open row. Distinguish
-service-only verification from a user-visible workflow. Record failures and
+release and observed result, performance evidence, retired checks, cleanup
+and the next open row. Distinguish service-only verification from a
+user-visible workflow. Record failures and
 specific remaining gates. Never mark a row closed on merge alone.
 
 Follow [focused verification](../Guides/GUIDE-development-verification.md),
@@ -69,7 +105,7 @@ Delete and verify only the run's own test conversations after recording proof.
 
 | Date | Scope | Status and evidence | Next |
 | --- | --- | --- | --- |
-| 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a |
+| 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a.1 |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this
