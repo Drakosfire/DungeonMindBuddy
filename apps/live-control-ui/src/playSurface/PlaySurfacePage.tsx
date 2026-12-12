@@ -98,31 +98,27 @@ function playLocationSearch(): string {
   return window.location.search;
 }
 
-function playAuthoritySearch(): string {
-  const params = new URLSearchParams(playLocationSearch());
-  if (!params.has("card")) return playLocationSearch();
-  params.delete("card");
-  const search = params.toString();
-  return search ? `?${search}` : "";
+function usePlayLocation() {
+  const search = useSyncExternalStore(subscribeLocation, playLocationSearch, () => "");
+  return useMemo(() => {
+    const params = new URLSearchParams(search);
+    const card = params.get("card");
+    // Inspecting a card must not change the Run's admission identity.
+    let authority = search;
+    if (card !== null) {
+      params.delete("card");
+      const rest = params.toString();
+      authority = rest ? `?${rest}` : "";
+    }
+    return { params, card, authority };
+  }, [search]);
 }
 
-function playRunQuery(search: string): string | null {
-  const params = new URLSearchParams(search);
-  if (!params.has("run")) return null;
-  return params.get("run");
-}
-
-function playPlanQuery(search: string): string | null {
-  const params = new URLSearchParams(search);
-  return params.has("run") ? null : params.get("plan") || null;
-}
-
-function playPlanRevisionPin(search: string): {
+function playPlanRevisionPin(params: URLSearchParams): {
   revisionN: number;
   workRevisionId: string;
   contentSha256: string;
 } | null {
-  const params = new URLSearchParams(search);
   const revisionN = Number(params.get("plan_revision"));
   const workRevisionId = params.get("plan_work_revision_id") ?? "";
   const contentSha256 = params.get("plan_sha256") ?? "";
@@ -133,11 +129,6 @@ function playPlanRevisionPin(search: string): {
     || !/^[0-9a-f]{64}$/.test(contentSha256)
   ) return null;
   return { revisionN, workRevisionId, contentSha256 };
-}
-
-function playChooserQuery(search: string): boolean {
-  const params = new URLSearchParams(search);
-  return !params.has("run") && (params.get("choose") === "1" || params.has("plan"));
 }
 
 async function getWorldOwnedPinnedPlayableRevision(
@@ -638,19 +629,24 @@ function statusCopy(status: PlayLoadStatus, detail: string | null): { title: str
 }
 
 export function RunWorkspace() {
-  const search=useSyncExternalStore(subscribeLocation,playLocationSearch,()=>"");
-  const world=useSelectedWorld();const params=new URLSearchParams(search);const revision=params.get("evidence_revision");const run=params.get("run");
-  if(revision!==null&&run&&world.kind==="managed")return <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)}/>;
-  return <PlayRuntimePage/>;
+  const { params } = usePlayLocation();
+  const world = useSelectedWorld();
+  const revision = params.get("evidence_revision");
+  const run = params.get("run");
+  if (revision !== null && run && world.kind === "managed") {
+    return <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)} />;
+  }
+  return <PlayRuntimePage />;
 }
+
 function PlayRuntimePage() {
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
-  const locationSearch = useSyncExternalStore(subscribeLocation, playAuthoritySearch, () => "");
-  const runQuery = playRunQuery(locationSearch);
-  const initialPlanId = playPlanQuery(locationSearch);
-  const initialPlanRevisionPin = playPlanRevisionPin(locationSearch);
-  const chooserQuery = playChooserQuery(locationSearch);
+  const { params, card, authority: locationSearch } = usePlayLocation();
+  const runQuery = params.get("run");
+  const initialPlanId = runQuery === null ? params.get("plan") || null : null;
+  const initialPlanRevisionPin = useMemo(() => playPlanRevisionPin(params), [params]);
+  const chooserQuery = runQuery === null && (params.get("choose") === "1" || params.has("plan"));
   const routeIdentityRef = useRef<PlayRouteIdentity>({
     worldId: selectedWorldId,
     runId: runQuery,
@@ -674,7 +670,7 @@ function PlayRuntimePage() {
   }
   const renderedRoute = routeIdentityRef.current;
   const [loadStatus, setLoadStatus] = useState<PlayLoadStatus>(() => (
-    playChooserQuery(window.location.search) ? "chooser" : "loading"
+    chooserQuery ? "chooser" : "loading"
   ));
   const [detail, setDetail] = useState<string | null>(null);
   const [tourAcknowledgedRun,setTourAcknowledgedRun]=useState<{worldId:string;runId:string;revision:number;dispatchScope?:TourDispatchScope|null}|null>(null);
@@ -1272,7 +1268,7 @@ function PlayRuntimePage() {
   const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
     ? inspected.sceneId : undefined;
-  const requestedCard = runQuery === activeRunId ? new URLSearchParams(playLocationSearch()).get("card") : null;
+  const requestedCard = runQuery === activeRunId ? card : null;
   const initialInspectedSceneId = !admittedRun?.progress.active_fork_id && requestedCard !== currentWorldScene?.id
     && v2Deck?.beats.some(beat => beat.scenes.some(scene => scene.id === requestedCard)) ? requestedCard : null;
   useAdventureCardFocus("play", adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null,
@@ -1318,7 +1314,7 @@ function PlayRuntimePage() {
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "all"}`}
           lookupActiveRun={chooserQuery && !selectedWorldId && !initialPlanId}
           continuityWarning={detail}
-          recoveryRunId={new URLSearchParams(locationSearch).get("recoveryRun")}
+          recoveryRunId={params.get("recoveryRun")}
           initialPlanId={initialPlanId}
           initialPlanRevisionPin={initialPlanRevisionPin}
         />

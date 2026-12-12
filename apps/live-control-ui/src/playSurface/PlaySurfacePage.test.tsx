@@ -1,3 +1,4 @@
+import * as evidenceApi from "./review/sessionEvidenceApi";
 import {StrictMode,useSyncExternalStore} from 'react';
 import {TourNavigationRegistry,TourNavigationProvider,TourNavigationActions,useTourNavigationOwner,type NavigationScope} from '../guidedTour/Navigation';
 import * as trashApi from "../workspaceLifecycle/workspaceTrashApi";
@@ -1115,6 +1116,33 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
+  it("changes the card hint without reopening the Run or changing progress", async () => {
+    render(<PlaySurfacePage />);
+    await screen.findByText("Session prose.");
+    const hint = (suffix: string) => act(() => {
+      window.history.pushState({}, "", `/play?world=world-b&run=${runId}${suffix}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    hint("&card=scene%3Ahall");
+    expect(await screen.findByTestId("play-workspace-inspect")).toHaveTextContent("Hall prose.");
+    hint("");
+    expect(await screen.findByTestId("play-workspace-current")).toHaveTextContent("Session prose.");
+    expect(getWorldPlayRunOpening).toHaveBeenCalledOnce();
+    expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("opens cited session evidence without admitting the live Run", async () => {
+    const read = vi.spyOn(evidenceApi, "readSessionEvidence").mockRejectedValue(new Error("Unavailable evidence"));
+    try {
+      window.history.replaceState({}, "", `/play?world=world-b&run=${runId}&evidence_revision=4`);
+      render(<PlaySurfacePage />);
+      expect(await screen.findByRole("alert")).toHaveTextContent("Unavailable evidence");
+      expect(read).toHaveBeenCalledExactlyOnceWith("world-b", runId, 4);
+      expect(getWorldPlayRunOpening).not.toHaveBeenCalled();
+      expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
+    } finally { read.mockRestore(); }
+  });
+
   it("starts the pinned revision and effective content reads together after one opening read", async () => {
     const data = effectiveFixture();
     const revision = deferred<typeof data.committed>();
