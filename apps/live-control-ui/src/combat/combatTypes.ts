@@ -1,5 +1,5 @@
 import type { StatblockRevisionResourceV1 } from '../contracts/dungeonbuddy-statblocks-v1/client';
-import type { WorldMechanicsAssociation } from '../api/worldMechanicsTypes';
+import type { WorldMechanicsAssociation, WorldMechanicsTarget } from '../api/worldMechanicsTypes';
 export interface CombatMechanicsSelection {
   association_id: string; association_version: number; target: CombatWorldIdentity;
 }
@@ -56,10 +56,7 @@ export interface CombatEntityProvenance {
   hydration_contract: "combat_defaults";
 }
 
-export interface CombatWorldIdentity {
-  managed_world_id: string; native_world_id: string; binding_version: number;
-  graph_revision_id: string; node_id: string; label: string; kind: string; role: string; campaign_scope: string | null;
-}
+export type CombatWorldIdentity = WorldMechanicsTarget;
 
 export interface CombatEntity {
   id: string;

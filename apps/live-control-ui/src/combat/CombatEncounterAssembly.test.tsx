@@ -6,6 +6,7 @@ import type { WorldMechanicsAssociation } from '../api/worldMechanicsTypes';
 import type { AssociatedCombatMechanicsSnapshot as CombatMechanicsSnapshot } from './combatTypes';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import * as api from '../api/liveApi';
+import { ManualCombatSourcePicker } from './ManualCombatSourcePicker';
 import { CombatEncounterAssembly } from './CombatEncounterAssembly';
 import type { WorldCreatureCatalog } from '../api/worldMechanicsTypes';
 const world:WorldCreatureCatalog = {schema:'dmb_native_world_creatures_v1',managed_world_id:'elderwyld',native_world_id:'native-world',binding_version:2,revision_id:'revision-a',completeness:'complete',targets:[
@@ -84,8 +85,10 @@ it('distinguishes same-name World identities by campaign and exact node', async 
     {...world.targets[0],campaign_scope:'campaign-one'},
     {...world.targets[0],campaign_scope:'campaign-two'},
   ]});
+  vi.mocked(api.listWorldMechanicsAssociations).mockResolvedValue([associated]);
   const {onAdd}=mount();await userEvent.click(screen.getByRole('button',{name:'Find World creatures'}));
   await userEvent.click(await screen.findByRole('button',{name:'World Scout npc · campaign-two · npc-a'}));
+  expect(screen.queryByRole('button',{name:'Load associated mechanics'})).toBeNull();
   expect(screen.getByRole('button',{name:'World Scout npc · campaign-one · npc-a'})).toHaveAttribute('aria-pressed','false');
   expect(screen.getByRole('button',{name:'World Scout npc · campaign-two · npc-a'})).toHaveAttribute('aria-pressed','true');
   await userEvent.click(screen.getByRole('button',{name:'Add to encounter draft'}));
@@ -93,7 +96,21 @@ it('distinguishes same-name World identities by campaign and exact node', async 
 });
 
 
-const associated = {association_id:'association-one',version:1,request:{target:{node_id:'npc-a',managed_world_id:'elderwyld'}}} as WorldMechanicsAssociation;
+const associated = {association_id:'association-one',version:1,request:{target:{...world.targets[0],graph_revision_id:'earlier'}}} as WorldMechanicsAssociation;
+it.each([1,2])('checks the manual picker binding %i independently of Graph revision', async binding_version => {
+  vi.mocked(api.listWorldMechanicsAssociations).mockResolvedValue([associated]);
+  vi.spyOn(api,'listWorldCreatures').mockResolvedValue({...world,binding_version,
+    targets:[{...world.targets[0],binding_version}]});
+  render(<ManualCombatSourcePicker worldId="elderwyld" disabled={false} onAdd={vi.fn()}/>);
+  fireEvent.click(screen.getByText('Add from Graph'));
+  await userEvent.click(screen.getByRole('button',{name:'Find World creatures'}));
+  await userEvent.selectOptions(await screen.findByLabelText('World creature'),'World Scout');
+  const preview = screen.getByRole('button',{name:'Preview exact source'});
+  if (binding_version === 2) expect(preview).toBeEnabled();
+  else expect(preview).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Add World Scout as identity only'})).toBeEnabled();
+});
+
 const mechanics = {association_id:'association-one',association_version:1,
   target:{managed_world_id:'elderwyld',native_world_id:'native-world',binding_version:2,graph_revision_id:'revision-a',node_id:'npc-a',label:'World Scout',kind:'npc',role:'',campaign_scope:null},
   resource:{definition:{identity:{name:'Saved Scout'}}},snapshot_digest:'sha256:verified'} as CombatMechanicsSnapshot;

@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {listWorldCreatures,listWorldMechanicsAssociations} from '../api/liveApi';
-import {worldCreatureChoiceKey,type WorldCreatureCatalog,type WorldMechanicsAssociation} from '../api/worldMechanicsTypes';
+import {creatureAssociation, worldCreatureChoiceKey,type WorldCreatureCatalog,type WorldMechanicsAssociation} from '../api/worldMechanicsTypes';
 import {previewWorldCombatMechanics} from './combatApi';
 import type {CombatWorldIdentity,CombatMechanicsSnapshot} from './combatTypes';
 import {CombatMechanicsInspection} from './CombatMechanicsInspection';
@@ -22,7 +22,7 @@ export function ManualCombatSourcePicker({worldId,disabled,onAdd}:{worldId:strin
     }catch(caught){if(alive.current&&generation.current===epoch)setError(String(caught));}
     finally{if(alive.current&&generation.current===epoch)setBusy(false);}
   }
-  const association=associations.find(item=>item.request.target.node_id===selected?.node_id&&item.request.target.campaign_scope===selected?.campaign_scope);
+  const association = creatureAssociation(associations, selected);
   async function preview() {
     if(!selected||!association)return;
     const epoch=++generation.current;setBusy(true);setError(null);setSnapshot(null);

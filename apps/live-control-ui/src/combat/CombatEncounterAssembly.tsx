@@ -1,5 +1,5 @@
 import type {SavedConversationVariantTarget} from '../statblocks/savedStatblockLocation';
-import {worldCreatureChoiceKey} from '../api/worldMechanicsTypes';
+import {creatureAssociation, worldCreatureChoiceKey} from '../api/worldMechanicsTypes';
 import { useEffect, useRef, useState } from 'react';
 import { listWorldMechanicsAssociations, listWorldCreatures } from '../api/liveApi';
 import { listAcceptedCombatMechanics, previewAcceptedCombatMechanics, previewConversationVariantMechanics, previewWorldCombatMechanics } from './combatApi';
@@ -39,7 +39,7 @@ function Assembly({worldId,disabled,remainingSlots,onAdd,variant,disclosureGroup
   const selectionGeneration = useRef(0);
   const alive = useRef(true);
   function discardPreview() { selectionGeneration.current++; setSnapshot(null); setPreviewing(false); setLoading(false); }
-  const association = associations.find(record => record.request.target.node_id === selected?.node_id);
+  const association = creatureAssociation(associations, selected);
   async function loadMechanics() {
     if (!selected || !association || previewing) return;
     const generation = ++selectionGeneration.current;
