@@ -540,3 +540,16 @@ def test_purge_binding_checks_dynamic_admission_and_busy_world(application_state
             writer.execute("SELECT 1 FROM workspace.managed_world WHERE world_id='reviewed' FOR UPDATE")
             with pytest.raises(ApplicationStateConflictError, match="catalog is changing"), locked_purge_binding(**keys):
                 pytest.fail("catalog update was not excluded")
+
+
+def test_purge_binding_rejects_inactive_alias_with_python_whitespace(application_state_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+
+    service.adopt_world_catalog(_catalog(), dry_run=False)
+    service.update_world_grants('reviewed', lambda _: [])
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET native_world_id=%s WHERE world_id='inactive'",
+                     ('native:reviewed\x1c',))
+    assert service.get_world('inactive').record.native_graph_binding.native_world_id == 'native:reviewed'
+    with pytest.raises(ApplicationStateConflictError), locked_purge_binding(actor_subject='subject:owner', world_id='reviewed'):
+        pytest.fail("stored alias normalized by catalog was ignored")

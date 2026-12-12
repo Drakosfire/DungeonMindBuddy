@@ -15,6 +15,12 @@ from application_state.unit_of_work import checked_unit_of_work
 from application_state.world_catalog.types import _validate_subject
 
 
+# PostgreSQL regex whitespace varies by locale. Match str.strip() used by
+# NativeGraphBindingRecord, including the four ASCII information separators.
+_TRIM = ("\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+         + "".join(map(chr, range(0x2000, 0x200b))) + "\u2028\u2029\u202f\u205f\u3000")
+
+
 @dataclass(frozen=True)
 class PurgeBinding:
     owner_subject: str
@@ -80,12 +86,12 @@ def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
     if conn.execute(
         """SELECT 1 FROM workspace.world_access_grant WHERE world_id=%s
            UNION ALL SELECT 1 FROM workspace.world_native_binding
-             WHERE world_id<>%s AND regexp_replace(native_world_id, '^[[:space:]]+|[[:space:]]+$', '', 'g')=%s
+             WHERE world_id<>%s AND btrim(native_world_id,%s)=%s
            UNION ALL SELECT 1 FROM workspace.guest_release
-             WHERE world_id=%s OR native_world_id=%s
+             WHERE world_id=%s OR btrim(native_world_id,%s)=%s
            UNION ALL SELECT 1 FROM workspace.guest_release_publication_receipt
-             WHERE world_id=%s OR native_world_id=%s LIMIT 1""",
-        (world, world, space, world, space, world, space),
+             WHERE world_id=%s OR btrim(native_world_id,%s)=%s LIMIT 1""",
+        (world, world, _TRIM, space, world, _TRIM, space, world, _TRIM, space),
     ).fetchone():
         raise ApplicationStateConflictError("World binding or publication is shared.")
     return PurgeBinding(actor, world, space, owner[0], version)
