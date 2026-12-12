@@ -1193,6 +1193,31 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
 });
 
+it.each(["saved", "edited", "pending", "stale"])("reopens a %s final scene draft without repeating a normalized save", async mode => {
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const key = `dmb:world-plan-local-draft:v2:${worldId}`;
+  const markdown = twoScenePlanMarkdown + (mode === "edited" ? "Real edit.\n" : "\n");
+  const pending = mode === "pending" ? { phase: "commit", base_revision: 6, prepared_revision: 7,
+    base_markdown: "# Prior\n", markdown, edit_generation: 1 } : null;
+  localStorage.setItem(key, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: record.document_id, title: record.title, markdown, revision: mode === "stale" ? 6 : 7,
+    edit_generation: 1, pending_write: pending,
+  }));
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop at prepare"));
+  vi.useFakeTimers();
+  await act(async () => {
+    render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  });
+  expect(screen.getByRole("region", { name: "Focused Plan scene" })).toBeInTheDocument();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(prepare).toHaveBeenCalledTimes(mode === "edited" ? 1 : 0);
+  const recovered = JSON.parse(localStorage.getItem(key)!);
+  expect(recovered.markdown).toBe(mode === "saved" ? twoScenePlanMarkdown : markdown);
+  if (pending) expect(recovered.pending_write).toMatchObject(pending);
+  if (mode === "stale") expect(recovered.revision).toBe(6);
+});
+
 it("restores Cards from the matching Plan URL after reopen and keeps the local editor draft", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}&view=cards`;

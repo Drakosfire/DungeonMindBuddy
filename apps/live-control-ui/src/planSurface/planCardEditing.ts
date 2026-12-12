@@ -349,7 +349,7 @@ export function exportPlanCardMarkdown(
   if (heading?.type !== "heading" || heading.position?.end.offset == null) throw new Error("The source scene heading is unavailable. Open Document.");
   const next = markers.find(item => item.index > match.index && item.parsed?.status === "canonical" && ["scene", "beat"].includes(item.parsed.identity.kind));
   const end = next?.node.position?.start.offset ?? source.length;
-  const body = tiptapJsonToSemanticMarkdown({type:"doc",content:editor.state.doc.slice(range.from,range.to).content.toJSON()});
+  const body = tiptapJsonToSemanticMarkdown({type:"doc",content:editor.state.doc.slice(range.from,range.to).content.toJSON()}).trimEnd();
   const updatedHeading = editor.state.doc.nodeAt(range.heading)!;
   const sourceRange = planCardRange(sourceDoc, scope.sceneId);
   const headingChanged = sourceRange && !updatedHeading.eq(sourceDoc.nodeAt(sourceRange.heading)!);
@@ -360,6 +360,8 @@ export function exportPlanCardMarkdown(
   const prefix = headingMarkdown != null && start != null
     ? source.slice(0, start) + headingMarkdown
     : source.slice(0, heading.position.end.offset);
-  const result = prefix + "\n\n" + body.trimEnd() + "\n\n" + source.slice(end);
+  const scene = prefix + (body ? "\n\n" + body : "");
+  // Separate adjacent markers, but match the authoring writer's single final LF.
+  const result = scene + (next ? "\n\n" + source.slice(end) : "\n");
   return verifyCardExport(result, canonical, "The scene edit cannot preserve this document. Open Document.");
 }
