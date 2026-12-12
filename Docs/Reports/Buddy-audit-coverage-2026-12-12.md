@@ -1,0 +1,72 @@
+# Buddy audit coverage, 12 December 2026
+
+[Baseline](Buddy-performance-audit-2026-12-11.md) · [Delivery lanes](../Roadmaps/ROADMAP-world-first-authoring.md)
+
+## Scope and next work
+
+Continue the desktop audit across L1–L6, starting with PDF acquisition and confirmed permanent deletion in the World library. A1a belongs to the authoring thread. Track time to usable content, redundant reads and retained correctness checks. Reconcile all changed blobs and uncovered ranges before closing the audit.
+
+Each entry records evidence at that revision. Later entries supersede earlier observations. Candidate commits are separate from main. Everything outside explicitly reviewed ranges remains open. To reproduce inventory, compare recursive Git tree paths and blob IDs against 767fe504f92. Count blobs containing NUL as binary candidates. Count LF-delimited lines including a final unterminated line in other blobs.
+
+## 26f3795e7e16
+
+Inventory uses the #6563 baseline 767fe504f92. 9,911 paths, 2,727,927 lines in files without NUL, 116 binary candidates and 13 removed paths. Match unchanged blob IDs before carrying evidence. Inventory is not semantic coverage.
+
+### Reviewed ranges
+
+* src/application_state/content/deletion.py 1–67. Keep the typed document lock, linked-record checks and preview stamp (1–52). Session admission locks the same object. Lost/stale approvals cannot erase a later saved or draft version. Keep ordered removal (53–67) because the object points at a revision and layouts point at revisions. Clearing the current revision schedules support withdrawal before removing the Page. #6831 and #6832 include forced rollback, two layouts, reserved Page, support withdrawal, stale draft, wrong World and owner checks. Outstanding: hosted final commit exercised only against disposable PostgreSQL, broader protection for linked objects requires #119.
+* apps/live-control-ui/src/workspaceLifecycle/worldLibrary.ts 1–52. Keep the folder map, opening links, revision targets and paired cursors. Confirmed on-demand, World scoped reads via #6827, #6829, #6831 and #6832. Follow up on 13–24 because Sessions requests all runs and PDFs drain the full inventory. Do not credit the underlying API implementations as reviewed here.
+
+### Dependencies
+
+DungeonOverMind #119, DungeonMind #340 and WorldKeeper #21 coordinate World, graph and PDF deletion. #339 conflicts on migration 0026. Never install both. Buddy must implement and verify the locked local inventory and durable confirmation journal with the final adapter. Existing recovery remains available. No user data destruction for verification.
+
+## addf296aae22
+
+Inventory relative to #6563. 9916 paths, 2728724 text lines, 116 binary candidates, 13 removed since baseline. Relative to 26f3795e7e16, 21 paths changed (+863/-66). Reuse unchanged blobs only. Other changed ranges remain open.
+
+* apps/live-control-ui/src/workspaceLifecycle/worldLibrary.ts 1–56 re-reviewed. Retain lazy folder dispatch, run revision + plan identity, exact draft links, paired document cursors and separate PDF continuation. Sessions and Statblocks still read full lists. Measure large-World costs and trace SQL before deciding pagination. PDF removal needs exact revision and digest, currently only href and label.
+* apps/live-control-ui/src/api/liveApi.ts 4270–4287 retain optional latest-only filter for other surfaces and per-row World assertions. Library requires all active runs. Follow server filtering and projection size.
+* apps/live-control-ui/src/api/retainedPdfRegions.ts 56–75 keep last-record cursor check, exact revision shortcut and digest match. Evidence #6834 pagination test and production PDF navigation. Inspect cycles beyond immediate duplicate at caller.
+* src/application_state/world_catalog/purge.py 1–97 retain owner gate and exact whitespace checks. #6838 four PostgreSQL regressions. SHARE locks on three tables are global. Measure contention before activation and avoid external waits while holding locks.
+* Candidate 32df65bf4b8c8d9f6277a17a4b9fc1d5b45b3b6e src/application_state/world_catalog/purge_journal.py 1–34. Durable independent pin, scoped by subject and operation, competing readback test #6840. Pending adapter integration. No production activation.
+
+## f92ffb17e703
+
+Inventory covers 9919 paths, 2728986 text lines, 116 binary candidates. Seven changed files from addf296aae22, including three new. See addf296aae22. Journal callback now on main. No other changes to reviewed ranges below.
+
+Sessions list via library. Keep hosted access, exact source and manifest checks. apps/live_control_server/routes/play_runs.py 193–211 and services/play_run_registry.py 865–893 normalize and serialize including source_titles. src/application_state/play/repository.py 95–135 active only, latest filter optional. src/application_state/play/service.py 67–84, 218–226, 484–530 verify every aggregate and deduplicate pins, batched manifests. src/application_state/content/playable_admission.py 147–220 locks object and revision, checks identity, active/discarded status, SHA and bytes. Keep checks but batch reads under existing transaction. Library filtering trashed rows redundant if no other listing provider. Scratch test_sessions9867.py and sessions9867b disposable PostgreSQL median of five list calls, distinct historical sources 1/10/30 cost 5/23/63 SELECTs, 1/10/30 FOR UPDATE statements, 5.54/7.74/11.01 ms. Excludes HTTP and rendering. Next compare identical fixture, retain corrupt pin and historical tests.
+
+## eb68c24404f6
+
+Inventory covers 9920 paths, 2729105 text lines, 116 binary candidates, 13 baseline removals. Reconcile f92ffb17e703 against six changed paths. APP 0242 production workflow 49029392111 attempt 3, protected restore and migration passed. Release fingerprint deploy/production/app-fence-releases/f92ffb17e7035c11e43cc48ee6bb6ce47a2164af.sha256 line 1 retained as protected release evidence. #6842 production 49030262790 attempt 2. Signed-in library first empty folder then two existing sessions. Opened Crossroads and verified original run ID, Opening scene and Which path? No edits.
+Reviewed src/application_state/content/playable_admission.py 147–278, content/repository.py 61–87 and play/service.py 68–99,489–531. Retain owner and SHA checks and stream distinct pairs to avoid buffering all retained Markdown. Five reads at 1,10,30 distinct pins vs 5,23,63 previously. 18 focused tests, sessions9867f and batch9867d. See #6842. Unchanged ranges and prior outstanding items carry over. Recheck multi-user lock contention for much larger histories. No claim of full file coverage.
+Pending #6844 pins 5874a6450ee3a27918ef39fc5c4efe9f38f62763. Exact merged deps, uv lock check, 21 Buddy checks + five paired tests, both CI checks passed. Production hold for 0026 runtime role, see DungeonOverMind #119 comment 7660594265. Disposable native PG buddy-native-pins-9867 retained for paired integration. No user records.
+
+## 83e7658d06d4
+
+Inventory covers 9921 paths, 2729578 text lines, 116 binary candidates, 13 baseline removals. The 24 changed paths since eb68c24404f6 belong to A1a.2 (#6843). Implementation stays with its owner. Re-review changed ranges later. Earlier reviewed library and session ranges unchanged.
+
+Stacked recovery candidate #6845 d7044a35e7a8 on #6844 5874a6450ee3. apps/live_control_server/integrations/dungeonmind/purge_recovery.py lines 1–96 private recovery only. Keep actor and UUID lookup, immutable preview and consent comparison, recovery-only native guard, independent acknowledgement callback, final digest comparison. Never hold journal row across adapter call. Test evidence recover9867c, joined-{world,entity,assertion,pdf_revision}. Receipt and cleanup are separate commits. No production exposure. Unknown outcome must retain claim. Next: pre-dispatch inventory and writer exclusion. Native role verification and approval remain with OverMind #119. Rebase after pins land.
+
+## f6b11231b7b7
+
+Inventory covers 9922 paths, 2729640 text lines, 116 binary candidates, 13 removed since baseline. New APP 0243 release fingerprint from #6846 retained for protected release, pending validation. A1a implementation remains with its existing owner. See 83e7658d06d4.
+* src/application_state/pdf_statblock_review.py 1–51. Keep World-scoped reads, stable review order, immutable regions and revision-checked writes. Replaced redundant separate database connection for schema validation with same transaction. Local payload regions remain a deletion dependency even if not shown in picker. Artwork field may contain additional references and requires inspection.
+* apps/live_control_server/routes/agent.py 3103–3148. Retain World authorization and binding revalidation. Removed unconditional public catalog scan and unrelated hash retention. tests/test_build_pdf_source_routes.py 285–328 covers empty, partial, missing, digest drift and binding change. 201-document counts in #6847.
+* tests/test_hosted_native_graph_access.py 2065–2092. #6848 removed obsolete mock list method, supplies current assertion-bearing entity. Retain no-render check. Combined 36 passes in pdfreview9867combined.
+* apps/live_control_server/services/threat_draft_store.py 522–578. Unresolved. Every list page loads and validates every nonarchived draft across Worlds while holding exclusive file lock. apps/live-control-ui/src/api/liveApi.ts 3284–3295 repeats requests per 100 rows. Check exact identity, archive and corruption constraints before optimizing.
+
+## 328e5d5e336a
+
+Inventory covers 9922 paths, 2729697 text lines, 116 binary candidates, 13 baseline removals. Since f6b11231b7b7 changes only #6849 report, store and test. APP 0243 succeeded 49031446752. PDF picker release 49032077616 verified empty drafts and populated PDFs on hosted Build. Artwork at extraction is copied JPEG bytes with region index. Keep its review dependency even if original withdrawal obscures it.
+* apps/live_control_server/services/threat_draft_store.py 68–147,180–216,538–594. Retain store locking, UUID normalization, archive and version filters, containment and identity errors. Removed repeated path resolution for regular files under the lock. Still O(all drafts per request). 604 to 2 resolutions, 13.27 to 7.02 ms local. 58 focused store and two hosted tests passed. Production 49032609032 loading verified on three empty test folders. Populated list remains disposable evidence.
+* apps/live-control-ui/src/buildSurface/BuildDocumentSelector.tsx 84–108,138–165,253–270,410–419,425–448. Outstanding multiple catalog requests regardless of category. PDF and text buttons labeled Delete currently trigger withdrawal. apps/live-control-ui/src/api/liveApi.ts 4641–4647 and apps/live_control_server/routes/agent.py 2724–2771 route confirms only withdrawal. Replace when exact permanent provider ready, preserve saved data.
+
+## 6fb98c0bfaa9
+
+Inventory covers 9,922 paths, 2,729,870 text lines, 116 binary candidates and 13 baseline removals.
+
+* src/application_state/pdf_statblock_review.py 29–91. Retain the transaction lock and fresh statement snapshot to exclude concurrent draft saves during inventory. Check pending claims and completed World or exact revision claims on late saves. Keep identical uploads independent. #6850 passed 13 focused tests. Production verification remains open.
+* src/application_state/mechanics_revisions/types.py 45–66 and src/application_state/combat_encounters/types.py 150–167. Retain accepted review provenance for request and snapshot integrity. A draft can change after acceptance. Check historical regions independently of the current draft before allowing deletion. Trace initial acceptance, subsequent revisions and combat copies through their writers and test concurrent saves.
+* DungeonMind #340 and WorldKeeper #22 are the provider pair. Hold #6844 for native 0026 migration and runtime privilege verification. An ordinary writer failed on INSERT without receipt access in the disposable database. See [the reproduction](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7660594265). Rebase #6845 after #6844 lands. Keep production deletion disabled pending complete inventory, exact confirmation, recovery and cleanup verification.
