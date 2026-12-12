@@ -22,7 +22,7 @@ from application_state.errors import (
 )
 from application_state.unit_of_work import unit_of_work
 
-_MAX_IMAGE_BYTES = 10_000_000
+MAX_IMAGE_BYTES = 10_000_000
 _MAX_PIXELS = 40_000_000
 _FORMATS = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}
 
@@ -40,7 +40,7 @@ def _owner(owner: str) -> str:
 
 
 def _image_identity(content: bytes) -> dict[str, Any]:
-    if not content or len(content) > _MAX_IMAGE_BYTES:
+    if not content or len(content) > MAX_IMAGE_BYTES:
         raise ApplicationStateValidationError(
             "Image must contain at most 10 MB of valid image data."
         )

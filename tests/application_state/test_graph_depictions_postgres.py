@@ -1,0 +1,89 @@
+"""Explicit Graph image links at the durable App ownership boundary."""
+
+from dataclasses import replace
+
+import pytest
+
+from application_state import media
+from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError
+from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions, save_graph_depiction
+from application_state.unit_of_work import unit_of_work
+from application_state.world_catalog.service import create_world
+from tests.integration.test_build_images_postgres import ready, saved_image
+
+
+def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_dsn):
+    world = create_world(name="Depictions test", owner_subject="subject:owner").record.world_id
+    with unit_of_work() as conn:
+        native_world, version = conn.execute(
+            """UPDATE workspace.world_native_binding
+               SET status = 'active', validated_at = clock_timestamp(),
+                   validated_head_revision_id = 'fixture', initialization_revision_id = 'fixture'
+               WHERE world_id = %s
+               RETURNING native_world_id, binding_version""",
+            (world,),
+        ).fetchone()
+    target = GraphDepictionTarget(world, native_world, version, "ent:keeper")
+    other = replace(target, entity_id="ent:tower")
+    owner = f"hosted_world:{world}"
+    first, replacement = (ready(saved_image(owner))["asset_id"] for _ in range(2))
+    foreign = ready(saved_image("hosted_world:foreign"))["asset_id"]
+    private = saved_image(owner)["asset_id"]
+    unfinished = saved_image(owner)["asset_id"]
+    media.claim_upload(unfinished, owner)
+
+    def save(entity=target, *, asset_id=None, previous_asset_id=None):
+        save_graph_depiction(
+            entity, media_owner=owner, asset_id=asset_id, previous_asset_id=previous_asset_id,
+            authorize=lambda _: None,
+        )
+
+    def links(entity=target, *, media_owner=owner):
+        return [row.asset_id for row in list_graph_depictions(entity, media_owner=media_owner)]
+
+    def reject_stale_head(conn):
+        assert conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' "
+            "AND pid = pg_backend_pid() AND granted)",
+        ).fetchone()[0]
+        raise ApplicationStateConflictError("Graph changed.")
+
+    with pytest.raises(ApplicationStateConflictError, match="Graph changed"):
+        save_graph_depiction(target, media_owner=owner, asset_id=first, authorize=reject_stale_head)
+    assert links() == []
+    with pytest.raises(ApplicationStateNotFoundError):
+        save(asset_id=foreign)
+    with pytest.raises(ApplicationStateNotFoundError):
+        save(asset_id=unfinished)
+    save(other, asset_id=private)
+    assert links(other) == [private]
+    save(other, previous_asset_id=private)
+    save(asset_id=first)
+    save(asset_id=first)
+    save(other, asset_id=first)
+    assert links() == links(other) == [first]
+    assert links(media_owner="hosted_world:foreign") == []
+    with pytest.raises(ApplicationStateNotFoundError):
+        save(asset_id=foreign, previous_asset_id=first)
+    assert links() == [first]
+    save(asset_id=replacement, previous_asset_id=first)
+    save(asset_id=replacement, previous_asset_id=first)
+    assert links() == [replacement]
+    assert links(other) == [first]
+    save(previous_asset_id=replacement)
+    save(previous_asset_id=replacement)
+    assert links() == []
+    with pytest.raises(ApplicationStateConflictError):
+        save(replace(target, binding_version=version + 1), asset_id=first)
+
+    with unit_of_work() as conn:
+        count, = conn.execute(
+            "SELECT count(*) FROM media.asset WHERE asset_id IN (%s, %s)",
+            (first, replacement),
+        ).fetchone()
+        assert count == 2
+        conn.execute(
+            "UPDATE workspace.world_native_binding SET binding_version = binding_version + 1 WHERE world_id = %s",
+            (world,),
+        )
+    assert links(other) == []

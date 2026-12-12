@@ -7,6 +7,7 @@ import { compactNodeLabel } from "./graphNodeExplorerModel";
 
 import type { NativeGraphNode, NativeGraphEdge } from "./nativeGraphDemoApi";
 import { nativeGraphPresentation } from "./nativeGraphPresentation";
+import { GraphDepictions } from "./GraphDepictions";
 import { taggedDocumentHref } from "../documentReference/documentReference";
 
 /** Single owner of graph explorer chrome, identity, loading and evidence presentation. */
@@ -61,6 +62,9 @@ export function NativeGraphNodeExplorer({ node, revision, detail, labels, entity
             </a>
           </li>)}</ul>
         </section>}
+        {detail.depictions && <GraphDepictions
+          key={JSON.stringify([detail.scope, node.id])}
+          entityId={node.id} scope={detail.scope} initial={detail.depictions} />}
         <NodeDossier nodeLabel={compactNodeLabel(node)} model={model} detail={detail} entityId={node.id} showStatblocks={!entityOnly && presentation.displayKind !== "event"} labels={labels} entityOnly={entityOnly} sourceReads={sourceReads} navigationDisabled={navigationDisabled} onExplore={onExplore} />
       </>
         : <p role={status === "error" ? "alert" : "status"}>{error ?? "Select this object to inspect its loaded World revision."}</p>

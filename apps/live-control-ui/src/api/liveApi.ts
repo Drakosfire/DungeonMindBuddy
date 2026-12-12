@@ -383,8 +383,20 @@ function isNativeManualTransport(path: string, body: Record<string, unknown> | n
   return false;
 }
 
+const mediaImportPath = /^\/api\/live\/media\/images\/worlds\/[a-z][a-z0-9_-]{0,62}\/import$/;
+const graphDepictionsPath = /^\/api\/live\/graph-authoring\/worlds\/[a-z][a-z0-9_-]{0,62}\/graph-depictions$/;
+
+function isGraphDepictionBody(body: ReturnType<typeof requestBodyRecord>) {
+  return !!body && Object.keys(body).every(key =>
+    ["entity_id", "campaign_id", "expected_revision_id", "asset_id", "previous_asset_id"].includes(key))
+    && typeof body.entity_id === "string" && typeof body.expected_revision_id === "string"
+    && (typeof body.asset_id === "string" || typeof body.previous_asset_id === "string");
+}
+
 function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | undefined): boolean {
   const pathname = path.split("?", 1)[0];
+  if (mediaImportPath.test(path)) return body instanceof Blob;
+  if (graphDepictionsPath.test(path)) return isGraphDepictionBody(requestBodyRecord(body));
   if (/^\/api\/live\/graph-authoring\/(?:native-manual|native-profile-transition)\/(?:context|prepare|confirm)$/.test(path)) {
     return isNativeManualTransport(path, requestBodyRecord(body));
   }
@@ -552,6 +564,8 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const recapCorrection = /^\/api\/live\/extract-promote\/runs\/[^/?#%]+\/recap-evidence-corrections\?managed_world_id=([a-z][a-z0-9_-]{0,62})$/.exec(path);
   if (recapCorrection) return method === "POST" && requestBodyRecord(init?.body) !== null;
+  if (mediaImportPath.test(path)) return method === "POST" && init?.body instanceof Blob;
+  if (graphDepictionsPath.test(path)) return method === "POST" && isGraphDepictionBody(requestBodyRecord(init?.body));
   const imageLibrary = "/api/live/media/images/library?";
   if (path.startsWith(imageLibrary)) {
     const query = new URLSearchParams(path.slice(imageLibrary.length));

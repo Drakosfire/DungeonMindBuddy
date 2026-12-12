@@ -7,7 +7,7 @@ from functools import partial
 from uuid import UUID
 
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -69,6 +69,70 @@ def _relationship_principal(request: Request, world_id: str):
     from apps.live_control_server.services.hosted_native_graph_access import conversation_graph_principal
 
     return conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
+
+
+class GraphDepictionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    entity_id: str = Field(min_length=1, pattern=r"\S")
+    campaign_id: str | None = None
+    expected_revision_id: str = Field(min_length=1, pattern=r"\S")
+    asset_id: UUID | None = None
+    previous_asset_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def select_image(self):
+        if self.asset_id is None and self.previous_asset_id is None:
+            raise ValueError("Select an image to attach or remove.")
+        return self
+
+
+@router.post("/worlds/{world_id}/graph-depictions")
+def update_graph_depiction(world_id: str, body: GraphDepictionRequest, request: Request):
+    from dataclasses import asdict
+
+    from dungeonmind.application.vnext import EntityReadService
+
+    from application_state.errors import ApplicationStateError
+    from application_state.graph_depictions import GraphDepictionTarget, list_graph_depictions, save_graph_depiction
+    from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+    from apps.live_control_server.models.native_graph_inspection import InspectionScope
+    from apps.live_control_server.services.hosted_native_graph_access import hosted_world_media_owner
+    from apps.live_control_server.services.native_graph_inspection import _pinned
+
+    principal = _relationship_principal(request, world_id)
+    if principal.auth_method == "hosted_guest":
+        raise HTTPException(status_code=403, detail="Only the World owner can change Graph depictions.")
+
+    try:
+        scope = InspectionScope(
+            managed_world_id=world_id,
+            scope_mode="campaign" if body.campaign_id is not None else "world",
+            campaign_id=body.campaign_id,
+        )
+        _, read, _, pin, _ = _pinned(scope, principal)
+        if pin.revision_id != body.expected_revision_id:
+            raise HTTPException(status_code=409, detail="Graph changed. Reopen the object and try again.")
+        if not EntityReadService().get_complete_entity(read, body.entity_id).assertions:
+            raise HTTPException(status_code=404, detail="Graph object is unavailable.")
+        target = GraphDepictionTarget(world_id, pin.native_world_id, pin.binding_version, body.entity_id)
+        owner = hosted_world_media_owner(world_id) if principal.auth_method == "hosted_owner" else principal.subject
+
+        def authorize(_conn):
+            _relationship_principal(request, world_id)
+            head = native.read_repository().get_head(pin.native_world_id)
+            if head is None or head.head_revision_id != pin.revision_id:
+                raise HTTPException(status_code=409, detail="Graph changed. Reopen the object and try again.")
+
+        save_graph_depiction(
+            target, media_owner=owner, asset_id=body.asset_id, previous_asset_id=body.previous_asset_id,
+            authorize=authorize,
+        )
+        _relationship_principal(request, world_id)
+        return {"depictions": [asdict(row) for row in list_graph_depictions(target, media_owner=owner)]}
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    except (InspectionUnavailable, DungeonMindError, ValueError) as exc:
+        raise HTTPException(status_code=409, detail="Current Graph depictions are unavailable.") from exc
 
 
 @router.post("/document-relationship/request")

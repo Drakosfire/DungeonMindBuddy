@@ -57,3 +57,17 @@
 }
 .native-graph-object-preview .native-node-dossier { font-size: .9rem; }
 .native-graph-object-preview .native-node-dossier h3 { margin-block: .85rem .35rem; }
+
+
+.graph-depictions { padding-block-end: .75rem; }
+.graph-depictions__row {
+  display: grid;
+  grid-template-columns: minmax(0, 7rem) minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem;
+  padding-block: .4rem;
+}
+.graph-depictions__actions { display: flex; flex-wrap: wrap; gap: .25rem; }
+.graph-depictions__picker { padding-block: .5rem; }
+.graph-depictions__picker label { display: block; margin-block: .5rem; }
+.graph-depictions__picker input { max-width: 100%; }
