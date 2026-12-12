@@ -99,16 +99,19 @@ it('discards a late review when the selected World changes',async()=>{
   expect(extract.getWorldbuildingFrozenSpans).not.toHaveBeenCalled();
   expect(live.postManagedWorldGraphProjection).not.toHaveBeenCalled();
 });
-it('ignores a frozen catalog arriving after the World changes',async()=>{
+it('ignores a late frozen catalog after the same run refreshes',async()=>{
+  const invalid=structuredClone(review);invalid.inspectionStatus='invalid_evidence';
+  invalid.assertions[0].evidence[0].anchorQuotes=['bad quote'];invalid.assertions[0].evidence[0].invalidAnchorQuotes=['bad quote'];
+  const newer=structuredClone(invalid);newer.assertions[0].label='Gatekeeper';
+  vi.mocked(extract.getExactRunReviewPackage).mockResolvedValueOnce(invalid).mockResolvedValueOnce(newer);
   let finish!:()=>void;
-  vi.mocked(extract.getExactRunReviewPackage).mockResolvedValue({...review,inspectionStatus:'invalid_evidence'});
-  vi.mocked(extract.getWorldbuildingFrozenSpans).mockReturnValue(new Promise(resolve=>{finish=()=>resolve(catalog);}));
+  vi.mocked(extract.getWorldbuildingFrozenSpans).mockReturnValueOnce(new Promise(resolve=>{finish=()=>resolve(catalog);}));
   const p=props(),view=render(<BuildRunReview {...p}/>);
   await waitFor(()=>expect(extract.getWorldbuildingFrozenSpans).toHaveBeenCalledTimes(1));
-  selection.worldId='other';view.rerender(<BuildRunReview {...p}/>);
+  view.rerender(<BuildRunReview {...p} run={{...p.run}}/>);
+  await screen.findByLabelText('Literal replacement for Gatekeeper quote 1');
   await act(async()=>finish());
-  expect(screen.getByRole('status')).toHaveTextContent('verified World');
-  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Literal replacement for Gatekeeper quote 1')).toBeVisible();
 });
 it('retains the exact failed correction and retries deliberately with the same request',async()=>{
   const invalid=structuredClone(review);invalid.inspectionStatus='invalid_evidence';
