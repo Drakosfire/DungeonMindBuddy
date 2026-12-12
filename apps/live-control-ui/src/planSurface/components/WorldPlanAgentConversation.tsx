@@ -5944,16 +5944,17 @@ export function WorldPlanAgentConversation({
       return page.turns[0];
     } finally { finishVerification?.(); }
   }
-  const buildRetryKey = (turn: WorldAgentConversationHistoryTurn, conversationId = history?.conversation_id) =>
-    JSON.stringify([scopeKey, conversationId, turn.turn_id, turn.lifecycle_status,
-      messagePageRef.current?.messages.find(message => message.turn_id === turn.turn_id)?.revision]);
+  const buildRetryKey = (turn: WorldAgentConversationHistoryTurn, revision: number | undefined,
+    conversationId = history?.conversation_id) =>
+    JSON.stringify([scopeKey, conversationId, turn.turn_id, turn.lifecycle_status, revision]);
 
   async function retrySavedMessage(row: WorldAgentConversationHistoryTurn, originalRequest?: "resume" | "selection") {
-    const snapshot = messagePageRef.current ? messagePresentation(messagePageRef.current) : null;
-    const availabilityKey = buildRetryKey(row, snapshot?.conversation_id);
+    const messages = messagePageRef.current;
+    const snapshot = messages ? messagePresentation(messages) : null;
     const generation = historyGenerationRef.current, fence = askPresentationFenceKey;
     const placementEpoch = buildPlacementEpoch, placementFence = buildPlacementFenceKey;
-    if ((!isBuild && isReadOnly) || !snapshot || !snapshot.turns.some(item => sameSavedMessage(item, row)))
+    const index = snapshot?.turns.findIndex(item => sameSavedMessage(item, row));
+    if ((!isBuild && isReadOnly) || !snapshot || index === undefined || index < 0)
       throw new Error('This saved question is no longer selected. Nothing was sent.');
     const full = await readExactMessageTurn(snapshot, row);
     const current = historySnapshotRef.current;
@@ -5969,6 +5970,7 @@ export function WorldPlanAgentConversation({
         || !savedRetry || (!savedRetry.eligible && (originalRequest || savedRetry.reason !== 'send_again'))) {
         const availability = originalRequest && !full.assistant_text && savedRetry?.reason === "send_again"
           ? "retry-only" : "unavailable";
+        const availabilityKey = buildRetryKey(row, messages?.messages[index]?.revision, snapshot.conversation_id);
         setBuildRetryAvailability(previous => ({
           ...previous, [availabilityKey]: availability,
         }));
@@ -7954,7 +7956,9 @@ export function WorldPlanAgentConversation({
       ? <p>Open the statblock draft to review the mechanics.</p> : null;
     const showReplyPreview = !historicalAttempt && matchesSubmittedProseTurn(turn) && visibleReplyProse
       && (turn.lifecycle_status === "accepted" || turn.lifecycle_status === "running");
-    const retryAvailability = isBuild ? buildRetryAvailability[buildRetryKey(turn)] : undefined;
+    const retryAvailability = isBuild && !historicalAttempt && turn.provenance.surface_id === "build"
+      && (turn.lifecycle_status === "failed" || turn.lifecycle_status === "interrupted")
+      ? buildRetryAvailability[buildRetryKey(turn, savedMessage?.revision)] : undefined;
     const retryUnavailableNotice = <p role="status">Retry is unavailable for this reply. Open Trace for details.</p>;
     const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
     const graphWriteReply = graphWrite ? <>
