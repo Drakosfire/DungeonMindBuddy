@@ -208,3 +208,26 @@ it("ignores an older account response after a newer logout response", async () =
   await act(async () => resolveOld(response(200, { status: "authenticated", subject: "old-owner" })));
   expect(screen.queryByText("Private graph")).not.toBeInTheDocument();
 });
+
+it("refreshes access without rerendering unchanged session consumers", async () => {
+  const session = { status: "authenticated", subject: "owner", display_name: "Alex" };
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(response(200, session))
+    .mockResolvedValueOnce(response(200, session))
+    .mockResolvedValueOnce(response(200, { ...session, display_name: "Sam" }));
+  vi.stubGlobal("fetch", fetchMock);
+  const rendered = vi.fn();
+  function Badge() {
+    const { displayName } = useHostedAuthStatus();
+    rendered(displayName);
+    return <p>{displayName}</p>;
+  }
+  render(<HostedAuthGate enabled><Badge /></HostedAuthGate>);
+  await screen.findByText("Alex");
+  rendered.mockClear();
+  await act(async () => { fireEvent(window, new Event("focus")); });
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  expect(rendered).not.toHaveBeenCalled();
+  await act(async () => { fireEvent(window, new Event("focus")); });
+  expect(screen.getByText("Sam")).toBeInTheDocument();
+});

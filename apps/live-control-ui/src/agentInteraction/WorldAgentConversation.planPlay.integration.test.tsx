@@ -4832,7 +4832,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it("keeps local session settings out of hosted Conversation options", async () => {
     const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-      status: "authenticated", refreshWarning: false, subject: "owner", displayName: "Owner",
+      status: "authenticated", subject: "owner", displayName: "Owner",
     });
     try {
       vi.mocked(postWorldPlayAgentTurn).mockRejectedValueOnce(new LiveApiError("Unauthorized", 401));
@@ -4913,7 +4913,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it("offers hosted sign-in when New Conversation authorization fails", async () => {
     const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
-      status: "authenticated", refreshWarning: false, subject: "owner", displayName: "Owner",
+      status: "authenticated", subject: "owner", displayName: "Owner",
     });
     try {
       vi.mocked(postWorldAgentNewConversation).mockRejectedValueOnce(new LiveApiError("Unauthorized", 401));
