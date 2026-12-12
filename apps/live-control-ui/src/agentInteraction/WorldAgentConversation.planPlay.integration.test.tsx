@@ -5945,6 +5945,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
         await waitFor(()=>expect(screen.getByRole('button',{name:label})).toHaveAttribute('aria-busy','false'));
         expect(screen.getByText(failure==='details-failure'?'Exact attempt unavailable':'Original draft unavailable')).toHaveAttribute('role','alert');
       }
+      if (failure === "ineligible") {
+        const page = await readActiveConversationMessages(WORLD);
+        const refresh = screen.getByRole("button", { name: "Refresh shared history fixture" });
+        const changed = { ...page, messages: page.messages.map(row => ({ ...row, revision: row.revision + 1 })) };
+        vi.mocked(readActiveConversationMessages).mockResolvedValueOnce(changed);
+        fireEvent.click(refresh);
+        expect(await screen.findByRole("button", { name: "Retry", exact: true })).toBeVisible();
+        expect(screen.queryByText(/Retry is unavailable for this reply/)).not.toBeInTheDocument();
+      }
       expect(input).toHaveValue('Keep this newer note');
     }
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();expect(bridge.captureContext).not.toHaveBeenCalled();
