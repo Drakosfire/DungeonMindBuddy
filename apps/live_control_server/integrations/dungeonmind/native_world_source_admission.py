@@ -438,7 +438,16 @@ def get_native_world_source_status(
 def retain_pdf_in_bound_world(world_id, binding, command, raw):
     repository = _repository()
     _require_source_binding(None, world_id, binding)
-    _ensure_native_source_space(repository, world_id, binding.native_world_id)
+
+    def before_genesis(world):
+        # Retention validates every PDF before writing. Only first use can
+        # also write an empty space before retention gets to check the bytes.
+        from dungeonmind.application.vnext.native_source_admission import validate_native_pdf_body
+
+        validate_native_pdf_body(raw)
+        _require_source_binding(None, world, binding)
+
+    _ensure_native_source_space(repository, world_id, binding.native_world_id, authorize_world=before_genesis)
     _require_source_binding(None, world_id, binding)
     revision = repository.retain_native_pdf_source(command, raw)
     _require_source_binding(None, world_id, binding)
