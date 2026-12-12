@@ -1555,18 +1555,24 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(screen.getByTestId("play-recorded-notes")).toHaveTextContent("Newer note");
   });
 
-  it("reuses Contents during note edits and refreshes it on scene inspection", () => {
+  it("reuses Contents and scene controls during note edits and refreshes it on scene inspection", () => {
     const deck = readyWorldDeck(currentWorldRun());
     const courtyard = deck.beats[0].scenes.find(scene => scene.id === "scene:courtyard")!;
+    const title = vi.fn().mockReturnValue(courtyard.title);
+    Object.defineProperty(courtyard, "title", { get: title, configurable: true });
     const read = vi.fn().mockReturnValue(courtyard.bodyContent);
     Object.defineProperty(courtyard, "bodyContent", { get: read, configurable: true });
     render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
     const field = sceneNoteField();
     expect(read).toHaveBeenCalled();
+    expect(title).toHaveBeenCalled();
+    title.mockClear();
     read.mockClear();
     for (const text of ["G", "Ga", "Gat", "Gate"]) fireEvent.change(field, { target: { value: text } });
+    expect(title).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Show scene: Courtyard" }));
+    expect(screen.getByRole("combobox", {name: "Inspect scene"})).toHaveValue("scene:courtyard");
     expect(screen.getByRole("button", { name: "Make Courtyard current" })).toBeVisible();
     expect(read).toHaveBeenCalled();
   });

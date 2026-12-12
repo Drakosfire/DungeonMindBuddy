@@ -1004,6 +1004,27 @@ export function PlayCurrentMomentCockpit({
   const workspaceKind = workspace.kind === "scene-inspect" && inspectedScene == null
     ? "current"
     : workspace.kind;
+  const currentSceneId = currentScene?.id ?? null;
+  const sceneControls = useMemo(() => {
+    const selected = inspectedSceneId ?? currentSceneId;
+    const inspect = (id: string) => {
+      const scene = preparedScenes.find(entry => entry.id === id);
+      if (scene) openInspect(scene);
+    };
+    return <>
+      <CardSceneNavigation scenes={preparedScenes} sceneId={selected} onSelect={inspect}
+        hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"} />
+      <SurfaceContextSelect data-guided-control="progress" className="play-surface-context__scene"
+        aria-label="Inspect scene" value={selected ?? ""} onChange={event => inspect(event.target.value)}>
+        {currentSceneId === null ? <option value="">Choose scene</option> : null}
+        {deck.beats.map(beat => <optgroup key={beat.id} label={beat.title}>
+          {beat.scenes.map(scene => <option key={scene.id} value={scene.id}>
+            {!activeFork && scene.id === currentSceneId ? "Current: " : ""}{scene.title}
+          </option>)}
+        </optgroup>)}
+      </SurfaceContextSelect>
+    </>;
+  }, [activeFork, currentSceneId, deck.beats, inspectedSceneId, openInspect, preparedScenes, workspaceKind]);
   const compactOverlayOpen = compactLayoutRef.current && (!beatCollapsed || !glanceCollapsed);
   const decisions = currentBeat
     ? operableDecisions(currentBeat, currentScene?.id ?? null)
@@ -1117,14 +1138,7 @@ export function PlayCurrentMomentCockpit({
             if (root) openInspect(root);
           }} />
         </AdventureTransport>
-        <CardSceneNavigation scenes={preparedScenes} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
-            hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
-            onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
-        <SurfaceContextSelect data-guided-control="progress" className="play-surface-context__scene" aria-label="Inspect scene" value={inspectedScene?.id ?? currentScene?.id ?? ""}
-          onChange={event => { const scene = sceneInAnyBeat(deck, event.target.value); if (scene) openInspect(scene); }}>
-          {!currentScene ? <option value="">Choose scene</option> : null}
-          {deck.beats.map(beat => <optgroup key={beat.id} label={beat.title}>{beat.scenes.map(scene => <option key={scene.id} value={scene.id}>{!activeFork && scene.id === currentScene?.id ? "Current: " : ""}{scene.title}</option>)}</optgroup>)}
-        </SurfaceContextSelect>
+        {sceneControls}
         {workspace.kind === "scene-inspect" ? <SurfaceContextAction className="play-surface-context__return" type="button" aria-label="Return to current" title={`Return to current scene: ${currentTitle ?? "none"}`} onClick={closeToCurrent}>Current</SurfaceContextAction> : null}
         {worldOwnedRun && <SurfaceContextPopover
           open={partyOpen} onOpenChange={setPartyOpen} title="Party groups" className="play-party-menu"
