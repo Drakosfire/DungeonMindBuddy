@@ -4875,6 +4875,10 @@ export function WorldPlanAgentConversation({
       workingContextReady?.();
       if(!stillPreparing())return;
       if(planOperation==='write_current_page'&&frozenTarget)assertDisplayedPlanTarget(frozenTarget);
+      const readRevision = () => getWorldOwnedPlanCommittedRevision(
+        documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
+      );
+      let committedRevision: unknown;
       if(useWorldGraphForAsk&&editBridge?.sealAuthoring&&!pointerSnapshot.conversation_id){
         const conversationReady = timing?.startSendWork("conversation-start");
         if(pendingCommands.some(item=>item.envelope!==null))throw new Error('Resolve the retained New Conversation command before sending this request.');
@@ -4887,7 +4891,11 @@ export function WorldPlanAgentConversation({
         refreshPendingCommandList();
         const created=await sendNewConversationCommand({storageKey,envelope,error:null});
         if(!created)throw new Error('The conversation could not be confirmed. Your message is retained; inspect its saved command before continuing.');
-        const fresh=await getWorldAgentConversationHistory(worldId,{includeTurnCorrelation:true});
+        // Both reads require the original scope. Neither depends on the other.
+        const [fresh, revisionResult] = await Promise.all([
+          getWorldAgentConversationHistory(worldId, {includeTurnCorrelation: true}),
+          readRevision().then(value => ({value}), error => ({error})),
+        ]);
         if(!latestRef.current.mounted||latestRef.current.documentId!==documentId||latestRef.current.fenceKey!==startingFenceKey
           ||!requestOwner.owns(preparationToken))return;
         if(!isWorldConversationHistory(fresh)||!await areHistoryReceiptDigestsBound(fresh)
@@ -4898,11 +4906,12 @@ export function WorldPlanAgentConversation({
         pointerSnapshot=fresh;historySnapshotRef.current=fresh;setHistory(fresh);setHistoryLoading(false);
         setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:fresh.conversation_id,pointerRevision:fresh.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
         conversationReady?.();
+        if (!stillPreparing()) return;
+        if ("error" in revisionResult) throw revisionResult.error;
+        committedRevision = revisionResult.value;
+      } else {
+        committedRevision = await readRevision();
       }
-      if(!stillPreparing())return;
-      const committedRevision: unknown = await getWorldOwnedPlanCommittedRevision(
-        documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
-      );
       if (!stillPreparing()) return;
       const finishVerification = timing?.startSendWork("committed-revision-verification");
       let contentBasis: ReturnType<typeof readCommittedPlanBasis>;
