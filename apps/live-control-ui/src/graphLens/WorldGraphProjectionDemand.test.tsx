@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { createElement, StrictMode, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as verification from '../worldGraph/verifyManagedWorldGraphProjectionResponse';
 import * as api from '../api/liveApi';
 import type { ManagedWorldGraphProjectionResponse, WorldGraphProjection } from '../api/types';
 import { SelectedWorldProvider } from '../selectedWorld/SelectedWorldContext';
@@ -117,6 +118,29 @@ describe('explicit projection demand',()=>{
     expect(view.result.current.channel!.getSnapshot()).toBe(accepted);
     expect(view.result.current.value.projection?.snapshot.revisionId).toBe('current');
     expect(channelA.getSnapshot().state.status).toBe('loading');
+  });
+
+  it("rejects a missing head revision in both views", async () => {
+    vi.spyOn(api, "postManagedWorldGraphProjection").mockResolvedValue(managedProjection(" "));
+    const view = renderHook(() => observe(true, false), { wrapper });
+    await waitFor(() => expect(view.result.current.channel?.getSnapshot().state.status).toBe("integrity_error"));
+    expect(view.result.current.value.projectionState).toBe("error");
+    expect(view.result.current.value.projectionError).toMatch(/missing an exact DungeonMind revision/);
+    expect(view.result.current.value.projection).toBeNull();
+    expect(view.result.current.value.managedBinding).toBeNull();
+  });
+
+  it("verifies an empty managed graph once and retains its binding", async () => {
+    const empty = managedProjection();
+    empty.projection.nodes = [];
+    empty.projection.summary.nodeCount = 0;
+    const verify = vi.spyOn(verification, "verifyManagedWorldGraphProjectionResponse");
+    vi.spyOn(api, "postManagedWorldGraphProjection").mockResolvedValue(empty);
+    const view = renderHook(() => observe(true, false), { wrapper });
+    await waitFor(() => expect(view.result.current.value.projectionState).toBe("ready"));
+    expect(view.result.current.channel?.getSnapshot().state.status).toBe("empty");
+    expect(view.result.current.value.managedBinding?.bindingVersion).toBe(1);
+    expect(verify).toHaveBeenCalledTimes(1);
   });
 
   it('keeps response mismatches as integrity errors without admitting graph bytes',async()=>{

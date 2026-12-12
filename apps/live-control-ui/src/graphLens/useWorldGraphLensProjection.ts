@@ -18,7 +18,6 @@ import {
   postManagedWorldGraphProjection,
 } from "../api/liveApi";
 import type {
-  ManagedWorldGraphProjectionResponse,
   WorldGraphProjection,
   WorldGraphProjectionRequest,
 } from "../api/types";
@@ -28,8 +27,6 @@ import {
   type SurfaceInformationChannel,
 } from "../surfaceInformation";
 import { worldGraphProjectionRequestKey } from "../worldGraph/worldGraphProjectionRequestKey";
-import { verifyWorldGraphProjectionResponse } from "../worldGraph/verifyWorldGraphProjectionResponse";
-import { verifyManagedWorldGraphProjectionResponse } from "../worldGraph/verifyManagedWorldGraphProjectionResponse";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { isFocusValidationBlocking } from "./planGraphFocusOptions";
 import { useOptionalWorldGraphLens } from "./WorldGraphLensContext";
@@ -357,52 +354,20 @@ export function WorldGraphLensProjectionProvider({
           focusSessionId,
         });
 
-      const commitObservation = (
-        response: WorldGraphProjection | null,
-        error?: unknown,
-        managedResponse?: ManagedWorldGraphProjectionResponse | null,
-      ): void => {
-        loadChannel.commit(
-          ticket,
-          mapWorldGraphLensObservation({ request: loadRequest, response, managedResponse, error }),
-        );
-      };
-
       try {
-        let managedResponse: ManagedWorldGraphProjectionResponse | null = null;
-        let response: WorldGraphProjection;
-        if (managedWorldId) {
-          managedResponse = await postManagedWorldGraphProjection({
-            schema: "dmb_managed_world_graph_projection_request_v1",
-            managedWorldId,
-            revisionPin: loadRequest.revisionPin ?? null,
-            queryText: loadRequest.queryText ?? null,
-          }, controller.signal);
-          response = managedResponse.projection;
-        } else {
-          throw new Error("Graph Lens requires a managed World.");
-        }
+        if (!managedWorldId) throw new Error("Graph Lens requires a managed World.");
+        const managedResponse = await postManagedWorldGraphProjection({
+          schema: "dmb_managed_world_graph_projection_request_v1",
+          managedWorldId,
+          revisionPin: loadRequest.revisionPin ?? null,
+          queryText: loadRequest.queryText ?? null,
+        }, controller.signal);
         if (!stillOwned()) return;
-        const revisionKind = loadRequest.revisionPin ? "pinned" : "head";
-        const mismatch = managedResponse
-          ? verifyManagedWorldGraphProjectionResponse({
-              managedWorldId: loadRequest.worldId,
-              request: loadRequest,
-              response: managedResponse,
-              revisionKind,
-              pinnedRevisionId: loadRequest.revisionPin ?? null,
-            })
-          : verifyWorldGraphProjectionResponse({
-              request: loadRequest,
-              response,
-              revisionKind,
-              pinnedRevisionId: loadRequest.revisionPin ?? null,
-            });
+        const observation = mapWorldGraphLensObservation({ request: loadRequest, managedResponse });
         if (!stillOwned()) return;
-        // Verification and ownership admission precede both shared-channel and private commits.
-        commitObservation(response, undefined, managedResponse);
+        loadChannel.commit(ticket, observation);
         if (!stillOwned()) return;
-        if (mismatch) {
+        if (observation.status !== "ready" && observation.status !== "empty") {
           setStored({
             scope: loadScope,
             requestKey: loadRequestKey,
@@ -410,7 +375,7 @@ export function WorldGraphLensProjectionProvider({
             request: loadRequest,
             projection: null, managedBinding: null,
             projectionState: "error",
-            projectionError: mismatch,
+            projectionError: observation.reason,
             lastProjectionLoadMs: finish("error"),
             lastProjectionLoadOutcome: "error",
           });
@@ -421,8 +386,12 @@ export function WorldGraphLensProjectionProvider({
           requestKey: loadRequestKey,
           refreshKey: loadRefreshKey,
           request: loadRequest,
-          projection: response,
-          managedBinding: managedResponse ? {managedWorldId:managedResponse.managedWorldId,nativeWorldId:managedResponse.nativeWorldId,bindingVersion:managedResponse.bindingVersion} : null,
+          projection: managedResponse.projection,
+          managedBinding: {
+            managedWorldId: managedResponse.managedWorldId,
+            nativeWorldId: managedResponse.nativeWorldId,
+            bindingVersion: managedResponse.bindingVersion,
+          },
           projectionState: "ready",
           projectionError: null,
           lastProjectionLoadMs: finish("ready"),
@@ -433,7 +402,7 @@ export function WorldGraphLensProjectionProvider({
         // its access event. Publish the current scope's terminal error (no graph
         // bytes); explicit access/revision changes still retire this scope.
         if (!scopeStillOwned()) return;
-        commitObservation(null, error);
+        loadChannel.commit(ticket, mapWorldGraphLensObservation({ request: loadRequest, error }));
         if (!scopeStillOwned()) return;
         if (isWorldGraphUnavailable(error)) {
           setStored({
