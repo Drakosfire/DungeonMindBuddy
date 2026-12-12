@@ -4840,6 +4840,8 @@ export function WorldPlanAgentConversation({
     const submittedClientThreadId = crypto.randomUUID();
     const submittedTurnId = crypto.randomUUID();
     const timing = isRetry ? null : new BrowserReplyTiming("plan", scopeKey, submittedTurnId, sendStartedAt);
+    const preparationToken = requestOwner.begin(requestOwnerId.current, scopeKey, startingFenceKey, "world-plan-agent-turn-preparation");
+    if (!preparationToken) return;
     replyTiming.current = timing;
     const tourDispatch=guidance?.captureScope()??null;
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
@@ -4848,21 +4850,10 @@ export function WorldPlanAgentConversation({
     setSubmittedMessage({ id: submittedTurnId, scopeKey, conversationId: pointerSnapshot.conversation_id,
       pointerRevision: pointerSnapshot.pointer_revision, message, kind: "discuss", authoredReferences: planReferenceInput });
     if (!isRetry && !sharedConversation && composerEditGenerationRef.current === composerGenerationAtSubmit) setComposerMessage((current) => current === composerSnapshotAtSubmit ? "" : current);
-    const preparationToken = requestOwner.begin(requestOwnerId.current, scopeKey, startingFenceKey, "world-plan-agent-turn-preparation");
-    if (!preparationToken) return;
     setError(null);
     setConversationNotice(null);
     if (!isRetry && interruptedDraft?.key === composerDraftKey) setInterruptedDraft(null);
-    // Only pre-storage exits can safely tell the author nothing was sent.
-    const interruptDraft = () => {
-      if (!isRetry && latestRef.current.mounted) {
-        setSubmittedMessage(current => current?.id === submittedTurnId ? null : current);
-      }
-      if (!isRetry && latestRef.current.mounted && requestOwner.owns(preparationToken)
-        && composerDraftsRef.current[composerDraftKey] === composerSnapshotAtSubmit) {
-        setInterruptedDraft({key: composerDraftKey, text: composerSnapshotAtSubmit});
-      }
-    };
+    let recoveryStored = false;
     const stillPreparing = () => {
       const currentPointer = historySnapshotRef.current;
       return latestRef.current.mounted
@@ -4883,7 +4874,7 @@ export function WorldPlanAgentConversation({
       const frozenComposed = useWorldGraphForAsk && !guestDiscussion ? await editBridge?.freezeComposedAuthoring?.() : null;
       const frozenTarget=useWorldGraphForAsk&&!guestDiscussion&&editBridge?.sealAuthoring&&!frozenComposed?await editBridge.capture():null;
       workingContextReady?.();
-      if (!stillPreparing()) return interruptDraft();
+      if (!stillPreparing()) return;
       if(planOperation==='write_current_page'&&frozenTarget)assertDisplayedPlanTarget(frozenTarget);
       const readRevision = () => getWorldOwnedPlanCommittedRevision(
         documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
@@ -4912,7 +4903,7 @@ export function WorldPlanAgentConversation({
             ||fresh.conversation_id!==created.conversation_id||fresh.active_conversation_id!==created.conversation_id
             ||fresh.pointer_revision!==created.pointer_revision)throw new Error('The prepared World conversation changed. Refresh history before sending.');
           if(!latestRef.current.mounted||latestRef.current.documentId!==documentId||latestRef.current.fenceKey!==startingFenceKey
-            ||!requestOwner.owns(preparationToken)) return interruptDraft();
+            ||!requestOwner.owns(preparationToken)) return;
           const existing=historySnapshotRef.current;
           if(existing&&existing.conversation_id!==null&&!sameHistoryPointer(existing,fresh))throw new Error('Another conversation became active while preparing this request.');
           pointerSnapshot=fresh;historySnapshotRef.current=fresh;setHistory(fresh);setHistoryLoading(false);
@@ -4925,13 +4916,13 @@ export function WorldPlanAgentConversation({
         }
         conversationReady?.();
         const revisionResult = await revisionRead;
-        if (!stillPreparing()) return interruptDraft();
+        if (!stillPreparing()) return;
         if ("error" in revisionResult) throw revisionResult.error;
         committedRevision = revisionResult.value;
       } else {
         committedRevision = await readRevision();
       }
-      if (!stillPreparing()) return interruptDraft();
+      if (!stillPreparing()) return;
       const finishVerification = timing?.startSendWork("committed-revision-verification");
       let contentBasis: ReturnType<typeof readCommittedPlanBasis>;
       try {
@@ -4960,13 +4951,13 @@ export function WorldPlanAgentConversation({
           authoringCapture = frozenComposed(identity);
         } else if (frozenTarget && editBridge?.sealAuthoring) {
           const capture = await editBridge.sealAuthoring(frozenTarget, identity);
-          if (!stillPreparing()) return interruptDraft();
+          if (!stillPreparing()) return;
           if(capture.schema!=='dmb_plan_authoring_capture_v1'||!editBridge.capturePlacementCatalog)
             throw new Error('This Plan cannot capture its page locations. Your request was not sent.');
           authoringCapture=capture;
           placementCatalog=await editBridge.capturePlacementCatalog(frozenTarget,capture);
         }
-        if (!stillPreparing()) return interruptDraft();
+        if (!stillPreparing()) return;
         if(authoringCapture?.base_revision!==revision||authoringCapture.base_content_sha256!==contentBasis.content_sha256)
           throw new Error('The captured draft no longer belongs to this committed Plan. Your request was not sent.');
         authoringReady?.();
@@ -5027,6 +5018,7 @@ export function WorldPlanAgentConversation({
         const save = () => {
           if (!stillPreparing()) throw new Error("The conversation changed. Nothing was sent.");
           saveConversationRequest(window.localStorage, storageKey, serialized);
+          recoveryStored = true;
         };
         // Preserve Plan's existing no-lock path when Web Locks are unavailable.
         if (navigator.locks) await withPendingTurnSlot(worldId, save);
@@ -5050,13 +5042,21 @@ export function WorldPlanAgentConversation({
       }
       await sendPendingAsk({ storageKey, serialized, envelope, error: null }, true, isRetry ? undefined : composerSnapshotAtSubmit, isRetry ? undefined : composerGenerationAtSubmit, preparationToken);
     } catch (reason) {
-      if (requestOwner.owns(preparationToken)) {
+      if (requestOwner.owns(preparationToken) && (recoveryStored || isRetry || latestRef.current.fenceKey === startingFenceKey)) {
         if (!isRetry && latestRef.current.presentationFenceKey === submittedPresentationFenceKey) restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
         const notice = reason instanceof Error ? reason.message : "The Ask could not be prepared.";
         if (timing) timing.failure = notice;
         setError(notice);
       }
     } finally {
+      // After storage the request can still be recovered, even if dispatch fails.
+      if (!recoveryStored && !isRetry && latestRef.current.mounted) {
+        setSubmittedMessage(current => current?.id === submittedTurnId ? null : current);
+        if (requestOwner.owns(preparationToken) && !stillPreparing()
+          && composerDraftsRef.current[composerDraftKey] === composerSnapshotAtSubmit) {
+          setInterruptedDraft({key: composerDraftKey, text: composerSnapshotAtSubmit});
+        }
+      }
       requestOwner.finish(preparationToken);
     }
   }

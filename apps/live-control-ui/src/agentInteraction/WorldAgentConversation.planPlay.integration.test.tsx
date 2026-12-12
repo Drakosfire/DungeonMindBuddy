@@ -664,7 +664,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
 
-  it.each(["retained", "edited", "run-copy"])("identifies an interrupted Prep draft only when returning from Build (%s)", async mode => {
+  it.each(["retained", "edited", "run-copy", "lock"])("identifies an interrupted Prep draft only when returning from Build (%s)", async mode => {
     const revision = vi.mocked(getWorldOwnedPlanCommittedRevision);
     const readRevision = revision.getMockImplementation()!;
     render(<Harness parentPlanId="plan-one" />);
@@ -677,15 +677,28 @@ describe("one App-level World conversation host across Plan and Play", () => {
     revision.mockClear();
     let release!: () => void;
     const gate = new Promise<void>(resolve => {release = resolve;});
-    revision.mockImplementationOnce(async (...args) => { await gate; return readRevision(...args); });
-    fireEvent.click(send);
-    await waitFor(() => expect(revision).toHaveBeenCalledTimes(1));
+    if (mode === 'lock') {
+      const slot = `dmb:world-pending-turn:${encodeURIComponent(WORLD)}`;
+      const locks = vi.spyOn(navigator.locks, 'request');
+      try {
+        void navigator.locks.request(slot, () => gate);
+        fireEvent.click(send);
+        await waitFor(() => expect(locks.mock.calls.filter(([name]) => name === slot)).toHaveLength(2));
+      } finally {
+        locks.mockRestore();
+      }
+    } else {
+      revision.mockImplementationOnce(async (...args) => { await gate; return readRevision(...args); });
+      fireEvent.click(send);
+      await waitFor(() => expect(revision).toHaveBeenCalledTimes(1));
+    }
     if (mode === 'edited') fireEvent.change(input, {target: {value: 'Newer draft'}});
     fireEvent.click(screen.getByRole('button', {name: 'Switch to Build'}));
     await act(async () => release());
     expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
     const notice = 'Message not sent. Review this draft before sending again.';
     expect(screen.queryByText(notice)).toBeNull();
+    expect(screen.queryByText(/recovery envelope could not be saved/)).toBeNull();
     fireEvent.click(screen.getByRole('button', {name: 'Switch surface'}));
     const restored = await screen.findByLabelText('Message DungeonBuddy');
     await waitFor(() => expect(restored).toHaveValue(mode === 'edited' ? 'Newer draft' : question));
@@ -1051,7 +1064,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(localStorage.getItem(key)).toBe(otherBytes);expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['play','build'] as const)('releases %s conversation when another tab holds the save lock', async initial => {
+  it.each(['play','build','plan'] as const)('releases %s conversation when another tab holds the save lock', async initial => {
     let release!:()=>void;
     void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
     await waitFor(()=>expect(release).toBeDefined());
@@ -1059,6 +1072,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
     fireEvent.change(input,{target:{value:'Keep my question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     expect(await screen.findByText(/Saving the request took too long/, {}, {timeout:4000})).toBeInTheDocument();
+    expect(screen.queryByRole('article',{name:'Submitted message'})).toBeNull();
+    expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
     expect(input).toHaveValue('Keep my question');
     expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
