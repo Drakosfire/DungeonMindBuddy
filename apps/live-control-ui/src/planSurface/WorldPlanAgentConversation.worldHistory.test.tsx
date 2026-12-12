@@ -6927,12 +6927,18 @@ it("reports a shared stale scene once and keeps independent edit warnings", asyn
   await within(messages).findByText("Answer");
   expect(within(messages).getByRole("alert")).toHaveTextContent("Select the scene again before asking or proposing changes.");
   expect(within(context).queryByRole("alert")).toBeNull();
+  const composer = document.createElement("div");
+  const docked = { ...props, presentationHosts: { header: null, context, messages, composer } };
+  view.rerender(conversationElement(docked));
+  expect(within(messages).queryByRole("alert")).toBeNull();
+  expect(within(context).queryByRole("alert")).toBeNull();
+  expect(within(composer).getByRole("alert")).toHaveTextContent("Select the scene again");
   view.rerender(conversationElement({
-    ...props,
+    ...docked,
     playableEditTarget: { kind: "beat", id: "beat:arrival", generation: 1 },
     playableEditTargetStale: true,
   }));
-  expect(within(messages).getAllByRole("alert")).toHaveLength(2);
-  view.rerender(conversationElement({ ...props, playableTargetStale: false }));
-  expect(within(messages).queryByRole("alert")).toBeNull();
+  expect(within(composer).getAllByRole("alert")).toHaveLength(2);
+  view.rerender(conversationElement({ ...docked, playableTargetStale: false }));
+  expect(within(composer).queryByRole("alert")).toBeNull();
 });

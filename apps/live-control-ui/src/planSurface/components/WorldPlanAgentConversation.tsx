@@ -8411,7 +8411,7 @@ export function WorldPlanAgentConversation({
               </div>
             ) : null}
           </section>
-          {!presentationHosts?.messages && targetWarnings}
+          {!presentationHosts?.messages && !presentationHosts?.composer && targetWarnings}
         </div>
   );
   const connectionSettings = (
@@ -8778,7 +8778,7 @@ export function WorldPlanAgentConversation({
     <div className="world-plan-agent-conversation__body">
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
       {pendingPlayLoadError ? <p role="alert">{pendingPlayLoadError}</p> : null}
-      {presentationHosts && targetWarnings}
+      {presentationHosts && !presentationHosts.composer && targetWarnings}
       {authorizationBlocked ? (
         <section className="world-plan-agent-conversation__auth-notice" role="alert">
           <p>{!localOperator ? "World authorization was rejected. Check your DungeonMind sign-in and World access, then refresh history." : pendingSavedAsk
@@ -8880,6 +8880,7 @@ export function WorldPlanAgentConversation({
   const showRuling = !isBuild && !playEditMode;
   const composer = (
     <section className="world-plan-agent-conversation__composer" aria-label="Conversation composer">
+      {presentationHosts?.composer && targetWarnings}
       {citationTarget && <p className="world-plan-agent-conversation__context">
         Ask a question with Find source passages. Open a citation in the answer to add it to {citationTarget.label}.
       </p>}
