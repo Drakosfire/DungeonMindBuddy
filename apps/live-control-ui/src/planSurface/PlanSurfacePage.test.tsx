@@ -5568,6 +5568,7 @@ it.each(['valid','revision_failed','history_failed','foreign_history','concurren
     if (mode === 'revision_failed') expect(transcript).not.toHaveBeenCalled();
     else await waitFor(() => expect(transcript).toHaveBeenCalledTimes(1));
     if (mode === 'concurrent_reply') await within(conversation).findByText('The keeper is below the black arch.');
+    expect(within(conversation).queryByRole("article", {name: "Submitted message"})).toBeNull();
     expect(post).not.toHaveBeenCalled();
     expect(Object.keys(localStorage).filter(key => key.startsWith('dmb:world-plan-pending-ask:v1:'))).toEqual([]);
     expect(messageDungeonBuddyField(conversation)).toHaveValue('Invent a short section of possible visitors and put it on this Plan.');
