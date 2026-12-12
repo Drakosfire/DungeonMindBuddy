@@ -2,7 +2,7 @@ import {useTourNavigationOwner,useTourNavigationGuard} from '../../guidedTour/Na
 import {useTourRun} from '../../guidedTour/RunScope';
 import {useGuidedTour} from '../../guidedTour/GuidedTour';
 import {useSessionReviewTourObservation,type AcknowledgedSessionReview} from '../../guidedTour/SessionObservations';
-import {memo,useEffect,useLayoutEffect,type RefObject,useMemo,useRef,useState} from "react";
+import {memo,useCallback,useEffect,type RefObject,useMemo,useRef,useState} from "react";
 import type {PlayRunContent} from "../playRunContentTypes";
 import {SurfaceContextAction,useSurfaceContextContribution} from "../../surfaceInteraction/contextHost";
 import {buildSurfaceInteractionIdentity} from "../../surfaceInteraction/surfaceIdentity";
@@ -43,10 +43,11 @@ export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,cont
  const [review,setReview]=useState<SessionReview|null>(null);
  const [earlierBrowserText,setEarlierBrowserText]=useState<string|null>(null);
  const [open,setOpen]=useState(() => new URLSearchParams(window.location.search).get("review")==="1");
- // Collapse only on entry. The cockpit keeps its draft and writer, and Notes can be opened again.
- useLayoutEffect(() => {
-   if (open) collapseNotes?.current?.();
- }, [open, collapseNotes]);
+ // Only explicit navigation may interrupt an open note, never a late review read.
+ const openReview = useCallback(() => {
+   collapseNotes?.current?.();
+   setOpen(true);
+ }, [collapseNotes]);
  const [loaded,setLoaded]=useState(false),[text,setText]=useState(""),[error,setError]=useState<string|null>(null),[saving,setSaving]=useState(false),[changed,setChanged]=useState(false);
  const mounted=useRef(true),latestText=useRef(text);latestText.current=text;
  const pending=useRef<{id:string;body:ReviewCommand}|null>(null);
@@ -96,9 +97,9 @@ export function SessionReviewPanel({collapseNotes,runId,worldId,runRevision,cont
  useEffect(()=>{if(!dirty)return;const guard=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue=""};window.addEventListener("beforeunload",guard);return()=>window.removeEventListener("beforeunload",guard)},[dirty]);
  const tourRun=useTourRun();
  useTourNavigationGuard({worldId,reason:impact=>impact==='departure'&&(saving||pending.current||text!==(review?.final_thoughts??''))?'Finish saving or resolve the session reflections before navigating.':null});
- useTourNavigationOwner(tourRun?{role:'panel',worldId,surface:'play',objectId:runId,parent:tourRun.parent,inspections:[{id:'play-reflections',step:'reflection',label:'Open session reflections',target:tourRun.target,impact:'projection',perform:request=>{if(request.isCurrent())setOpen(true);}}]}:null);
+ useTourNavigationOwner(tourRun?{role:'panel',worldId,surface:'play',objectId:runId,parent:tourRun.parent,inspections:[{id:'play-reflections',step:'reflection',label:'Open session reflections',target:tourRun.target,impact:'projection',perform:request=>{if(request.isCurrent())openReview();}}]}:null);
  const identity=useMemo(()=>buildSurfaceInteractionIdentity({surfaceId:"play",instanceParts:["session-review",worldId,runId]}),[runId,worldId]);
- const nav=useMemo(()=><SurfaceContextAction data-guided-control="reflection" onClick={()=>setOpen(value=>!value)}>{review?.status==="ended"?"Session reflections":"End session"}</SurfaceContextAction>,[review?.status]);
+ const nav=useMemo(()=><SurfaceContextAction data-guided-control="reflection" onClick={()=>open ? setOpen(false) : openReview()}>{review?.status==="ended"?"Session reflections":"End session"}</SurfaceContextAction>,[review?.status,open,openReview]);
  useSurfaceContextContribution({id:"play-session-review",order:25,surfaceIdentity:identity,content:nav});
  useSessionReviewTourObservation({review,content,acknowledged:tourAcknowledged,blocked:blocked||saving||dirty||changed,error});
  if(!open)return null;

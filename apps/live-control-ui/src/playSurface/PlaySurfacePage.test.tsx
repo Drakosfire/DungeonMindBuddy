@@ -1416,6 +1416,28 @@ describe("World session-copy projection", () => {
       contentBasis: { edition_revision: 2, edition_revision_id: data.content.edition_revision_id, content_sha256: data.content.content_sha256 } }), null]);
     expect(data.committed.markdown).toContain("Origin prose.");
   });
+  it("keeps focus and draft when a late ended review arrives while typing notes", async () => {
+    const { readSessionReview } = await import("./review/sessionReviewApi");
+    const late = deferred<Awaited<ReturnType<typeof readSessionReview>>>();
+    vi.mocked(readSessionReview).mockReturnValueOnce(late.promise);
+    const {run, content} = effectiveFixture();
+    render(<PlaySurfacePage />);
+    const notes = await screen.findByRole("button", { name: /Notes · Gate/ });
+    await userEvent.click(notes);
+    const input = screen.getByLabelText("Scene note");
+    fireEvent.change(input, { target: { value: "Still typing" } });
+    const scope = { world_id: run.world_id, run_id: run.run_id };
+    await act(async () => late.resolve({ ...scope, source_changed: false, review: {
+      ...scope, schema_version: "dmb_session_review_v1", revision: 1, status: "ended",
+      updated_at: run.created_at, final_thoughts: "Saved", checkpoint: {
+        run_revision: run.run_revision, captured_at: run.created_at, progress: { notes_by_element_id: {} }, content,
+      },
+    } }));
+    expect(await screen.findByRole("button", { name: "Reopen play" })).toBeInTheDocument();
+    expect(notes).toHaveAttribute("aria-expanded", "true");
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue("Still typing");
+  });
   it("clears floating scene notes on review entry without losing a pending note", async () => {
     const data = effectiveFixture();
     const pending = deferred<WorldPlayRunRecordV2>();
