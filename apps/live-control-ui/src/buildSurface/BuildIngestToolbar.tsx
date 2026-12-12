@@ -47,7 +47,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const profile = selection.documentId === documentId ? selection.profile : "pilot";
   const [menuOpen, setMenuOpen] = useState(false);
   const {
-    automaticComplete, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
+    automaticComplete, routineLaunchAllowed, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
     statusLabel,
     error,
     canLaunch,
@@ -114,8 +114,9 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
       }}>Review extracted knowledge</button>
   ) : null;
 
+  const automaticText = !routineLaunchAllowed && mode === "worldbuilding";
   const content = (
-    <section className="build-ingest-toolbar" data-testid="build-ingest-toolbar" aria-label="Build extraction">
+    <section className="build-ingest-toolbar" data-testid="build-ingest-toolbar" aria-label="Build source processing">
       <label>Run mode<select aria-label="Run mode" value={mode} disabled={launching||reviewBusy}
         onChange={e => {
           const next = e.target.value === "recap" ? "recap" : "worldbuilding";
@@ -127,7 +128,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
         <option value="worldbuilding" disabled={savedRecapSession != null}>Worldbuilding</option><option value="recap">Recap</option></select></label>
       <p>Configuration changes apply to the next extraction. The current run keeps its original source and mode.</p>
       {mode==="recap"?<BuildRecapConfiguration documentId={documentId} worldId={worldId} campaignId={campaignId} session={session} evidence={evidence}
-        onCampaign={setCampaignId} onSession={setSession} onEvidence={setEvidence} disabled={launching||reviewBusy||pendingRecap}/>:<label>
+        onCampaign={setCampaignId} onSession={setSession} onEvidence={setEvidence} disabled={launching||reviewBusy||pendingRecap}/>:!automaticText && <label>
         Extraction approach
         <select aria-label="Extraction approach" value={profile} disabled={launching}
           onChange={(event) => setSelection({ documentId, profile: event.target.value === "gazetteer" ? "gazetteer" : "pilot" })}>
@@ -209,7 +210,11 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
       <div className="build-ingest-toolbar-row">
         <p data-testid="build-extraction-status">{statusLabel}</p>
         <div className="build-ingest-toolbar-actions">
-          {savedRecapSession == null && <button
+          {automaticText && <button type="button" disabled={!canLaunch || reviewBusy}
+            onClick={() => void launch("gazetteer")}>
+            <span aria-hidden="true">↗ </span>Run gazetteer extraction
+          </button>}
+          {!automaticText && savedRecapSession == null && <button
             type="button"
             data-testid="build-extract-button"
             onClick={() => {
