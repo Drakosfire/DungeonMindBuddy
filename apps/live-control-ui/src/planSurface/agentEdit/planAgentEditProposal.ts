@@ -973,7 +973,7 @@ export async function preparePlanAuthoringApplication(target:CapturedWorldPlanEd
     const afterEditorJson=JSON.stringify(editor.getJSON());
     const canonical=tiptapJsonToSemanticMarkdown(editor.getJSON());
     const afterMarkdown=cardScope?.active
-      ?exportPlanCardMarkdown(editor,initial.sourceMarkdown,canonical,cardScope)
+      ?exportPlanCardMarkdown(editor,initial.sourceMarkdown,canonical,cardScope).markdown
       :preserveLeadingYamlFrontmatter(target.request.draft_markdown,canonical);
     const [afterEditorSha256,afterDraftSha256]=await Promise.all([sha256(afterEditorJson),sha256(afterMarkdown)]);
     assertCurrent();

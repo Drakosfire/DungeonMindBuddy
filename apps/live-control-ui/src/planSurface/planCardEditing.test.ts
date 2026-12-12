@@ -52,7 +52,7 @@ it("renames only the focused scene and preserves its identity and neighboring ma
   expect(renameFocusedPlanCard(ed, "scene:a", "The bridge at dawn")).toBe(true);
   expect(planCardRange(ed.state.doc, "scene:a")).not.toBeNull();
   const canonical = tiptapJsonToSemanticMarkdown(ed.getJSON());
-  const saved = exportPlanCardMarkdown(ed, source, canonical);
+  const saved = exportPlanCardMarkdown(ed, source, canonical).markdown;
   expect(saved).toContain("kind=scene id=scene:a -->\n### The bridge at dawn\n\nAlpha body.");
   expect(saved.slice(saved.indexOf("kind=scene id=scene:b")))
     .toBe(source.slice(source.indexOf("kind=scene id=scene:b")));
@@ -70,7 +70,7 @@ it("starts writing inside a title-only card without changing neighboring scenes"
   button?.click();
   ed.commands.insertContent("The prologue begins.");
   const emptySource = source.replace("Alpha body.\n#### Ordinary heading\nMore body.\n", "");
-  const saved = exportPlanCardMarkdown(ed, emptySource, tiptapJsonToSemanticMarkdown(ed.getJSON()));
+  const saved = exportPlanCardMarkdown(ed, emptySource, tiptapJsonToSemanticMarkdown(ed.getJSON())).markdown;
   expect(saved).toContain("### Scene A\n\nThe prologue begins.");
   expect(saved).toContain("### Scene B\nBeta body.");
   expect(ed.view.dom.querySelector(".plan-card-start-writing")).toBeNull();
@@ -107,7 +107,7 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   const serialize = vi.spyOn(PMNode.prototype, "toJSON");
   let result: string;
   try {
-    result = exportPlanCardMarkdown(ed,source,canonical);
+    result = exportPlanCardMarkdown(ed,source,canonical).markdown;
     expect(serialize.mock.contexts.filter(node => node.type.name === "doc")).toHaveLength(0);
   } finally {
     serialize.mockRestore();
@@ -117,11 +117,19 @@ it("exports only the selected body and preserves exact prefix/suffix Markdown by
   expect(result.slice(0,result.indexOf("### Scene A")+11)).toBe(source.slice(0,source.indexOf("### Scene A")+11));
   expect(result).toContain("Edited Alpha body.");
 });
+it("rejects a scene export that would lose a neighboring edit", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  const canonical = tiptapJsonToSemanticMarkdown(ed.getJSON());
+  expect(() => exportPlanCardMarkdown(ed, source.replace("Beta body.", "Changed neighbor."), canonical))
+    .toThrow("The scene edit cannot preserve this document.");
+});
+
 it("preserves scoped media and tables through export", () => {
   const ed=setup();setPlanCardScope(ed,{active:true,sceneId:"scene:a"});
   ed.commands.insertContentAt(planCardRange(ed.state.doc,"scene:a")!.from+1,markdownToTiptapDoc('![Map](dmb-media:73b40978-e638-4ab3-992d-5dc493e8d229)\n\n| A | B |\n| --- | --- |\n| one | two |').doc.content!);
   const canonical=tiptapJsonToSemanticMarkdown(ed.getJSON());
-  const output=exportPlanCardMarkdown(ed,source,canonical);
+  const output=exportPlanCardMarkdown(ed,source,canonical).markdown;
   expect(output).toContain("dmb-media:73b40978");expect(output).toContain("| one | two |");
 });
 it("allows intermediate trailing whitespace while preserving sibling source",()=>{
@@ -133,9 +141,9 @@ it("owns frontmatter once in both Cards and Document exports",()=>{
  const ed=setup();const withYaml="---\ntitle: Retained\n---\n\n"+source;
  const canonical=tiptapJsonToSemanticMarkdown(ed.getJSON());
  setPlanCardScope(ed,{active:true,sceneId:"scene:a"});
- expect(exportPlanCardMarkdown(ed,withYaml,canonical).match(/title: Retained/g)).toHaveLength(1);
+ expect(exportPlanCardMarkdown(ed,withYaml,canonical).markdown.match(/title: Retained/g)).toHaveLength(1);
  setPlanCardScope(ed,{active:false,sceneId:null});
- expect(exportPlanCardMarkdown(ed,withYaml,canonical).match(/title: Retained/g)).toHaveLength(1);
+ expect(exportPlanCardMarkdown(ed,withYaml,canonical).markdown.match(/title: Retained/g)).toHaveLength(1);
 });
 
 it("uses an explicit Cards snapshot for isolated export without changing either editor scope", () => {
@@ -145,14 +153,14 @@ it("uses an explicit Cards snapshot for isolated export without changing either 
     isolated.commands.insertContentAt(planCardRange(isolated.state.doc,"scene:a")!.from+1,"Edited ");
     const canonical=tiptapJsonToSemanticMarkdown(isolated.getJSON());
     const raw="---\ntitle:  Retained\n---\n\n"+source;
-    const result=exportPlanCardMarkdown(isolated,raw,canonical,{active:true,sceneId:"scene:a"});
+    const result=exportPlanCardMarkdown(isolated,raw,canonical,{active:true,sceneId:"scene:a"}).markdown;
     expect(result.startsWith(raw.slice(0,raw.indexOf("### Scene A")+"### Scene A".length))).toBe(true);
     const sibling="<!-- dmb-playable-element:v2 kind=scene id=scene:b -->";
     expect(result.slice(result.indexOf(sibling))).toBe(raw.slice(raw.indexOf(sibling)));
     expect(result).toContain("Edited Alpha body.");
     // An explicit isolated snapshot does not activate scope on that editor.
-    expect(exportPlanCardMarkdown(isolated,raw,canonical)).toBe(preserveLeadingYamlFrontmatter(raw,canonical));
-    expect(exportPlanCardMarkdown(mounted,raw,tiptapJsonToSemanticMarkdown(mounted.getJSON()))).not.toContain("Edited Alpha");
+    expect(exportPlanCardMarkdown(isolated,raw,canonical).markdown).toBe(preserveLeadingYamlFrontmatter(raw,canonical));
+    expect(exportPlanCardMarkdown(mounted,raw,tiptapJsonToSemanticMarkdown(mounted.getJSON())).markdown).not.toContain("Edited Alpha");
   } finally {isolated.destroy();}
 });
 
