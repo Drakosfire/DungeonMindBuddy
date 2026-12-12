@@ -14,8 +14,6 @@ import { AgentInteractionChrome } from "./agentInteraction/AgentInteractionChrom
 import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProjectionHostAdapter";
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
-import { WORLD_GRAPH_LENS_DEFAULT_CAMPAIGN_ID } from "./chrome/appChromeConfig";
-import { WorldGraphLensProvider } from "./graphLens";
 
 export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children }: {
   route: AppRouteKey;
@@ -37,16 +35,10 @@ export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children 
       <AskPluginSlotProvider>
         <WorldAgentConversationProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
           worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}>
-          <WorldGraphLensProvider
-            key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}
-            loadFocusOptions={pageAdmitted && route !== "graph" && !guestBuild && (auth.status !== "authenticated" || worldId !== null)}
-            planCampaignId={WORLD_GRAPH_LENS_DEFAULT_CAMPAIGN_ID}
-            managedWorldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
-          >
-              <SavedStatblockProvider worldId={selectedWorld.kind === 'managed' ? selectedWorld.worldId : null}>
-              <SurfaceContextProvider>
-                <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
-                  <DocumentReferenceSurfaceHost worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
+          <SavedStatblockProvider worldId={selectedWorld.kind === 'managed' ? selectedWorld.worldId : null}>
+            <SurfaceContextProvider>
+              <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
+                <DocumentReferenceSurfaceHost worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
                   <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} projectionReuse={projectionReuse} warmOnEntry={route !== "combat" && route !== "statblock"}>
                     {children}
                   </WarmWorldGraphProvider>
@@ -57,11 +49,10 @@ export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children 
                   {buddyAvailable && <WorldAgentConversation surface={pageAdmitted && (route === "plan" || route === "play" || route === "build") ? route : "other"}
                     worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
                     worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} />}
-                  </DocumentReferenceSurfaceHost>
-                </PeekRegionProvider>
-              </SurfaceContextProvider>
-              </SavedStatblockProvider>
-          </WorldGraphLensProvider>
+                </DocumentReferenceSurfaceHost>
+              </PeekRegionProvider>
+            </SurfaceContextProvider>
+          </SavedStatblockProvider>
         </WorldAgentConversationProvider>
       </AskPluginSlotProvider>
     </AgentInteractionProvider>

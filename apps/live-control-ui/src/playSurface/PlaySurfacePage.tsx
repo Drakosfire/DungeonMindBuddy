@@ -59,8 +59,6 @@ import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceId
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
 import type { RunbookMutationStatus } from "./currentMoment/playRunMutation";
 import { PlayCurrentMomentCockpit } from "./currentMoment/PlayCurrentMomentCockpit";
-import { useOptionalWorldGraphLens } from "../graphLens";
-import { campaignIdFromProductContext } from "./blankRunbook";
 import { buildPlaySurfaceAgentContext } from "./playSurfaceAgentContext";
 import {SessionEvidenceViewer} from "./review/SessionEvidenceViewer";
 import { SessionReviewPanel } from "./review/SessionReviewPanel";
@@ -409,8 +407,6 @@ function PlayChooser({
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const trashInventoryVersion = useWorkspaceInventoryVersion(selectedWorldId);
-  const world = useOptionalWorldGraphLens();
-  const productCampaignId = selectedWorldId ? null : campaignIdFromProductContext(world);
   const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "recovery_pending">("loading");
   const [detail, setDetail] = useState<string | null>(null);
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
@@ -593,7 +589,7 @@ function PlayChooser({
         <StartRunPanel
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "runbook-chooser"}`}
           onPlanTitle={setLinkedPlanTitle}
-          reuseExistingRun onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
+          reuseExistingRun onStarted={navigateToRun} verifiedWorldId={selectedWorldId}
           initialPlanId={selectedWorldId ? initialPlanId : null}
           verifiedPlan={example ?? undefined}
           initialPlanRevisionPin={initialPlanRevisionPin}
