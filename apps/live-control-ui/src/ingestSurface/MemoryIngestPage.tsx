@@ -3,10 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getExtractionRun, getNativeGraphAccessGeneration, getPlanView, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
 import type { ExtractionRunRecord, PlanViewProjection } from "../api/types";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
-import { IngestionModule } from "../modules/IngestionModule";
+import { deferredComponent } from "../ui/deferredComponent";
 import { AppChrome } from "../chrome/AppChrome";
 import { buildIngestContextFromPlanView } from "../planSurface/config/ingestSurfaceConfig";
-import { GraphReviewWorkbenchModule } from "../planSurface/graphReviewWorkbench/GraphReviewWorkbenchModule";
 import { parseGraphReviewRunHandoff, assertExactRunHandoff } from "../planSurface/graphReviewWorkbench/graphReviewRunSelection";
 import { useAdmittedExtractionRun, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
@@ -14,6 +13,16 @@ import "../planSurface/planSurface.css";
 import "./MemoryIngestPage.css";
 
 import type { IngestInitialRunObservation } from "./ingestInitialRunObservation";
+
+const IngestionModule = deferredComponent(
+  () => import("../modules/IngestionModule").then(module => ({ default: module.IngestionModule })),
+  "recap ingestion", { reloadAfterLoadFailure: true },
+);
+const GraphReviewWorkbenchModule = deferredComponent(
+  () => import("../planSurface/graphReviewWorkbench/GraphReviewWorkbenchModule")
+    .then(module => ({ default: module.GraphReviewWorkbenchModule })),
+  "Graph Review", { reloadAfterLoadFailure: true },
+);
 
 type LoadStatus = "loading" | "ready" | "error";
 
@@ -138,6 +147,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
     if (handoff) {
       const errors = assertExactRunHandoff(handoff);
       if (errors.length) throw new Error(errors.join("; "));
+      GraphReviewWorkbenchModule.preload();
     } else {
       return { planView: null, sourceReview: null, initialRun: null };
     }
