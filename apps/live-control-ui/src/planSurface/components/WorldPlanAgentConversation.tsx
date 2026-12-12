@@ -678,12 +678,11 @@ function pendingNewConversationStorageKey(worldId: string, commandId: string): s
   return `${pendingNewConversationPrefix(worldId)}${encodeURIComponent(commandId)}`;
 }
 
-function readPrefixedStorage(prefix: string): Array<{ storageKey: string; raw: string }> {
+function readPrefixedStorage(prefix: string, keys: Iterable<string> = storageKeys(window.localStorage)): Array<{ storageKey: string; raw: string }> {
   const storage = window.localStorage;
   const matches: Array<{ storageKey: string; raw: string }> = [];
-  for (let index = 0; index < storage.length; index += 1) {
-    const storageKey = storage.key(index);
-    if (!storageKey?.startsWith(prefix)) continue;
+  for (const storageKey of keys) {
+    if (!storageKey.startsWith(prefix)) continue;
     const raw = storage.getItem(storageKey);
     if (raw !== null) matches.push({ storageKey, raw });
   }
@@ -859,8 +858,8 @@ function parsePendingNewConversation(
   }
 }
 
-function readPendingNewConversations(worldId: string): StoredPendingNewConversation[] {
-  return readPrefixedStorage(pendingNewConversationPrefix(worldId))
+function readPendingNewConversations(worldId: string, keys?: readonly string[]): StoredPendingNewConversation[] {
+  return readPrefixedStorage(pendingNewConversationPrefix(worldId), keys)
     .map(({ storageKey, raw }) => parsePendingNewConversation(storageKey, raw, worldId));
 }
 
@@ -3802,14 +3801,24 @@ export function WorldPlanAgentConversation({
   }, [scopeKey, scopeMatches, verifiedWorldId, documentId]);
 
   useEffect(() => {
-    if (!verifiedWorldId) return;
+    if (!verifiedWorldId) {
+      setPendingCommands([]);
+      setPendingCommandLoadError(null);
+      return;
+    }
     let active=true;
+    void (async()=>{
     let retainedRead=false;
     let keys: string[] | undefined;
-    void (async()=>{try {
+    try {
       const pendingReadStartedAt = performance.now();
       // Only share key names during synchronous recovery. Always read the actual bytes.
-      keys = Array.from(storageKeys(localStorage));
+      try {
+        keys = Array.from(storageKeys(localStorage));
+      } finally {
+        // If enumeration failed, let command recovery report its own storage result.
+        refreshPendingCommandList(keys);
+      }
       let stored = readPendingPlayTurn(verifiedWorldId, keys);
       setPendingPlayTurn(stored);
       if(stored&&stored.request.surface.surface_id==='build'){
@@ -4206,22 +4215,6 @@ export function WorldPlanAgentConversation({
     };
   }, [visible, scopeMatches, verifiedWorldId, documentId, sending, unresolvedPlanAskKey, checkingReadOnly, readOnlyCheckKey]);
 
-  useEffect(() => {
-    if (!verifiedWorldId) {
-      setPendingCommands([]);
-      setPendingCommandLoadError(null);
-      return;
-    }
-    try {
-      setPendingCommands(readPendingNewConversations(verifiedWorldId));
-      setPendingCommandLoadError(null);
-    } catch (reason) {
-      setPendingCommandLoadError(reason instanceof Error
-        ? reason.message
-        : "Browser storage is unavailable for New Conversation recovery.");
-    }
-  }, [verifiedWorldId]);
-
   useLayoutEffect(() => {
     const pending = proposalRequestRef.current;
     if (!isReadOnly && scopeMatches && pending && latestRef.current.providerThreadId !== pending.providerThreadId) {
@@ -4290,10 +4283,10 @@ export function WorldPlanAgentConversation({
     };
   }, [scopeMatches, verifiedWorldId, documentId]);
 
-  function refreshPendingCommandList() {
+  function refreshPendingCommandList(keys?: readonly string[]) {
     if (!verifiedWorldId) return;
     try {
-      setPendingCommands(readPendingNewConversations(verifiedWorldId));
+      setPendingCommands(readPendingNewConversations(verifiedWorldId, keys));
       setPendingCommandLoadError(null);
     } catch (reason) {
       setPendingCommandLoadError(reason instanceof Error
