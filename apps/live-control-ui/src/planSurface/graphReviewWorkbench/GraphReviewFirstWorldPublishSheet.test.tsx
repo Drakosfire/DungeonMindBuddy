@@ -311,6 +311,8 @@ describe("GraphReviewFirstWorldPublishSheet", () => {
       "initialized",
     );
     expect(screen.getByText(/World Graph created/i)).toBeInTheDocument();
+    expect(screen.queryByTestId("graph-review-first-world-selection-status")).not.toBeInTheDocument();
+    expect(screen.queryByText(/creation result recovered/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId("graph-review-first-world-create-cta")).not.toBeInTheDocument();
   });
 

@@ -312,8 +312,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
   };
 
   const showCreateCta =
-    !hasTerminalReceipt
-    && publishPhase !== "unknown_result"
+    publishPhase !== "unknown_result"
     && publishPhase !== "pre_commit_error" && sealedPlan===null;
 
   return (
@@ -421,15 +420,13 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
         </ul>
       ) : null}
 
-      <footer className="graph-review-extract-promote-sheet-footer">
+      {!hasTerminalReceipt && <footer className="graph-review-extract-promote-sheet-footer">
         <p
           className="graph-review-extract-promote-confirm-note"
           data-testid="graph-review-first-world-selection-status"
           data-selected-count={keptCount}
         >
-          {hasTerminalReceipt
-            ? `Creation result recovered for ${worldDisplayName}.`
-            : keptCount === 0
+          {keptCount === 0
               ? "Keep at least one object or relationship to create the World Graph."
               : `${keptCount} change${keptCount === 1 ? "" : "s"} kept.`}
         </p>
@@ -450,7 +447,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
           </button>
         ) : null}
 
-        {publishPhase === "pre_commit_error" && !hasTerminalReceipt ? (
+        {publishPhase === "pre_commit_error" ? (
           <button
             type="button"
             className="primary"
@@ -468,7 +465,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
           <p>Preparation is read-only. Confirm to publish this exact reviewed plan.</p>
           <button type="button" className="primary" disabled={publishing} onClick={onRetryExactConfirm}>Confirm native World creation</button>
         </>}
-        {publishPhase === "unknown_result" && !hasTerminalReceipt ? (
+        {publishPhase === "unknown_result" ? (
           <button
             type="button"
             className="primary"
@@ -479,7 +476,7 @@ function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:Graph
             {submissionStarted?'Recover saved creation result':'Confirm saved World creation'}
           </button>
         ) : null}
-      </footer>
+      </footer>}
     </section>
   );
 }
