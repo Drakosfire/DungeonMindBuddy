@@ -674,7 +674,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input, {target: {value: question}});
     const send = screen.getByRole('button', {name: 'Send message'});
     await waitFor(() => expect(send).toBeEnabled());
-    revision.mockClear();
+    expect(revision).not.toHaveBeenCalled();
     let release!: () => void;
     const gate = new Promise<void>(resolve => {release = resolve;});
     if (mode === 'lock') {

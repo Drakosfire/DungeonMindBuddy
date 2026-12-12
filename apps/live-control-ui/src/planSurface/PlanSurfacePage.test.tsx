@@ -5530,7 +5530,7 @@ it.each(['valid','revision_failed','history_failed','foreign_history','concurren
   if (mode === 'valid') {
     let releaseHistory!: () => void;
     const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
-    readRevision.mockClear();
+    expect(readRevision).not.toHaveBeenCalled();
     history.mockClear();
     history.mockImplementationOnce(async owner => {
       await historyGate;
