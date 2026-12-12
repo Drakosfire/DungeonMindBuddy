@@ -498,25 +498,6 @@ def candidate_evidence_projector(
     )
 
 
-def project_candidate_record_evidence(
-    *,
-    assertion_id: str,
-    kind: str,
-    label: str,
-    summary: str,
-    evidence_refs: Any,
-    source_prose: str,
-    source_artifact_id: str,
-    span_index: Any,
-    inspect_false_anchor_quotes: bool = False,
-) -> ExactRunReviewAssertion:
-    project = candidate_evidence_projector(
-        source_prose=source_prose, source_artifact_id=source_artifact_id, span_index=span_index,
-        inspect_false_anchor_quotes=inspect_false_anchor_quotes,
-    )
-    return project(assertion_id=assertion_id, kind=kind, label=label, summary=summary, evidence_refs=evidence_refs)
-
-
 def _project_candidate_record_evidence(
     span_by_id: Mapping[str, Any],
     source_lines: list[str],

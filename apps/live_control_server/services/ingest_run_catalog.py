@@ -300,7 +300,7 @@ def _scoped_recap_runs(
 def _event_placement_proposals(preview, data) -> list[dict[str, Any]]:
     from apps.live_control_server.services.extract_promote import (
         ExtractPromoteError,
-        project_candidate_record_evidence,
+        candidate_evidence_projector,
     )
 
     from apps.live_control_server.services.native_recap_preparation import is_explicit_prep_event
@@ -314,6 +314,7 @@ def _event_placement_proposals(preview, data) -> list[dict[str, Any]]:
         and preview.session_id == data.run.session_id == artifact.session_id
     )
     source = data.source_bytes.decode("utf-8")
+    project = None
     proposals = []
     for node in preview.nodes:
         if node.node_type != "event":
@@ -325,10 +326,14 @@ def _event_placement_proposals(preview, data) -> list[dict[str, Any]]:
             proposal["reason"] = "not_played_history"
         else:
             try:
-                witness = project_candidate_record_evidence(
+                if project is None:
+                    project = candidate_evidence_projector(
+                        source_prose=source,
+                        source_artifact_id=artifact.source_artifact_id, span_index=data.span_index,
+                    )
+                witness = project(
                     assertion_id=node.node_id, kind="object", label=node.label,
-                    summary="", evidence_refs=node.evidence_refs, source_prose=source,
-                    source_artifact_id=artifact.source_artifact_id, span_index=data.span_index,
+                    summary="", evidence_refs=node.evidence_refs,
                 )
             except ExtractPromoteError as exc:
                 if exc.code != "run_not_promotable":

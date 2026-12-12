@@ -1,6 +1,7 @@
 """Saved candidate review/confirmation via existing WK/Core; no source admission writes."""
 
 import hashlib
+from functools import cache
 import hmac
 import json
 import re
@@ -30,7 +31,7 @@ from apps.live_control_server.services.graph_object_authoring_prepare import (
     PREPARE_TTL, sign_publication_intent, decode_publication_intent,
 )
 from apps.live_control_server.services.agent_graph_auth import require_native_graph_gm
-from apps.live_control_server.services.extract_promote import project_candidate_record_evidence
+from apps.live_control_server.services.extract_promote import candidate_evidence_projector
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
 from apps.live_control_server.services.graph_writer import commit_prepared_graph_write
 from graph_memory.anchor_quotes import find_anchor_quote_matches
@@ -311,7 +312,7 @@ def _validate_placement(review, session_id):
 
 
 def _intent(preview, selections, space, campaign, admitted, data, access, *,
-            candidate_sha256, operation_id, producer=PRODUCER):
+            projector, candidate_sha256, operation_id, producer=PRODUCER):
     audience_schema = access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA
 
     def metadata(review, campaign, evidence, **fields):
@@ -344,12 +345,9 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
         _require(subject_selection is not None and subject_selection.action in {"create", "use_existing"},
                  "selected_observation_subject_held")
         _require(bool(observation.description.strip()), "blank_candidate_field")
-        witness = project_candidate_record_evidence(
+        witness = projector()(
             assertion_id=identifier, kind="object", label=observation.title,
             summary=observation.description, evidence_refs=observation.evidence_refs,
-            source_prose=data.source_bytes.decode("utf-8"),
-            source_artifact_id=data.source_artifact.source_artifact_id,
-            span_index=data.span_index,
         )
         fact = wk.CreateFact(
             f"observation:{index}", DUNGEONBUDDY_OBSERVATION_PREDICATE,
@@ -371,13 +369,10 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
         held_description_extents = []
         if selection and action in {"create", "use_existing"}:
             # One shared projector verifies exact APP source/span/quote references.
-            witness = project_candidate_record_evidence(
+            witness = projector()(
                 assertion_id=identifier, kind="relationship" if kind == "edge" else "object",
                 label=getattr(record, "label", None) or getattr(record, "title", identifier),
                 summary="", evidence_refs=record.evidence_refs,
-                source_prose=data.source_bytes.decode("utf-8"),
-                source_artifact_id=data.source_artifact.source_artifact_id,
-                span_index=data.span_index,
             )
             if kind == "edge":
                 edge_witnesses[identifier] = witness.evidence
@@ -718,6 +713,15 @@ def prepare(request, principal):
     _require(context["revision_id"] == request.expected_parent_revision_id, "candidate_parent_stale")
     _require(context["source_epoch"] == request.expected_source_authority_epoch,
              "candidate_source_authority_stale")
+
+    @cache
+    def projector():
+        # _resolve_source already checked the exact UTF-8 bytes. Held records need no index.
+        return candidate_evidence_projector(
+            source_prose=source.markdown, source_artifact_id=data.source_artifact.source_artifact_id,
+            span_index=data.span_index,
+        )
+
     if isinstance(request, NativeRecapPrepareRequest) and request.cohort_edge_review is not None:
         from dataclasses import asdict
         from graph_memory.ingestion.cohort_edge_review import validate_prepare
@@ -751,12 +755,9 @@ def prepare(request, principal):
                 if not cited <= set(assertion.metadata.evidence_ref_ids):
                     raise ValueError("Reviewed evidence is absent from the assertion")
                 edge = edges[decision["edge_id"]]
-                witness = project_candidate_record_evidence(
+                witness = projector()(
                     assertion_id=edge.edge_id, kind="relationship", label=edge.label,
                     summary="", evidence_refs=edge.evidence_refs,
-                    source_prose=data.source_bytes.decode("utf-8"),
-                    source_artifact_id=data.source_artifact.source_artifact_id,
-                    span_index=data.span_index,
                 )
                 _support_refs(
                     assertion.metadata.model_copy(update={"evidence_ref_ids": tuple(sorted(cited))}),
@@ -769,7 +770,7 @@ def prepare(request, principal):
     producer = f"dungeonbuddy:reviewed-{domain_name}"
     operation_id = f"{domain_name}-review:{uuid4()}"
     intent, inventory = _intent(preview, request.selections, space, campaign,
-                                admitted, data, access, candidate_sha256=candidate_sha256,
+                                admitted, data, access, projector=projector, candidate_sha256=candidate_sha256,
                                 operation_id=operation_id, producer=producer)
     prepared = None
     cohort_review = getattr(request, "cohort_edge_review", None)
