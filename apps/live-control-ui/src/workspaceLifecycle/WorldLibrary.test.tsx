@@ -132,3 +132,13 @@ it("blocks a changed session and cancels without deleting", async () => {
   await click("Cancel");
   expect(api.sessionDeletion).toHaveBeenCalledTimes(1);
 });
+
+it("discards the approval after an uncertain session delete", async () => {
+  vi.mocked(api.sessionDeletion).mockResolvedValueOnce("stamp").mockRejectedValueOnce(new Error("conflict"));
+  await selectSession();
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  await click("Delete permanently");
+  await screen.findByText(/Reopen Sessions/);
+  expect(screen.queryByText("Retry permanent deletion")).toBeNull();
+  expect(api.sessionDeletion).toHaveBeenCalledTimes(2);
+});

@@ -154,6 +154,13 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
         navigatePrimaryAppHref("/build?" + new URLSearchParams({world: world.world_id}), {allowBuildTargetChange:true});
       }
     } catch {
+      if (session) {
+        setTarget(undefined);
+        setConfirmation("");
+        announceWorkspaceInventoryChange(world.world_id);
+        setNotice("Deletion could not be confirmed. Reopen Sessions and select the session again if it is still listed.");
+        return;
+      }
       setNotice("Deletion could not be confirmed. Retry to finish deleting this exact version.");
       setRetry(true);
     } finally {
