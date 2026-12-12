@@ -2,9 +2,10 @@ import {preserveLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYam
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { Editor } from "@tiptap/core";
 import { act, waitFor } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
+import * as playable from "../tiptap/playable/playableStructureIndex";
 import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
 const source = `<!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->
 ## Road
@@ -21,6 +22,28 @@ Beta body.
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
+it("reuses scene decorations across cursor moves and refreshes on scope, editability and content changes", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  const start = planCardRange(ed.state.doc, "scene:a")!.from + 1;
+  const index = vi.spyOn(playable, "indexPlayableStructureV2");
+  try {
+    for (let offset = 1; offset <= 5; offset++) ed.commands.setTextSelection(start + offset);
+    expect(ed.state.selection.from).toBe(start + 5);
+    expect(index).not.toHaveBeenCalled();
+    setPlanCardScope(ed, { active: true, sceneId: "scene:b" });
+    expect(ed.view.dom.querySelector(".plan-card-title")?.textContent).toBe("Scene B");
+    ed.setEditable(false);
+    expect(index).toHaveBeenCalledTimes(2);
+    ed.setEditable(true);
+    ed.commands.insertContent("Updated ");
+    expect(ed.getText()).toContain("Updated Beta");
+    expect(index).toHaveBeenCalledTimes(4);
+  } finally {
+    index.mockRestore();
+  }
+});
+
 it("renames only the focused scene and preserves its identity and neighboring markdown", () => {
   const ed = setup();
   setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
