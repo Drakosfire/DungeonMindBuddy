@@ -224,7 +224,27 @@ before the reply. No draft or authoring capture enters the payload.
 Switching Build back to empty removed the previous source. A lost Adventure
 reply resolved with one outcome read and no second send. Six service cases
 now include the captured pointer and both Graph follow-ups use the original
-conversation. Signed-in timing and citation navigation remain release checks.
+conversation.
+
+[#6854](https://github.com/Drakosfire/DungeonMindBuddy/pull/6854) shipped
+`f6fb769a56d` in [49035156955](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49035156955).
+From a saved page, New page cleared the saved context. The signed-in Build
+question cited both sessions, opened the red ledger recap and answered
+the follow-up about the sealed letter. Both turns survived reload on the
+untitled editor. Each had one active message refresh. Desktop, one sample each.
+
+| Unsaved Build | Dispatch | First render | Saved render | Input / output | Partial list cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First completed turn | 12.3 ms | 15,884.8 ms | 17,449.8 ms | 19,325 / 3,086 | $0.000642 |
+| Warm follow-up | 19.5 ms | 6,699.2 ms | 8,047.5 ms | 10,683 / 2,058 | $0.000376 |
+
+The writer is unpriced. Compare the first turn against the saved baseline
+with care. It searched multiple sources and spent 13,333.9 ms reaching
+context ready. Adventure showed the same transcript but two sends produced
+zero saved turns. Its local editor key was 165 characters for this World,
+over the transport limit of 128. The repair uses the turn UUID on both
+surfaces and the existing wrapping recovery notice to avoid clipping the
+buttons at 390 px. Repeat the signed-in Adventure test before closing A1b.
 
 ## Evidence and closeout
 

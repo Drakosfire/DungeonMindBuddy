@@ -190,7 +190,7 @@ function turn(surface: "plan" | "play", sequence: number, answer: string) {
 }
 function PlanPublisher({ documentId, editBridge = null }: { documentId: string | null; editBridge?: WorldPlanEditBridge | null }) {
   const registration = (presentationHosts: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
-    surfaceInstanceId="plan-instance" revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
+    surfaceInstanceId={documentId ? "plan-instance" : "local-plan:" + "a".repeat(154)} revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
     savedDirty={false} pageReady saveInFlight={false} />;
   return <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
     {registration}
@@ -4269,6 +4269,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const request = vi.mocked(postWorldQuestion).mock.calls[0]![0];
     expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:"new_unsaved",
       owner_scope:{world_id:WORLD},message:"Who lives in Mirathorn?",graph_request:{mode:"world",world_id:WORLD}});
+    expect(request.surface.instance_id).toBe(request.turn_id);
+    expect(request.surface.instance_id.length).toBeLessThanOrEqual(128);
     expect(request.conversation_baseline.expected_active_conversation_id).toBe(history().conversation_id);
     for (const fn of [getWorldAgentConversationHistory,getWorkspaceDocumentSnapshot,getCommittedPageSnapshot,
       getWorldOwnedPlanCommittedRevision,postWorldBuildAgentTurn,postWorldPlanAgentTurn,
@@ -4277,9 +4279,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each([true,false])("recovers a committed World answer without resending or repopulating the composer (delayed %s)", async delayed => {
     const row = turn("plan", 2, "A courier lives there.");
-    const provenance = {...row.provenance,primary_work:row.provenance.selected_object};
     vi.mocked(postWorldQuestion).mockImplementationOnce(async (req, _frames, _reply, observer) => {
       observer?.onDispatch?.();
+      const provenance = {...row.provenance,surface_instance_id:req.surface.instance_id,primary_work:row.provenance.selected_object};
       const saved = {...row,turn_id:"22222222-2222-4222-8222-222222222222",user_text:req.message,provenance};
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([saved]));
       if (delayed) vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
