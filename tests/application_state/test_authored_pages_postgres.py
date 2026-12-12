@@ -1311,3 +1311,21 @@ def test_title_search_filters_saved_pages_before_limit_and_stays_in_world(
     result = response.json()
     assert [record["document_id"] for record in result["records"]] == [ident(matching)]
     assert result["next_before_document_id"] is None
+
+
+def test_adventure_delete_removes_current_and_older_layouts(plain_plan):
+    from application_state.content.deletion import adventure_deletion
+    from application_state.unit_of_work import checked_unit_of_work
+
+    plain, _ = plain_plan
+    body = PLAN_PRESENTATION_MARKDOWN
+    composed, older = _commit_layout(plain, body, _presentation(body))
+    updated, current = _commit_layout(composed, body, _presentation(body, first_width=8))
+    keys = dict(world_id=PLAN_PRESENTATION_WORLD, document_id=updated.work_object_id, authorize=lambda: None)
+    preview = adventure_deletion(**keys)
+    assert adventure_deletion(**keys, confirmation=preview["confirmation"])["deleted"]
+    with checked_unit_of_work() as conn:
+        assert not conn.execute(
+            "SELECT 1 FROM content.page_presentation WHERE work_revision_id IN (%s,%s)",
+            (older.work_revision_id, current.work_revision_id),
+        ).fetchone()

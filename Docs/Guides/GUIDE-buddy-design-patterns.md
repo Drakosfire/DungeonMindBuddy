@@ -19,6 +19,9 @@ locates its entry points.
   at narrow widths. Escape cancels confirmation first, then closes the drawer
   and returns focus. Keep existing World Trash recovery inside its own branch.
   Name the World, object and effects before permanent deletion.
+  Adventures use the same check and confirmation as sessions. Keep an open
+  Adventure, saved sessions and encounter templates safe by blocking removal
+  while linked. Deleting an Adventure removes its draft and saved revisions.
   For sessions, check the selected version before enabling confirmation.
   Leave the source Adventure intact. Block removal of open sessions and
   sessions with combat, saved rolls or pending edits.

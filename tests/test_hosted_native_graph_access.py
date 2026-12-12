@@ -478,7 +478,9 @@ def hosted(monkeypatch, request):
             ("POST", "/api/live/world-workspace/sessions/{run_id}/trash"): access.resolve_hosted_workspace_lifecycle,
             ("POST", "/api/live/world-workspace/sessions/{run_id}/restore"): access.resolve_hosted_workspace_lifecycle,
             ("GET", "/api/live/world-workspace/sessions/{run_id}/deletion"): access.resolve_hosted_play_read,
+            ("GET", "/api/live/world-workspace/adventures/{document_id}/deletion"): access.resolve_hosted_play_read,
             ("POST", "/api/live/world-workspace/sessions/{run_id}/delete"): access.resolve_hosted_workspace_lifecycle,
+            ("POST", "/api/live/world-workspace/adventures/{document_id}/delete"): access.resolve_hosted_workspace_lifecycle,
             ("GET", "/api/live/workspace-documents/world-plans"): access.resolve_hosted_plan_world_context,
             ("GET", "/api/live/workspace-documents/world-plans/page"): access.resolve_hosted_plan_inventory_page,
             ("GET", "/api/live/workspace-documents/{document_id}/committed-revision"): access.resolve_hosted_committed_plan,
@@ -8053,3 +8055,20 @@ def test_production_registry_includes_worldbuilding_recovery_routes():
     from apps.live_control_server.services import hosted_native_graph_access as access
     assert HOSTED_WORLD_SCOPE_RESOLVERS[("POST", "/api/live/graph-preview/build-worldbuilding-launches")] is access.resolve_hosted_build_extraction
     assert HOSTED_WORLD_SCOPE_RESOLVERS[("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}")] is access.resolve_hosted_build_recap_recovery
+
+
+def test_hosted_adventure_delete_requires_world_owner(hosted, application_state_dsn, tmp_path):
+    from apps.live_control_server.services.workspace_document_registry import create_world_owned_plan_v2
+
+    plan = create_world_owned_plan_v2(tmp_path, world_id="managed", title="Disposable Adventure")
+    base = f"/api/live/world-workspace/adventures/{plan.document_id}"
+    preview = base + "/deletion?world_id=managed"
+    remove = base + "/delete?world_id=managed"
+    assert hosted.client.request("GET", preview, session="other-session").status_code == 403
+    checked = hosted.client.request("GET", preview)
+    assert checked.status_code == 200, checked.text
+    body = {"confirmation": checked.json()["confirmation"]}
+    assert hosted.client.request("POST", remove, session="other-session", json=body).status_code == 403
+    result = hosted.client.request("POST", remove, json=body)
+    assert result.status_code == 200, result.text
+    assert hosted.client.request("GET", preview).status_code == 404

@@ -21,6 +21,7 @@ type WorkspaceChrome = {
   focusTransport: (button: HTMLButtonElement | null) => void;
   rememberAdventure: (selection: AdventureSelection) => void;
   rememberCardFocus: (focus: AdventureCardFocus) => void;
+  forgetAdventure: (worldId: string, planId: string) => void;
   forgetRun: (worldId: string, planId: string, runId: string) => void;
   resumeRunHref?: string;
   stopPlay: () => void;
@@ -167,6 +168,11 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   return (
     <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, loadingStatusHost, documentHost, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       forgetRun,
+      forgetAdventure(worldId, planId) {
+        try { sessionStorage.removeItem(stoppedRunStorageKey(worldId, planId)); } catch { /* optional */ }
+        setAdventure(previous => previous?.worldId === worldId && previous.planId === planId ? undefined : previous);
+        rememberCardFocus(previous => previous?.worldId === worldId && previous.planId === planId ? undefined : previous);
+      },
       resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
       stopPlay: () => {
         if (!stoppedRunKey || !selectedAdventure?.runId) return;

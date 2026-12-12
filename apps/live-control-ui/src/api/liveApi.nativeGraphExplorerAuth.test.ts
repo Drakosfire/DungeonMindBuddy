@@ -131,6 +131,7 @@ const hostedRoutes = [
   ["documents trash", "/api/live/world-workspace/documents/11111111-1111-4111-8111-111111111111/trash?world_id=managed-a", { expected_revision: 1 }],
   ["documents restore", "/api/live/world-workspace/documents/11111111-1111-4111-8111-111111111111/restore?world_id=managed-a", { expected_revision: 1 }],
   ["sessions delete", "/api/live/world-workspace/sessions/11111111-1111-4111-8111-111111111111/delete?world_id=managed-a", { confirmation: "a".repeat(64) }],
+  ["adventures delete", "/api/live/world-workspace/adventures/11111111-1111-4111-8111-111111111111/delete?world_id=managed-a", { confirmation: "a".repeat(64) }],
   ["sessions trash", "/api/live/world-workspace/sessions/11111111-1111-4111-8111-111111111111/trash?world_id=managed-a", { expected_revision: 1 }],
   ["sessions restore", "/api/live/world-workspace/sessions/11111111-1111-4111-8111-111111111111/restore?world_id=managed-a", { expected_revision: 1 }],
   ...routes,

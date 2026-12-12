@@ -246,3 +246,50 @@ def test_session_delete_verifies_scope_revision_and_keeps_source(api):
             assert not conn.execute(f"SELECT 1 FROM play.{table} WHERE run_id=%s", (run_id,)).fetchone()
         assert conn.execute("SELECT markdown FROM content.work_revision WHERE work_revision_id=%s",
                             (pin.work_revision_id,)).fetchone() == (pin.markdown,)
+
+
+def test_permanent_adventure_deletion(api):
+    from application_state.content.service import create_world_plan, commit_plan
+    from application_state.unit_of_work import checked_unit_of_work
+    from tests.application_state.test_play_run_editions_postgres import V2_SOURCE_MARKDOWN
+
+    plan = create_world_plan(title="Disposable", world_id=WORLD)
+    path = f"{BASE}/adventures/{plan.work_object_id}"
+    params = {"world_id": WORLD}
+    preview = path + "/deletion"
+    assert api.get(preview, params=params).status_code == 401
+    assert api.get(preview, params={"world_id": "other-world"}, headers=HEADERS).status_code == 404
+    old = api.get(preview, params=params, headers=HEADERS).json()["confirmation"]
+    commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN, expected_revision=plan.object_revision)
+    def remove(token):
+        return api.post(path + "/delete", params=params, headers=HEADERS, json={"confirmation": token})
+    assert remove(old).status_code == 409
+    current = api.get(preview, params=params, headers=HEADERS).json()["confirmation"]
+    assert remove(current).json()["deleted"] is True
+    assert remove(current).status_code == 404
+    with checked_unit_of_work() as conn:
+        for table in ("work_object", "work_revision", "working_copy"):
+            assert not conn.execute(f"SELECT 1 FROM content.{table} WHERE work_object_id=%s", (plan.work_object_id,)).fetchone()
+    linked, _, run = create_source_run()
+    assert api.get(f"{BASE}/adventures/{linked.work_object_id}/deletion", params=params, headers=HEADERS).status_code == 409
+    assert read(run.run.run_id)
+
+
+def test_adventure_deletion_late_denial_rolls_back(api):
+    from application_state.content.deletion import adventure_deletion
+    from application_state.content.service import create_world_plan, commit_plan
+    from tests.application_state.test_play_run_editions_postgres import V2_SOURCE_MARKDOWN
+
+    plan = create_world_plan(title="Keep this", world_id=WORLD)
+    commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN, expected_revision=plan.object_revision)
+    keys = dict(world_id=WORLD, document_id=plan.work_object_id)
+    preview = adventure_deletion(**keys, authorize=lambda: None)
+    checks = iter([True, False])
+
+    def authorize():
+        if not next(checks):
+            raise PermissionError()
+
+    with pytest.raises(PermissionError):
+        adventure_deletion(**keys, authorize=authorize, confirmation=preview["confirmation"])
+    assert adventure_deletion(**keys, authorize=lambda: None) == preview

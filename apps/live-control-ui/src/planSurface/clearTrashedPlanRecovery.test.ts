@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { clearTrashedPlanRecovery, planDocumentDraftKey, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
+import { adventureCache, readSelectedPlanDraft, clearTrashedPlanRecovery, planDocumentDraftKey, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 const world="elderwyld", key=`dmb:world-plan-local-draft:v2:${world}`;
 const basis={document_id:"plan-a",revision:7,title:"Disposable",markdown:"# Exact source\r\n",edit_generation:3};
 const draft={schema_version:"dmb_plan_promotion_recovery_v2",scope_mode:"world",world_id:world,...basis,pending_write:null,create_uncertain:false,uncertain_create_draft:null};
@@ -46,4 +46,20 @@ it.each(["plan-a", "plan-b"])("clears the exact document journal when %s is sele
   expect(localStorage.getItem(a)).toBeNull();
   expect(localStorage.getItem(b)).toBe("other");
   expect(localStorage.getItem(worldKey)).toBe(selected === "plan-a" ? "null" : "plan:plan-b");
+});
+
+it.each([true,false])("clears deleted Adventure resume only for a clean draft (%s)", clean => {
+  const scope = "account:first";
+  const scoped = worldPlanLocalDraftKey(world, scope);
+  const doc = planDocumentDraftKey(scoped, basis.document_id);
+  const raw = JSON.stringify({...draft, clean, history_scope:scope});
+  localStorage.setItem(scoped, "plan:" + basis.document_id);
+  localStorage.setItem(doc, raw);
+  localStorage.setItem(key, raw);
+  const cache = adventureCache(world, basis.document_id, scope);
+  expect(cache.blocked).toBe(!clean);
+  cache.retire?.();
+  expect(readSelectedPlanDraft(scoped)).toBe(clean ? "null" : raw);
+  expect(localStorage.getItem(doc)).toBe(clean ? null : raw);
+  expect(localStorage.getItem(key)).toBe(raw);
 });

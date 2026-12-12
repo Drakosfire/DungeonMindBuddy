@@ -7,7 +7,7 @@ import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
   listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
-  sessionDeletion: vi.fn(), listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
+  workspaceDeletion: vi.fn(), listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
 }));
 const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
 const record = {world_id:"w", title:"Brook", status:"active", document_id:"a", kind:"worldbuilding_source"};
@@ -114,31 +114,86 @@ async function selectSession() {
 }
 
 it("requires a session preview and sends its exact confirmation only on approval", async () => {
-  vi.mocked(api.sessionDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
   await selectSession();
   const button = await screen.findByText("Delete permanently");
   await waitFor(() => expect(button).toBeEnabled());
-  expect(api.sessionDeletion).toHaveBeenCalledTimes(1);
+  expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
   fireEvent.click(button);
   await screen.findByText(/^Deleted Session/);
-  expect(api.sessionDeletion).toHaveBeenLastCalledWith("w","s",3,{confirmation:"stamp"});
+  expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","sessions","s",3,{confirmation:"stamp"});
 });
 
 it("blocks a changed session and cancels without deleting", async () => {
-  vi.mocked(api.sessionDeletion).mockRejectedValueOnce(new Error("changed"));
+  vi.mocked(api.workspaceDeletion).mockRejectedValueOnce(new Error("changed"));
   await selectSession();
   await screen.findByText(/Cannot confirm/);
   expect(screen.getByText("Delete permanently")).toBeDisabled();
   await click("Cancel");
-  expect(api.sessionDeletion).toHaveBeenCalledTimes(1);
+  expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
 });
 
 it("discards the approval after an uncertain session delete", async () => {
-  vi.mocked(api.sessionDeletion).mockResolvedValueOnce("stamp").mockRejectedValueOnce(new Error("conflict"));
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockRejectedValueOnce(new Error("conflict"));
   await selectSession();
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
   await screen.findByText(/Reopen Sessions/);
   expect(screen.queryByText("Retry permanent deletion")).toBeNull();
-  expect(api.sessionDeletion).toHaveBeenCalledTimes(2);
+  expect(api.workspaceDeletion).toHaveBeenCalledTimes(2);
+});
+
+it("confirms only the selected Adventure and names the data retained", async () => {
+  vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
+    {...record, kind:"plan", revision:5}
+  ]} as never);
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Adventures");
+  await click("Delete Brook");
+  await screen.findByText(/Chats and shared media/);
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
+  await click("Delete permanently");
+  await screen.findByText("Deleted Brook.");
+  expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","adventures","a",5,{confirmation:"stamp"});
+});
+
+it.each(["mode=run&plan=%20a%20", "documentId=a"])("protects the open Adventure at %s", async query => {
+  const previous = window.location.href;
+  try {
+    history.replaceState(null, "", "/adventure?world=w&" + query);
+    vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
+      {...record, kind:"plan", revision:5}
+    ]} as never);
+    render(<WorldLibrary current="w" close={vi.fn()} />);
+    await click("Adventures");
+    await click("Delete Brook");
+    await screen.findByText(/Leave this Adventure/);
+    expect(screen.getByText("Delete permanently")).toBeDisabled();
+    expect(api.workspaceDeletion).not.toHaveBeenCalled();
+  } finally {
+    history.replaceState(null, "", previous);
+  }
+});
+
+it("refuses a permanent delete if a pending local write appears after preview", async () => {
+  vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
+    {...record, kind:"plan", revision:5}
+  ]} as never);
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp");
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Adventures");
+  await click("Delete Brook");
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  const key = "dmb:world-plan-local-draft:v2:w";
+  try {
+    localStorage.setItem(key, JSON.stringify({document_id:"a", pending_write:{phase:"commit"}}));
+    await click("Delete permanently");
+    await screen.findByText(/resolve local edits/);
+    expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Delete permanently")).toBeDisabled();
+  } finally {
+    localStorage.removeItem(key);
+  }
 });

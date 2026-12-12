@@ -1012,7 +1012,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   if (method === "GET" && /^\/api\/live\/world-play-runs\/v2\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/content\/(?:revisions\/[1-9][0-9]*|commands\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\?world_id=[a-z0-9][a-z0-9_-]{0,62}$/.test(path)) {
     return init?.body == null;
   }
-  const removal = /^\/api\/live\/world-workspace\/sessions\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(deletion|delete)\?world_id=[a-z0-9][a-z0-9_-]{0,62}$/.exec(path);
+  const removal = /^\/api\/live\/world-workspace\/(?:sessions|adventures)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(deletion|delete)\?world_id=[a-z0-9][a-z0-9_-]{0,62}$/.exec(path);
   if (removal) {
     if (removal[1] === "deletion") return method === "GET" && init?.body == null;
     const body = requestBodyRecord(init?.body);
@@ -4667,18 +4667,20 @@ export async function listPdfStatblockReviews(worldId: string, signal: AbortSign
   return result.reviews;
 }
 
-export async function sessionDeletion(world: string, run: string, revision: number,
+export async function workspaceDeletion(world: string, folder: "sessions" | "adventures", id: string, revision: number,
   request: {signal: AbortSignal} | {confirmation: string}) {
   const preview = "signal" in request;
-  const path = "/api/live/world-workspace/sessions/" + encodeURIComponent(run)
+  const path = "/api/live/world-workspace/" + folder + "/" + encodeURIComponent(id)
     + (preview ? "/deletion" : "/delete") + "?world_id=" + encodeURIComponent(world);
   const result = await apiFetch<Record<string, unknown>>(path, preview
     ? { signal: request.signal }
     : { method: "POST", body: JSON.stringify(request) });
-  if (result.world_id !== world || result.run_id !== run || result.run_revision !== revision)
-    throw new Error("Session changed");
+  if (result.world_id !== world || (folder === "sessions"
+    ? result.run_id !== id || result.run_revision !== revision
+    : result.document_id !== id || result.revision !== revision))
+    throw new Error("Selected item changed");
   if (!preview && result.deleted === true) return "";
   if (preview && typeof result.confirmation === "string" && /^[0-9a-f]{64}$/.test(result.confirmation))
     return result.confirmation;
-  throw new Error("Unexpected session deletion response");
+  throw new Error("Unexpected workspace deletion response");
 }
