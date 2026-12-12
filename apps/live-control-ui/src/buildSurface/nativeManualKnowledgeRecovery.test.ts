@@ -14,7 +14,8 @@ beforeEach(()=>{vi.stubGlobal('crypto',webcrypto);localStorage.clear();Object.de
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 it('reads only candidate recovery values but counts all keys toward the discovery limit',()=>{
  const {scope,value}=setup();
- for(let i=0;i<510;i++)localStorage.setItem('other:'+i,'unrelated');
+ localStorage.setItem(knowledgeKey({...scope,documentId:'other',revision:2,hash:'a'.repeat(64),runId:'old',artifactId:'old-artifact'}),'{broken');
+ for(let i=0;i<509;i++)localStorage.setItem('other:'+i,'unrelated');
  localStorage.setItem(journal.recoveryKey({...scope,worldId:'foreign'}),'{broken');
  const key=journal.recoveryKey(scope);
  localStorage.setItem(key,JSON.stringify(value));
