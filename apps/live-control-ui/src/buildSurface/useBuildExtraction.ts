@@ -205,6 +205,7 @@ export interface UseBuildExtractionArgs {
 }
 
 export interface BuildExtractionState {
+  automaticComplete: boolean;
   document: WorkspaceDocumentRecord | null;
   snapshot: WorkspaceDocumentSnapshot | null;
   run: ExtractionRunRecord | null;
@@ -743,6 +744,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   else if (document?.content_status !== "committed") statusLabel = "Commit source to enable extraction";
 
   return {
+    automaticComplete: currentAutomatic?.phase === "complete",
     document,
     snapshot,
     run,

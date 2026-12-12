@@ -47,7 +47,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const profile = selection.documentId === documentId ? selection.profile : "pilot";
   const [menuOpen, setMenuOpen] = useState(false);
   const {
-    document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
+    automaticComplete, document, snapshot, sourceContentSha256, adoptDerivedRun, adoptSemanticDecision,
     statusLabel,
     error,
     canLaunch,
@@ -63,7 +63,7 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const sourceVisible = target === undefined || (target !== null && menuOpen);
   const sourceRevision = document?.status === "active" && document.content_status === "committed"
     ? document.revision : null;
-  const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision, sourceVisible);
+  const nativeSource = useBuildNativeWorldSourceEvidence(documentId, sourceRevision, sourceVisible, automaticComplete);
   const savedRecapSession = document?.recap_session;
   const savedRecapCampaign = document?.recap_campaign_id;
   const documentCampaign = document?.campaign_id;

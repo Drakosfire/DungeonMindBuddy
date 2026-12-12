@@ -19,12 +19,14 @@ export function useBuildNativeWorldSourceEvidence(
   documentId: string,
   revision: number | null,
   visible = true,
+  automaticComplete = false,
 ): BuildNativeWorldSourceEvidenceState {
   const [response, setResponse] = useState<NativeWorldSourceAdmissionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const opened = useRef(false);
   const status = response?.document_id === documentId && response.loaded_revision === revision
     ? response : null;
 
@@ -76,6 +78,7 @@ export function useBuildNativeWorldSourceEvidence(
   // Only a change of source invalidates a pending retry. Closing the menu
   // does not cancel a write, and reopening must not race it with a status GET.
   useEffect(() => {
+    opened.current = false;
     setResponse(null);
     setError(null);
     setLoading(true);
@@ -83,12 +86,17 @@ export function useBuildNativeWorldSourceEvidence(
     return () => { generation.current += 1; };
   }, [documentId, revision]);
 
-  const checkOnOpen = useEffectEvent(() => {
-    if (!retrying || !status) void reload();
+  // A reviewable run can precede publication. Only the receipt proves admission.
+  const checkEvidence = useEffectEvent((firstRead: boolean) => {
+    if (retrying && status) return;
+    if (firstRead || (automaticComplete && (loading || status?.state === "pending"))) {
+      void reload();
+    }
   });
   useEffect(() => {
-    if (visible && revision !== null) checkOnOpen();
-  }, [documentId, revision, visible]);
+    if (visible && revision !== null) checkEvidence(!opened.current);
+    opened.current = visible;
+  }, [documentId, revision, visible, automaticComplete]);
 
   return {
     status,
