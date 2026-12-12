@@ -1265,13 +1265,13 @@ function PlayRuntimePage() {
     && v2Deck?.beats.some(beat => beat.scenes.some(scene => scene.id === requestedCard)) ? requestedCard : null;
   useAdventureCardFocus("play", adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null,
     inspectedSceneId ?? currentWorldScene?.id ?? null, adventureRun?.run_id);
-  const updateCardHint = (sceneId: string | null) => {
+  const updateCardHint = useCallback((sceneId: string | null) => {
     const url = new URL(window.location.href);
     if (!activeRunId || url.searchParams.get("run") !== activeRunId || !url.searchParams.has("card")) return;
     if (sceneId) url.searchParams.set("card", sceneId);
     else url.searchParams.delete("card");
     window.history.replaceState(window.history.state, "", url);
-  };
+  }, [activeRunId]);
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);

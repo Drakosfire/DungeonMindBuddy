@@ -1138,6 +1138,21 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
+  it("keeps Contents during the first unsaved scene note update", async () => {
+    const references = await import("../worldContext/worldContextReferences");
+    const prose = vi.spyOn(references, "sceneProse");
+    try {
+      render(<PlaySurfacePage />);
+      await userEvent.click(await screen.findByRole("button", { name: /Notes · Gate/ }));
+      const hallReads = () => prose.mock.calls.filter(([scene]) => "id" in scene && scene.id === "scene:hall").length;
+      expect(hallReads()).toBeGreaterThan(0);
+      prose.mockClear();
+      fireEvent.change(screen.getByLabelText("Scene note"), { target: { value: "Gate" } });
+      expect(screen.getByTestId("play-session-copy-agent-notice")).toBeInTheDocument();
+      expect(hallReads()).toBe(0);
+    } finally { prose.mockRestore(); }
+  });
+
   it("changes the card hint without reopening the Run or changing progress", async () => {
     render(<PlaySurfacePage />);
     await screen.findByText("Session prose.");
