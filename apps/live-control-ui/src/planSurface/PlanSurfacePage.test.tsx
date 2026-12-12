@@ -5412,7 +5412,7 @@ it('serializes two mounted Plan hosts so only one pending application can mutate
   first.unmount();second.unmount();
 });
 
-it.each(['valid','offered_boundary','altered_boundary','wrong_work_revision','lost_confirm','lost_confirm_newer','lost_before_commit','newer_draft','move','composed','composed_lost_ack'] as const)('ordinary first Send stages an editable Plan object, saves once and reloads it without drafting in chat (%s)',async mode=>{
+it.each(['valid','revision_failed','history_failed','offered_boundary','altered_boundary','wrong_work_revision','lost_confirm','lost_confirm_newer','lost_before_commit','newer_draft','move','composed','composed_lost_ack'] as const)('ordinary first Send stages an editable Plan object, saves once and reloads it without drafting in chat (%s)',async mode=>{
   const composed = mode === 'composed' || mode === 'composed_lost_ack';
   const source = composed ? 'Original préparation.\n\nOriginal préparation.\n\n## Retained heading\n'
     : '# Plan\n\nOriginal preparation.\n';
@@ -5523,7 +5523,38 @@ it.each(['valid','offered_boundary','altered_boundary','wrong_work_revision','lo
     ?'Insert a note about visitors after the preparation in the right column.'
     :'Invent a short section of possible visitors and put it on this Plan.'}});
   const send=within(conversation).getByRole('button',{name:'Send message',exact:true});
-  await waitFor(()=>expect(send).toBeEnabled());fireEvent.click(send);
+  await waitFor(()=>expect(send).toBeEnabled());
+  const readRevision = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
+  const history = vi.mocked(liveApi.getWorldAgentConversationHistory);
+  if (mode === 'valid') {
+    let releaseHistory!: () => void;
+    const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
+    readRevision.mockClear();
+    history.mockImplementationOnce(async owner => {
+      await historyGate;
+      return serverHistorySnapshot(owner);
+    });
+    fireEvent.click(send);
+    try {
+      await waitFor(() => expect(readRevision).toHaveBeenCalledTimes(1));
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      releaseHistory();
+    }
+  } else if (mode === 'revision_failed' || mode === 'history_failed') {
+    const failure = new Error('First Send verification unavailable');
+    if (mode === 'revision_failed') readRevision.mockRejectedValueOnce(failure);
+    else history.mockRejectedValueOnce(failure);
+    fireEvent.click(send);
+    await screen.findByText(/First Send verification unavailable/);
+    expect(post).not.toHaveBeenCalled();
+    expect(Object.keys(localStorage).filter(key => key.startsWith('dmb:world-plan-pending-ask:v1:'))).toEqual([]);
+    expect(messageDungeonBuddyField(conversation)).toHaveValue('Invent a short section of possible visitors and put it on this Plan.');
+    mounted.unmount();
+    return;
+  } else {
+    fireEvent.click(send);
+  }
   await waitFor(()=>expect(post,conversation.textContent??'').toHaveBeenCalledTimes(1));
   if(mode==='altered_boundary'){
     await screen.findByText(/server recorded this Ask as complete/);
