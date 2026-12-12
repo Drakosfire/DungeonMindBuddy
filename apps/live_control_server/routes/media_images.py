@@ -299,21 +299,33 @@ async def import_original_image(world_id: str, request: Request, response: Respo
         principal = conversation_graph_principal(request, world_id, authorize_local=enforce_native_graph_gm)
         if principal.auth_method == "hosted_guest":
             raise HTTPException(403, detail="Only the World owner can import images.")
-        return hosted_world_media_owner(world_id) if principal.auth_method == "hosted_owner" else principal.subject
+        return principal
 
-    owner = await run_in_threadpool(authorize)
+    principal = await run_in_threadpool(authorize)
+    hosted = principal.auth_method == "hosted_owner"
+    owner = hosted_world_media_owner(world_id) if hosted else principal.subject
     content = bytearray()
     async for chunk in request.stream():
         if len(content) + len(chunk) > media.MAX_IMAGE_BYTES:
             raise HTTPException(413, detail="Choose an image up to 10 MB.")
         content.extend(chunk)
 
+    def authorize_stage(conn, _, __):
+        if hosted:
+            current = conn.execute(
+                "SELECT owner_subject FROM workspace.managed_world WHERE world_id = %s FOR SHARE",
+                (world_id,),
+            ).fetchone()
+            if current is None or current[0] != principal.dms_subject:
+                raise HTTPException(403, detail="Image access denied.")
+        authorize()
+
     def retain():
         digest = hashlib.sha256(content).hexdigest()
         asset_id = uuid5(NAMESPACE_URL, f"buddy:imported-image:{owner}:{digest}")
         return media.stage_image(
             bytes(content), owner, {"origin": "import"}, asset_id=asset_id,
-            authorize_stage=lambda *_: authorize(),
+            authorize_stage=authorize_stage,
         )
 
     try:

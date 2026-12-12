@@ -75,11 +75,11 @@ def save_graph_depiction(
         ).fetchone()
         if current is None:
             raise ApplicationStateConflictError("Graph World binding changed.")
-        authorize(conn)
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(jsonb_build_array('graph-depictions', %s::text, %s::text)::text, 0))",
             (target.world_id, target.entity_id),
         )
+        authorize(conn)
         if asset_id is not None:
             retained = conn.execute(
                 """SELECT 1 FROM media.asset AS asset JOIN media.storage AS storage USING (asset_id)

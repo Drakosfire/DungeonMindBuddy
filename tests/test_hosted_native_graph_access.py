@@ -2910,12 +2910,32 @@ def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_stat
 
 
 def test_hosted_graph_depiction_requires_owner_and_current_entity(hosted, monkeypatch):
+    from dataclasses import dataclass
     from uuid import uuid4
 
+    import dungeonmind.application.vnext as core
     from application_state import graph_depictions
+    from apps.live_control_server.models.native_graph_inspection import InspectionPin
 
-    entity = _create_entity(hosted)
+    entity = "ent:depiction-fixture"
     body = _inspection_payload(hosted, entity)
+
+    @dataclass
+    class EntityResult:
+        assertions: tuple
+        found: bool
+
+    class EntityReader:
+        def get_complete_entity(self, read, selected_id):
+            return EntityResult(({"metadata": {}},), True) if selected_id == entity else EntityResult((), False)
+
+    def pinned(scope, principal, **kwargs):
+        bound = inspection_service.native.binding(scope.managed_world_id)
+        return bound, None, None, InspectionPin.model_validate(body["scope"]), None
+
+    monkeypatch.setattr(core, "EntityReadService", EntityReader)
+    monkeypatch.setattr(inspection_service, "EntityReadService", EntityReader)
+    monkeypatch.setattr(inspection_service, "_pinned", pinned)
     asset = uuid4()
     path = "/api/live/graph-authoring/worlds/managed/graph-depictions"
     update = {"asset_id": str(asset), "entity_id": entity, "expected_revision_id": body["scope"]["revision_id"]}
@@ -2951,7 +2971,15 @@ def test_hosted_image_import_is_private_and_idempotent(hosted, application_state
 
     from PIL import Image
 
-    world_id = next(iter(access.hosted_auth.hosted_world_access()))
+    from application_state.unit_of_work import unit_of_work
+
+    world_id = "managed"
+    with unit_of_work() as conn:
+        conn.execute(
+            "INSERT INTO workspace.managed_world (world_id, name, source_root_relpath, created_at, owner_subject, revision) "
+            "VALUES (%s, 'Managed', 'corpus/managed', 'fixture', %s, 1)",
+            (world_id, OWNER),
+        )
     buffer = BytesIO()
     Image.new("RGB", (3, 3), "orange").save(buffer, format="PNG")
     payload = buffer.getvalue()
@@ -2969,6 +2997,17 @@ def test_hosted_image_import_is_private_and_idempotent(hosted, application_state
     original = f"/api/live/media/images/{record['asset_id']}/original"
     assert hosted.client.request("GET", original).content == payload
     assert hosted.client.request("GET", original, session="other-session").status_code == 403
+
+    with unit_of_work() as conn:
+        conn.execute("UPDATE workspace.managed_world SET owner_subject = %s WHERE world_id = %s", (OTHER_OWNER, world_id))
+    different = BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(different, format="PNG")
+    assert hosted.client.request("POST", path, content=different.getvalue()).status_code == 403
+    with unit_of_work() as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM media.asset WHERE owner_id = %s",
+            (access.hosted_world_media_owner(world_id),),
+        ).fetchone() == (1,)
 
 
 def test_hosted_saved_artwork_owner_and_original(hosted, application_state_dsn, monkeypatch):

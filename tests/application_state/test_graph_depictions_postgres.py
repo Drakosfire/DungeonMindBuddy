@@ -41,6 +41,15 @@ def test_depictions_reuse_saved_assets_and_fence_replacement(application_state_d
     def links(entity=target, *, media_owner=owner):
         return [row.asset_id for row in list_graph_depictions(entity, media_owner=media_owner)]
 
+    def reject_stale_head(conn):
+        assert conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' "
+            "AND pid = pg_backend_pid() AND granted)",
+        ).fetchone()[0]
+        raise ApplicationStateConflictError("Graph changed.")
+
+    with pytest.raises(ApplicationStateConflictError, match="Graph changed"):
+        save_graph_depiction(target, media_owner=owner, asset_id=first, authorize=reject_stale_head)
     assert links() == []
     with pytest.raises(ApplicationStateNotFoundError):
         save(asset_id=foreign)
