@@ -142,7 +142,7 @@ import {
   AGENT_TURN_HISTORY_CAP,
   createAgentInteractionThread,
   listAgentThreads,
-  loadAgentThreadById,
+  readAgentThreadSnapshot,
   threadStorageKey,
   threadTitleFromQuestion,
 } from "./agentInteractionHistory";
@@ -3415,25 +3415,42 @@ export function WorldPlanAgentConversation({
     askVisible: Boolean(askSlot?.hostElement && agent.paneState.isOpen),
     mounted: false,
   });
-  const storedLegacyHistory = useMemo(() => {
-    if (!namespace || !documentId
-      || activeThread?.worldPlanProposalHistory !== WORLD_PLAN_LOCAL_PROPOSAL_HISTORY) return null;
-    try {
-      for (const summary of listAgentThreads(namespace, "plan", documentId)) {
-        if (summary.threadId === activeThread.threadId) continue;
-        const thread = loadAgentThreadById(namespace, summary.threadId);
-        if (!thread || thread.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY) continue;
-        return {
-          scopeKey,
-          thread,
-          rawBytes: window.localStorage.getItem(threadStorageKey(namespace, thread.threadId)),
-        };
+  const lastPlanProposalThreadRef = useRef<AgentInteractionThread | null>(null);
+  if (!isReadOnly && scopeMatches) lastPlanProposalThreadRef.current = activeThread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY
+    ? activeThread : null;
+  const proposalThreadForDisplay = lastPlanProposalThreadRef.current;
+  const proposalThreadId = proposalThreadForDisplay?.threadId;
+  const legacySearchId = activeThread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY
+    ? activeThread.threadId : null;
+  const { storedLegacyHistory, archivedProposalTurns, archivedProposalPositions } = useMemo(() => {
+    const archivedProposalTurns: AgentInteractionTurn[] = [];
+    const archivedProposalPositions: WorldPlanLocalProposalPosition[] = [];
+    let storedLegacyHistory: typeof legacyHistoryRef.current = null;
+    if (namespace && documentId) {
+      for (const { threadId } of listAgentThreads(namespace, "plan", documentId)) {
+        const archived = threadId !== proposalThreadId;
+        const checkLegacy = legacySearchId && threadId !== legacySearchId && !storedLegacyHistory;
+        if (!archived && !checkLegacy) continue;
+        const snapshot = readAgentThreadSnapshot(namespace, threadId);
+        if (archived) {
+          try {
+            const order = readLocalProposalOrder(localProposalOrderStorageKey(namespace, threadId));
+            for (const position of order.positions) archivedProposalPositions.push(position);
+          } catch {
+            // A malformed index ID may fail URI encoding. Keep other archives readable.
+          }
+        }
+        if (!snapshot || snapshot.thread.threadId !== threadId
+          || !isScopedPlanThread(snapshot.thread, namespace, documentId)) continue;
+        if (snapshot.thread.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY) {
+          if (archived) archivedProposalTurns.push(...snapshot.thread.turns.filter(turn => turn.planEdit));
+        } else if (checkLegacy) {
+          storedLegacyHistory = { scopeKey, ...snapshot };
+        }
       }
-    } catch {
-      return null;
     }
-    return null;
-  }, [activeThread?.threadId, activeThread?.worldPlanProposalHistory, documentId, namespace, scopeKey]);
+    return { storedLegacyHistory, archivedProposalTurns, archivedProposalPositions };
+  }, [namespace, documentId, scopeKey, proposalThreadId, legacySearchId, proposalOrderRevision]);
   if (storedLegacyHistory
     && (!legacyHistoryRef.current || legacyHistoryRef.current.scopeKey !== scopeKey)) {
     legacyHistoryRef.current = storedLegacyHistory;
@@ -3444,10 +3461,6 @@ export function WorldPlanAgentConversation({
   const legacyThreadForDisplay = activeThread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY
     ? preservedLegacyHistory?.thread ?? null
     : activeThread;
-  const lastPlanProposalThreadRef = useRef<AgentInteractionThread | null>(null);
-  if (!isReadOnly && scopeMatches) lastPlanProposalThreadRef.current = activeThread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY
-    ? activeThread : null;
-  const proposalThreadForDisplay = lastPlanProposalThreadRef.current;
   const proposalOrderKeyForDisplay = namespace && proposalThreadForDisplay
     ? localProposalOrderStorageKey(namespace, proposalThreadForDisplay.threadId)
     : null;
@@ -3475,29 +3488,9 @@ export function WorldPlanAgentConversation({
     ),
     [displayHistory, proposalOrderForDisplay, proposalThreadForDisplay?.turns],
   );
-  const archivedProposalTurns = useMemo(() => {
-    if (!namespace || !documentId) return [];
-    try {
-      return listAgentThreads(namespace, "plan", documentId)
-        .filter((summary) => summary.threadId !== proposalThreadForDisplay?.threadId)
-        .flatMap((summary) => {
-          const thread = loadAgentThreadById(namespace, summary.threadId);
-          return thread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY
-            ? thread.turns.filter((turn) => turn.planEdit) : [];
-        });
-    } catch { return []; }
-  }, [namespace, documentId, proposalThreadForDisplay?.threadId, proposalOrderRevision]);
   const otherLocalProposals = [...new Map([...conversationDisplay.localActivity, ...archivedProposalTurns,
     ...(retiredProposalTurns?.scopeKey === scopeKey ? retiredProposalTurns.turns : [])]
     .map((turn) => [turn.turnId, turn])).values()];
-  const archivedProposalPositions = useMemo(() => {
-    if (!namespace || !documentId) return [];
-    try {
-      return listAgentThreads(namespace, "plan", documentId)
-        .filter((summary) => summary.threadId !== proposalThreadForDisplay?.threadId)
-        .flatMap((summary) => readLocalProposalOrder(localProposalOrderStorageKey(namespace, summary.threadId))?.positions ?? []);
-    } catch { return []; }
-  }, [namespace, documentId, proposalThreadForDisplay?.threadId, proposalOrderRevision]);
   const latestAssistantReply = [...conversationDisplay.events].reverse().find(candidate =>
     candidate.kind === "world" && candidate.turn.lifecycle_status === "completed"
     && (Boolean(candidate.turn.assistant_text?.trim()) || hasObjectOnlyBuildReply(candidate.turn)));

@@ -1034,36 +1034,31 @@ export function loadAgentThread(
     const index = loadAgentThreadIndex(campaignId, surfaceId, documentId);
     const activeThreadId =
       index.activeThreadId ?? localStorage.getItem(activeThreadStorageKey(campaignId, surfaceId, documentId));
-    if (!activeThreadId) return null;
-    const raw = localStorage.getItem(threadStorageKey(campaignId, activeThreadId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as AgentInteractionThread;
-    if (!parsed || parsed.campaignId !== campaignId || !Array.isArray(parsed.turns)) return null;
-    return normalizePlanAgentBackend({
-      ...parsed,
-      turns: parsed.turns
-        .slice(0, AGENT_TURN_HISTORY_CAP)
-        .map((turn) => sanitizePersistedTurnSafe(turn))
-        .filter((turn): turn is AgentInteractionTurn => turn !== null),
-    });
+    return activeThreadId ? loadAgentThreadById(campaignId, activeThreadId) : null;
   } catch {
     return null;
   }
 }
 
 export function loadAgentThreadById(campaignId: string, threadId: string): AgentInteractionThread | null {
+  return readAgentThreadSnapshot(campaignId, threadId)?.thread ?? null;
+}
+
+/** The legacy export must correspond to the exact bytes used for display. */
+export function readAgentThreadSnapshot(campaignId: string, threadId: string) {
   try {
     const raw = localStorage.getItem(threadStorageKey(campaignId, threadId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as AgentInteractionThread;
     if (!parsed || parsed.campaignId !== campaignId || !Array.isArray(parsed.turns)) return null;
-    return normalizePlanAgentBackend({
+    const thread = normalizePlanAgentBackend({
       ...parsed,
       turns: parsed.turns
         .slice(0, AGENT_TURN_HISTORY_CAP)
         .map((turn) => sanitizePersistedTurnSafe(turn))
         .filter((turn): turn is AgentInteractionTurn => turn !== null),
     });
+    return { thread, rawBytes: raw };
   } catch {
     return null;
   }
