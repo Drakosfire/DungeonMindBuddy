@@ -64,6 +64,27 @@ it('moves a finished actor to a different side without retaining invalid phase r
   expect(raw.draft.entities[0].side_id).toBe('watch');
 });
 
+it('leaves the saved roster untouched while typing a name and checks it on Add',async()=>{
+  const record=manualCombatRecord();
+  const notes=vi.fn(()=>'');
+  Object.defineProperty(record.draft.entities[0],'notes',{enumerable:true,get:notes});
+  await open(record);
+  notes.mockClear();
+  fireEvent.change(screen.getByLabelText('Participant name'),{target:{value:'Guard'}});
+  expect(notes).not.toHaveBeenCalled();
+  expect(screen.getByRole('button',{name:'Save'})).toBeDisabled();
+  fireEvent.click(screen.getByRole('button',{name:'Add participant',exact:true}));
+  expect(notes).toHaveBeenCalled();
+  const save=screen.getByRole('button',{name:'Save'});
+  expect(save).toBeEnabled();
+  vi.spyOn(api,'saveManualCombatEncounter').mockImplementation(async(_world,_id,_revision,draft)=>
+    ({...record,revision:2,draft:structuredClone(draft)}));
+  fireEvent.click(save);
+  await screen.findByText('Saved · Encounter saved.');
+  expect(save).toBeDisabled();
+  expect(screen.getByRole('button',{name:'Revert'})).toBeDisabled();
+});
+
 it('keeps an explicit side choice while adding several participants',async()=>{
   const record=sideCombatRecord();await open(record);
   fireEvent.change(screen.getByLabelText('Side for new participants'),{target:{value:'watch'}});
