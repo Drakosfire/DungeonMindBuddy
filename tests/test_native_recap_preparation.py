@@ -1159,6 +1159,23 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     }
     if mode == "recap":
         assert records["node", "planned"].payload["reason"] == "recap_preparation_not_played"
+        publication = automatic_markdown_reader.current_markdown_reader_status(
+            work.world_id, work.source_id, root=lane.tmp_path,
+        )["publication"]
+        assert publication["run_id"] == lane.run.run_id
+        assert {
+            "kind": "node", "state": "rejected", "reason": "recap_preparation_not_played", "count": 1,
+        } in publication["decisions"]
+        assert {
+            "kind": "edge", "state": "rejected", "reason": "relationship_not_entailed", "count": 1,
+        } in publication["decisions"]
+        assert sum(row["count"] for row in publication["decisions"]) == len(records)
+        with monkeypatch.context() as patch:
+            bindings = iter((native_binding, SimpleNamespace(native_world_id="world:new", binding_version=4)))
+            patch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", lambda _: next(bindings))
+            assert automatic_markdown_reader.current_markdown_reader_status(
+                work.world_id, work.source_id, root=lane.tmp_path,
+            ) == {"state": "none"}
     if mode == "normal":
         assert records["source_observation", "observation:omitted"].payload["reason"] == "observation_subject_rejected"
     assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
