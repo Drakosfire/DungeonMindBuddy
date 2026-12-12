@@ -86,7 +86,7 @@ it('reviews exact existing Brin and both relationships before one create/confirm
  const request=vi.mocked(api.prepareConnectedPage).mock.calls[0][0];
  expect(request.person).toEqual({node_id:'ent:brin',label:'Brin',kind:'npc'});expect(request.relationships).toEqual(['owns','operates']);
  expect(request.origin.selected_text).toBe('Brin’s Blacksmithy');expect(JSON.parse(request.origin.editor_json)).toEqual(before);
- expect(postManagedWorldGraphProjection).not.toHaveBeenCalled();expect(getNativeNamedClasses).toHaveBeenCalledWith('elderwyld');
+ expect(postManagedWorldGraphProjection).not.toHaveBeenCalled();expect(getNativeNamedClasses).toHaveBeenCalledWith('elderwyld',expect.any(AbortSignal));
  expect(editor.getJSON()).toEqual(before);expect(api.prepareConnectedPage).toHaveBeenCalledTimes(1);expect(api.confirmConnectedPage).toHaveBeenCalledTimes(1);
  expect(sessionStorage.getItem(workflow.connectedPageRecoveryKey('elderwyld',source))).toBeNull();
 });
@@ -178,13 +178,31 @@ it('hosts relationships and origin only in Page details, without a generation ac
 
 const reviewSeed:ConnectedPageReviewSeed={worldId:'elderwyld',ownerDocumentId:source,sourceTurnId:'turn',proposal:{kind:'connected_page',title:'Copper Workshop',read_id:page,quote:'Copper',person_label:null,relationships:[],instructions:'A practical workshop'},origin:{kind:'saved_page_excerpt',document_id:page,revision:7,content_sha256:'b'.repeat(64),line_start:3,line_end:3,selected_text:'Copper House keeps a lantern.'}};
 function ReviewProbe(){const host=useConnectedPageReviewHost('elderwyld',source);return <button disabled={!host} onClick={()=>host!.open(reviewSeed)}>Open provided review</button>;}
+it('ignores a closed review lookup after a fresh lookup succeeds',async()=>{
+ let finish!:(value:ReturnType<typeof catalog>)=>void;
+ vi.mocked(getNativeNamedClasses).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ render(<><BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/><ReviewProbe/></>);
+ fireEvent.click(screen.getByRole('button',{name:'Open provided review'}));
+ fireEvent.click(screen.getByRole('button',{name:'Close new page'}));
+ expect(vi.mocked(getNativeNamedClasses).mock.calls[0][1]?.aborted).toBe(true);
+ fireEvent.click(screen.getByRole('button',{name:'Resume page review'}));
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Create page'})).toBeEnabled());
+ await act(async()=>finish(catalog([{nodeId:'ent:stale',label:'Copper Workshop',kind:'location'}])));
+ expect(screen.queryByRole('option',{name:/ent:stale/})).toBeNull();
+ expect(api.prepareConnectedPage).not.toHaveBeenCalled();
+});
+
 it('retains edited cross-page review through reload, then creates once with no source mutation',async()=>{
  const select=vi.fn(async()=>true),before=editor.getJSON();let view=render(<><BuildConnectedPageControl selectDocument={select} refreshDocuments={vi.fn()}/><ReviewProbe/></>);
  fireEvent.click(screen.getByRole('button',{name:'Open provided review'}));await screen.findByRole('dialog',{name:'New page from selection'});
  expect(api.prepareConnectedPage).not.toHaveBeenCalled();fireEvent.change(screen.getByLabelText('Page title'),{target:{value:'Copper Lantern Workshop'}});
  fireEvent.click(screen.getByRole('button',{name:'Close new page'}));view.unmount();
  view=render(<><BuildConnectedPageControl selectDocument={select} refreshDocuments={vi.fn()}/><ReviewProbe/></>);
- fireEvent.click(await screen.findByRole('button',{name:'Resume page review'}));expect(screen.getByLabelText('Page title')).toHaveValue('Copper Lantern Workshop');
+ const resume=await screen.findByRole('button',{name:'Resume page review'});
+ expect(getNativeNamedClasses).toHaveBeenCalledOnce();
+ fireEvent.click(resume);
+ expect(getNativeNamedClasses).toHaveBeenCalledTimes(2);
+ expect(screen.getByLabelText('Page title')).toHaveValue('Copper Lantern Workshop');
  fireEvent.change(screen.getByLabelText('Location'),{target:{value:'__new__'}});await waitFor(()=>expect(screen.getByRole('button',{name:'Create page'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'Create page'}));await waitFor(()=>expect(select).toHaveBeenCalledWith(page,expect.any(Function),undefined));
  const request=vi.mocked(api.prepareConnectedPage).mock.calls[0][0];expect(request.origin).toEqual(reviewSeed.origin);expect(request.title).toBe('Copper Lantern Workshop');expect(api.confirmConnectedPage).toHaveBeenCalledTimes(1);expect(editor.getJSON()).toEqual(before);
 });
@@ -267,7 +285,10 @@ it.each(['partial','schema','world','revision','names','classes','campaign'])('d
  render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);
  fireEvent.click(screen.getByRole('button',{name:'＋ New page'}));
  expect(await screen.findByRole('alert')).toBeVisible();
- expect(screen.getByLabelText('Location')).toHaveValue('');expect(screen.getByRole('button',{name:'Create page'})).toBeDisabled();
+ expect(screen.getByLabelText('Location')).toHaveValue('');
+ fireEvent.change(screen.getByLabelText('Location'),{target:{value:'__new__'}});
+ expect(screen.getByRole('button',{name:'Create page'})).toBeDisabled();
+ fireEvent.submit(screen.getByRole('button',{name:'Create page'}).closest('form')!);
  expect(api.prepareConnectedPage).not.toHaveBeenCalled();
 });
 
@@ -346,6 +367,7 @@ it('retains an edited Plan review across close/reload while a Build reader has a
  await openPlanReview();fireEvent.change(screen.getByLabelText('Page title'),{target:{value:'The Old Bath House'}});
  fireEvent.click(screen.getByRole('button',{name:'Close new page'}));view.unmount();
  view=render(<PlanReview/>);fireEvent.click(await screen.findByRole('button',{name:'Resume page review'}));
+ await waitFor(()=>expect(screen.getByRole('button',{name:'Create page'})).toBeEnabled());
  expect(screen.getByLabelText('Page title')).toHaveValue('The Old Bath House');
  expect(api.prepareConnectedPage).not.toHaveBeenCalled();expect(api.confirmConnectedPage).not.toHaveBeenCalled();
 });
@@ -369,8 +391,11 @@ it('continues a confirmed Plan creation in Build after reload, retaining the ori
  const request=vi.mocked(api.prepareConnectedPage).mock.calls[0][0];view.unmount();
  vi.mocked(api.recoverConnectedPage).mockResolvedValue(operation(request,'complete'));
  view=render(<ConversationComposerDraftProvider><PlanReview/></ConversationComposerDraftProvider>);
+ vi.mocked(getNativeNamedClasses).mockClear();
  fireEvent.click(await screen.findByRole('button',{name:'Resume page creation'}));
- await screen.findByRole('option',{name:'Edge'});fireEvent.change(screen.getByLabelText('Continue work on'),{target:{value:source}});
+ await screen.findByRole('option',{name:'Edge'});
+ expect(getNativeNamedClasses).not.toHaveBeenCalled();
+ fireEvent.change(screen.getByLabelText('Continue work on'),{target:{value:source}});
  fireEvent.click(screen.getByRole('button',{name:'Continue in Build'}));
  expect(window.location.pathname).toBe('/build');expect(new URLSearchParams(window.location.search).get('documentId')).toBe(source);
  const drafts=JSON.parse(sessionStorage.getItem(composerDraftStorageKey('elderwyld'))!).drafts;
@@ -395,7 +420,7 @@ it('hands the remaining request to the author-selected Build composer without se
  expect(window.location.pathname).toBe('/build');expect(new URLSearchParams(window.location.search).get('documentId')).toBe(source);
  const drafts=JSON.parse(screen.getByTestId('drafts').textContent!);expect(drafts['build:edge']).toContain(request);expect(drafts['build:edge']).toContain('do not recreate or develop it');expect(drafts['plan:plan']).toBe('Keep my Plan thought');expect(drafts['build:other']).toBe('Keep other Build thought');
  expect(JSON.parse(sessionStorage.getItem(composerDraftStorageKey(world))!).drafts).toEqual(drafts);expect(fetch).not.toHaveBeenCalled();
- cleanup();mount();expect(JSON.parse(screen.getByTestId('drafts').textContent!)['build:edge']).toBe(drafts['build:edge']);
+ cleanup();render(<ConversationComposerDraftProvider><DraftProbe/></ConversationComposerDraftProvider>);expect(JSON.parse(screen.getByTestId('drafts').textContent!)['build:edge']).toBe(drafts['build:edge']);
 });
 it('refuses a different unsent Build draft and preserves the Plan route',async()=>{
  mount();fireEvent.click(screen.getByText('Seed Edge draft'));await chooseEdge();fireEvent.click(screen.getByRole('button',{name:'Continue in Build'}));expect(screen.getByRole('alert')).toHaveTextContent('unsent message');expect(window.location.pathname).toBe('/plan');expect(JSON.parse(screen.getByTestId('drafts').textContent!)['build:edge']).toBe('My existing Edge draft');

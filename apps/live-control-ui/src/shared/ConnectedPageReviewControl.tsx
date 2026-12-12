@@ -2,7 +2,7 @@ import {PlanConnectedPageContinuation} from './PlanConnectedPageContinuation';
 import type {BuildWorkspaceDocumentController} from '../buildSurface/useBuildWorkspaceDocumentController';
 import {BuildRelationshipReview} from '../buildSurface/BuildRelationshipReview';
 import type {RelationshipSeed} from '../buildSurface/buildRelationshipRecovery';
-import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import type {MarkdownCanvasSessionValue} from '../markdownCanvas/markdownCanvasTypes';
 import {useOptionalAgentInteraction} from '../agentInteraction/AgentInteractionProvider';
@@ -32,7 +32,10 @@ export function ConnectedPageReviewControl(props:Props){
   const [mode,setMode]=useState<'scaffold'|'build_out'>('scaffold'),[instructions,setInstructions]=useState('');
   const [reviewSeed,setReviewSeed]=useState<ConnectedPageReviewSeed|null>(null);
   const [reviewDraftError,setReviewDraftError]=useState('');
-  const [nodes,setNodes]=useState<ConnectedPageIdentity[]>([]),[loading,setLoading]=useState(false),[identitiesChecked,setIdentitiesChecked]=useState(false);
+  const [nodes,setNodes]=useState<ConnectedPageIdentity[]|null>(null);
+  const [lookupError,setLookupError]=useState('');
+  const identitiesChecked=nodes!==null;
+  const loading=open&&!retained&&!identitiesChecked&&!lookupError;
   const world=props.surface==='plan'?props.worldId:session?.record?.world_id,documentId=props.surface==='plan'?props.documentId:session?.record?.document_id;
   const scope=useRef({world,documentId,epoch:0});
   if(scope.current.world!==world||scope.current.documentId!==documentId)scope.current={world,documentId,epoch:scope.current.epoch+1};
@@ -41,7 +44,7 @@ export function ConnectedPageReviewControl(props:Props){
     if(reviewDraftError)throw new Error(reviewDraftError);
     if(reviewSeed){if(reviewSeed.sourceTurnId===seed.sourceTurnId&&JSON.stringify(reviewSeed.proposal)===JSON.stringify(seed.proposal)){setOpen(true);return;}throw new Error('Resolve the existing page review before opening another.');}
     if(readConnectedPageRecovery(world,documentId))throw new Error('Resolve the retained page creation before opening another review.');
-    setReviewSeed(seed);setOrigin(seed.origin);setTitle(seed.proposal.title);setPersonLabel(seed.proposal.person_label??'');setPersonChoice('');setPlaceChoice('');setRelationships(seed.proposal.relationships);setInstructions(seed.proposal.instructions);setMode('scaffold');setError('');setOpen(true);void loadCandidates(world);};
+    setReviewSeed(seed);setOrigin(seed.origin);setTitle(seed.proposal.title);setPersonLabel(seed.proposal.person_label??'');setPersonChoice('');setPlaceChoice('');setRelationships(seed.proposal.relationships);setInstructions(seed.proposal.instructions);setMode('scaffold');setError('');setOpen(true);};
   useLayoutEffect(()=>{if(!world||!documentId)return;return publishConnectedPageReviewHost({worldId:world,documentId,open:seed=>openReviewRef.current(seed)});},[world,documentId]);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;scope.current.epoch+=1;};},[]);
   const captureScope=()=>{const epoch=scope.current.epoch;return()=>mounted.current&&scope.current.epoch===epoch;};
@@ -57,7 +60,7 @@ export function ConnectedPageReviewControl(props:Props){
           if(!['dmb_connected_page_review_draft_v1','dmb_connected_page_review_draft_v2'].includes(v.schema)||seed?.worldId!==world||seed?.ownerDocumentId!==documentId||!isCollaboration(seed?.proposal,true)||seed.proposal.kind!=='connected_page'||!f||!validConnectedPageIntent({operation_id:'11111111-1111-4111-8111-111111111111',world_id:world,title:f.title,origin:seed.origin,place:{node_id:null,label:f.title,kind:'location'},person:null,relationships:[],mode:f.mode,instructions:f.instructions})||typeof f.personLabel!=='string'||typeof f.personChoice!=='string'||typeof f.placeChoice!=='string'||!Array.isArray(f.relationships)||f.relationships.some((x:unknown)=>!['owns','operates'].includes(String(x))))throw new Error('The local page review could not be restored; its bytes were kept.');
           if(props.surface==='plan'&&f.mode!=='scaffold')throw new Error('This retained review requests an unavailable Plan action. Its bytes were kept.');
           if(saved&&canonical(seed.origin)!==canonical(saved.origin))throw new Error('The retained review origin changed; its request was kept.');
-          setReviewSeed(seed);setOrigin(seed.origin);setTitle(f.title);setPersonLabel(f.personLabel);setPersonChoice(v.schema==='dmb_connected_page_review_draft_v2'?f.personChoice:'');setPlaceChoice(v.schema==='dmb_connected_page_review_draft_v2'?f.placeChoice:'');setRelationships(f.relationships);setInstructions(f.instructions);setMode(f.mode);void loadCandidates(world);
+          setReviewSeed(seed);setOrigin(seed.origin);setTitle(f.title);setPersonLabel(f.personLabel);setPersonChoice(v.schema==='dmb_connected_page_review_draft_v2'?f.personChoice:'');setPlaceChoice(v.schema==='dmb_connected_page_review_draft_v2'?f.placeChoice:'');setRelationships(f.relationships);setInstructions(f.instructions);setMode(f.mode);
         }}
     }catch(reason){setError(errorText(reason));setReviewDraftError(errorText(reason));}
     return()=>{active=false;};
@@ -80,16 +83,17 @@ export function ConnectedPageReviewControl(props:Props){
     }).catch(reason=>{if(active)setError(errorText(reason));});
     return()=>{active=false;};
   },[world,documentId,session?.record?.connected_page_operation_id]);
-  async function loadCandidates(worldId:string){
-    const isCurrent=captureScope();
-    setNodes([]);setLoading(true);setIdentitiesChecked(false);
-    try{
-      const graph=await getNativeNamedClasses(worldId);
-      const identities=connectedPageIdentities(graph,worldId);
-      if(isCurrent()){setNodes(identities);setIdentitiesChecked(true);}
-    }catch(reason){if(isCurrent())setError(errorText(reason));}
-    finally{if(isCurrent())setLoading(false);}
-  }
+  useEffect(()=>{
+    setNodes(null);
+    setLookupError('');
+    if(!open||retained||!world||!documentId||!origin)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    void getNativeNamedClasses(world,signal).then(graph=>{
+      if(!signal.aborted)setNodes(connectedPageIdentities(graph,world));
+    }).catch(reason=>{if(!signal.aborted)setLookupError(errorText(reason));});
+    return ()=>controller.abort();
+  },[open,retained,world,documentId,origin]);
   async function start(){
     const before=current.current,editor=before?.editor;
     if(!before?.record?.world_id||!before.snapshot||!editor||before.activeCommand)return;
@@ -104,13 +108,20 @@ export function ConnectedPageReviewControl(props:Props){
       setOrigin({...capture,document_id:before.record.document_id,revision:before.snapshot.loaded_revision,content_sha256:before.snapshot.content_sha256});
       setTitle(name);setPersonLabel(name.match(/^([^’']+)[’']s\b/)?.[1]??'');setPersonChoice('');setPlaceChoice('');
       setRelationships([]);setInstructions('');setMode('scaffold');setError('');setOpen(true);
-      void loadCandidates(before.record.world_id);
     }catch(reason){setError(errorText(reason));}
   }
-  const matches=(label:string,kind:string)=>nodes.filter(n=>n.kind===kind&&n.names.some(name=>name.toLowerCase().includes(label.trim().toLowerCase())));
-  const people=matches(personLabel,'npc'),places=matches(title,'location');
-  const canDefaultNewLocation=identitiesChecked&&!loading&&!!title.trim()&&places.length===0;
-  useEffect(()=>{if(canDefaultNewLocation&&!placeChoice&&!retained)setPlaceChoice('__new__');},[canDefaultNewLocation,placeChoice,retained]);
+  const people=useMemo(()=>{
+    if(retained)return retained.person?.node_id ? [{nodeId:retained.person.node_id,label:retained.person.label}] : [];
+    const query=personLabel.trim().toLowerCase();
+    return personLabel ? nodes?.filter(n=>n.kind==='npc'&&n.names.some(name=>name.toLowerCase().includes(query)))??[] : [];
+  },[retained,nodes,personLabel]);
+  const places=useMemo(()=>{
+    if(retained)return retained.place.node_id ? [{nodeId:retained.place.node_id,label:retained.place.label}] : [];
+    const query=title.trim().toLowerCase();
+    return nodes?.filter(n=>n.kind==='location'&&n.names.some(name=>name.toLowerCase().includes(query)))??[];
+  },[retained,nodes,title]);
+  // Persist only deliberate choices. Recompute a default against the latest lookup.
+  const locationChoice=placeChoice||(identitiesChecked&&title.trim()&&!places.length?'__new__':'');
   async function openCreated(result:ConnectedPageOperation,buildOut:boolean,isCurrent=captureScope()){
     if(!isCurrent())return;
     if(!result.page)throw new Error("The created page is not available yet.");
@@ -137,7 +148,7 @@ export function ConnectedPageReviewControl(props:Props){
   }
 
   async function create(){
-    if(busyRef.current!==null||!world||!documentId||!origin||reviewDraftError)return;
+    if(busyRef.current!==null||!world||!documentId||!origin||reviewDraftError||(!retained&&!identitiesChecked))return;
     const isCurrent=captureScope();
     const epoch=scope.current.epoch;busyRef.current=epoch;setBusy(true);setError('');
     try{
@@ -148,7 +159,7 @@ export function ConnectedPageReviewControl(props:Props){
         const person=relationships.length?(personChoice==='__new__'?{label:personLabel.trim(),kind:'npc' as const}
           :people.find(n=>n.nodeId===personChoice)):null;
         if(relationships.length&&!person)throw new Error('Choose the existing person or explicitly create a new one.');
-        const place=placeChoice==='__new__'?{label:title.trim(),kind:'location' as const}:places.find(n=>n.nodeId===placeChoice);
+        const place=locationChoice==='__new__'?{label:title.trim(),kind:'location' as const}:places.find(n=>n.nodeId===locationChoice);
         if(!place)throw new Error('Choose the location identity.');
         request={operation_id:crypto.randomUUID(),world_id:world,title:title.trim(),origin,
           place:{label:place.label,kind:'location',node_id:'nodeId'in place?place.nodeId:null},
@@ -216,7 +227,7 @@ export function ConnectedPageReviewControl(props:Props){
       <form onSubmit={event=>{event.preventDefault();void create();}}>
         <fieldset disabled={busy||frozen}>
           <label>Page title <span aria-hidden="true">*</span><input aria-label="Page title" value={displayed?.title??title} onChange={event=>{setTitle(event.target.value);setPlaceChoice('');}} required maxLength={200}/></label>
-          <label>Location <span aria-hidden="true">*</span><select required aria-label="Location" aria-describedby={locationHelpId} value={displayed?.place.node_id??(displayed?'__new__':placeChoice)} onChange={event=>setPlaceChoice(event.target.value)}>
+          <label>Location <span aria-hidden="true">*</span><select required aria-label="Location" aria-describedby={locationHelpId} value={displayed?.place.node_id??(displayed?'__new__':locationChoice)} onChange={event=>setPlaceChoice(event.target.value)}>
             <option value="">Choose a location identity</option><option value="__new__">New location: {displayed?.place.label??title}</option>{places.map(n=><option key={n.nodeId} value={n.nodeId}>Existing: {n.label} ({n.nodeId})</option>)}
           </select></label>
           <p id={locationHelpId}>Create a new Graph location for this page, or link it to an existing location.</p>
@@ -232,10 +243,11 @@ export function ConnectedPageReviewControl(props:Props){
             <label><input type="radio" name="page-mode" checked={(displayed?.mode??mode)==='build_out'} onChange={()=>setMode('build_out')}/>Build out — let Buddy develop it</label>
           </div>}
         </fieldset>
+        {lookupError&&<p role="alert">{lookupError} Close and reopen to retry.</p>}
         {loading&&<p role="status">Finding existing people and places…</p>}
         {error&&<p role="alert">{error}</p>}
         {reviewDraftError&&reviewSeed&&<button type="button" onClick={()=>{setReviewDraftError('');setError('');}}>Try retaining review again</button>}
-        <footer>{operation?.phase!=='complete'&&<button type="submit" disabled={busy||loading||!!reviewDraftError||!origin||(!retained&&(!title.trim()||!placeChoice||relationships.length>0&&(!personLabel.trim()||!personChoice)))}>{busy?'Creating…':retained?'↻ Retry':'Create page'}</button>}
+        <footer>{operation?.phase!=='complete'&&<button type="submit" disabled={busy||(!retained&&!identitiesChecked)||!!reviewDraftError||!origin||(!retained&&(!title.trim()||!locationChoice||relationships.length>0&&(!personLabel.trim()||!personChoice)))}>{busy?'Creating…':retained?'↻ Retry':'Create page'}</button>}
           {operation?.page&&createdPageAction(operation)}
           {props.surface==='plan'&&operation?.phase==='complete'&&<><p role="status">Page created. Your Plan is unchanged.</p><PlanConnectedPageContinuation operation={operation} worldId={world} ownerDocumentId={documentId} originalRequest={reviewSeed?.originalRequest}/><button type="button" onClick={finishPlanReview}>Done</button></>}
         </footer>
