@@ -9,13 +9,14 @@ import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextR
 import "./worldContextPanel.css";
 
 export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId,
-  matchingPageScope }: {
+  material, matchingPageScope }: {
   title: "Scene context" | "Plan context" | "Document context";
   references: readonly WorldContextReference[];
   onOpen: (nodeId: string, trigger: HTMLElement) => void;
   onRemove?: (reference: WorldContextReference) => void;
   controls?: ReactNode;
   content?: readonly JSONContent[];
+  material?: ReturnType<typeof worldContextMaterial>;
   worldId?: string | null;
   matchingPageScope?: string;
   children?: ReactNode;
@@ -40,7 +41,7 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     }).catch(() => undefined);
     return () => abort.abort();
   }, [inventoryScope, worldId]);
-  const { maps, sources } = useMemo(() => worldContextMaterial(content ?? []), [content]);
+  const { maps, sources } = useMemo(() => material ?? worldContextMaterial(content ?? []), [material, content]);
   return (
     <aside className="world-context-panel" aria-label={title}>
       <h3>{title}</h3>
