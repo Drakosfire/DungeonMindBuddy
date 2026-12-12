@@ -166,10 +166,16 @@ it('retains native preparation and retries the same confirmation after reopening
  vi.mocked(confirmNativeRelationship).mockResolvedValueOnce({
   child_revision_id:'rev:native-child',dungeonmind_publication_id:`dmb-build-relationship:v1:${operationId}`,
  });
- render(<View initial={null}/>);
+ const retry=render(<View initial={null}/>);
  fireEvent.click(screen.getByRole('button',{name:'Resume relationship review'}));
  fireEvent.click(await screen.findByRole('button',{name:'Retry exact confirmation'}));
  await screen.findByText('Relationship published to the World.');
+ retry.unmount();
+ render(<View initial={null}/>);
+ fireEvent.click(screen.getByRole('button',{name:'Resume relationship review'}));
+ await screen.findByText('Relationship published to the World.');
+ expect(api.getNativeAuthoringIdentities).toHaveBeenCalledTimes(1);
+ expect(api.getGraphObjectAuthoringKinds).toHaveBeenCalledTimes(1);
  expect(vi.mocked(confirmNativeRelationship).mock.calls).toEqual([[review,preparation],[review,preparation]]);
  expect(api.commitGraphObjectAuthoringWrite).not.toHaveBeenCalled();
 });

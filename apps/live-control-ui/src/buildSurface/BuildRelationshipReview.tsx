@@ -15,7 +15,8 @@ export function BuildRelationshipReview({worldId,documentId,seed,onConsumed}:{wo
  const rawRef=useRef(initial.raw),valueRef=useRef(initial.value);
  const [value,setValue]=useState(initial.value),[error,setError]=useState(initial.error),[open,setOpen]=useState(false),[busy,setBusy]=useState(false);
  const [editableRefusal,setEditableRefusal]=useState(false);
- const [nodes,setNodes]=useState<NativeAuthoringIdentity[]>([]),[kinds,setKinds]=useState<string[]>([]),[loaded,setLoaded]=useState(false);
+ const [options,setOptions]=useState<{nodes:NativeAuthoringIdentity[],kinds:string[]}|null>(null);
+ const loaded=options!==null,nodes=options?.nodes??[],kinds=options?.kinds??[];
  const exact=()=>{const s=sessionRef.current,i=valueRef.current?.intent;return alive.current&&!!i&&s?.record?.world_id===worldId&&s.record.document_id===documentId&&!s.dirty&&!s.activeCommand&&s.snapshot?.loaded_revision===i.document_source.revision&&s.snapshot.content_sha256===i.document_source.contentSha256;};
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  async function persist(change:(previous:RelationshipReview|null)=>RelationshipReview|null){
@@ -31,12 +32,17 @@ export function BuildRelationshipReview({worldId,documentId,seed,onConsumed}:{wo
  }
  useEffect(()=>{if(!seed)return;if(seed.document_source.documentId!==documentId){onConsumed();return;}setOpen(true);if(!valueRef.current&&!initial.error){void persist(()=>({schema:'dmb_saved_relationship_review_v1',intent:{world_id:worldId,...seed,source:{node_id:null,label:'',kind:'npc'},target:{node_id:null,label:'',kind:'npc'},predicate:'',label:'',context:''},request:null,prepared:null,submitted:false,receipt:null,native:{operationId:crypto.randomUUID(),preparation:null,receipt:null}})).catch(e=>setError(message(e)));}onConsumed();},[seed]);
  useEffect(()=>{if(open&&dialog.current&&!dialog.current.open)dialog.current.showModal();},[open]);
- useEffect(()=>{if(!open)return;let active=true;setLoaded(false);setNodes([]);setKinds([]);
+ const canEditRequest=!!value?.request&&(!value.submitted||editableRefusal)&&!value.receipt;
+ const needsCatalog=open&&!!value&&((!value.request&&!value.native?.preparation)||canEditRequest);
+ useEffect(()=>{
+  setOptions(null);
+  if(!needsCatalog)return;
+  let active=true;
   void Promise.all([getNativeAuthoringIdentities(worldId),getGraphObjectAuthoringKinds(worldId)]).then(([graph,catalog])=>{
    if(!active)return;
-   if(!catalog.objectKinds.length)throw new Error('World object kinds are unavailable.');setNodes(graph);setKinds(catalog.objectKinds);setLoaded(true);
+   if(!catalog.objectKinds.length)throw new Error('World object kinds are unavailable.');setOptions({nodes:graph,kinds:catalog.objectKinds});
   }).catch(e=>{if(active)setError(message(e));});return()=>{active=false;};
- },[open,worldId]);
+ },[needsCatalog,worldId]);
  function edit(change:(v:RelationshipReview)=>RelationshipReview){if(busyRef.current||valueRef.current?.request||valueRef.current?.native?.preparation)return;void persist(v=>v?change(v):v).catch(e=>{if(alive.current)setError(message(e));});}
  async function preview(){if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');
   try{await persist(p=>p);if(!exact())throw new Error('Save the page and select its current saved passage before previewing.');let v=valueRef.current!;
@@ -108,7 +114,7 @@ export function BuildRelationshipReview({worldId,documentId,seed,onConsumed}:{wo
  {value.prepared?.assertions_preview.map(row=><p key={row.assertion_id}>{row.summary}</p>)}
  {(value.receipt||value.native?.receipt)?<p role="status">Relationship published to the World.</p>:(value.prepared||value.native?.preparation)?<button type="button" disabled={busy||!!initial.error} onClick={()=>void confirm()}>{value.submitted?'Retry exact confirmation':'Confirm relationship'}</button>:<button type="button" disabled={busy||!!initial.error} onClick={()=>void preview()}>Retry exact preview</button>}
  </>}
- {(!value.submitted||editableRefusal)&&value.request&&<button type="button" disabled={busy||!loaded} onClick={()=>void persist(p=>{if(!p||p.receipt||p.submitted&&!editableRefusal)return p;if(!exact())throw new Error('Reopen the matching saved page before editing.');return {...p,request:null,prepared:null,submitted:false};}).then(()=>{setEditableRefusal(false);setError('');}).catch(e=>setError(message(e)))}>Edit relationship</button>}
+ {canEditRequest&&<button type="button" disabled={busy||!loaded} onClick={()=>void persist(p=>{if(!p||p.receipt||p.submitted&&!editableRefusal)return p;if(!exact())throw new Error('Reopen the matching saved page before editing.');return {...p,request:null,prepared:null,submitted:false};}).then(()=>{setEditableRefusal(false);setError('');}).catch(e=>setError(message(e)))}>Edit relationship</button>}
  {!value.submitted&&<button type="button" disabled={busy||!!initial.error} onClick={()=>void persist(()=>null).then(()=>setOpen(false)).catch(e=>setError(message(e)))}>Discard review</button>}
  {(value.receipt||value.native?.receipt)&&<button type="button" disabled={busy} onClick={()=>void persist(()=>null).then(()=>setOpen(false)).catch(e=>setError(message(e)))}>Done</button>}
  </>}
