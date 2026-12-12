@@ -279,3 +279,32 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     assert edited_status["state"] == "pending" and edited_status["run_id"] is None
     assert edited_status["document_revision"] > status["document_revision"]
     assert edited_status["source_content_sha256"] != status["source_content_sha256"]
+
+
+def test_exact_run_projection_recognizes_automatic_root_and_derived_run(body, source, monkeypatch):
+    from apps.live_control_server.routes.build_extraction import _build_extraction_context
+
+    request = body.model_dump(mode="json")
+    launch = {"schema": service._SCHEMA, "request": request, "request_sha256": service._request_digest(request)}
+    automatic_id = service._identity(body.request_id, automatic=True)
+    manual_id = service._identity(body.request_id)
+    artifact = SimpleNamespace(
+        workspace_document_id=str(body.document_id), workspace_document_revision=body.expected_revision,
+        content_sha256=body.expected_content_sha256, source_artifact_id="artifact:build",
+    )
+    automatic = SimpleNamespace(
+        run_id=automatic_id, source_artifact_id=artifact.source_artifact_id, source_domain="worldbuilding",
+        lineage={"build_launch": launch},
+    )
+    automatic.model_dump = lambda **_: {"run_id": automatic_id, "lineage": automatic.lineage}
+    assert _build_extraction_context(automatic, artifact)["run"]["review_authority"] == "automatic"
+    manual = SimpleNamespace(**{**vars(automatic), "run_id": manual_id})
+    assert service.build_review_authority(manual) == "manual"
+    monkeypatch.setattr(service, "get_extraction_run", lambda _: automatic)
+    child = SimpleNamespace(
+        run_id=str(uuid4()), source_artifact_id=artifact.source_artifact_id, source_domain="worldbuilding",
+        lineage={"parent_run_id": automatic_id},
+    )
+    assert service.build_review_authority(child) == "automatic"
+    child.source_artifact_id = "artifact:foreign"
+    assert service.build_review_authority(child) == "unavailable"

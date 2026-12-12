@@ -256,6 +256,8 @@ def get_extraction_run_build_context(run_id: str) -> dict[str, Any]:
 
 
 def _build_extraction_context(run, artifact) -> dict[str, Any]:
+    from apps.live_control_server.services.build_worldbuilding_launch import build_review_authority
+
     document_id = artifact.workspace_document_id
     document_revision = artifact.workspace_document_revision
     content_sha256 = artifact.content_sha256
@@ -284,7 +286,7 @@ def _build_extraction_context(run, artifact) -> dict[str, Any]:
     }
     return {
         "schema_version": "dmb_extraction_run_status_v1",
-        "run": public_run(run),
+        "run": {**public_run(run), "review_authority": build_review_authority(run)},
         "source_artifact_id": artifact.source_artifact_id,
         "document_id": document_id,
         "document_revision": document_revision,

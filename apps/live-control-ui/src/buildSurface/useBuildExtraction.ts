@@ -735,6 +735,8 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     && run
     && handoff
     && run.status === "reviewable"
+    && run.review_authority !== "automatic"
+    && run.review_authority !== "unavailable"
     && (run.lineage?.build_launch as { automatic_recap?: boolean } | undefined)?.automatic_recap !== true,
   );
 

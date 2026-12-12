@@ -351,6 +351,27 @@ describe("useBuildExtraction", () => {
     expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
   });
 
+  it("keeps an automatic run informational after reopening its exact review URL", async () => {
+    const sha = "a".repeat(64);
+    writeCleanLocal(DOC_A, 2, sha);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshotFor(DOC_A, 2, sha));
+    const status = statusEnvelope({runId:RUN_A, artifactId:ARTIFACT_A, documentId:DOC_A, revision:2, sha});
+    vi.mocked(liveApi.getExtractionRunStatus).mockResolvedValue({
+      ...status, run: {...status.run, review_authority:"automatic"},
+    });
+    window.history.pushState({}, "", `/build?documentId=${DOC_A}&extractionRunId=${RUN_A}`);
+    const {result} = renderHook(
+      () => useBuildExtraction({documentId:DOC_A, worldId:"managed-a"}),
+      {wrapper:extractionWrapper(DOC_A)},
+    );
+    await waitFor(() => expect(result.current.run?.run_id).toBe(RUN_A));
+    expect(result.current.handoff).not.toBeNull();
+    expect(result.current.canOpenGraphReview).toBe(false);
+    await act(async () => result.current.refresh());
+    expect(result.current.run?.run_id).toBe(RUN_A);
+    expect(result.current.canOpenGraphReview).toBe(false);
+  });
+
   it("surfaces the exact automatic result without manually launching and clears it on a document switch", async () => {
     const sha = "a".repeat(64);
     writeCleanLocal(DOC_A, 2, sha);
