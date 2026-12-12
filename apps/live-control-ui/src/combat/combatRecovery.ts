@@ -10,12 +10,32 @@ export interface CombatRecovery<R extends AnyCombatRecord = CombatEncounterRecor
   draft: R['draft'];
   pending: {expected_revision: number; draft: R['draft']} | null;
 }
-function ordered(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(ordered);
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)).map(([key,item]) => [key,ordered(item)]));
-  return value;
+// Combat drafts and rulesets are JSON data. Omitted optional fields disappear
+// in transit, while array order and explicit null fields must survive.
+export function combatDraftEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!combatDraftEqual(a[i] ?? null, b[i] ?? null)) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  let matched = 0;
+  for (const key of Object.keys(left)) {
+    if (left[key] === undefined) continue;
+    if (!Object.hasOwn(right, key) || !combatDraftEqual(left[key], right[key])) return false;
+    matched++;
+  }
+  for (const key of Object.keys(right)) {
+    if (right[key] !== undefined) matched--;
+  }
+  return matched === 0;
 }
-export const combatDraftEqual = (a: unknown, b: unknown) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 
 function parse<R extends AnyCombatRecord>(raw: string | null, current: R): CombatRecovery<R> | null {
   if (raw === null) return null;
