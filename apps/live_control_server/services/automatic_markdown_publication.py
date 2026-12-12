@@ -400,7 +400,8 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
                 rejected_nodes.add(identifier)
                 continue
             identities, _, _ = _current_identities(repository, space, context["revision_id"], campaign)
-            identity = _candidate_identity(record, identities, campaign, quoted_passages, source_blocks)
+            identity_record = record if recap_session is None else replace(record, description=supported_summary)
+            identity = _candidate_identity(identity_record, identities, campaign, quoted_passages, source_blocks)
             if identity.state == "defer":
                 _mark(candidate, "deferred", identity.reason, pin=pin)
                 deferred = True
@@ -456,7 +457,7 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
         metadata = _metadata(evidence, campaign, access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
         if kind == "node":
             identities, _, _ = _current_identities(repository, space, current["revision_id"], campaign)
-            if _candidate_identity(record, identities, campaign, quoted_passages, source_blocks) != identity:
+            if _candidate_identity(identity_record, identities, campaign, quoted_passages, source_blocks) != identity:
                 raise AutomaticPublicationPinChanged("Candidate identity changed during publication")
             operations = _node_operations(
                 record, object_id, metadata, identity_scope=metadata.scope, supported_summary=supported_summary,
