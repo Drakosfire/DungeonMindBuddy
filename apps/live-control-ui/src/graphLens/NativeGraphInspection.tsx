@@ -87,24 +87,34 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   }
   return { namesBySubject, labels, connections };
  }, [catalog]);
- const search = (compactPicker ? query.trim() : query).toLocaleLowerCase();
- const entities = catalog?.catalogue.entities ?? [];
- const nodes = !search ? entities : entities.filter(n=>
-  (labels.get(n.entity_id)??n.entity_id).toLocaleLowerCase().includes(search)
-  || (compactPicker && n.entity_id.toLocaleLowerCase().includes(search)));
+ const term = query.trim().toLocaleLowerCase();
+ const results = useMemo(() => {
+  const matches = [];
+  for (const [id, label] of labels) {
+   const key = compactPicker && term ? id.toLocaleLowerCase() : '';
+   const text = term ? label.toLocaleLowerCase() : '';
+   if (term && !key.includes(term) && !text.includes(term)) continue;
+   let priority = 0;
+   if (term && key !== term && text !== term) {
+    priority = text.startsWith(term) ? 1 : 2;
+    for (const name of namesBySubject.get(id) ?? []) {
+     const alias = name.toLocaleLowerCase();
+     if (alias === term) { priority = 0; break; }
+     if (alias.startsWith(term)) priority = 1;
+    }
+   }
+   matches.push({id, label, priority});
+  }
+  // Keep catalog order for equally relevant matches in the full inspector.
+  if (compactPicker) {
+   matches.sort((a,b) => a.priority - b.priority || Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
+  } else if (term) {
+   matches.sort((a,b) => a.priority - b.priority);
+  }
+  return matches;
+ }, [labels, namesBySubject, term, compactPicker]);
  if (compactPicker && onChoose) {
-  const term = search;
   const limit = term ? 20 : 3;
-  const rank = (label: string) => {
-   const name = label.toLocaleLowerCase();
-   return name === term ? 0 : name.startsWith(term) ? 1 : 2;
-  };
-  const results = nodes.map(node => {
-   const id = node.entity_id;
-   const label = labels.get(id) ?? id;
-   const names = namesBySubject.get(id);
-   return { id, label, rank: id.toLocaleLowerCase() === term ? 0 : names ? Math.min(...[...names].map(rank)) : rank(label) };
-  }).sort((a,b) => a.rank - b.rank || Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
   const occurrences = new Map<string,number>();
   for (const {label} of results) occurrences.set(label, (occurrences.get(label) ?? 0) + 1);
   return <section className="native-graph-picker" aria-label="World objects">
@@ -129,7 +139,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    {catalog && !failure && results.length > limit && <p>Showing {limit} of {results.length}. Search to narrow results.</p>}
   </section>;
  }
- const visible = showAll ? nodes : nodes.slice(0, INITIAL_OBJECT_LIMIT);
+ const visible = showAll ? results : results.slice(0, INITIAL_OBJECT_LIMIT);
  return <section className="native-graph-inspection" aria-label="Reviewed Graph inspection">
   <p role="note">{onChoose?(selectionAction==='Insert link'?'Insert a link to an existing object in this World.':'Select an object as context. Its sources are read when your request runs.'):'Read-only reviewed material. Question sources and publication are selected separately.'}</p>
   <button type="button" onClick={()=>{setCatalog(null);setDetail(null);setSelected(null);setRefresh(v=>v+1);}}>Refresh reviewed Graph</button>
@@ -138,15 +148,15 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    <p>This describes the selected published revision, not the completeness of your sources.</p>
    <div className="native-graph-inspection__layout"><nav aria-label="Reviewed Graph objects">
     <label htmlFor={queryId}>Find an object</label><input id={queryId} type="search" autoFocus={Boolean(onChoose)} value={query} onChange={e=>{setQuery(e.target.value);setShowAll(false);}}/>
-    {nodes.length > INITIAL_OBJECT_LIMIT && (
+    {results.length > INITIAL_OBJECT_LIMIT && (
      <button type="button" aria-expanded={showAll} onClick={() => setShowAll(value => !value)}>
       <span aria-hidden="true">{showAll ? '▴' : '▾'}</span>{' '}
-      {showAll ? `Show first ${INITIAL_OBJECT_LIMIT}` : `Show all ${nodes.length} objects`}
+      {showAll ? `Show first ${INITIAL_OBJECT_LIMIT}` : `Show all ${results.length} objects`}
      </button>
     )}
-    <ul>{visible.map(n=><li key={n.entity_id}><button type="button" aria-label={onChoose&&labels.get(n.entity_id)!==n.entity_id?`${labels.get(n.entity_id)} ${n.entity_id}`:labels.get(n.entity_id)} aria-current={selected===n.entity_id?'true':undefined}
-     onClick={()=>{if(selected===n.entity_id)return;setDetail(null);setDetailFailure(null);setSelected(n.entity_id);}}>{labels.get(n.entity_id)}{onChoose&&<small>{n.entity_id}</small>}</button>{onChoose&&<button type="button" disabled={disabled} aria-label={selectionAction==='Insert link'?`Insert link to ${labels.get(n.entity_id)}`:`Use ${labels.get(n.entity_id)} as context`} onClick={()=>{if(!disabled&&catalog.scope.managed_world_id===worldId)onChoose(catalog.scope,n.entity_id,labels.get(n.entity_id)??n.entity_id);}}>{selectionAction}</button>}</li>)}</ul>
-    {!nodes.length?<p>{catalog.catalogue.entities.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
+    <ul>{visible.map(({id, label})=><li key={id}><button type="button" aria-label={onChoose&&label!==id?`${label} ${id}`:label} aria-current={selected===id?'true':undefined}
+     onClick={()=>{if(selected===id)return;setDetail(null);setDetailFailure(null);setSelected(id);}}>{label}{onChoose&&<small>{id}</small>}</button>{onChoose&&<button type="button" disabled={disabled} aria-label={selectionAction==='Insert link'?`Insert link to ${label}`:`Use ${label} as context`} onClick={()=>{if(!disabled&&catalog.scope.managed_world_id===worldId)onChoose(catalog.scope,id,label);}}>{selectionAction}</button>}</li>)}</ul>
+    {!results.length?<p>{catalog.catalogue.entities.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
    </nav><article aria-label="Reviewed object details">
     {!selected?<p>Select an object to inspect its records and sources.</p>:detailFailure?<p role="alert">{detailFailure}</p>:!detail?<p role="status">Loading selected object…</p>:<>
      <NativeGraphObjectDetails detail={detail} entityId={selected} label={labels.get(selected)??selected} labels={labels}/>
