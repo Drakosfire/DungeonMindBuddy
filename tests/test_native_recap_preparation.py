@@ -955,6 +955,7 @@ def world_lane(lane, application_state_dsn, monkeypatch, request):
 @pytest.mark.parametrize(("world_lane", "mode"), [
     (None, "normal"), ("fixture-campaign", "normal"), (None, "edit"), ("fixture-campaign", "edit"),
     (None, "rebind_prepared"), (None, "rebind_partial"), (None, "tagged_enrichment"),
+    ("fixture-campaign", "recap"),
 ], indirect=["world_lane"])
 def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, mode):
     from application_state.ingest.document_work import pending_document_work
@@ -962,12 +963,35 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     from apps.live_control_server.services import automatic_markdown_publication as publisher
 
     lane = world_lane
+    if mode == "recap":
+        from application_state.content import pages
+
+        pages.update_page(
+            lane.record.document_id, world_id=lane.world.world_id,
+            expected_revision=lane.record.revision, recap_campaign_id=lane.record.campaign_id, recap_session=8,
+        )
+        saved_recap = pages.committed_page(lane.record.document_id, world_id=lane.world.world_id)
+        lane.data.source_artifact = lane.data.source_artifact.model_copy(
+            update={"world_id": SPACE_ID, "source_domain": "recap", "session_id": "session-8"},
+        )
+        lane.run.source_domain, lane.run.session_id = "recap", "session-8"
+        lane.payload["session_id"] = "session-8"
+        lane.run.lineage["world_campaign_ingest_context"] = {
+            "managed_world_id": lane.world.world_id, "native_world_id": SPACE_ID,
+            "binding_version": 3, "campaign_id": lane.record.campaign_id,
+        }
+
+    def publish_current():
+        if mode == "recap":
+            return publisher.publish_recap_run(lane.tmp_path, work, lane.run, saved_recap, is_current=lambda: True)
+        return publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+
     work, = [item for item in pending_document_work() if str(item.source_id) == lane.record.document_id]
     monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: lane.data)
     monkeypatch.setattr(publisher, "initialize_empty_world_graph", lambda world, *, authorize_world: authorize_world(world))
     lane.run.lineage["model_id"] = "test-source-assessor"
     def assess(_work, model, claims):
-        assert model == "test-source-assessor"
+        assert model == ("gpt-5.4-mini" if mode == "recap" else "test-source-assessor")
         return ["not_supported" if (
             item["assertion"].get("description") == "Pippa commands a fleet."
             or item["assertion"].get("predicate") == "owns"
@@ -989,6 +1013,11 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
             "title": "Encounter", "description": "A traveller met Pippa", "confidence": "high",
             "semantic_state": omitted["semantic_state"], "evidence_refs": omitted["evidence_refs"],
         }]
+    if mode == "recap":
+        planned = copy.deepcopy(lane.payload["nodes"][0])
+        planned.update(node_id="planned", label="Unplayed voyage", node_type="event")
+        planned["semantic_state"]["authority_state"] = "gm_prep"
+        lane.payload["nodes"].append(planned)
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
@@ -1050,7 +1079,7 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         )
         change_binding(work.world_id, native_world_id=space, binding_version=4)
         lane.bound.update(native_world_id=space, binding_version=4)
-    assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+    assert publish_current()
     records = read_publication_candidates(work.work_id)
     expected_states = {
         ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
@@ -1060,9 +1089,13 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         expected_states.update({
             ("node", "omitted"): "rejected", ("source_observation", "observation:omitted"): "rejected",
         })
+    if mode == "recap":
+        expected_states["node", "planned"] = "rejected"
     assert {key: value.state for key, value in records.items()} == expected_states, {
         key: value.payload.get("reason") for key, value in records.items()
     }
+    if mode == "recap":
+        assert records["node", "planned"].payload["reason"] == "recap_preparation_not_played"
     if mode == "normal":
         assert records["source_observation", "observation:omitted"].payload["reason"] == "observation_subject_rejected"
     assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
@@ -1111,7 +1144,7 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         [(publisher.CAMPAIGN_SCOPE_AXIS, expected_campaign)] if expected_campaign else []
     )
     head = lane.repo.get_head(space)
-    assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+    assert publish_current()
     assert lane.repo.get_head(space) == head
     assert read_publication_candidates(work.work_id) == records
     if mode.startswith("rebind"):

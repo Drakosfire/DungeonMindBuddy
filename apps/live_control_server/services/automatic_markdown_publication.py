@@ -33,7 +33,7 @@ from apps.live_control_server.services.automatic_markdown_relationships import (
 )
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
-from apps.live_control_server.services.native_recap_preparation import _KINDS, _reviewable_preview
+from apps.live_control_server.services.native_recap_preparation import _KINDS, _reviewable_preview, is_explicit_prep_event
 from apps.live_control_server.services.tagged_document_context import graph_references
 from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
 from graph_memory.anchor_quotes import find_anchor_quote_matches, normalize_for_match
@@ -146,7 +146,7 @@ def _literal_name_is_supported(name, passages):
     return False
 
 
-def _ground_candidates(data, records, work_id):
+def _ground_candidates(data, records, work_id, *, assessment_model=None):
     node_labels = {identifier: label for kind, identifier, label, _ in records if kind == "node"}
     support = {}
     claims = []
@@ -188,7 +188,7 @@ def _ground_candidates(data, records, work_id):
             keys.append((kind, identifier, "summary"))
     if not claims:
         return support, {}
-    model = data.run.lineage.get("model_id")
+    model = assessment_model or data.run.lineage.get("model_id")
     if not model:
         raise ValueError("Saved reader run does not specify its assessment model")
     return support, dict(zip(keys, assess_markdown_claims(work_id, model, claims), strict=True))
@@ -209,15 +209,49 @@ def _record_reader_rejections(work_id, run, prior, binding_version):
 
 def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     """Drain source-backed candidates under the reader's existing per-work lease."""
+    return _publish_saved_run(
+        root, work, run, saved_revision, is_current=is_current, source_campaign=work.campaign_id,
+    )
+
+
+def publish_recap_run(root, work, run, saved, *, is_current):
+    """Adapt the recap's native World and campaign to the shared document writer."""
+    return _publish_saved_run(
+        root, work, run, saved.page.object_revision, is_current=is_current,
+        source_campaign=saved.page.campaign_id, recap_session=saved.metadata.recap_session,
+    )
+
+
+def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_campaign, recap_session=None):
     data = load_reviewable_extraction_data(root, run.run_id)
-    if (data.source_artifact.workspace_document_id != str(work.source_id)
-            or data.source_artifact.world_id != work.world_id
-            or data.source_artifact.campaign_id != work.campaign_id
-            or data.source_artifact.content_sha256 != work.content_sha256
-            or sha256(data.source_bytes).hexdigest() != work.content_sha256):
+    artifact = data.source_artifact
+    if (
+        artifact.workspace_document_id != str(work.source_id)
+        or artifact.campaign_id != work.campaign_id
+        or artifact.content_sha256 != work.content_sha256
+        or sha256(data.source_bytes).hexdigest() != work.content_sha256
+    ):
         raise ValueError("Retained reader output does not belong to this document revision")
+
+    if recap_session is None:
+        if artifact.world_id != work.world_id or data.run.source_domain == "recap":
+            raise ValueError("Retained Markdown reader output belongs to another source scope")
+    else:
+        current = native.binding(work.world_id)
+        launch = data.run.lineage.get("world_campaign_ingest_context", {})
+        if (
+            data.run.source_domain != "recap"
+            or artifact.session_id != f"session-{recap_session}"
+            or data.run.session_id != artifact.session_id
+            or artifact.world_id != current["native_world_id"]
+            or launch.get("managed_world_id") != work.world_id
+            or launch.get("native_world_id") != current["native_world_id"]
+            or launch.get("binding_version") != current["binding_version"]
+            or launch.get("campaign_id") != work.campaign_id
+        ):
+            raise ValueError("Retained recap reader output belongs to another source scope")
     preview = _reviewable_preview(data)
-    campaign = work.campaign_id if work.campaign_id != work.world_id else None
+    campaign = work.campaign_id if recap_session is not None or work.campaign_id != work.world_id else None
     records = [("node", item.node_id, item.label, item) for item in preview.nodes]
     records.extend(("edge", item.edge_id, item.label, item) for item in preview.edges)
     records.extend(("source_observation", item.observation_id, item.title, item) for item in preview.source_observations)
@@ -227,6 +261,8 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
 
     initialize_empty_world_graph(work.world_id, authorize_world=authorize_world)
     binding = native.binding(work.world_id)
+    if recap_session is not None and binding != current:
+        raise AutomaticPublicationPinChanged("Saved recap World binding changed")
     space = binding["native_world_id"]
     binding_version = binding["binding_version"]
     prior = read_publication_candidates(work.work_id, binding_version=binding_version)
@@ -257,7 +293,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     try:
         admission = sources.admit_native_world_source(
             root, str(work.source_id), expected_revision=saved_revision,
-            expected_body_sha256=work.content_sha256, expected_campaign_id=work.campaign_id,
+            expected_body_sha256=work.content_sha256, expected_campaign_id=source_campaign,
             authorize_world=authorize_world,
         )
     except sources.NativeWorldSourceAdmissionError as exc:
@@ -274,9 +310,15 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         raise AutomaticPublicationPinChanged("Saved document source admission changed")
     source_fence = sources.bind_native_source_write(
         root, str(work.source_id), expected_revision=saved_revision,
-        expected_body_sha256=work.content_sha256, expected_campaign_id=work.campaign_id, authorize_world=authorize_native,
+        expected_body_sha256=work.content_sha256, expected_campaign_id=source_campaign, authorize_world=authorize_native,
     )
-    support, judgments = _ground_candidates(data, records, work.work_id)
+    candidates_to_assess = records if recap_session is None else [
+        item for item in records if not is_explicit_prep_event(item[3])
+    ]
+    support, judgments = _ground_candidates(
+        data, candidates_to_assess, work.work_id,
+        assessment_model="gpt-5.4-mini" if recap_session is not None else None,
+    )
     endpoints = {}
     rejected_nodes = set()
     deferred = False
@@ -311,6 +353,11 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             continue
         if record.semantic_state.evidence_role in {"contradiction", "contradicted"}:
             _mark(candidate, "rejected", "candidate_evidence_contradicts_claim")
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
+        if recap_session is not None and is_explicit_prep_event(record):
+            _mark(candidate, "rejected", "recap_preparation_not_played")
             if kind == "node":
                 rejected_nodes.add(identifier)
             continue

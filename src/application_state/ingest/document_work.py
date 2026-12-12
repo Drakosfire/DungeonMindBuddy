@@ -34,6 +34,10 @@ class DocumentRevisionWork:
     markdown_import: bool = False
     authored_markdown: bool = False
 
+    @property
+    def is_recap(self) -> bool:
+        return self.reader_version == "buddy-document-recap-v1"
+
 
 _WORK_FIELDS = """
     work.work_id, work.world_id, work.source_id, work.revision_id,
@@ -92,7 +96,8 @@ def pending_document_work(
                 WHERE work.completed_at IS NULL AND work.work_id > %s
                 AND (%s::bigint IS NULL OR work.work_id <= %s)
                 AND (NOT %s OR work.markdown_import)
-                AND (NOT %s OR work.markdown_import OR work.authored_markdown)
+                AND (NOT %s OR work.markdown_import OR work.authored_markdown
+                         OR work.reader_version = 'buddy-document-recap-v1')
                 ORDER BY work.work_id {order} LIMIT %s""",
             (after_work_id, through_work_id, through_work_id, markdown_import_only, automatic_reader_only, limit),
         )
@@ -108,7 +113,8 @@ def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevi
                 FROM ingest.document_revision_work work
                 JOIN ingest.current_document_ingest_input input ON {_CURRENT_INPUT}
                 WHERE work.world_id = %s AND work.source_id = %s
-                  AND (work.markdown_import OR work.authored_markdown)""",
+                  AND (work.markdown_import OR work.authored_markdown
+                       OR work.reader_version = 'buddy-document-recap-v1')""",
             (world_id, source_id),
         )
         row = cur.fetchone()
