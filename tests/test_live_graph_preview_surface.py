@@ -357,3 +357,19 @@ def test_get_recap_graph_presentation(client: TestClient) -> None:
     assert body["schema_version"] == "dmb_recap_graph_presentation_v1"
     assert "markdown" in body
     assert isinstance(body["nodes"], dict)
+
+
+def test_recap_presentation_reuses_selected_recap_without_runs(tmp_path, monkeypatch):
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    (bundle / "run_manifest.json").write_text("{}")
+    (tmp_path / "selected.md").write_text("---\ntitle: Mill\n---\nA wheel turns.\n")
+    resolve = Mock(return_value=SimpleNamespace(
+        default_graph_run_uri=None, graph_run_refs=[], run_bundle_uri="bundle", source_recap_path="selected.md",
+    ))
+    monkeypatch.setattr(graph_preview_surface, "_resolve_recap_artifact", resolve)
+    presentation = build_recap_graph_presentation(tmp_path)
+    resolve.assert_called_once()
+    assert presentation.markdown == "A wheel turns."
+    assert presentation.nodes == {}
+    assert presentation.links == []
