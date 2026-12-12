@@ -178,7 +178,7 @@ def resolve_managed_source_identity(
 
 
 
-_managed_projection_parsed_cache = NativeParsedRevisionCache()
+managed_projection_parsed_cache = NativeParsedRevisionCache()
 
 
 def _read_native_projection_support(
@@ -208,7 +208,7 @@ def _read_native_projection_support(
     try:
         context, access, _, _ = native_registry_source.read_context(
             repository, binding.native_world_id, revision_id, campaign_id, scope_mode=scope_mode,
-            parsed_cache=_managed_projection_parsed_cache
+            parsed_cache=managed_projection_parsed_cache
         )
     except KnowledgeReadContextIntegrityError as exc:
         # Core currently reports a missing revision through this integrity error.
