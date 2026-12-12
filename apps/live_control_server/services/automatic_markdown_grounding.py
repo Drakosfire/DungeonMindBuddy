@@ -47,6 +47,12 @@ def assessment_passages(source_bytes: bytes, assertion: ExactRunReviewAssertion)
     ))
 
 
+def _instructions_for_claims(body: str) -> str:
+    if any(row["assertion"].get("requires_played_occurrence") for row in json.loads(body)):
+        return _INSTRUCTIONS + " When an assertion requires a played occurrence, require that the event itself happened."
+    return _INSTRUCTIONS
+
+
 def _request_assessment(model_id: str, body: str) -> dict:
     from openai import OpenAI
 
@@ -54,7 +60,7 @@ def _request_assessment(model_id: str, body: str) -> dict:
     from llm.planner_pricing import usage_cost_usd
 
     response = OpenAI(timeout=60, max_retries=0).responses.parse(
-        model=model_id, instructions=_INSTRUCTIONS, input=body, text_format=_Response, store=False,
+        model=model_id, instructions=_instructions_for_claims(body), input=body, text_format=_Response, store=False,
     )
     if response.status != "completed" or response.output_parsed is None:
         raise ValueError("Markdown source assessment did not return a complete typed response")
@@ -92,7 +98,7 @@ def _assess_batch(work_id, model_id, batch, verdicts):
     data = [{"index": index, **claim} for index, (_, claim) in enumerate(batch)]
     body = json.dumps(data, ensure_ascii=False, sort_keys=True)
     request_sha256 = sha256(json.dumps({
-        "instructions": _INSTRUCTIONS, "schema": _Response.model_json_schema(), "input": body, "model": model_id,
+        "instructions": _instructions_for_claims(body), "schema": _Response.model_json_schema(), "input": body, "model": model_id,
     }, sort_keys=True).encode()).hexdigest()
     previous = read_publication_assessment(work_id, request_sha256)
     receipt = previous if previous is not None else _request_assessment(model_id, body)

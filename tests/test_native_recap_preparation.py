@@ -1019,6 +1019,12 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         planned.update(node_id="planned", label="Unplayed voyage", node_type="event")
         planned["semantic_state"]["authority_state"] = "gm_prep"
         lane.payload["nodes"].append(planned)
+        played = copy.deepcopy(lane.payload["nodes"][0])
+        played.update(
+            node_id="played", label="A traveller met Pippa", description="A traveller met Pippa", node_type="event",
+        )
+        played["evidence_refs"][0]["anchor_quotes"] = ["A traveller met Pippa"]
+        lane.payload["nodes"].append(played)
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
@@ -1115,6 +1121,7 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         })
     if mode == "recap":
         expected_states["node", "planned"] = "rejected"
+        expected_states["node", "played"] = "published"
     assert {key: value.state for key, value in records.items()} == expected_states, {
         key: value.payload.get("reason") for key, value in records.items()
     }
@@ -1161,6 +1168,12 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         with pytest.raises(AutomaticSupportRoleConflict):
             register_candidate_support(lane.repo, source, (span,), source_fence=nullcontext)
         assert lane.repo.get_head(space) == before
+    if mode == "recap":
+        claimed = records["node", "played"].payload["result"]["assertion_results"]
+        summary_id = next(row["durable_assertion_id"] for row in claimed if row["client_op_id"] == "played:summary")
+        summary = publisher.native.assertion_contract(access.parsed.get_assertion(summary_id))
+        assert summary.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
+        assert summary.metadata.temporal_scope.payload == {"start": {"session": 8}}
     edge_scope = access.parsed.get_assertion(edge_id).metadata.scope
     expected_campaign = lane.record.campaign_id if lane.record.campaign_id != work.world_id else None
     assert [(part.axis, part.value) for part in edge_scope] == (

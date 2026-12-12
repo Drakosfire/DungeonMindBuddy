@@ -243,7 +243,7 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     raw = b"A keeper guarded Tideglass.\n"
     digest = sha256(raw).hexdigest()
     work = SimpleNamespace(work_id=1, world_id="world", source_id="page", content_sha256=digest, campaign_id=None)
-    run = SimpleNamespace(run_id="saved-run")
+    run = SimpleNamespace(run_id="saved-run", source_domain="worldbuilding")
     artifact = SimpleNamespace(workspace_document_id="page", world_id="world", campaign_id=None, content_sha256=digest)
     node = SimpleNamespace(node_id="keeper", label="Keeper")
     journal = PublicationCandidate(1, "node", "keeper", run.run_id, "Keeper", "deferred", 1, {
