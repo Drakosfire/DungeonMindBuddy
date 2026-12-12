@@ -975,6 +975,7 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
             update={"world_id": SPACE_ID, "source_domain": "recap", "session_id": "session-8"},
         )
         lane.run.source_domain, lane.run.session_id = "recap", "session-8"
+        lane.run.status = "reviewable"
         lane.payload["session_id"] = "session-8"
         lane.run.lineage["world_campaign_ingest_context"] = {
             "managed_world_id": lane.world.world_id, "native_world_id": SPACE_ID,
@@ -1079,7 +1080,30 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         )
         change_binding(work.world_id, native_world_id=space, binding_version=4)
         lane.bound.update(native_world_id=space, binding_version=4)
-    assert publish_current()
+    if mode == "recap":
+        from apps.live_control_server.services import automatic_markdown_reader, automatic_recap_reader
+
+        assert work.is_recap
+        native_binding = SimpleNamespace(native_world_id=SPACE_ID, binding_version=3)
+        monkeypatch.setattr(automatic_recap_reader, "read_recap_ingest_context", lambda **_: native_binding)
+        monkeypatch.setattr(automatic_recap_reader, "resolve_managed_world_binding", lambda _: native_binding)
+        launched = []
+
+        def launch(_root, request, *, authorize):
+            authorize()
+            assert request.campaign_id == work.campaign_id and request.session == 8
+            assert request.expected_revision == saved_recap.page.object_revision
+            assert request.expected_content_sha256 == work.content_sha256
+            launched.append(request.request_id)
+            return lane.run
+
+        monkeypatch.setattr(automatic_recap_reader, "launch_build_recap", launch)
+        monkeypatch.setattr(automatic_recap_reader, "recover_recap_reader_run", lambda *_: None)
+        assert automatic_markdown_reader.read_markdown_import(lane.tmp_path, work)
+        assert not automatic_markdown_reader.read_markdown_import(lane.tmp_path, work)
+        assert len(launched) == 1
+    else:
+        assert publish_current()
     records = read_publication_candidates(work.work_id)
     expected_states = {
         ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
@@ -1108,7 +1132,6 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     _, access = publisher.native.access_context(lane.repo, space)
     if mode == "normal":
         from contextlib import nullcontext
-        from types import SimpleNamespace
 
         from dungeonmind.application.vnext import open_admitted_native_text
 

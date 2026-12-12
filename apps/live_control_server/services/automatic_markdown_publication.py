@@ -241,6 +241,8 @@ def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_ca
         launch = data.run.lineage.get("world_campaign_ingest_context", {})
         if (
             data.run.source_domain != "recap"
+            or artifact.source_domain != "recap"
+            or data.run.campaign_id != work.campaign_id
             or artifact.session_id != f"session-{recap_session}"
             or data.run.session_id != artifact.session_id
             or artifact.world_id != current["native_world_id"]
