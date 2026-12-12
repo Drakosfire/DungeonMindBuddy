@@ -67,3 +67,15 @@ export function verifyWorldCreatureCatalog(view: WorldCreatureCatalog, worldId: 
     throw new TypeError('Native creature selection did not match the selected World.');
   }
 }
+
+
+// Match WorldMechanicsTarget.matches_association_target. An unrelated Graph
+// edit may advance the revision without changing the linked creature.
+export function creatureAssociation(records: WorldMechanicsAssociation[], selected: WorldMechanicsTarget | null) {
+  if (!selected) return undefined;
+  return records.find(({request: {target}}) =>
+    target.node_id === selected.node_id && target.campaign_scope === selected.campaign_scope
+    && target.managed_world_id === selected.managed_world_id && target.native_world_id === selected.native_world_id
+    && target.binding_version === selected.binding_version && target.label === selected.label
+    && target.kind === selected.kind && target.role === selected.role);
+}
