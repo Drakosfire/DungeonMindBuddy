@@ -47,7 +47,10 @@ def test_recovery_requires_matching_immutable_receipt_before_cleanup(application
         for change in ("owner_subject='other'", "cleaned_at=now()", receipt+", cleaned_at=now()"):
             with pytest.raises(psycopg.errors.RaiseException):
                 conn.execute(update + change)
-        conn.execute(update + receipt)
+        with conn.transaction():
+            conn.execute(update + receipt)
+            with pytest.raises(psycopg.errors.RaiseException), conn.transaction():
+                conn.execute(update + "cleaned_at=now()")
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         with pytest.raises(psycopg.errors.RaiseException):
             conn.execute(update + "receipt=NULL")

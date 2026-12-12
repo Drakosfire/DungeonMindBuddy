@@ -77,3 +77,8 @@ The coordinator must verify the complete proof before recording it in a
 separate committed transaction. Keep the claim until local cleanup succeeds
 and commits with cleaned_at. Unknown outcomes stay pending. There is no
 timeout release or replacement confirmation. No production route is enabled.
+
+Before activation, require a terminal refusal path that proves the original
+operation cannot commit, including concurrent retries. A missing receipt,
+a timeout or a stale preview alone cannot release the claim. Until that
+proof is available, retain the claim for operator reconciliation.

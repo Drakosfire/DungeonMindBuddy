@@ -24,6 +24,7 @@ def upgrade():
             purge_id text NOT NULL UNIQUE CHECK (purge_id ~ '^purge:[0-9a-f]{64}$'),
             confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
             receipt jsonb,
+            phase_xid xid8 NOT NULL,
             cleaned_at timestamptz,
             CHECK (request @> jsonb_build_object(
                 'operation_id', operation_id::text, 'owner_subject', owner_subject,
@@ -45,15 +46,19 @@ def upgrade():
         LANGUAGE plpgsql AS $$
         BEGIN
             IF TG_OP = 'INSERT' THEN
+                NEW.phase_xid := pg_current_xact_id();
                 IF NEW.receipt IS NOT NULL OR NEW.cleaned_at IS NOT NULL THEN
                     RAISE EXCEPTION 'Purge must start pending';
                 END IF;
-            ELSIF OLD.cleaned_at IS NOT NULL
+            ELSIF OLD.phase_xid = pg_current_xact_id()
+                OR OLD.cleaned_at IS NOT NULL
                 OR (to_jsonb(OLD) - 'receipt' - 'cleaned_at') IS DISTINCT FROM
                    (to_jsonb(NEW) - 'receipt' - 'cleaned_at')
                 OR (OLD.receipt IS NOT NULL AND NEW.receipt IS DISTINCT FROM OLD.receipt)
                 OR (OLD.receipt IS NULL AND NEW.cleaned_at IS NOT NULL) THEN
                 RAISE EXCEPTION 'Invalid purge operation transition';
+            ELSE
+                NEW.phase_xid := pg_current_xact_id();
             END IF;
             RETURN NEW;
         END $$;

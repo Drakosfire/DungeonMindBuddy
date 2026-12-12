@@ -116,6 +116,9 @@ def test_fingerprint_deterministic_on_empty_head(application_state_dsn: str) -> 
     assert first.digest == second.digest
     assert first.alembic_current == first.alembic_head
     assert {d.name for d in first.domains} == {
+        "workspace.purge_operation",
+        "agent.turn_graph_write",
+        "ingest.document_revision_work",
         "content.work_object",
         "content.work_revision",
         "content.working_copy",
@@ -393,6 +396,11 @@ def test_real_dump_restore_retains_edition_fingerprint(application_state_dsn, ap
         save,
     )
 
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert as insert_pending_purge
+
+    with psycopg.connect(application_state_dsn) as conn:
+        insert_pending_purge(conn)
     _, _, run = create_source_run()
     save(run.run.run_id, request_for(read(run.run.run_id)))
     save(run.run.run_id, request_for(read(run.run.run_id), "second"))
