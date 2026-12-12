@@ -30,7 +30,8 @@ it("opens the existing Play surface in the guest World", async () => {
   }));
   window.history.replaceState({}, "", "/play");
   render(<App />);
-  expect(await screen.findByText("Open an Adventure and press Play to continue.", {}, { timeout: 10000 })).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Open a Plan →" }, { timeout: 10000 })).toHaveAttribute("href", `/adventure?world=${worldId}`);
+  await waitFor(() => expect(screen.queryByTestId("play-existing-runs")).not.toBeInTheDocument());
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
 }, 15000);
 
