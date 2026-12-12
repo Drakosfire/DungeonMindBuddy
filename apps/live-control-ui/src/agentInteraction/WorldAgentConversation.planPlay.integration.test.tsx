@@ -4277,7 +4277,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   it("keeps the same transcript and composer draft for a Plan and its admitted run", async () => {
     const references = [authoredRef("west-gate")];
     writeComposerReferences(sessionStorage, WORLD, "plan-one", null, references, null, "plan");
-    const view = render(<Harness parentPlanId="plan-one" />);
+    const view = render(<Harness planDock parentPlanId="plan-one" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText("Original Plan answer");
     fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Ask about the west gate" } });
@@ -4305,24 +4305,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const runReference = authoredRef("run-selection");
     writeComposerReferences(sessionStorage, WORLD, "plan-one", null, [planReference], null, "plan");
     const original = writeComposerReferences(sessionStorage, WORLD, RUN, null, [runReference], null, "play");
-    render(<Harness parentPlanId="plan-one" />);
+    render(<Harness planDock parentPlanId="plan-one" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText("Original Plan answer");
     fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Question for the prepared scene" } });
-    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Switch surface" })); });
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Question for the prepared scene");
     expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(planReference.label);
     const openRunDraft = screen.getByRole("button", { name: "Open saved Run draft" });
     await waitFor(() => expect(openRunDraft).toBeEnabled());
-    fireEvent.click(openRunDraft);
+    await act(async () => { fireEvent.click(openRunDraft); });
     await waitFor(() => expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(runReference.label));
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Temporary Run question" } });
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "" } });
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
-    fireEvent.click(screen.getByRole("button", { name: "Return to Adventure draft" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Return to Adventure draft" })); });
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveFocus();
-    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Switch surface" })); });
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Question for the prepared scene");
     expect(readComposerReferences(sessionStorage, WORLD, RUN, "play")).toEqual(original);
   });
@@ -4359,7 +4359,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it("keeps one transcript and restores unsent drafts to their original Plan or Run", async () => {
-    render(<Harness />);
+    render(<Harness planDock />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const composer = await screen.findByLabelText("Message DungeonBuddy");
     await screen.findByText("Original Plan answer");
