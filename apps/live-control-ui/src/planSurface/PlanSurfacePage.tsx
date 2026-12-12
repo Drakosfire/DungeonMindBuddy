@@ -166,13 +166,17 @@ function PlanContextPanel({ title, content, worldId, controls, onRemove }: {
     onOpen={activateNode} controls={controls} onRemove={onRemove} content={content} worldId={worldId} />;
 }
 
+function markdownImportWarnings(importDiagnostics: readonly MarkdownImportDiagnostic[]): string[] {
+  return importDiagnostics
+    .filter((diagnostic) => diagnostic.level === "warning")
+    .map((diagnostic) => `${diagnostic.line != null ? `Line ${diagnostic.line}: ` : ""}${diagnostic.message}`);
+}
+
 function markdownFidelityWarnings(
   importDiagnostics: readonly MarkdownImportDiagnostic[],
   editorDocument: JSONContent,
 ): string[] {
-  const importWarnings = importDiagnostics
-    .filter((diagnostic) => diagnostic.level === "warning")
-    .map((diagnostic) => `${diagnostic.line != null ? `Line ${diagnostic.line}: ` : ""}${diagnostic.message}`);
+  const importWarnings = markdownImportWarnings(importDiagnostics);
   let serializationWarnings: string[];
   try {
     serializationWarnings = semanticMarkdownSerializationDiagnostics(editorDocument)
@@ -3294,7 +3298,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
                     return;
                   }
                   const nextImport = verifiedImport ?? markdownToTiptapDoc(next);
-                  const nextFidelityIssues = markdownFidelityWarnings(nextImport.diagnostics, composing ? flattenPresentation(json) : json);
+                  // getLiveFidelityWarnings already checked this editor snapshot before export.
+                  const nextFidelityIssues = [...new Set(markdownImportWarnings(nextImport.diagnostics))];
                   if (nextFidelityIssues.length) {
                     setError(markdownFidelityRejectionText(nextFidelityIssues));
                     setEditorGeneration((value) => value + 1);
