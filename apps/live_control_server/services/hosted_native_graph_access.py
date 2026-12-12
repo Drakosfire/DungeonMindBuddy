@@ -109,6 +109,7 @@ def require_guest_read_access(principal: NativeGraphPrincipal, world_id: str) ->
             or hosted_auth.auth_mode() != hosted_auth.HOSTED_MODE
             or getattr(principal.request.state, "guest_build_session", None) != principal.session_id):
         raise _denied()
+    from application_state.index_graph.managed_world import expected_guest_world
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services.guest_build_access import _check_guest_session
 
@@ -116,17 +117,10 @@ def require_guest_read_access(principal: NativeGraphPrincipal, world_id: str) ->
     # session row in their own write transaction. Bindings are independently
     # checked by the native source owner before and after its read.
     with unit_of_work() as conn:
-        _check_guest_session(principal.request, conn, world_id, lock=False)
-        row = conn.execute(
-            "SELECT value FROM application_state.index_graph_bindings "
-            "WHERE session_id = %s::uuid AND key = 'space_id'", (principal.session_id,),
-        ).fetchone()
+        created = _check_guest_session(principal.request, conn, world_id, lock=False)
+        expected = expected_guest_world(conn, principal.session_id, created)
         records = catalog._records(conn, world_id=world_id)
-        if (row is None or len(records) != 1
-                or records[0].record.owner_subject != f"guest-session:{principal.session_id}"
-                or records[0].record.native_graph_binding is None
-                or records[0].record.native_graph_binding.status != "active"
-                or records[0].record.native_graph_binding.native_world_id != row[0]):
+        if len(records) != 1 or records[0].record != expected:
             raise _denied()
 
 

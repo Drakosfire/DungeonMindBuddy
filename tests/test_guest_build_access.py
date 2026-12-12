@@ -495,6 +495,21 @@ def test_guest_read_revalidation_does_not_block_own_session_lock(guests, applica
         access(conn, turn, None)
     with connect(application_state_dsn) as conn:
         conn.execute("UPDATE application_state.index_graph_bindings SET value=%s WHERE session_id=%s AND key='space_id'", (original, session_id))
+    with connect(application_state_dsn) as conn:
+        original_revision = conn.execute("SELECT value FROM application_state.index_graph_bindings "
+            "WHERE session_id=%s AND key='genesis_revision_id'", (session_id,)).fetchone()[0]
+        conn.execute("UPDATE application_state.index_graph_bindings SET value='other-revision' "
+                     "WHERE session_id=%s AND key='genesis_revision_id'", (session_id,))
+    with connect(application_state_dsn) as conn, pytest.raises(HTTPException):
+        access(conn, turn, None)
+    with connect(application_state_dsn) as conn:
+        conn.execute("UPDATE application_state.index_graph_bindings SET value=%s "
+                     "WHERE session_id=%s AND key='genesis_revision_id'", (original_revision, session_id))
+        conn.execute("UPDATE workspace.world_native_binding SET binding_version=2 WHERE world_id=%s", (world,))
+    with connect(application_state_dsn) as conn, pytest.raises(HTTPException):
+        access(conn, turn, None)
+    with connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET binding_version=1 WHERE world_id=%s", (world,))
     if revocation == "reset":
         assert client.post('/api/live/index-graph/reset', headers={'X-DMB-Index-Graph-CSRF': csrf}).status_code == 200
     else:
