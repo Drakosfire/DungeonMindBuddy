@@ -1,4 +1,4 @@
-import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import type {ManualCombatActor,ManualCombatDraft,ManualCombatRecord} from './ManualCombatTypes';
 import type {RunEncounterScope} from './runEncountersApi';
 import {CombatRecoverySession,combatDraftEqual,type CombatRecovery} from './combatRecovery';
@@ -19,9 +19,9 @@ type Props={externallyDisabled?:boolean;record:ManualCombatRecord;scope?:RunEnco
 
 /** One recovery/Save owner; parent hosts retain committed records only. */
 export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDisabled=false}:Props) {
-  const session=useRef(new CombatRecoverySession<ManualCombatRecord>());
-  const state=useRef({base:record,draft:copy(record.draft),pending:null as CombatRecovery<ManualCombatRecord>['pending']});
-  const [draft,setDraft]=useState(state.current.draft),[base,setBase]=useState(record);
+  const [session]=useState(()=>new CombatRecoverySession<ManualCombatRecord>());
+  const [draft,setDraft]=useState(()=>copy(record.draft)),[base,setBase]=useState(record);
+  const state=useRef({base,draft,pending:null as CombatRecovery<ManualCombatRecord>['pending']});
   const [ready,setReady]=useState(false),[saving,setSaving]=useState(false);
   const [recovery,setRecovery]=useState<CombatRecovery<ManualCombatRecord>|null>(null);
   const [error,setError]=useState<string|null>(null),[message,setMessage]=useState<string|null>(null);
@@ -32,16 +32,17 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
   const lifetime=useRef(0),workspace=useRef<HTMLElement>(null),sourcePanel=useRef<HTMLElement>(null);
   const sourceTrigger=useRef<HTMLButtonElement|null>(null),rail=useRef<HTMLElement>(null);
   const sourceRegionId=useId();
-  const dirty=!combatDraftEqual(base.draft,draft), blocked=!ready||recovery!==null||externallyDisabled;
+  const dirty=useMemo(()=>!combatDraftEqual(base.draft,draft),[base.draft,draft]);
+  const blocked=!ready||recovery!==null||externallyDisabled;
   useEffect(()=>{
     const epoch=++lifetime.current;
     alive.current=true;
-    void session.current.open(record,()=>alive.current&&lifetime.current===epoch,!scope).then(result=>{
+    void session.open(record,()=>alive.current&&lifetime.current===epoch,!scope).then(result=>{
       if(!alive.current||lifetime.current!==epoch)return;
       setRecovery(result.recovery);setReady(true);
       if(result.committedMatch)setMessage('The submitted Save is committed. Later edits remain available to recover.');
     }).catch(caught=>{if(alive.current&&lifetime.current===epoch)setError(String(caught));});
-    return ()=>{alive.current=false;lifetime.current++;session.current.close();};
+    return ()=>{alive.current=false;lifetime.current++;session.close();};
   },[]);
   useLayoutEffect(()=>{
     const panel=workspace.current,turnRail=rail.current;
@@ -73,7 +74,7 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
     try {
       if(!validManualDraft(state.current.base,next))throw new Error('Enter valid values for the pinned profile before applying this change.');
       if(combatDraftEqual(state.current.draft,next))return true;
-      session.current.write(state.current.base,next,state.current.pending);
+      session.write(state.current.base,next,state.current.pending);
       state.current.draft=next;setDraft(next);setError(null);return true;
     } catch(caught){setError(String(caught));return false;}
   }
@@ -85,15 +86,15 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
     if(blocked||saving)return;
     const submitted=state.current.pending??{expected_revision:state.current.base.revision,draft:copy(state.current.draft)};
     try {
-      session.current.write(state.current.base,state.current.draft,submitted);state.current.pending=submitted;
+      session.write(state.current.base,state.current.draft,submitted);state.current.pending=submitted;
       setSaving(true);setError(null);
       const result=await saveManualCombatEncounter(base.world_id,base.encounter_id,submitted.expected_revision,submitted.draft,scope);
       if(!alive.current)return;
       if(result.revision!==submitted.expected_revision+1||!combatDraftEqual(result.draft,submitted.draft)
         ||!combatDraftEqual(result.ruleset,base.ruleset))throw new Error('Save acknowledgement differs from the submitted encounter.');
       const later=state.current.draft;
-      if(combatDraftEqual(later,submitted.draft))session.current.clear();
-      else session.current.write(result,later);
+      if(combatDraftEqual(later,submitted.draft))session.clear();
+      else session.write(result,later);
       state.current={base:result,draft:later,pending:null};setBase(result);setDraft(later);onSaved(result);
       setMessage('Encounter saved.');
     } catch(caught){if(alive.current)setError(`${String(caught)} Local edits and the exact submitted Save are retained. Retry Save to settle its outcome.`);}
@@ -111,7 +112,7 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
       const current=await getAnyWorldCombatEncounter(base.world_id,base.encounter_id,scope);
       if(!alive.current)return;
       if(!isManualCombatRecord(current)||!combatDraftEqual(current.ruleset,base.ruleset))throw new Error('Pinned encounter profile changed.');
-      const result=await session.current.open(current,()=>alive.current,!scope);
+      const result=await session.open(current,()=>alive.current,!scope);
       if(!alive.current)return;
       state.current={base:current,draft:copy(current.draft),pending:null};setBase(current);setDraft(state.current.draft);
       setRecovery(result.recovery);setReady(true);onSaved(current);
@@ -119,10 +120,10 @@ export function ManualCombatEditor({record,scope,onSaved,onBlocked,externallyDis
     }catch(caught){if(alive.current){setReady(false);setError(String(caught));}}
     finally{if(alive.current)setSaving(false);}
   }
-  function discard() {try{session.current.clear();setRecovery(null);}catch(caught){setError(String(caught));}}
+  function discard() {try{session.clear();setRecovery(null);}catch(caught){setError(String(caught));}}
   function revert() {
     if(state.current.pending)return;
-    try{session.current.clear();state.current.draft=copy(base.draft);setDraft(state.current.draft);}catch(caught){setError(String(caught));}
+    try{session.clear();state.current.draft=copy(base.draft);setDraft(state.current.draft);}catch(caught){setError(String(caught));}
   }
   function move(id:string,direction:1|-1) {
     const entities=[...draft.entities], participating=entities.filter(actor=>actor.participation==='in_action');
