@@ -437,3 +437,20 @@ it.each(['worldId','runId'] as const)('never archives an obsolete record across 
   await expect(archiveObsoleteUnsubmittedRecovery(current,raw,()=>true)).rejects.toThrow('Another creation');
   expect(localStorage.length).toBe(1);expect(localStorage.getItem(legacyRecoveryKey(review))).toBe(raw);
 });
+
+it('matches mixed decisions by ID and rejects duplicates without consuming saved evidence',()=>{
+  const other={...review.assertions[0],assertionId:'guide',label:'Guide'};
+  const pair={...review,assertions:[other,review.assertions[0]]};
+  const mixed=withFirstWorldEffect({...plan,rejectedAssertionIds:['assertion:guide'],
+    summary:{...plan.summary,rejectedCandidateCount:1},
+    reviewedEffect:{decision_snapshot:[
+      {assertion_id:'keeper',candidate_kind:'node',decision:'create_new'},
+      {assertion_id:'guide',candidate_kind:'node',decision:'reject'},
+    ]}},pair);
+  const choices=[{assertionId:'guide',decision:'reject' as const},{assertionId:'keeper',decision:'create_new' as const}];
+  assertFirstWorldPlan(mixed,pair,choices);
+  assertFirstWorldPlan(mixed,pair);
+  expect(()=>assertFirstWorldPlan(mixed,pair,[choices[0],choices[0]])).toThrow('does not match');
+  expect(()=>assertFirstWorldPlan(mixed,{...pair,assertions:[other,other]})).toThrow('does not match');
+  expect(()=>assertFirstWorldPlan({...mixed,rejectedAssertionIds:mixed.acceptedAssertionIds},pair)).toThrow('does not match');
+});
