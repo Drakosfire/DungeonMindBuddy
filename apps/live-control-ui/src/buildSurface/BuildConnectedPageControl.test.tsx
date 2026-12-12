@@ -15,23 +15,20 @@ import {BuildConnectedPageControl} from './BuildConnectedPageControl';
 import * as api from '../api/connectedPageApi';
 import * as workflow from './connectedPageAuthoring';
 import {ConversationConnectedPageReview} from '../planSurface/components/ConversationConnectedPageReview';
-import {getAgentConnectedPageOrigin,listWorkspaceDocuments,getNativeGraphCatalog,postManagedWorldGraphProjection,getGraphObjectAuthoringKinds} from '../api/liveApi';
+import {getAgentConnectedPageOrigin,listWorkspaceDocuments,getNativeNamedClasses,postManagedWorldGraphProjection,getGraphObjectAuthoringKinds} from '../api/liveApi';
 import type {ConnectedPageIntent,ConnectedPageOperation} from '../api/connectedPageApi';
 const state=vi.hoisted(()=>({session:null as any,setPaneOpen:vi.fn()}));
 vi.mock('../markdownCanvas/MarkdownCanvasSession',()=>({useOptionalMarkdownCanvasSession:()=>state.session}));
 vi.mock('../agentInteraction/AgentInteractionProvider',()=>({useOptionalAgentInteraction:()=>({setPaneOpen:state.setPaneOpen})}));
-vi.mock('../api/liveApi',async original=>({...await original<typeof import('../api/liveApi')>(),getNativeGraphCatalog:vi.fn(),postManagedWorldGraphProjection:vi.fn(),getAgentConnectedPageOrigin:vi.fn(),getGraphObjectAuthoringKinds:vi.fn(),listWorkspaceDocuments:vi.fn()}));
+vi.mock('../api/liveApi',async original=>({...await original<typeof import('../api/liveApi')>(),getNativeNamedClasses:vi.fn(),postManagedWorldGraphProjection:vi.fn(),getAgentConnectedPageOrigin:vi.fn(),getGraphObjectAuthoringKinds:vi.fn(),listWorkspaceDocuments:vi.fn()}));
 vi.mock('../api/connectedPageApi',async original=>({...await original<typeof import('../api/connectedPageApi')>(),prepareConnectedPage:vi.fn(),confirmConnectedPage:vi.fn(),recoverConnectedPage:vi.fn(),readConnectedPageForPage:vi.fn()}));
 const source='11111111-1111-4111-8111-111111111111',page='22222222-2222-4222-8222-222222222222';
 let editor:Editor;
 function render(ui:ReactElement){return testingRender(ui,{wrapper:({children}:{children:ReactNode})=><SurfaceContextProvider><SurfaceContextHost/>{children}</SurfaceContextProvider>});}
 function catalog(nodes:{nodeId:string;label:string;kind:string}[]):any {
- const assertions=nodes.flatMap(n=>[
-  {assertion_id:n.nodeId+':name',subject_entity_id:n.nodeId,predicate:'dnd5e:name',value:{kind:'literal',value:n.label}},
-  {assertion_id:n.nodeId+':kind',subject_entity_id:n.nodeId,predicate:'dnd5e:classification',value:{kind:'term_ref',term:n.kind==='character'?'dungeonbuddy:character':'dnd5e:'+n.kind}},
- ]);
- return {schema:'dmb_native_graph_catalog_v1',scope:{managed_world_id:'elderwyld',native_world_id:'elderwyld',binding_version:3,revision_id:'rev:fixture',scope_mode:'world',campaign_id:null},
-  catalogue:{identity:{space_id:'elderwyld',revision_id:'rev:fixture'},entities:nodes.map(n=>({entity_id:n.nodeId})),admitted_assertion_ids:assertions.map(a=>a.assertion_id),completeness:{status:'complete',reason:null}},assertions};
+ return {schema:'dmb_native_named_classes_v1',scope:{managed_world_id:'elderwyld',native_world_id:'elderwyld',binding_version:3,revision_id:'rev:fixture',scope_mode:'world',campaign_id:null},
+  identity:{space_id:'elderwyld',revision_id:'rev:fixture'},completeness:{status:'complete',reason:null},
+  objects:nodes.map(n=>({id:n.nodeId,names:[n.label],classes:[n.kind==='character'?'dungeonbuddy:character':'dnd5e:'+n.kind]}))};
 }
 function operation(request:ConnectedPageIntent,phase:'prepared'|'complete'='prepared'):ConnectedPageOperation{
  return {schema:'dmb_connected_page_operation_v3',operation_id:request.operation_id,phase,intent:request,
@@ -47,7 +44,7 @@ beforeEach(()=>{
  editor.commands.setTextSelection({from:1,to:1+'Brin’s Blacksmithy'.length});vi.spyOn(editor.view,'coordsAtPos').mockReturnValue({left:100,right:100,top:100,bottom:120});
  state.session={editor,record:{document_id:source,world_id:'elderwyld',campaign_id:'elderwyld',kind:'worldbuilding_source'},snapshot:{loaded_revision:31,content_sha256:'a'.repeat(64)},dirty:true,activeCommand:null};
  vi.mocked(listWorkspaceDocuments).mockResolvedValue({records:[{document_id:source,world_id:'elderwyld',title:'Edge',kind:'worldbuilding_source',status:'active'}]} as any);
- vi.mocked(getNativeGraphCatalog).mockResolvedValue(catalog([{nodeId:'ent:brin',label:'Brin',kind:'character'}]));
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(catalog([{nodeId:'ent:brin',label:'Brin',kind:'character'}]));
  vi.mocked(api.prepareConnectedPage).mockImplementation(async request=>operation(request));
  vi.mocked(api.confirmConnectedPage).mockImplementation(async value=>operation(value.intent,'complete'));
  vi.mocked(api.recoverConnectedPage).mockImplementation(async request=>operation(request));
@@ -57,7 +54,7 @@ async function open(){fireEvent.click(screen.getByRole('button',{name:'＋ New p
 async function connections(){fireEvent.change(screen.getByLabelText('Person identity'),{target:{value:'ent:brin'}});
  fireEvent.click(screen.getByRole('checkbox',{name:'Brin owns Brin’s Blacksmithy'}));fireEvent.click(screen.getByRole('checkbox',{name:'Brin operates Brin’s Blacksmithy'}));}
 it('defaults a fresh page to a new location after checking there are no existing matches',async()=>{
- vi.mocked(getNativeGraphCatalog).mockResolvedValue(catalog([]));
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(catalog([]));
  render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);
  fireEvent.click(screen.getByRole('button',{name:'＋ New page'}));
  const location=await screen.findByRole('combobox',{name:'Location'});
@@ -72,7 +69,7 @@ it('defaults a fresh page to a new location after checking there are no existing
  expect(vi.mocked(api.prepareConnectedPage).mock.calls[0][0].place).toEqual({node_id:null,label:'Brin’s Blacksmithy',kind:'location'});
 });
 it('uses an explicitly selected existing location and retires it when the page title changes',async()=>{
- vi.mocked(getNativeGraphCatalog).mockResolvedValue(catalog([{nodeId:'ent:shop',label:'Brin’s Blacksmithy',kind:'location'}]));
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(catalog([{nodeId:'ent:shop',label:'Brin’s Blacksmithy',kind:'location'}]));
  render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);await open();
  fireEvent.change(screen.getByRole('combobox',{name:'Location'}),{target:{value:'ent:shop'}});
  expect(screen.getByRole('combobox',{name:'Location'})).toHaveValue('ent:shop');
@@ -89,7 +86,7 @@ it('reviews exact existing Brin and both relationships before one create/confirm
  const request=vi.mocked(api.prepareConnectedPage).mock.calls[0][0];
  expect(request.person).toEqual({node_id:'ent:brin',label:'Brin',kind:'npc'});expect(request.relationships).toEqual(['owns','operates']);
  expect(request.origin.selected_text).toBe('Brin’s Blacksmithy');expect(JSON.parse(request.origin.editor_json)).toEqual(before);
- expect(postManagedWorldGraphProjection).not.toHaveBeenCalled();expect(getNativeGraphCatalog).toHaveBeenCalledWith({managed_world_id:'elderwyld',scope_mode:'world',campaign_id:null});
+ expect(postManagedWorldGraphProjection).not.toHaveBeenCalled();expect(getNativeNamedClasses).toHaveBeenCalledWith('elderwyld');
  expect(editor.getJSON()).toEqual(before);expect(api.prepareConnectedPage).toHaveBeenCalledTimes(1);expect(api.confirmConnectedPage).toHaveBeenCalledTimes(1);
  expect(sessionStorage.getItem(workflow.connectedPageRecoveryKey('elderwyld',source))).toBeNull();
 });
@@ -158,7 +155,7 @@ it('does not navigate on late confirmation after leaving the source',async()=>{
 });
 
 it('distinguishes same-name canonical people before review',async()=>{
- vi.mocked(getNativeGraphCatalog).mockResolvedValue(catalog([{nodeId:'ent:brin',label:'Brin',kind:'character'},{nodeId:'ent:other-brin',label:'Brin',kind:'npc'}]));
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(catalog([{nodeId:'ent:brin',label:'Brin',kind:'character'},{nodeId:'ent:other-brin',label:'Brin',kind:'npc'}]));
  render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);await open();
  expect(screen.getByRole('option',{name:'Existing: Brin (ent:brin)'})).toBeInTheDocument();
  expect(screen.getByRole('option',{name:'Existing: Brin (ent:other-brin)'})).toBeInTheDocument();
@@ -232,7 +229,7 @@ it('opens relationship review from the shared selection toolbar only on a saved 
 
 
 it('requires an explicit location choice and preserves distinct native Exchange identities',async()=>{
- vi.mocked(getNativeGraphCatalog).mockResolvedValue(catalog([
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(catalog([
   {nodeId:'ent:exchange',label:'Tower Salvage Exchange',kind:'location'},
   {nodeId:'ent:other-exchange',label:'The Tower Salvage Exchange',kind:'location'},
  ]));
@@ -248,13 +245,25 @@ it('requires an explicit location choice and preserves distinct native Exchange 
  expect(vi.mocked(api.prepareConnectedPage).mock.calls[0][0]).toMatchObject({title:'Tower Salvage Exchange',place:{node_id:'ent:other-exchange',label:'The Tower Salvage Exchange'}});
 });
 
-it.each(['partial','unadmitted','world','revision'])('does not silently create an identity from a %s catalogue',async invalid=>{
+it('matches secondary names while retaining the canonical location label',async()=>{
+ const graph=catalog([{nodeId:'ent:forge',label:'Anvil',kind:'location'}]);
+ graph.objects[0].names=['Brin’s Blacksmithy','Anvil'];
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(graph);
+ render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);
+ fireEvent.click(screen.getByRole('button',{name:'＋ New page'}));
+ expect(await screen.findByRole('option',{name:'Existing: Anvil (ent:forge)'})).toBeInTheDocument();
+ expect(screen.getByLabelText('Location')).toHaveValue('');
+});
+
+it.each(['partial','schema','world','revision','names','classes','campaign'])('does not silently create an identity from a %s catalogue',async invalid=>{
  const partial=catalog([{nodeId:'ent:brin',label:'Brin',kind:'character'}]);
- if(invalid==='partial')partial.catalogue.completeness.status='partial';
- if(invalid==='unadmitted')partial.catalogue.admitted_assertion_ids=[];
+ if(invalid==='partial')partial.completeness.status='partial';
+ if(invalid==='names'||invalid==='classes')partial.objects[0][invalid]=[];
+ if(invalid==='campaign')partial.scope.campaign_id='other';
+ if(invalid==='schema')partial.schema='dmb_native_graph_objects_v1';
  if(invalid==='world')partial.scope.managed_world_id='another-world';
  if(invalid==='revision')partial.scope.revision_id='rev:other';
- vi.mocked(getNativeGraphCatalog).mockResolvedValue(partial);
+ vi.mocked(getNativeNamedClasses).mockResolvedValue(partial);
  render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);
  fireEvent.click(screen.getByRole('button',{name:'＋ New page'}));
  expect(await screen.findByRole('alert')).toBeVisible();

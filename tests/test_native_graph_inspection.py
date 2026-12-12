@@ -55,6 +55,14 @@ def inspection(request, monkeypatch):
         )
         for i in range(30)
     ]
+    if getattr(request, "param", None) == "classified":
+        ops.extend(
+            wk.CreateObject(f"named:{i}", (
+                wk.CreateFact(f"label:{i}", "dnd5e:name", wk.LiteralFactValue(f"Label {i}"), meta),
+                wk.CreateFact(f"class:{i}", "dnd5e:classification", wk.TermRefFactValue(term), meta),
+            ))
+            for i, term in enumerate(("dnd5e:location", "dungeonbuddy:character", "dnd5e:npc"))
+        )
     ops += [
         wk.CreateObject("endpoint"),
         wk.CreateObject("isolated"),
@@ -138,6 +146,38 @@ def test_object_index_matches_admitted_catalog_without_serializing_records(inspe
     }
     assert names[inspection.objects["endpoint"]] == []
     assert (inspection.objects["other-campaign"] in names) is not campaign
+
+
+@pytest.mark.parametrize("inspection", ["classified"], indirect=True)
+def test_named_classes_match_admitted_catalog_without_full_records(inspection, monkeypatch):
+    full = catalog(inspection)
+    monkeypatch.setattr(service, "_wire_assertion", lambda *_: pytest.fail("serialized full assertions"))
+    index = catalog(inspection, view="named-classes")
+    assert index["schema"] == "dmb_native_named_classes_v1"
+    assert index["scope"] == full["scope"]
+    assert index["identity"] == full["catalogue"]["identity"]
+    assert index["completeness"] == full["catalogue"]["completeness"]
+    assert {row["id"]: (row["names"], row["classes"]) for row in index["objects"]} == {
+        inspection.objects[f"named:{i}"]: ([f"Label {i}"], [term])
+        for i, term in enumerate(("dnd5e:location", "dungeonbuddy:character", "dnd5e:npc"))
+    }
+    assert "assertions" not in index
+
+
+def test_named_classes_refuse_unadmitted_assertions(inspection, monkeypatch):
+    original = service.presentation_records
+
+    def inconsistent(*args):
+        bound, pin, listing, assertions, profile = original(*args)
+        return bound, pin, SimpleNamespace(admitted_assertion_ids=()), assertions, profile
+
+    monkeypatch.setattr(service, "presentation_records", inconsistent)
+    response = inspection.client.post(
+        "/api/live/native-graph-inspection/catalog",
+        json={"managed_world_id": "managed", "view": "named-classes"},
+    )
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "native_inspection_unadmitted_assertion"
 
 
 def test_actual_catalogue_and_selected_details_preserve_native_records_without_body_prefetch(
@@ -2074,7 +2114,8 @@ def test_selected_neighborhood_and_anchor_share_explicit_source_proof_owner(insp
     assert counts == {"parse": 1, "revision": 3, "source": 3}
 
 
-def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspection, monkeypatch):
+@pytest.mark.parametrize(("inspection", "view"), [(None, "objects"), ("classified", "named-classes")], indirect=["inspection"])
+def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspection, monkeypatch, view):
     lane = inspection.lane
     space = lane.bound["native_world_id"]
     owners = []
@@ -2084,13 +2125,13 @@ def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspectio
         return lane.repo
 
     monkeypatch.setattr(service.native, "read_repository", repository)
-    before = catalog(inspection, view="objects")
+    before = catalog(inspection, view=view)
     assert before["objects"]
     lane.repo.withdraw_native_source(
         space_id=space, source_artifact_id=lane.receipt.source_artifact_id,
         source_revision_id=lane.receipt.source_revision_id,
     )
-    after = catalog(inspection, view="objects")
+    after = catalog(inspection, view=view)
     assert after["scope"] == before["scope"]
     assert after["objects"] == []
     assert owners == [service.native.source_verification_caches.for_scope(space, None)] * 2

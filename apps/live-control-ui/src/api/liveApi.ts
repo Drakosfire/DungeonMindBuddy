@@ -4513,6 +4513,18 @@ export function getNativeGraphObjects(scope: InspectionScope, signal?: AbortSign
  });
 }
 
+export type NativeNamedClasses = Pick<NativeGraphObjectIndex, "scope" | "identity" | "completeness"> & {
+  schema: "dmb_native_named_classes_v1";
+  objects: {id: string; names: string[]; classes: string[]}[];
+};
+
+export function getNativeNamedClasses(worldId: string): Promise<NativeNamedClasses> {
+  return apiFetch('/api/live/native-graph-inspection/catalog', {
+    method: 'POST',
+    body: JSON.stringify({managed_world_id: worldId, scope_mode: 'world', campaign_id: null, view: 'named-classes'}),
+  });
+}
+
 export function getNativeGraphCatalog(scope:InspectionScope,signal?:AbortSignal):Promise<NativeGraphCatalog> {
  return apiFetch('/api/live/native-graph-inspection/catalog',{method:'POST',signal,body:JSON.stringify(scope)});
 }
