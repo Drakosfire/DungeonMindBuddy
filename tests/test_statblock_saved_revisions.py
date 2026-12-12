@@ -529,7 +529,7 @@ def test_pdf_append_recovers_exact_review_after_source_changes(revision_case):
     request = AppendPdfStatblockReviewRequest(
         operation_id=p.request["operation_id"], expected_revision=2, base=p.request["base"],
     )
-    review = {"revision": 1, "definition": p.request["definition"], "regions": [{"page": 2}],
+    review = {"revision": 1, "definition": p.request["definition"], "regions": [{"page": 2, "source_revision_id": "srev:fixture"}],
               "artwork": {"jpeg_base64": "/9hwb3J0cmFpdP/Z"}}
     args = dict(draft_id=p.draft.draft_id, world_id="elderwyld", review_id=review_id,
                 request=request, load_review=lambda: review)
@@ -554,5 +554,5 @@ def test_pdf_append_recovers_exact_review_after_source_changes(revision_case):
     body, _ = next(iter(p.manual.keys.values()))
     assert body["accepted_through"][service.PDF_REVIEW_PROVENANCE] == {
         "world_id": "elderwyld", "review_id": str(review_id), "revision": 2,
-        "regions": [{"page": 2}],
+        "regions": [{"page": 2, "source_revision_id": "srev:fixture"}],
     }

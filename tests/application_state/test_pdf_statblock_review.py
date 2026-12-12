@@ -49,10 +49,10 @@ def test_inventory_is_exact_and_excludes_overlapping_review_saves(application_st
 
 def test_save_prevents_inventory_until_commit(application_state_dsn):
     import psycopg
-    from application_state.pdf_statblock_review import _require_writable_reviews, locked_review_inventory
+    from application_state.pdf_statblock_review import require_writable_reviews, locked_review_inventory
 
     with psycopg.connect(application_state_dsn) as writer, psycopg.connect(application_state_dsn) as reader:
-        _require_writable_reviews(writer, "world", [{"source_revision_id": "one"}])
+        require_writable_reviews(writer, "world", [{"source_revision_id": "one"}])
         with pytest.raises(ApplicationStateConflictError, match="busy"):
             locked_review_inventory(reader, world_id="world")
         writer.commit()
