@@ -48,7 +48,7 @@ def test_normalize_session_id() -> None:
 
 
 def test_sync_builds_session_22_record(registry_path: Path) -> None:
-    document = sync_recap_artifacts_registry(ROOT)
+    document = sync_recap_artifacts_registry(registry_path.parent)
     assert document.records
     record = next((r for r in document.records if r.session_id == "session-22"), None)
     assert record is not None
@@ -60,7 +60,7 @@ def test_sync_builds_session_22_record(registry_path: Path) -> None:
 
 
 def test_registry_contains_locators_not_bodies(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     payload = json.loads(registry_path.read_text(encoding="utf-8"))
     serialized = json.dumps(payload)
     assert "candidate_graph" not in serialized
@@ -69,9 +69,9 @@ def test_registry_contains_locators_not_bodies(registry_path: Path) -> None:
 
 
 def test_resolve_by_campaign_and_session(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     record = resolve_recap_artifact_record(
-        ROOT,
+        registry_path.parent,
         campaign_id="longmont-c2",
         session_id="session-22",
     )
@@ -80,9 +80,9 @@ def test_resolve_by_campaign_and_session(registry_path: Path) -> None:
 
 
 def test_resolve_session_21_record(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     record = resolve_recap_artifact_record(
-        ROOT,
+        registry_path.parent,
         campaign_id="longmont-c2",
         session_id="session-21",
     )
@@ -92,7 +92,7 @@ def test_resolve_session_21_record(registry_path: Path) -> None:
 
 
 def test_upsert_explicit_record(registry_path: Path) -> None:
-    sync_recap_artifacts_registry(ROOT)
+    sync_recap_artifacts_registry(registry_path.parent)
     now = "2026-06-27T00:00:00Z"
     record = RecapArtifactRecord(
         artifact_id="longmont-c2/session-99",
@@ -106,13 +106,13 @@ def test_upsert_explicit_record(registry_path: Path) -> None:
         updated_at=now,
         registry_source="explicit",
     )
-    upsert_recap_artifact_record(ROOT, record)
-    records = list_recap_artifact_records(ROOT, campaign_id="longmont-c2")
+    upsert_recap_artifact_record(registry_path.parent, record)
+    records = list_recap_artifact_records(registry_path.parent, campaign_id="longmont-c2")
     assert any(r.artifact_id == "longmont-c2/session-99" for r in records)
 
 
 def test_sync_merges_session_1_eval_projection_dogfood(registry_path: Path) -> None:
-    document = sync_recap_artifacts_registry(ROOT)
+    document = sync_recap_artifacts_registry(registry_path.parent)
     record = next(
         (r for r in document.records if r.campaign_id == "longmont-c1" and r.session_id == "session-1"),
         None,

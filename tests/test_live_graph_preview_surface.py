@@ -9,7 +9,6 @@ from unittest.mock import Mock
 import pytest
 from fastapi.testclient import TestClient
 
-from apps.live_control_server.config import repo_root
 from apps.live_control_server.main import create_app
 from apps.live_control_server.services import graph_preview_surface
 from apps.live_control_server.services.graph_preview_surface import (
@@ -35,7 +34,7 @@ def client(registry_path: Path) -> TestClient:
 
 def test_discover_graph_preview_runs_includes_committed_cohort(registry_path) -> None:
     runs = graph_preview_surface._resolve_recap_artifact(
-        repo_root(), campaign_id="longmont-c2", session_id="session-22",
+        registry_path.parent, campaign_id="longmont-c2", session_id="session-22",
     ).graph_run_refs
     assert runs
     assert any("session_22" in r.run_uri for r in runs)
@@ -43,7 +42,7 @@ def test_discover_graph_preview_runs_includes_committed_cohort(registry_path) ->
 
 def test_discover_graph_preview_runs_empty_when_session_has_no_graph_runs(registry_path) -> None:
     runs = graph_preview_surface._resolve_recap_artifact(
-        repo_root(),
+        registry_path.parent,
         campaign_id="longmont-c2",
         session_id="session-21",
     ).graph_run_refs
@@ -61,13 +60,13 @@ def test_build_graph_preview_surface_enriches_paragraph_evidence(registry_path) 
         "2026-06-26/anchor_quote_n3/session_22_gpt-5-4-mini_run3"
     )
     run_dir = VALID_RUN
-    if not (repo_root() / run_dir / "validation_report.json").is_file():
-        if (repo_root() / fallback_run / "candidate_output.json").is_file():
+    if not (registry_path.parent / run_dir / "validation_report.json").is_file():
+        if (registry_path.parent / fallback_run / "candidate_output.json").is_file():
             run_dir = fallback_run
         else:
             pytest.skip("category study artifact not present locally")
-    record = graph_preview_surface._resolve_recap_artifact(repo_root(), **SESSION)
-    payload = build_graph_preview_surface(repo_root(), run_dir, artifact_record=record)
+    record = graph_preview_surface._resolve_recap_artifact(registry_path.parent, **SESSION)
+    payload = build_graph_preview_surface(registry_path.parent, run_dir, artifact_record=record)
     assert payload.schema_version == "dmb_graph_preview_surface_v1"
     assert payload.candidates
     with_evidence = [c for c in payload.candidates if c.evidence_refs]
@@ -163,18 +162,18 @@ def test_latest_surface_decodes_winning_graph_once(tmp_path, monkeypatch, filena
 
 
 def test_latest_surface_prefers_resolvable_run(registry_path) -> None:
-    record = graph_preview_surface._resolve_recap_artifact(repo_root(), **SESSION)
+    record = graph_preview_surface._resolve_recap_artifact(registry_path.parent, **SESSION)
     runs = record.graph_run_refs
     if not runs:
         pytest.skip("no graph preview runs discovered")
-    payload = build_latest_graph_preview_surface(repo_root(), **SESSION)
+    payload = build_latest_graph_preview_surface(registry_path.parent, **SESSION)
     # If any discovered run carries spref-backed evidence, the default pick must be
     # one whose source-highlight panel can render (resolvable > 0), even when its
     # canonical IR is marked invalid.
     any_resolvable = False
     for run in runs:
         try:
-            candidate = build_graph_preview_surface(repo_root(), run.run_uri, artifact_record=record)
+            candidate = build_graph_preview_surface(registry_path.parent, run.run_uri, artifact_record=record)
         except Exception:
             continue
         if candidate.health.resolvable_evidence_ref_count > 0:
@@ -298,9 +297,9 @@ other_metadata:
 
 
 def test_build_recap_graph_presentation_links_node_labels(registry_path) -> None:
-    sync_recap_artifacts_registry(repo_root())
+    sync_recap_artifacts_registry(registry_path.parent)
     payload = build_recap_graph_presentation(
-        repo_root(),
+        registry_path.parent,
         campaign_id="longmont-c2",
         session_id="session-22",
     )
@@ -321,7 +320,7 @@ def test_build_recap_graph_presentation_links_node_labels(registry_path) -> None
 
 
 def test_get_graph_preview_latest(client: TestClient) -> None:
-    response = client.get("/api/live/graph-preview/latest", params=SESSION)
+    response = client.get("/api/live/graph-preview/latest")
     assert response.status_code == 200
     body = response.json()
     assert body["schema_version"] == "dmb_graph_preview_surface_v1"
@@ -329,12 +328,12 @@ def test_get_graph_preview_latest(client: TestClient) -> None:
     assert isinstance(body["candidates"], list)
 
 
-def test_get_graph_preview_by_run_dir(client: TestClient) -> None:
-    if not (repo_root() / VALID_RUN / "validation_report.json").is_file():
+def test_get_graph_preview_by_run_dir(client: TestClient, registry_path) -> None:
+    if not (registry_path.parent / VALID_RUN / "validation_report.json").is_file():
         pytest.skip("category study artifact not present locally")
     response = client.get(
         "/api/live/graph-preview/latest",
-        params={"run_dir": VALID_RUN, **SESSION},
+        params={"run_dir": VALID_RUN},
     )
     assert response.status_code == 200
     body = response.json()
@@ -342,7 +341,7 @@ def test_get_graph_preview_by_run_dir(client: TestClient) -> None:
 
 
 def test_get_recap_graph_presentation(client: TestClient) -> None:
-    response = client.get("/api/live/graph-preview/recap", params=SESSION)
+    response = client.get("/api/live/graph-preview/recap")
     assert response.status_code == 200
     body = response.json()
     assert body["schema_version"] == "dmb_recap_graph_presentation_v1"
