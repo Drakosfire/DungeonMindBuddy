@@ -50,7 +50,7 @@ def claim_pdf_purge(
     database: PostgresDatabase, *, actor_subject: str, world_id: str,
     source_revision_id: str, content_sha256: str, dependent_publications: int,
     shared_byte_references: int, operation_id: UUID, confirmation: str,
-) -> None:
+) -> PdfPurgePreview:
     """Recompute consent under lock. Only the caller that inserts may proceed.
 
     A duplicate or lost response must enter receipt recovery, never redispatch.
@@ -78,6 +78,20 @@ def claim_pdf_purge(
         ).fetchone()
         if inserted is None:
             raise ApplicationStateConflictError("Purge already claimed. Check the original operation.")
+    return result
+
+
+def _active_scope(binding, refs, dependent_publications, shared_byte_references) -> DeletionScope:
+    inventory = asdict(refs) | {
+        "dependent_publications": dependent_publications,
+        "shared_byte_references": shared_byte_references,
+    }
+    return DeletionScope(
+        **asdict(binding), inventory_sha256=canonical_sha256(inventory),
+        actor_subject=binding.owner_subject, exclusive=True, mode="active",
+        dependent_citations=refs.reviews + refs.acceptances + refs.revisions + refs.encounters,
+        dependent_publications=dependent_publications, shared_byte_references=shared_byte_references,
+    )
 
 
 @contextmanager
@@ -94,19 +108,11 @@ def _locked_preview(
         head = PostgresNativeSourceEvidenceRepository(database).get_head(binding.space_id)
         if head is None:
             raise ApplicationStateNotFoundError("Native World not found.")
-        inventory = asdict(refs) | {
-            "dependent_publications": dependent_publications,
-            "shared_byte_references": shared_byte_references,
-        }
-        identity = asdict(binding) | {"inventory_sha256": canonical_sha256(inventory)}
+        scope = _active_scope(binding, refs, dependent_publications, shared_byte_references)
         intent = DeletionRequest(
-            **identity, operation_id=str(operation_id), expected_revision_id=head.head_revision_id,
+            **asdict(binding), inventory_sha256=scope.inventory_sha256, operation_id=str(operation_id),
+            expected_revision_id=head.head_revision_id,
             target_kind="pdf_revision", target_id=refs.source_revision_id, content_sha256=content_sha256,
-        )
-        scope = DeletionScope(
-            **identity, actor_subject=actor_subject, exclusive=True, mode="active",
-            dependent_citations=refs.reviews + refs.acceptances + refs.revisions + refs.encounters,
-            dependent_publications=dependent_publications, shared_byte_references=shared_byte_references,
         )
 
         @contextmanager

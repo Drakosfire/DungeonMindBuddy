@@ -70,6 +70,22 @@ The claim never dispatches native deletion. A pending claim blocks new
 PDF-backed writes in the World. Keep production access disabled until
 native execution, writer exclusion and recovery are verified.
 
+### First PDF dispatch
+
+Use `execute_pdf_purge` for the initial confirmation only. It performs
+the claim itself. Do not claim separately before calling it. Hold the host
+publication and storage checks across the call. After the claim commits,
+the native authority reopens the exclusive owner guard and checks the
+exact pending journal row, fresh local dependencies and native preview.
+The guard releases its journal lock before WorldKeeper pins the first
+acknowledgement and reads the independent receipt.
+
+Use receipt recovery after an interruption and to persist the verified
+receipt before cleanup. An acknowledgement alone never releases the fence.
+If the guard refused after the claim, keep the operation pending until the
+outcome can be resolved. Never infer nonexecution from a missing receipt.
+This private path has no hosted route.
+
 ## Backup and recovery
 
 Keep the application-state database, DungeonMind World data, and the file-backed
