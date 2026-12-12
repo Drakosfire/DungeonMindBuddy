@@ -454,3 +454,16 @@ it('matches mixed decisions by ID and rejects duplicates without consuming saved
   expect(()=>assertFirstWorldPlan(mixed,{...pair,assertions:[other,other]})).toThrow('does not match');
   expect(()=>assertFirstWorldPlan({...mixed,rejectedAssertionIds:mixed.acceptedAssertionIds},pair)).toThrow('does not match');
 });
+
+it('matches evidence in either order but cannot reuse a reference for a missing one',()=>{
+  const keeper=review.assertions[0];
+  const ref=keeper.evidence[0];
+  const two={...review,assertions:[{...keeper,evidence:[ref,{...ref,sourceSpanRefId:'span-b'}]}]};
+  const retained=withFirstWorldEffect(plan,two);
+  const [proposal]=retained.reviewedEffect.accepted_proposals as {value:{evidence:unknown[]}}[];
+  const evidence=proposal.value.evidence;
+  evidence.reverse();
+  assertFirstWorldPlan(retained,two);
+  evidence[1]=evidence[0];
+  expect(()=>assertFirstWorldPlan(retained,two)).toThrow('retained envelope');
+});
