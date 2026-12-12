@@ -1,3 +1,4 @@
+import {recoveryKey} from './nativeManualKnowledgeRecovery';
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {BuildManualKnowledge} from './BuildManualKnowledge';
@@ -79,4 +80,27 @@ it('preserves the submitted packet after a late acknowledgement following unmoun
 it('isolates World/document changes and reacts to storage-event corruption',()=>{
  const view=render(<BuildManualKnowledge {...props}/>);retain();act(()=>window.dispatchEvent(new StorageEvent('storage')));expect(screen.getByRole('button',{name:'Retry original classic confirmation'})).toBeInTheDocument();
  view.rerender(<BuildManualKnowledge {...props} worldId="world-b" document={{...props.document,world_id:'world-b',document_id:'doc-b'}}/>);expect(screen.getByRole('region',{name:'Native dispatcher destination'})).toBeInTheDocument();
+});
+it('skips unrelated storage updates but rechecks count changes, journals and clear',()=>{
+ localStorage.setItem('preference','dark');
+ render(<BuildManualKnowledge {...props}/>);
+ const scan=vi.spyOn(Storage.prototype,'key');
+ const notify=(key:string|null,oldValue:string|null,newValue:string|null)=>{
+  scan.mockClear();
+  act(()=>window.dispatchEvent(new StorageEvent('storage',{key,oldValue,newValue})));
+ };
+ notify('preference','light','dark');
+ expect(scan).not.toHaveBeenCalled();
+ notify(recoveryKey({...scope,documentId:'other'}),'previous','changed');
+ expect(scan).toHaveBeenCalled();
+ notify('added',null,'value');
+ expect(scan).toHaveBeenCalled();
+ notify('removed','value',null);
+ expect(scan).toHaveBeenCalled();
+ const {key,raw}=retain();
+ notify(key,'previous',raw);
+ expect(screen.getByRole('button',{name:'Retry original classic confirmation'})).toBeEnabled();
+ localStorage.clear();
+ notify(null,null,null);
+ expect(screen.getByRole('region',{name:'Native dispatcher destination'})).toBeVisible();
 });

@@ -4,7 +4,7 @@ import type {ExactRunReviewPackage,ExtractionRunRecord,GraphReviewHandoffPayload
 import {useMarkdownCanvasSession} from '../markdownCanvas/MarkdownCanvasSession';
 import {readKnowledgeRecovery} from './buildManualKnowledge';
 import {NativeManualKnowledge,type FreshManualSource} from './NativeManualKnowledge';
-import {archive,discover,legacyTransaction,type LegacyLocated,type Located,type Scope} from './nativeManualKnowledgeRecovery';
+import {affectsManualRecovery,archive,discover,legacyTransaction,type LegacyLocated,type Located,type Scope} from './nativeManualKnowledgeRecovery';
 
 type Props={worldId:string;document:WorkspaceDocumentRecord;run:ExtractionRunRecord;handoff:GraphReviewHandoffPayload;
   review?:ExactRunReviewPackage|null;sourceContentSha256:string;isScopeCurrent:()=>boolean;
@@ -24,7 +24,7 @@ function ScopedManualKnowledge(props:Props){
   const [busy,setBusy]=useState(false),[error,setError]=useState('');
   function isCurrent(){return alive.current&&current.current.scopeKey===scopeKey&&current.current.props.isScopeCurrent();}
   function refresh(){try{setState({...discover(scope),error:''});}catch(e){setState({native:null,legacy:null,error:message(e)});}}
-  useEffect(()=>{alive.current=true;const changed=()=>refresh();window.addEventListener('storage',changed);
+  useEffect(()=>{alive.current=true;const changed=(event:StorageEvent)=>{if(affectsManualRecovery(event))refresh();};window.addEventListener('storage',changed);
     return()=>{alive.current=false;window.removeEventListener('storage',changed);};},[scopeKey]);
   function getFresh():FreshManualSource{
     const c=current.current,p=c.props,s=c.session;
