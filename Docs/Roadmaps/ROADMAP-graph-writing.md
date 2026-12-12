@@ -49,11 +49,22 @@ below before selecting the next slice.
 | C9 automatic place links | Verified with App 0241. A private map linked to Harrow Gate published its visible label without review. The Graph citation opened and zoomed to the original pixels. Removing the map withdrew the label after reload and preserved Rowan Testvale's separate relationship. Focused checks cover campaign namesakes, import reuse, owner visibility, and commit receipt recovery. [Map publication #6778](https://github.com/Drakosfire/DungeonMindBuddy/pull/6778) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49001168347/attempts/2) |
 | C10 routine text controls | Verified. A signed-in Markdown import began automatic extraction in Build with the routine Extract button and approach selector absent. Gazetteer remained visible. [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49002155399). [Text controls #6780](https://github.com/Drakosfire/DungeonMindBuddy/pull/6780) |
 | C10 automatic text review | Verified. After a signed-in reload, the imported document reported Automatic extraction complete and exposed no routine review action. Focused checks cover exact automatic run URLs and historical manual recovery. [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49002659413). [Automatic review entry #6784](https://github.com/Drakosfire/DungeonMindBuddy/pull/6784) |
-| C10 duplicate publication preparation | Merged. The shared publisher owns new automatic publications. Focused checks cover duplicate preparation refusal and historical confirmation replay. Production verification is next. [Preparation retirement #6787](https://github.com/Drakosfire/DungeonMindBuddy/pull/6787). |
+| C10 duplicate publication preparation | Server guard verified. In signed-in Ingest, the exact automatic Markdown run retained its source and assertions. The old Prepare selected facts form still rendered, and submitting it returned `manual_prepare_requires_manual_run`. Focused checks cover the second preparation route and historical confirmation replay. Removing the obsolete form for automatic runs remains open. [Preparation retirement #6787](https://github.com/Drakosfire/DungeonMindBuddy/pull/6787) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49003168645/attempts/2) |
 
 Update this table as each slice closes. Record its merged PR, applicable
 production evidence, remaining limitations, and the next open slice. Track
 each C10 workflow retirement separately as it lands.
+
+## Remaining acceptance
+
+The disposable World retained Rowan Testvale and the directed relationship to
+Harrow Gate after Graph reload. A fresh signed-in chat cited the relationship,
+but the captured writer input represented Harrow Gate only by an entity alias.
+The destination name assertion was absent. Keep the fresh lookup conversation
+for diagnosis until a fresh replay names and cites the destination.
+
+C6 still needs a disposable World with registered campaigns for positive recap
+publication, cross-session reuse, and campaign namesake isolation.
 
 ## Product decision and ownership
 
