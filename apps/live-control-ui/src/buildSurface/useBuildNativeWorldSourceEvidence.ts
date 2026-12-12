@@ -17,30 +17,34 @@ export interface BuildNativeWorldSourceEvidenceState {
 
 export function useBuildNativeWorldSourceEvidence(
   documentId: string,
+  revision: number | null,
 ): BuildNativeWorldSourceEvidenceState {
-  const [status, setStatus] = useState<NativeWorldSourceAdmissionStatus | null>(null);
+  const [response, setResponse] = useState<NativeWorldSourceAdmissionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const status = response?.document_id === documentId && response.loaded_revision === revision
+    ? response : null;
 
   const reload = useCallback(async () => {
+    if (revision === null) return;
     const current = ++generation.current;
     setLoading(true);
     setRetrying(false);
     setError(null);
     try {
-      const result = await getNativeWorldSourceAdmissionStatus(documentId);
-      if (generation.current === current) setStatus(result);
+      const result = await getNativeWorldSourceAdmissionStatus(documentId, revision);
+      if (generation.current === current) setResponse(result);
     } catch (caught) {
       if (generation.current === current) {
-        setStatus(null);
+        setResponse(null);
         setError(caught instanceof Error ? caught.message : "Native source status is unavailable");
       }
     } finally {
       if (generation.current === current) setLoading(false);
     }
-  }, [documentId]);
+  }, [documentId, revision]);
 
   const retry = useCallback(async () => {
     if (!status) {
@@ -57,7 +61,7 @@ export function useBuildNativeWorldSourceEvidence(
         status.loaded_revision,
         status.body_sha256,
       );
-      if (isCurrent()) setStatus(result);
+      if (isCurrent()) setResponse(result);
     } catch (caught) {
       if (isCurrent()) {
         setError(caught instanceof Error ? caught.message : "Native source admission is still pending");
@@ -69,14 +73,21 @@ export function useBuildNativeWorldSourceEvidence(
   }, [documentId, reload, status]);
 
   useEffect(() => {
+    if (revision === null) {
+      setResponse(null);
+      setError(null);
+      setLoading(true);
+      setRetrying(false);
+      return;
+    }
     void reload();
     return () => {
       generation.current += 1;
     };
-  }, [reload]);
+  }, [reload, revision]);
 
   return {
-    status: status?.document_id === documentId ? status : null,
+    status,
     loading,
     retrying,
     error,

@@ -149,10 +149,12 @@ describe("BuildIngestToolbar", () => {
       </BuildCanvasTestProvider>);
       const menu = target.querySelector("details")!;
       expect(menu.open).toBe(false);
+      expect(liveApi.getNativeWorldSourceAdmissionStatus).not.toHaveBeenCalled();
       expect(view.container.querySelector("[data-testid=build-ingest-toolbar]")).toBeNull();
       expect(target.querySelectorAll("[data-testid=build-ingest-toolbar]")).toHaveLength(1);
       await user.click(screen.getByText("Extraction", { exact: true }));
       expect(menu.open).toBe(true);
+      await waitFor(() => expect(liveApi.getNativeWorldSourceAdmissionStatus).toHaveBeenCalledWith(DOC_ID, 2));
       await user.selectOptions(screen.getByLabelText("Extraction approach"), "gazetteer");
       expect(await screen.findByTestId("build-native-source-status")).toHaveTextContent("It isn’t ready to use as evidence in World reviews yet.");
       await user.click(screen.getByText("Extraction", { exact: true }));
@@ -201,6 +203,7 @@ describe("BuildIngestToolbar", () => {
     render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
     expect(await screen.findByTestId("build-extract-button")).toBeDisabled();
     expect(screen.getByTestId("build-open-graph-review-disabled")).toBeInTheDocument();
+    expect(liveApi.getNativeWorldSourceAdmissionStatus).not.toHaveBeenCalled();
   });
 
   it("launches extraction and enables Graph Review for a reviewable exact run", async () => {
