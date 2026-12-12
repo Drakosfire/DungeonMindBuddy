@@ -96,7 +96,6 @@ vi.mock("../selectedWorld/SelectedWorldContext", async importOriginal => ({
 vi.mock("../chrome/CompactAppNavigation", () => ({ CompactAppNavigation: () => null }));
 vi.mock("../chrome/AppChrome", () => ({ AppChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../agentInteraction/usePublishAgentSurfaceContext", () => ({ usePublishAgentSurfaceContext: () => undefined }));
-vi.mock("../graphLens", () => ({ useOptionalWorldGraphLens: () => null }));
 vi.mock("./review/SessionReviewPanel",()=>({SessionReviewPanel:()=>null}));
 vi.mock("./review/sessionReviewApi",()=>({readSessionReview:vi.fn().mockResolvedValue({review:null})}));
 vi.mock("../shared/SurfaceWorldPicker", () => ({SurfaceWorldPicker: () => <div>Choose your World</div>}));

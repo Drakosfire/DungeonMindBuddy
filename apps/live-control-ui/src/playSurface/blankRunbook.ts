@@ -74,18 +74,6 @@ export function resolveBlankRunbookCampaignId(
   return explicit || null;
 }
 
-/** World Graph lens is product context only when focus validation succeeded. */
-export function campaignIdFromProductContext(
-  world: {
-    focusValidationStatus: string;
-    lens: { focus: { campaignId: string } | null };
-  } | null,
-): string | null {
-  if (world == null || world.focusValidationStatus !== "valid") return null;
-  const id = world.lens.focus?.campaignId?.trim() ?? "";
-  return id || null;
-}
-
 export function formatBlankRunbookMarkdown(beatId: string): string {
   const marker = formatPlayableElementMarker({
     kind: "beat",

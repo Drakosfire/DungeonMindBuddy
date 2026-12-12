@@ -12,7 +12,6 @@ import {
   BLANK_RUNBOOK_TITLE,
   BlankRunbookCreateError,
   UNTITLED_BEAT_HEADING,
-  campaignIdFromProductContext,
   createBlankWorldRunbook,
   createBlankRunbook,
   formatBlankRunbookMarkdown,
@@ -109,20 +108,7 @@ describe("blankRunbook", () => {
     expect(markdown).not.toMatch(/longmont-c2/);
   });
 
-  it("uses valid World focus as product context and ignores unavailable defaults", () => {
-    expect(
-      campaignIdFromProductContext({
-        focusValidationStatus: "unavailable",
-        lens: { focus: { campaignId: "longmont-c2" } },
-      }),
-    ).toBeNull();
-    expect(
-      campaignIdFromProductContext({
-        focusValidationStatus: "valid",
-        lens: { focus: { campaignId: "longmont-c2" } },
-      }),
-    ).toBe("longmont-c2");
-    expect(campaignIdFromProductContext(null)).toBeNull();
+  it("prefers supplied campaign context over an explicit fallback", () => {
     expect(resolveBlankRunbookCampaignId(null, "  operator-campaign  ")).toBe("operator-campaign");
     expect(resolveBlankRunbookCampaignId("from-world", "typed")).toBe("from-world");
   });

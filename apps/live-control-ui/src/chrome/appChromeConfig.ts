@@ -56,6 +56,3 @@ export function isAdventureRoute(route: AppRouteKey | undefined): route is "plan
 export function matchesAppNavRoute(item: AppNavItem, route: AppRouteKey) {
   return item.route === route || (item.route === "plan" && isAdventureRoute(route));
 }
-
-/** Default campaign for shared World Graph lens when URL has no campaigns yet. */
-export const WORLD_GRAPH_LENS_DEFAULT_CAMPAIGN_ID = "longmont-c2" as const;

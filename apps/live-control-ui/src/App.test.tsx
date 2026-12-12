@@ -75,6 +75,7 @@ vi.mock("./api/liveApi", async (importOriginal) => {
     getWorkspaceDocumentAny: vi.fn(),
     getWorkspaceDocumentSnapshot: vi.fn(),
     getPlayActiveRun: vi.fn(),
+    getSourceSessions: vi.fn().mockResolvedValue([]),
     putPlayActiveRun: vi.fn(),
     getCommittedWorkspaceRevision: vi.fn(),
     createWorkspaceDocument: vi.fn(),
@@ -847,6 +848,7 @@ describe("App inspector integration", () => {
     expect(await screen.findByRole("heading", { name: "Campaign run" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
     expect(liveApi.getPlayActiveRun).toHaveBeenCalledTimes(2);
+    expect(liveApi.getSourceSessions).not.toHaveBeenCalled();
     expect(liveApi.getPlayRun).not.toHaveBeenCalled();
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
     expect(liveApi.putPlayActiveRun).not.toHaveBeenCalled();
