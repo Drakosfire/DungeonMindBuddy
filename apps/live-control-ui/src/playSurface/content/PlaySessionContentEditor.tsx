@@ -52,8 +52,16 @@ export function PlaySessionContentEditor({
   const controller = usePlayRunContentController(content, onAcceptedContent, onUnsubmittedChange);
   const [editorEpoch, setEditorEpoch] = useState(0);
   const [visualEditor, setVisualEditor] = useState<Editor | null>(null);
-  const slice = useMemo(() => displayedSceneId ? playInlineSceneBody(controller.state.draftMarkdown, displayedSceneId) : null,
-    [controller.state.draftMarkdown, displayedSceneId]);
+  // Validation and the following render inspect the same full draft. Cache one exact source per displayed scene.
+  const readSlice = useMemo(() => {
+    let last: { source: string; slice: ReturnType<typeof playInlineSceneBody> } | undefined;
+    return (source: string) => {
+      if (!displayedSceneId) return null;
+      if (last?.source !== source) last = { source, slice: playInlineSceneBody(source, displayedSceneId) };
+      return last.slice;
+    };
+  }, [displayedSceneId]);
+  const slice = readSlice(controller.state.draftMarkdown);
   const imported = useMemo(() => slice ? markdownToTiptapDoc(slice.markdown) : null, [slice]);
   const identityKey = `${content.world_id}:${content.run_id}:${content.origin.playable_work_revision_id}:${content.origin.playable_content_sha256}`;
   const sceneEditorState = useRef({ content: controller.state.accepted, runRevision: runRevision ?? content.observed_run_revision,
@@ -73,7 +81,7 @@ export function PlaySessionContentEditor({
       const body = tiptapJsonToSemanticMarkdown(json).trim();
       const original = controller.state.draftMarkdown;
       const markdown = original.slice(0, slice.start) + (body ? "\n\n" + body : "") + "\n\n" + original.slice(slice.end);
-      const updatedSlice = playInlineSceneBody(markdown, displayedSceneId);
+      const updatedSlice = readSlice(markdown);
       if (!updatedSlice || updatedSlice.start !== slice.start || updatedSlice.markdown !== body) {
         throw new Error("Keep document-level headings and scene structure outside the scene text.");
       }
@@ -81,7 +89,7 @@ export function PlaySessionContentEditor({
     } catch (error) {
       controller.changeDraft(controller.state.draftMarkdown, [error instanceof Error ? error.message : "Could not save this scene edit."]);
     }
-  }, [slice, displayedSceneId, visualEditor, controller.changeDraft, controller.state.draftMarkdown]);
+  }, [slice, readSlice, displayedSceneId, visualEditor, controller.changeDraft, controller.state.draftMarkdown]);
 
   const mediaIdentity = `${identityKey}:${displayedSceneId ?? "none"}`;
   const [mediaTarget, setMediaTarget] = useState<string | null>(null);
