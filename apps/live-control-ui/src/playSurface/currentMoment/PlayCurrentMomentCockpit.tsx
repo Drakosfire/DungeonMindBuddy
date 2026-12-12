@@ -963,7 +963,7 @@ export function PlayCurrentMomentCockpit({
     if (!nextCollapsed) queueMicrotask(() => compactOutlineToggleRef.current?.focus());
   }, [beatCollapsed]);
 
-  const toggleOutcomes = () => {
+  const toggleOutcomes = useCallback(() => {
     const nextCollapsed = !glanceCollapsed;
     if (compactLayoutRef.current && !nextCollapsed) {
       compactPanelFocusRef.current = "outcomes";
@@ -971,7 +971,7 @@ export function PlayCurrentMomentCockpit({
     }
     setGlanceCollapsed(nextCollapsed);
     if (!nextCollapsed) queueMicrotask(() => compactOutcomesToggleRef.current?.focus());
-  };
+  }, [glanceCollapsed]);
 
   const dismissSurfacePanelOnEscape = (event: KeyboardEvent<HTMLButtonElement>, panel: "scenes" | "outcomes") => {
     if (event.key !== "Escape") return;
