@@ -610,7 +610,12 @@ def install_hosted_request_boundary(
                     if resolution.status == "unavailable":
                         return JSONResponse(
                             status_code=503,
-                            content={"detail": {"code": "authentication_service_unavailable"}},
+                            content={
+                                "detail": {
+                                    "code": "authentication_service_unavailable",
+                                    "message": "Buddy couldn’t verify your session. Try again in a moment.",
+                                },
+                            },
                         )
                     principal = resolution.principal
                 else:
