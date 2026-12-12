@@ -5302,9 +5302,6 @@ it.each(["saved", "applying", "different-revision"] as const)(
 );
 
 it('fences ordinary Plan Save during proposal apply, uncertain confirmation and reload',async()=>{
-  const nativeNavigator=navigator;let lockTail:Promise<unknown>=Promise.resolve();
-  const locks={request:(_name:string,work:()=>unknown)=>{const turn=lockTail.then(work);lockTail=turn.catch(()=>undefined);return turn;}};
-  vi.stubGlobal('navigator',new Proxy(nativeNavigator,{get:(target,key)=>key==='locks'?locks:Reflect.get(target,key,target)}));
   mockSavedPlanForAgent(savedAgentPlanId,7,7,'# Plan\n\nOpening frame');
   const prepareSave=vi.spyOn(liveApi,'prepareTiptapMarkdownWrite');
   const commitSave=vi.spyOn(liveApi,'commitWorldOwnedPlanMarkdownWrite');
@@ -5379,9 +5376,6 @@ it('fences ordinary Plan Save during proposal apply, uncertain confirmation and 
 
 
 it('serializes two mounted Plan hosts so only one pending application can mutate the page',async()=>{
-  const nativeNavigator=navigator;let tail:Promise<unknown>=Promise.resolve();
-  const locks={request:(_name:string,work:()=>unknown)=>{const next=tail.then(work);tail=next.catch(()=>undefined);return next;}};
-  vi.stubGlobal('navigator',new Proxy(nativeNavigator,{get:(target,key)=>key==='locks'?locks:Reflect.get(target,key,target)}));
   mockSavedPlanForAgent(savedAgentPlanId,7,7,'# Plan\n\nOpening frame');
   const ordinary=vi.spyOn(liveApi,'prepareTiptapMarkdownWrite');
   const tree=()=> <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>;
@@ -5419,8 +5413,6 @@ it('serializes two mounted Plan hosts so only one pending application can mutate
 });
 
 it.each(['valid','offered_boundary','altered_boundary','wrong_work_revision','lost_confirm','lost_confirm_newer','lost_before_commit','newer_draft','move','composed','composed_lost_ack'] as const)('ordinary first Send stages an editable Plan object, saves once and reloads it without drafting in chat (%s)',async mode=>{
-  const nativeNavigator=navigator;
-  vi.stubGlobal('navigator',new Proxy(nativeNavigator,{get:(target,key)=>key==='locks'?{request:async(_name:string,work:()=>unknown)=>work()}:Reflect.get(target,key,target)}));
   const composed = mode === 'composed' || mode === 'composed_lost_ack';
   const source = composed ? 'Original préparation.\n\nOriginal préparation.\n\n## Retained heading\n'
     : '# Plan\n\nOriginal preparation.\n';
@@ -5560,7 +5552,17 @@ it.each(['valid','offered_boundary','altered_boundary','wrong_work_revision','lo
     const originalFrom=review.capture.from;
     fireEvent.click(screen.getByRole('button',{name:'Move',exact:true}));
     act(()=>{editor.commands.setTextSelection(7);editor.view.focus();});
-    fireEvent.keyDown(editor.view.dom,{key:'Enter'});
+    // jsdom lacks :modal. The target is the page editor outside any dialog.
+    const dom: HTMLElement = editor.view.dom;
+    const closest = dom.closest.bind(dom);
+    expect(closest('dialog')).toBeNull();
+    const selector = vi.spyOn(dom, 'closest').mockImplementation(query =>
+      closest(query === 'dialog:modal' ? 'dialog' : query));
+    try {
+      expect(fireEvent.keyDown(dom, {key:'Enter'})).toBe(false);
+    } finally {
+      selector.mockRestore();
+    }
     await waitFor(()=>expect(review.capture.from).toBe(7));expect(review.capture.from).not.toBe(originalFrom);
     suggestion=screen.getByRole('textbox',{name:'Suggestion text'});
   }
@@ -5645,7 +5647,6 @@ async function resumedPlanFixture(phase: 'running' | 'paused' = 'running') {
   const committed = {...prior, has_divergent_working_copy:false};
   const read = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockResolvedValue(committed);
   read.mockClear();
-  Object.defineProperty(navigator, 'locks', {configurable:true,value:{request:vi.fn(async (_:string, action:()=>unknown)=>action())}});
   let walkthrough = createWalkthrough(worldId, 'sheep', 'resumed-plan-tour', '2026-10-28T00:00:00Z');
   walkthrough = reduceTour(walkthrough, {kind:'bind',pin:{kind:'plan',worldId,objectId:record.document_id,revision:committed.revision_n,revisionId:committed.work_revision_id,digest:committed.content_sha256}});
   if (phase === 'paused') walkthrough = reduceTour(walkthrough,{kind:'phase',phase});
