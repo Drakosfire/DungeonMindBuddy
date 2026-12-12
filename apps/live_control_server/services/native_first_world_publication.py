@@ -197,6 +197,10 @@ def prepare_native_first_world(request: NativeFirstWorldPrepareRequest, *, princ
     resolved = resolve_promotable_ingest_run(request.run_id, root=config.repo_root())
     world = resolved.world_id or ""
     _authorize(authorize_world, world)
+    from apps.live_control_server.services.build_worldbuilding_launch import build_review_authority
+
+    _require(build_review_authority(resolved.data.run) == "manual",
+             "manual_prepare_requires_manual_run", "Automatic ingestion owns this run.")
     data = _load_worldbuilding_publication_input(resolved, allow_gazetteer=False)
     target = first_world_native_target(config.repo_root(), world)
     record = _reservation(world, target, require_provisioning=True)

@@ -2679,3 +2679,39 @@ def test_automatic_map_label_uses_native_writer_and_recovers_receipt(lane, appli
     assert map_evidence_links(target) == {}
     assert document_support_restrictions(space, [(origin, "derived text digest")]) == (False,)
     assert read_map_publication(work)[0] == "published"
+
+
+def test_new_manual_preparation_declines_exact_automatic_markdown_run(lane):
+    from uuid import UUID
+
+    from apps.live_control_server.services import build_worldbuilding_launch
+
+    request = {"request_id": "0b2d9ff5-557a-4787-bac7-6b5ba802a2c2"}
+    automatic_id = build_worldbuilding_launch._identity(UUID(request["request_id"]), automatic=True)
+    lane.run.run_id = automatic_id
+    lane.run.lineage["build_launch"] = {
+        "schema": build_worldbuilding_launch._SCHEMA,
+        "request": request,
+        "request_sha256": build_worldbuilding_launch._request_digest(request),
+    }
+    before = lane.repo.get_head(SPACE_ID)
+    denied = lane.post(lane.body | {"run_id": automatic_id})
+    assert denied.status_code == 409, denied.text
+    assert denied.json()["detail"]["code"] == "manual_prepare_requires_manual_run"
+    assert lane.repo.get_head(SPACE_ID) == before
+
+
+def test_first_world_preparation_declines_automatic_run_before_compile(monkeypatch):
+    from apps.live_control_server.services import build_worldbuilding_launch, native_first_world_publication as first
+
+    request = SimpleNamespace(run_id="exact-automatic-run")
+    record = SimpleNamespace(run_id=request.run_id)
+    monkeypatch.setattr(first, "resolve_promotable_ingest_run", lambda *_args, **_kwargs: SimpleNamespace(
+        world_id="fixture-world", data=SimpleNamespace(run=record),
+    ))
+    monkeypatch.setattr(build_worldbuilding_launch, "build_review_authority", lambda run: "automatic")
+    monkeypatch.setattr(first, "_load_worldbuilding_publication_input",
+                        lambda *_args, **_kwargs: pytest.fail("Automatic run entered the retired compiler"))
+    with pytest.raises(first.ExtractPromoteError, match="Automatic ingestion") as error:
+        first.prepare_native_first_world(request, principal_subject="fixture-owner")
+    assert error.value.code == "manual_prepare_requires_manual_run"

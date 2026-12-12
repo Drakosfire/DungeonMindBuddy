@@ -702,7 +702,10 @@ def prepare(request, principal):
     space = bound["native_world_id"]
     data = load_reviewable_extraction_data(root, request.run_id)
     run = data.run
+    from apps.live_control_server.services.build_worldbuilding_launch import build_review_authority
+
     _require(run.lineage.get("build_launch", {}).get("automatic_recap") is not True, "automatic_recap_uses_shared_publisher")
+    _require(build_review_authority(run) == "manual", "manual_prepare_requires_manual_run")
     _require(run.revision == request.expected_run_revision, "candidate_run_changed")
     candidate_sha256 = hashlib.sha256(data.candidate_bytes).hexdigest()
     _require(candidate_sha256 == request.candidate_sha256, "candidate_bytes_changed")
