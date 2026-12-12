@@ -83,6 +83,13 @@ function renderRetainedClassic() {
   return render(<GraphReviewWorldbuildingPublication review={review}/>);
 }
 describe("retained classic Worldbuilding publication", () => {
+  it("shows only retained choices for an automatic run", async () => {
+    seedRetainedClassic();
+    render(<GraphReviewWorldbuildingPublication review={{...review, reviewAuthority: "automatic"}} />);
+    expect(await screen.findByLabelText("Decision for Edge")).toBeDisabled();
+    expect(screen.getByRole("button", {name: "Confirm publication"})).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Prepare proposed changes"})).not.toBeInTheDocument();
+  });
   it("reads only, with all assertions deferred, despite generic false and stale first-World eligibility", async () => {
     renderRetainedClassic(); await ready();
     expect(screen.queryByText("First World review")).toBeNull();
