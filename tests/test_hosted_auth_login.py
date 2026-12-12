@@ -163,7 +163,10 @@ def test_protected_api_keeps_service_outage_distinct_from_expired_session(
 
     assert response.status_code == 503
     assert response.json() == {
-        "detail": {"code": "authentication_service_unavailable"}
+        "detail": {
+            "code": "authentication_service_unavailable",
+            "message": "Buddy couldn’t verify your session. Try again in a moment.",
+        }
     }
 
 
