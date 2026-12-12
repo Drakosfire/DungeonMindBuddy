@@ -32,7 +32,7 @@ import {isAuthoredReferences,authoredReferences,readComposerReferences,writeComp
 import type {AuthoredReference} from '../../api/types';
 import {decodeRetryContext,readDiscussionRetryInput,type TurnRetryContext} from '../../api/conversationRetryApi';
 import {ConversationRetryAttempts} from '../../agentInteraction/ConversationRetryAttempts';
-import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn, withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
+import {canonicalPendingKey, legacyPendingKey, pendingTurnEntries, retirePendingTurn, storageKeys, withPendingTurnSlot} from '../../agentInteraction/pendingTurnSlot';
 import {StagedWorkPlan} from '../../surface/workPlans/StagedWorkPlan';
 import {captureWorkPlan} from '../../surface/workPlans/workPlanCapture';
 import {ConversationRelationshipReview} from './ConversationRelationshipReview';
@@ -458,10 +458,9 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
 }
 
 /** Read every current record before choosing one; never silently hide a conflict. */
-function readPendingPlayTurn(worldId: string, serialized?: string|null): StoredPendingPlayTurn | null {
-  if (serialized !== undefined) return parsePendingPlayTurn(worldId, serialized);
+function readPendingPlayTurn(worldId: string, keys?: readonly string[]): StoredPendingPlayTurn | null {
   const storage = window.localStorage;
-  const entries = pendingTurnEntries(storage, worldId);
+  const entries = pendingTurnEntries(storage, worldId, keys);
   const items = entries.map(({key, bytes}) => {
     const stored = parsePendingPlayTurn(worldId, bytes, key);
     if (!stored || (key !== legacyPendingKey(worldId) && key !== canonicalPendingKey(worldId, stored.request.turn_id)))
@@ -471,7 +470,7 @@ function readPendingPlayTurn(worldId: string, serialized?: string|null): StoredP
   // Even an already-handled legacy record can conflict with a new same-ID request.
   const legacyBytes = storage.getItem(legacyPendingKey(worldId));
   const legacy = legacyBytes === null ? null : parsePendingPlayTurn(worldId, legacyBytes);
-  assertSavedTurnIdentities(worldId, legacy ? [...items, legacy] : items);
+  assertSavedTurnIdentities(worldId, legacy ? [...items, legacy] : items, keys);
   return items[0] ?? null;
 }
 
@@ -488,16 +487,15 @@ function observedTurnSettled(stored: StoredPendingPlayTurn): boolean {
   catch { return false; }
 }
 
-function readRetainedRequests(world: string, includeRejected: boolean) {
+function readRetainedRequests(world: string, includeRejected: boolean, keys: Iterable<string> = storageKeys(localStorage)) {
   const rejectedPrefix = REJECTED_REFERENCE_REQUEST_PREFIX + encodeURIComponent(world) + ":";
   const rejected: RetainedRejectedRequest[] = [];
   let rejectedIssues = 0;
   const prefix = `${pendingPlayTurnStorageKey(world)}:retained:`;
   const items: StoredPendingPlayTurn[] = [];
   let issues = 0;
-  for (let index = 0; index < localStorage.length; index++) {
-    const key = localStorage.key(index);
-    if (includeRejected && key?.startsWith(rejectedPrefix)) {
+  for (const key of keys) {
+    if (includeRejected && key.startsWith(rejectedPrefix)) {
       try {
         const bytes = localStorage.getItem(key);
         if (bytes !== null) rejected.push(checkedRejectedReference(world, key, bytes));
@@ -506,7 +504,7 @@ function readRetainedRequests(world: string, includeRejected: boolean) {
     }
     if (!key?.startsWith(prefix)) continue;
     try {
-      const stored = readPendingPlayTurn(world, localStorage.getItem(key));
+      const stored = parsePendingPlayTurn(world, localStorage.getItem(key));
       if (!stored || keptTurnKey(stored) !== key) throw new Error('Retained request identity differs.');
       items.push({...stored, storageKey: key});
     } catch { issues++; }
@@ -522,7 +520,7 @@ function rejectedReferenceKey(request:WorldBuildAgentTurnRequestV1){return `${RE
 function checkedRejectedReference(world:string,key:string,bytes:string):RetainedRejectedRequest{
  const value:unknown=JSON.parse(bytes);
  if(!hasExactKeys(value,['schema','world_id','document_id','turn_id','reason_code','original_bytes'])||value.schema!=='dmb_rejected_authored_build_request_v1'||value.world_id!==world||typeof value.original_bytes!=='string'||typeof value.reason_code!=='string'||!REJECTED_REFERENCE_CODES.includes(value.reason_code))throw new Error('A retained rejected request needs inspection. Its bytes were preserved.');
- const stored=readPendingPlayTurn(world,value.original_bytes),r=stored?.request as WorldBuildAgentTurnRequestV1|undefined;
+ const stored=parsePendingPlayTurn(world,value.original_bytes),r=stored?.request as WorldBuildAgentTurnRequestV1|undefined;
  if(!stored||r?.surface.surface_id!=='build'||(!r.build_authored_references&&value.reason_code!=='build_source_unavailable')||r.reviewed_step||r.primary_work.object_id!==value.document_id||r.turn_id!==value.turn_id||key!==rejectedReferenceKey(r))throw new Error('The retained rejection belongs to another request. Both copies were preserved.');
  return {storageKey:key,reasonCode:value.reason_code,stored};
 }
@@ -536,7 +534,7 @@ function assertSavedTurnIdentity(stored: StoredPendingPlayTurn): void {
 }
 
 function assertSavedTurnIdentities(
-  world: string, items: StoredPendingPlayTurn[],
+  world: string, items: StoredPendingPlayTurn[], keys: Iterable<string> = storageKeys(localStorage),
 ): void {
   if (!items.length) return;
   const byId = new Map<string, string>();
@@ -556,9 +554,8 @@ function assertSavedTurnIdentities(
   }
   // Rejections can live under any page. Only inspect those matching a validated turn UUID.
   const prefix = REJECTED_REFERENCE_REQUEST_PREFIX + encodeURIComponent(world) + ':';
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (!key?.startsWith(prefix)) continue;
+  for (const key of keys) {
+    if (!key.startsWith(prefix)) continue;
     const expected = byId.get(key.slice(key.lastIndexOf(':') + 1));
     if (expected === undefined) continue;
     const bytes = localStorage.getItem(key);
@@ -3343,9 +3340,9 @@ export function WorldPlanAgentConversation({
   const [pausedReadOnlyCheck, setPausedReadOnlyCheck] = useState<{key: string; offline: boolean} | null>(null);
   const resumeReadOnlyCheck = useRef<(() => void) | null>(null);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
-  function refreshKeptTurns(world: string, includeRejected = false) {
+  function refreshKeptTurns(world: string, includeRejected = false, keys?: readonly string[]) {
     try {
-      const { kept, rejected, rejectedIssues } = readRetainedRequests(world, includeRejected);
+      const { kept, rejected, rejectedIssues } = readRetainedRequests(world, includeRejected, keys);
       setKeptTurns({ world, ...kept });
       if (includeRejected) {
         setRejectedRequests({ world, items: rejected });
@@ -3808,9 +3805,12 @@ export function WorldPlanAgentConversation({
     if (!verifiedWorldId) return;
     let active=true;
     let retainedRead=false;
+    let keys: string[] | undefined;
     void (async()=>{try {
       const pendingReadStartedAt = performance.now();
-      let stored = readPendingPlayTurn(verifiedWorldId);
+      // Only share key names during synchronous recovery. Always read the actual bytes.
+      keys = Array.from(storageKeys(localStorage));
+      let stored = readPendingPlayTurn(verifiedWorldId, keys);
       setPendingPlayTurn(stored);
       if(stored&&stored.request.surface.surface_id==='build'){
         // Exact request recovery never depends on listing unrelated local receipts.
@@ -3818,6 +3818,7 @@ export function WorldPlanAgentConversation({
         if(bytes!==null){
           const own=checkedRejectedReference(verifiedWorldId,key,bytes);
           if(own.stored.serialized!==stored.serialized)throw new Error('The retained rejection differs from the pending request. Both copies were preserved.');
+          keys = undefined; // Lock acquisition can yield to another tab.
           if(!await clearSavedPlayTurn(stored))throw new Error('The rejected request is retained. Check its pending-copy cleanup before sending.');
           if(!active)return;
           stored=readPendingPlayTurn(verifiedWorldId);
@@ -3831,7 +3832,7 @@ export function WorldPlanAgentConversation({
         conversationId: stored.originConversationId ?? ("build_draft_context" in stored.request
           ? stored.request.build_draft_context?.conversation_id ?? null : null),
       }], pendingReadStartedAt);
-      const retained = refreshKeptTurns(verifiedWorldId, true);
+      const retained = refreshKeptTurns(verifiedWorldId, true, keys);
       retainedRead = true;
       if (!retained) return;
       const recoveries = [stored, ...retained].flatMap(item =>
@@ -3853,7 +3854,7 @@ export function WorldPlanAgentConversation({
         setPendingPlayLoadedWorldId(verifiedWorldId);
       }
     } finally {
-      if (active && !retainedRead) refreshKeptTurns(verifiedWorldId, true);
+      if (active && !retainedRead) refreshKeptTurns(verifiedWorldId, true, keys);
     }
     })();
     return ()=>{active=false;};
