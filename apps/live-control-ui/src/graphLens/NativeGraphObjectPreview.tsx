@@ -43,7 +43,7 @@ export function NativeGraphObjectPreview({reference,current,onClose,inlineHost}:
   read.then(value => {
    if (!abort.signal.aborted) setResult(value);
   }).catch(cause => {
-   if (!abort.signal.aborted) setError(cause?.code === 'native_inspection_entity_unavailable'
+   if (!abort.signal.aborted) setError(!reference && cause?.code === 'native_inspection_entity_unavailable'
      ? 'This object is unavailable in the current reviewed Graph.'
      : cause instanceof Error ? cause.message : 'This object could not be opened.');
   });

@@ -35,6 +35,13 @@ it.each([false,true])('inspects selected surface/composer references without edi
  const dialog=screen.getByRole('dialog',{name:'Object · Ooze'});await within(dialog).findByText('No statblock linked in this view.');expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
  fireEvent.click(within(dialog).getByRole('button',{name:'Close object preview'}));expect(screen.queryByRole('dialog')).toBeNull();expect(screen.getByRole('button',{name:'Inspect Ooze'})).toBeVisible();
 });
+it('keeps the pinned object failure separate from current World links', async () => {
+ const error = Object.assign(new Error('Unavailable at the captured revision'), {code: 'native_inspection_entity_unavailable'});
+ vi.mocked(inspectNativeGraph).mockRejectedValueOnce(error);
+ render(<NativeGraphObjectPreview reference={ref} onClose={vi.fn()} />);
+ expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
+ expect(inspectCurrentWorldEntity).not.toHaveBeenCalled();
+});
 it('fails closed on a changed inspection pin and retries without changing the reference',async()=>{
  vi.mocked(inspectNativeGraph).mockResolvedValueOnce({schema:'dmb_native_graph_entity_v1',scope:{...pin,revision_id:'latest'},entity:{found:true,assertions:[],evidence:[],completeness:{status:'complete',reason:null}}});
  render(<SurfaceGraphReferenceInput worldId="world" value={[ref]} onChange={vi.fn()} readOnly/>);fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));expect(await screen.findByRole('alert')).toHaveTextContent('did not match');expect(listWorldMechanicsAssociations).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Retry object preview'}));await screen.findByText('No statblock linked in this view.');
