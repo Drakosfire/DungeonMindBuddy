@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {TourRunScopeProvider,type TourRunScope} from '../guidedTour/RunScope';
 import {validPin} from '../guidedTour/protocol';
 import {CombatMechanicsInspection} from './CombatMechanicsInspection';
-import {CombatRosterModule} from '../surface/modules/CombatRosterModule';
+import {DeferredCombat} from './DeferredCombat';
 import {exactIntent,withIntentLock} from './exactIntent';
 import {materializeRunEncounter,readRunEncounter,type EncounterApplied,type EncounterOutcome,type EncounterPreview,type MaterializeRequest,type RunEncounterScope} from './runEncountersApi';
 
@@ -56,7 +56,7 @@ export function RunSceneEncounter({context}:{context:RunEncounterContext}){
   if(epoch.current!==generation)return;setPending(request);void submit(request);
  }catch(error){if(epoch.current===generation)setMessage(String(error));}}
 
- if(current)return <TourRunScopeProvider scope={admittedTourScope(context)}><CombatRosterModule scope={{worldId,encounterId:current.encounter.encounter_id,label:context.sceneTitle,initialRecord:current.encounter,runScope:{runId,sceneId}}}/></TourRunScopeProvider>;
+ if(current)return <TourRunScopeProvider scope={admittedTourScope(context)}><DeferredCombat scope={{worldId,encounterId:current.encounter.encounter_id,label:context.sceneTitle,initialRecord:current.encounter,runScope:{runId,sceneId}}}/></TourRunScopeProvider>;
  return <section aria-label="Scene encounter"><h3>{context.sceneTitle}</h3>{message&&<p role="status">{message}</p>}{busy&&<p>Loading encounter…</p>}
  {pending?<><button disabled={busy||fatal} onClick={()=>void submit(pending,'/inspect')}>Check creation</button><button disabled={busy||fatal||context.readOnly} onClick={()=>void submit(pending)}>Retry creation</button><button disabled={busy||fatal} onClick={()=>void submit(pending,'/cancel')}>Cancel creation</button></>:preview&&<>
  <h4>{preview.title}</h4><p>This starts a separate encounter from the preparation captured when this session began.</p>
