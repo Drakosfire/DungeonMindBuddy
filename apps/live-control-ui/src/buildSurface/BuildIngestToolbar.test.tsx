@@ -407,6 +407,7 @@ describe("BuildIngestToolbar", () => {
     const link = await screen.findByTestId("build-open-graph-review");
     expect(link.tagName).toBe("BUTTON");
     expect(link).toHaveTextContent("Review extracted knowledge");
+    expect(link).toHaveAccessibleName("Review extracted knowledge");
     expect(link).not.toHaveAttribute("href");
   });
 
