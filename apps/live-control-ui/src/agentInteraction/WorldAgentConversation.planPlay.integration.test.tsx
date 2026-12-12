@@ -1587,6 +1587,32 @@ describe("one App-level World conversation host across Plan and Play", () => {
     } finally { spy.mockRestore(); }
   });
 
+  it("checks the last pending identity without rescanning storage per request", async () => {
+    const pending = [2, 3, 4].map(digit => {
+      const request = {
+        ...nativePlayRequestFixture(),
+        client_thread_id: "11111111-1111-4111-8111-111111111111",
+        turn_id: `22222222-2222-4222-8222-22222222222${digit}`,
+      };
+      const key = canonicalPendingKey(WORLD, request.turn_id);
+      const bytes = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
+      localStorage.setItem(key, bytes);
+      return { key, bytes, id: request.turn_id };
+    });
+    const rejected = `dmb:rejected-authored-build:v1:${WORLD}:other-page:${pending[2]!.id}`;
+    localStorage.setItem(rejected, "{}");
+    const keys = vi.spyOn(Storage.prototype, "key");
+    render(<Harness initial="play" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    expect(await screen.findByText(/A retained rejected request needs inspection/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    for (const { key, bytes } of pending) expect(localStorage.getItem(key)).toBe(bytes);
+    expect(localStorage.getItem(rejected)).toBe("{}");
+    // Pending entries, identity checks, retained copies and new conversations.
+    expect(keys.mock.results.filter(result => result.value === rejected)).toHaveLength(4);
+  });
+
   it("loads kept and rejected requests together without conflating damaged records", async () => {
     const request = { ...nativePlayRequestFixture(), client_thread_id: "11111111-1111-4111-8111-111111111111", turn_id: "22222222-2222-4222-8222-222222222222" };
     const kept = `dmb:world-play-pending-turn:v1:${WORLD}:retained:${request.turn_id}`;
