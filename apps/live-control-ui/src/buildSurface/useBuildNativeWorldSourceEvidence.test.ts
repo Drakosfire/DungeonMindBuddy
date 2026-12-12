@@ -70,6 +70,44 @@ describe("useBuildNativeWorldSourceEvidence", () => {
     expect(liveApi.admitNativeWorldSource).not.toHaveBeenCalled();
   });
 
+  it.each(["pending", "admitted", "hidden", "retrying"])(
+    "checks visible pending evidence once on automatic completion (%s)",
+    async mode => {
+      const read = vi.mocked(liveApi.getNativeWorldSourceAdmissionStatus);
+      read.mockResolvedValue(status(DOC_A, mode === "admitted" ? "admitted" : "pending"));
+      const { result, rerender } = renderHook(
+        (complete: boolean) => useBuildNativeWorldSourceEvidence(DOC_A, 7, mode !== "hidden", complete),
+        { initialProps: false },
+      );
+      if (mode !== "hidden") await waitFor(() => expect(result.current.status).not.toBeNull());
+      if (mode === "retrying") {
+        vi.mocked(liveApi.admitNativeWorldSource).mockImplementationOnce(() => new Promise(() => {}));
+        act(() => { void result.current.retry(); });
+      }
+      rerender(true);
+      if (mode === "pending") await waitFor(() => expect(result.current.loading).toBe(false));
+      rerender(true);
+      expect(read).toHaveBeenCalledTimes(mode === "hidden" ? 0 : mode === "pending" ? 2 : 1);
+      if (mode === "pending") expect(result.current.status?.state).toBe("pending");
+    },
+  );
+
+  it("discards a pending response that predates completion", async () => {
+    let finish!: (value: ReturnType<typeof status>) => void;
+    const read = vi.mocked(liveApi.getNativeWorldSourceAdmissionStatus)
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(status(DOC_A, "admitted"));
+    const { result, rerender } = renderHook(
+      (complete: boolean) => useBuildNativeWorldSourceEvidence(DOC_A, 7, true, complete),
+      { initialProps: false },
+    );
+    rerender(true);
+    await waitFor(() => expect(result.current.status?.state).toBe("admitted"));
+    await act(async () => finish(status(DOC_A)));
+    expect(result.current.status?.state).toBe("admitted");
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it("reloads status when selection changes and does not retain the prior document's result", async () => {
     vi.mocked(liveApi.getNativeWorldSourceAdmissionStatus)
       .mockResolvedValueOnce(status(DOC_A))
