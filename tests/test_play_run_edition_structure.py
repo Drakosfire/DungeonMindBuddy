@@ -147,3 +147,10 @@ def test_bom_frontmatter_remains_exact_metadata():
         validate_edition_structure(
             source, source.replace("title: Original", "title: Changed"), manifest()
         )
+
+
+def test_nested_lists_stay_inside_their_option_and_do_not_mask_a_second_item():
+    nested = SOURCE.replace("- Burn through the growth", "- Burn through the growth\n  - Inside")
+    assert validate_edition_structure(SOURCE, nested, manifest())
+    with pytest.raises(EditionStructureError):
+        validate_edition_structure(SOURCE, nested.replace("  - Inside", "  - Inside\n- Extra"), manifest())

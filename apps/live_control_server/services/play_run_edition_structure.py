@@ -69,15 +69,15 @@ def structure_signature(markdown: str) -> dict:
                 )
                 headings.append((block.level, len(ordered) - 1))
             elif marker:
-                items = [
-                    token
-                    for token in tokens[block.token_index + 1 :]
-                    if token.type == "list_item_open"
-                    and token.level == 1
-                    and token.map
-                    and token.map[0] < block.end
-                ]
-                if len(items) != 1:
+                # The matching root list close ends this option. Nested lists are not siblings.
+                items = 0
+                for index in range(block.token_index + 1, len(tokens)):
+                    token = tokens[index]
+                    if token.level == 0:
+                        break
+                    if token.type == "list_item_open" and token.level == 1 and token.map and token.map[0] < block.end:
+                        items += 1
+                if items != 1:
                     raise EditionStructureError(
                         "Option must attach to exactly one top-level list item"
                     )
