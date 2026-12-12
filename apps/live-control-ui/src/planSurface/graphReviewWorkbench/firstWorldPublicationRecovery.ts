@@ -7,7 +7,11 @@ export type FirstWorldRecovery={schema:'dmb_first_world_publication_recovery_v1'
 export type FirstWorldSelection={worldId?:string|null;runId:string};
 const nonblank=(value:unknown):value is string=>typeof value==='string'&&!!value.trim();
 const digest=(value:unknown)=>typeof value==='string'&&/^sha256:[a-f0-9]{64}$/.test(value);
-const strings=(value:unknown):value is string[]=>Array.isArray(value)&&value.every(nonblank)&&new Set(value).size===value.length;
+function uniqueIds(value:unknown):Set<string>|null{
+  if(!Array.isArray(value)||!value.every(nonblank))return null;
+  const ids=new Set<string>(value);
+  return ids.size===value.length?ids:null;
+}
 const stable=(value:unknown)=>JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
 const same=(a:unknown,b:unknown)=>stable(a)===stable(b);
 export const firstWorldScope=(review:Pick<ExactRunReviewPackage,'worldId'|'runId'|'sourceArtifactId'|'sourceRevisionId'>)=>JSON.stringify([review.worldId,review.runId,review.sourceArtifactId,review.sourceRevisionId]);
@@ -21,6 +25,7 @@ const record=(value:unknown):value is Record<string,unknown>=>value!==null&&type
 function retainedCandidates(plan:FirstWorldRetainedPlan):RetainedCandidate[]{
   if(!plan||!['dmb_first_world_graph_plan_v3','dmb_native_first_world_plan_v1'].includes(plan.schema))
     throw new Error('This saved World creation plan is out of date and has been preserved.');
+  const accepted=uniqueIds(plan.acceptedAssertionIds),rejected=uniqueIds(plan.rejectedAssertionIds);
   if(!nonblank(plan.worldId)||!nonblank(plan.runId)||!nonblank(plan.sourceArtifactId)||!digest(plan.sourceRevisionId)
     ||!plan.nativeTarget||!/^world:[a-f0-9]{32}$/.test(plan.nativeTarget.nativeWorldId)
     ||!/^provision:[a-f0-9]{32}$/.test(plan.nativeTarget.provisioningId)||plan.nativeTarget.bindingVersion!==1
@@ -28,8 +33,8 @@ function retainedCandidates(plan:FirstWorldRetainedPlan):RetainedCandidate[]{
     ||!/^[a-f0-9]{64}$/.test(plan.contributionPayloadSha256)||!nonblank(plan.workspaceDocumentId)
     ||typeof plan.workspaceDocumentRevision!=='string'||!/^\d+$/.test(plan.workspaceDocumentRevision)||Number(plan.workspaceDocumentRevision)<1
     ||plan.extractionProfile!=='worldbuilding_shepherds_flock_v0@0.1'||plan.confirmable!==true
-    ||!strings(plan.acceptedAssertionIds)||!plan.acceptedAssertionIds.length||!strings(plan.rejectedAssertionIds)
-    ||plan.acceptedAssertionIds.some(id=>plan.rejectedAssertionIds.includes(id))
+    ||!accepted?.size||!rejected
+    ||plan.acceptedAssertionIds.some(id=>rejected.has(id))
     ||!plan.summary||!['createNewNodeCount','acceptedEdgeCount','rejectedCandidateCount','acceptedAssertionCount'].every(key=>{
       const value=plan.summary[key as keyof typeof plan.summary];return Number.isSafeInteger(value)&&value>=0;})
     ||plan.summary.acceptedAssertionCount!==plan.acceptedAssertionIds.length
@@ -45,11 +50,11 @@ function retainedCandidates(plan:FirstWorldRetainedPlan):RetainedCandidate[]{
     ||meta.source_revision_id!==plan.sourceRevisionId||meta.extraction_profile!==plan.extractionProfile||meta.campaign_scope!==plan.worldId
     ||!record(map)||!Array.isArray(snapshot)||Object.keys(map).length!==snapshot.length)return fail();
   const rows=new Map<string,Record<string,unknown>>();
-  for(const [raw,ids,state] of [[effect.accepted_proposals,plan.acceptedAssertionIds,'accepted'],
-    [effect.rejected_assertions,plan.rejectedAssertionIds,'rejected']] as const){
-    if(!Array.isArray(raw)||raw.length!==ids.length)return fail();
+  for(const [raw,ids,state] of [[effect.accepted_proposals,accepted,'accepted'],
+    [effect.rejected_assertions,rejected,'rejected']] as const){
+    if(!Array.isArray(raw)||raw.length!==ids.size)return fail();
     for(const row of raw){
-      if(!record(row)||!nonblank(row.assertion_id)||!ids.includes(row.assertion_id)||rows.has(row.assertion_id)
+      if(!record(row)||!nonblank(row.assertion_id)||!ids.has(row.assertion_id)||rows.has(row.assertion_id)
         ||row.source_artifact_id!==plan.sourceArtifactId||row.source_revision_id!==plan.sourceRevisionId
         ||row.campaign_scope!==plan.worldId||row.acceptance_state!==state||!record(row.value))return fail();
       rows.set(row.assertion_id,row);
@@ -61,20 +66,19 @@ function retainedCandidates(plan:FirstWorldRetainedPlan):RetainedCandidate[]{
       ||(choice.candidate_kind!=='node'&&choice.candidate_kind!=='edge')||typeof choice.decision!=='string'
       ||!(choice.candidate_kind==='node'?['create_new','reject']:['accept','reject']).includes(choice.decision))return fail();
     const ids=map[choice.assertion_id];
-    if(!strings(ids)||ids.length!==1||used.has(ids[0]))return fail();
-    const row=rows.get(ids[0]),allowed=choice.decision==='reject'?plan.rejectedAssertionIds:plan.acceptedAssertionIds;
-    if(!row||!allowed.includes(ids[0])||row.assertion_kind!==choice.candidate_kind||!record(row.value))return fail();
+    if(!Array.isArray(ids)||ids.length!==1||!nonblank(ids[0])||used.has(ids[0]))return fail();
+    const row=rows.get(ids[0]),allowed=choice.decision==='reject'?rejected:accepted;
+    if(!row||!allowed.has(ids[0])||row.assertion_kind!==choice.candidate_kind||!record(row.value))return fail();
     const value=row.value;
     // Validate the actual retained evidence inventory, without substituting a
     // synthetic review or claiming current source admission.
-    if(!strings(row.evidence_ref_ids)||(!row.evidence_ref_ids.length&&choice.decision!=='reject')||!Array.isArray(value.evidence)
-      ||value.evidence.length!==row.evidence_ref_ids.length)return fail();
-    const refs=new Set<string>();
+    const refs=uniqueIds(row.evidence_ref_ids);
+    if(!refs||(!refs.size&&choice.decision!=='reject')||!Array.isArray(value.evidence)
+      ||value.evidence.length!==refs.size)return fail();
     for(const evidence of value.evidence){
-      if(!record(evidence)||!nonblank(evidence.evidence_ref_id)||refs.has(evidence.evidence_ref_id)
-        ||!row.evidence_ref_ids.includes(evidence.evidence_ref_id)||evidence.source_artifact_id!==plan.sourceArtifactId
+      if(!record(evidence)||!nonblank(evidence.evidence_ref_id)||!refs.delete(evidence.evidence_ref_id)
+        ||evidence.source_artifact_id!==plan.sourceArtifactId
         ||!nonblank(evidence.source_span_ref_id))return fail();
-      refs.add(evidence.evidence_ref_id);
     }
     if(choice.candidate_kind==='node'){
       if(row.subject_node_id!==choice.assertion_id||row.target_node_id!=null||row.predicate!=null||!nonblank(row.label)||!nonblank(value.kind)
@@ -97,16 +101,18 @@ function retainedCandidates(plan:FirstWorldRetainedPlan):RetainedCandidate[]{
 
 export function assertFirstWorldPlan(plan:FirstWorldRetainedPlan,review:ExactRunReviewPackage,decisions?:FirstWorldDisposition[]){
   const candidates=retainedCandidates(plan);
+  const choices=decisions&&new Map(decisions.map(row=>[row.assertionId,row.decision]));
   if(review.sourceDomain!=='worldbuilding'||review.inspectionStatus!=='ready'||plan.worldId!==review.worldId||plan.runId!==review.runId
     ||plan.sourceArtifactId!==review.sourceArtifactId||plan.sourceRevisionId!==review.sourceRevisionId||candidates.length!==review.assertions.length
-    ||(decisions&&(decisions.length!==candidates.length||new Set(decisions.map(row=>row.assertionId)).size!==candidates.length)))
+    ||(decisions&&(decisions.length!==candidates.length||choices?.size!==candidates.length)))
     throw new Error('The creation plan does not match this exact source, World and reviewed choices.');
+  const byId=new Map(candidates.map(row=>[row.candidateId,row]));
   const semantics=indexReviewSemantics(review.assertions);
   for(const candidate of review.assertions){
-    const saved=candidates.find(c=>c.candidateId===candidate.assertionId);
+    const saved=byId.get(candidate.assertionId);
     if(!saved||saved.kind!==(candidate.kind==='object'?'node':'edge')
       ||(saved.decision!=='reject'&&!candidate.evidence.length)
-      ||(decisions&&!decisions.some(d=>d.assertionId===candidate.assertionId&&d.decision===saved.decision)))
+      ||(choices&&choices.get(candidate.assertionId)!==saved.decision))
       throw new Error('The creation plan does not match this exact source, World and reviewed choices.');
     const endpoints=relationshipEndpoints(candidate),row=saved.row,value=saved.value;
     const matches=candidate.kind==='object'?row.label===candidate.label&&value.kind===candidate.contributionKind
