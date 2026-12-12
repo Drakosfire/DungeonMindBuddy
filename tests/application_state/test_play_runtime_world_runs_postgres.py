@@ -103,6 +103,7 @@ def test_world_list_batches_manifests_and_checks_each_distinct_pin(
     assert [item.manifest for item in listed] == [third.manifest, second.manifest, first.manifest]
     assert sum("FROM play.run_manifest" in sql for sql in reads) == 1
     assert sum("FROM content.work_revision" in sql for sql in reads) == 2
+    assert sum("FROM content.work_object" in sql for sql in reads) == 2
     assert sum("FOR UPDATE" in sql for sql in reads) == 2
 
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
@@ -292,6 +293,9 @@ def test_world_plan_can_start_run_and_reopen_exact_pin_after_save_and_discard(
         expected_revision=changed_plan.object_revision,
     )
     assert discarded.status == "discarded"
+    history = list_world_play_run_aggregates(world_id=world_id)
+    assert {item.run.run_id for item in history} == {first.run.run_id, second.run.run_id}
+    assert all(item.active_source_title is None for item in history)
 
     replayed = create_world_play_run(world_id=world_id, run_id=RUN_ID_A, request=session_request(world_id=world_id, playable_artifact_id=plan.work_object_id, expected_playable_revision=first_revision.revision_n, expected_playable_content_sha256=first_revision.content_sha256)).aggregate
     reopened = get_world_play_run_aggregate(RUN_ID_A, world_id=world_id)

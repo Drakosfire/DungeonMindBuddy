@@ -499,13 +499,7 @@ def list_world_play_run_aggregates(
             world_id=canonical_world_id,
             playable_work_object_id=artifact,
         )
-        source_ids = list({run.playable_work_object_id for run in runs})
-        titles = dict(conn.execute(
-            "SELECT work_object_id, title FROM content.work_object "
-            "WHERE work_object_id = ANY(%s) AND world_id = %s "
-            "AND campaign_id IS NULL AND status = 'active' AND kind IN ('plan', 'runbook')",
-            (source_ids, canonical_world_id),
-        ).fetchall()) if source_ids else {}
+        titles: dict[UUID, str | None] = {}
         # The object and retained revision stay locked for this transaction.
         # Only identical owner and pin fields can share their verification.
         verified = set()
@@ -515,7 +509,8 @@ def list_world_play_run_aggregates(
                 run.playable_revision_n, run.playable_work_revision_id, run.playable_content_sha256,
             )
             if pin not in verified:
-                _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
+                source = _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
+                titles[run.playable_work_object_id] = source.active_source_title
                 verified.add(pin)
 
         manifests = repo.list_manifests(conn, [run.run_id for run in runs])
@@ -524,7 +519,7 @@ def list_world_play_run_aggregates(
                 run=run,
                 manifest=require_persisted_aggregate_integrity(run, manifests.get(run.run_id)),
                 world_id=canonical_world_id,
-                active_source_title=titles.get(run.playable_work_object_id),
+                active_source_title=titles[run.playable_work_object_id],
             )
             for run in runs
         ]
