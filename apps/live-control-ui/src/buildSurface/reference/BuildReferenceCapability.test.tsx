@@ -238,6 +238,30 @@ it('refreshes direct layout availability without document writes and hides it in
     view.rerender(<Harness />);
     expect(screen.queryByText('Page layout', { selector: 'summary' })).not.toBeInTheDocument();
 });
+it('skips ordinary prose and reuses unchanged Document Context blocks while typing', async () => {
+    const editor = current.editor!;
+    editor.commands.setContent({ type: 'doc', content: [
+        ...Array.from({ length: 100 }, () => ({ type: 'paragraph', content: [{ type: 'text', text: 'Prose' }] })),
+        { type: 'paragraph', content: [
+            { type: 'text', text: 'Location: ' },
+            { type: 'runbookReference', attrs: { refType: 'graph-node', refId: 'ent:edge', label: 'Edge' } },
+        ] },
+        { type: 'paragraph', content: [
+            { type: 'runbookReference', attrs: { refType: 'citation', refId: 'source-id', label: 'Account' } },
+            { type: "mediaImage", attrs: { assetId: "map-id", alt: "Valley map" } },
+        ] },
+    ] });
+    const prose = Array.from({ length: 100 }, (_, i) => vi.spyOn(editor.state.doc.child(i), 'toJSON'));
+    const location = vi.spyOn(editor.state.doc.child(100), 'toJSON');
+    render(<Harness />);
+    await act(async () => { editor.commands.insertContentAt(2, 'x'); });
+    expect(screen.getByRole('button', { name: 'Remove Edge from location' })).toBeVisible();
+    expect(screen.getByText('Source passages')).toBeVisible();
+    expect(screen.getByText("Maps")).toBeVisible();
+    expect(prose.reduce((count, spy) => count + spy.mock.calls.length, 0)).toBe(0);
+    expect(location).toHaveBeenCalledTimes(1);
+});
+
 it('reuses document context across cursor moves and refreshes on content changes', async () => {
     const editor = current.editor!;
     editor.commands.setContent('<p>Keep this paragraph.</p>');

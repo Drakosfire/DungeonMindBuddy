@@ -8,6 +8,7 @@ import { addDocumentWorldReference, removeDocumentWorldReference } from "../../w
 import { LAYOUT_EDITABILITY_EVENT } from '../../tiptap/pageComposer/contextualLayout';
 import { pageComposerActions } from '../../tiptap/pageComposer/PageRow';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type { Editor, JSONContent } from '@tiptap/core';
 import { useAgentInteraction } from '../../agentInteraction/AgentInteractionProvider';
 import { usePublishSurfaceInteraction } from '../../agentInteraction/usePublishSurfaceInteraction';
@@ -25,6 +26,31 @@ import { isEditorInteractive } from '../../workspaceDocument/workspaceDocumentAu
 import { buildBuildSurfaceInteractionPublication, type BuildReferenceContextBinding } from './buildBuildSurfaceInteractionPublication';
 import { BUILD_REFERENCE_CONTEXT_BINDING_ID, BUILD_REFERENCE_SEARCH_PROJECTION_ID } from './buildReferenceIds';
 import { BuildReferenceSearchProjection } from './BuildReferenceSearchProjection';
+// ProseMirror shares immutable blocks across edits. Keep whole matching blocks so
+// role labels, nested layout and map captions retain their authored context.
+const contextBlocks = new WeakMap<ProseMirrorNode, JSONContent | null>();
+
+function hasContext(node: ProseMirrorNode): boolean {
+    if (node.type.name === 'runbookReference' || node.type.name === 'mediaImage') return true;
+    for (let i = 0; i < node.childCount; i++) {
+        if (hasContext(node.child(i))) return true;
+    }
+    return false;
+}
+
+function documentContextContent(doc: ProseMirrorNode | null) {
+    const content: JSONContent[] = [];
+    doc?.forEach(block => {
+        let value = contextBlocks.get(block);
+        if (value === undefined) {
+            value = hasContext(block) ? block.toJSON() as JSONContent : null;
+            contextBlocks.set(block, value);
+        }
+        if (value) content.push(value);
+    });
+    return content;
+}
+
 function ContextToolbar({ contribution }: { contribution: SurfaceContextContribution }) {
     useSurfaceContextContribution(contribution);
     return null;
@@ -131,8 +157,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     useEffect(() => registerProjectionCatalog({ projectionId: BUILD_REFERENCE_SEARCH_PROJECTION_ID, surfaceId: 'build', kind: 'tool', preferredSize: 'wide', requiredBindingIds: [BUILD_REFERENCE_CONTEXT_BINDING_ID], render: ({ bindings }) => <BuildReferenceSearchProjection bindings={bindings}/> }), [registerProjectionCatalog]);
     const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: preview?.node_id ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { void openNode(nodeId, editor); }, exactGraphScope: null }), [preview?.node_id, openNode]);
     const contextDoc = worldId && owner.editor && !owner.editor.isDestroyed ? owner.editor.state.doc : null;
-    const contextContent = useMemo<JSONContent['content']>(() => contextDoc?.toJSON().content, [contextDoc]);
-    const contextReferences = useMemo(() => worldContextReferences(contextContent ?? []), [contextContent]);
+    const contextContent = useMemo(() => documentContextContent(contextDoc), [contextDoc]);
+    const contextReferences = useMemo(() => worldContextReferences(contextContent), [contextContent]);
     const closeContextObject = () => {
         request.current?.abort();
         setOpening(null);
