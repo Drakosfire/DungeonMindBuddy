@@ -3,8 +3,8 @@
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. C6 still needs signed-in recap publication evidence in a disposable
-World with registered campaigns. C7–C10 are verified. Fresh-chat
-relationship citation remains open in the combined walkthrough.
+World with registered campaigns. C7–C10 and the fresh-chat relationship
+citation are verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -59,13 +59,19 @@ each C10 workflow retirement separately as it lands.
 ## Remaining acceptance
 
 The disposable World retained Rowan Testvale and the directed relationship to
-Harrow Gate after Graph reload. A fresh signed-in chat cited the relationship,
-but the captured writer input represented Harrow Gate only by an entity alias.
-The destination name assertion was absent. Keep the fresh lookup conversation
-for diagnosis until a fresh replay names and cites the destination.
+Harrow Gate after Graph reload. The first fresh-chat run cited the relationship
+but received only an alias for its destination. After [the endpoint evidence
+fix](https://github.com/Drakosfire/DungeonMindBuddy/pull/6794), the same question
+in a new signed-in conversation named Harrow Gate. Both the relationship
+support and the destination-name support opened from the reply.
+[Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49006586674)
 
-C6 still needs a disposable World with registered campaigns for positive recap
-publication, cross-session reuse, and campaign namesake isolation.
+C6 still needs a disposable World with two registered campaigns for positive
+recap publication, cross-session reuse, and campaign namesake isolation. The
+walkthrough World rejected its default campaign coordinate even after the
+untagged Markdown import published. Its saved recap test page is empty.
+Final conversation cleanup remains pending after the test export could not
+return the exact conversation identifiers.
 
 ## Product decision and ownership
 
