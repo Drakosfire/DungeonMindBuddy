@@ -52,33 +52,34 @@ def insert_encounter(conn: psycopg.Connection, record: CombatEncounterRecord) ->
             (Jsonb(record.ruleset.model_dump(mode="json", by_alias=True)),)).fetchone()[0]
         if size > 32768:
             raise ApplicationStateValidationError("Manual profile exceeds the 32768-byte PostgreSQL storage limit")
-    conn.execute(
-        f"""
-        INSERT INTO combat.encounter (
-            {_COLUMNS}
-        ) VALUES (
-            %(encounter_id)s, %(world_id)s, %(campaign_id)s, %(session_n)s,
-            %(revision)s, %(ruleset_snapshot)s, %(ruleset_digest)s, %(draft)s,
-            %(created_at)s, %(updated_at)s
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            INSERT INTO combat.encounter (
+                {_COLUMNS}
+            ) VALUES (
+                %(encounter_id)s, %(world_id)s, %(campaign_id)s, %(session_n)s,
+                %(revision)s, %(ruleset_snapshot)s, %(ruleset_digest)s, %(draft)s,
+                %(created_at)s, %(updated_at)s
+            ) RETURNING {_COLUMNS}
+            """,
+            {
+                "encounter_id": record.encounter_id,
+                "world_id": record.world_id,
+                "campaign_id": record.campaign_id,
+                "session_n": record.session,
+                "revision": record.revision,
+                "ruleset_snapshot": Jsonb(record.ruleset.model_dump(mode="json", by_alias=True)),
+                "ruleset_digest": record.ruleset_digest,
+                "draft": Jsonb(record.draft.model_dump(mode="json", by_alias=True)),
+                "created_at": record.created_at,
+                "updated_at": record.updated_at,
+            },
         )
-        """,
-        {
-            "encounter_id": record.encounter_id,
-            "world_id": record.world_id,
-            "campaign_id": record.campaign_id,
-            "session_n": record.session,
-            "revision": record.revision,
-            "ruleset_snapshot": Jsonb(record.ruleset.model_dump(mode="json", by_alias=True)),
-            "ruleset_digest": record.ruleset_digest,
-            "draft": Jsonb(record.draft.model_dump(mode="json", by_alias=True)),
-            "created_at": record.created_at,
-            "updated_at": record.updated_at,
-        },
-    )
-    saved = get_encounter(conn, encounter_id=record.encounter_id, world_id=record.world_id)
-    if saved is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("Combat encounter insert did not persist")
-    return saved
+    return _record(row)
 
 
 def get_encounter(

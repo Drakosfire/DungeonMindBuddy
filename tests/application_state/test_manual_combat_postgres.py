@@ -27,6 +27,7 @@ def profile_for(pacing):
 
 def test_manual_cold_read_save_cas_and_profile_membership(application_state_dsn):
     record = create()
+    assert get_encounter(world_id=record.world_id, encounter_id=record.encounter_id) == record
     draft = deepcopy(record.draft)
     draft.entities.append(ManualParticipant(id="crew", name="Crew", values=initial_actor_values(record.ruleset)))
     stress = draft.entities[0].values.resources["stress"]
