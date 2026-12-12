@@ -10,6 +10,7 @@ import hashlib
 from collections.abc import Callable
 import json
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Mapping
 
@@ -482,6 +483,21 @@ def _candidate_quote_occurrences(*, candidate_payload: dict[str, Any], source_pr
                             "diagnostic": "false_anchor_quote", "reference": ref})
     return failures
 
+
+def candidate_evidence_projector(
+    *, source_prose: str, source_artifact_id: str, span_index: Any,
+    inspect_false_anchor_quotes: bool = False,
+):
+    """Bind one frozen source to its span lookup for the lifetime of this operation."""
+    return partial(
+        _project_candidate_record_evidence,
+        {span.source_span_id: span for span in span_index.spans},
+        source_prose.splitlines(),
+        (source_artifact_id or "").strip(),
+        inspect_false_anchor_quotes,
+    )
+
+
 def project_candidate_record_evidence(
     *,
     assertion_id: str,
@@ -494,12 +510,28 @@ def project_candidate_record_evidence(
     span_index: Any,
     inspect_false_anchor_quotes: bool = False,
 ) -> ExactRunReviewAssertion:
+    project = candidate_evidence_projector(
+        source_prose=source_prose, source_artifact_id=source_artifact_id, span_index=span_index,
+        inspect_false_anchor_quotes=inspect_false_anchor_quotes,
+    )
+    return project(assertion_id=assertion_id, kind=kind, label=label, summary=summary, evidence_refs=evidence_refs)
+
+
+def _project_candidate_record_evidence(
+    span_by_id: Mapping[str, Any],
+    source_lines: list[str],
+    expected_artifact: str,
+    inspect_false_anchor_quotes: bool,
+    /, *,
+    assertion_id: str,
+    kind: str,
+    label: str,
+    summary: str,
+    evidence_refs: Any,
+) -> ExactRunReviewAssertion:
     """Shared exact source/span/quote projection for one candidate record."""
     from graph_memory.anchor_quotes import find_anchor_quote_matches
 
-    span_by_id = {span.source_span_id: span for span in span_index.spans}
-    source_lines = source_prose.splitlines()
-    expected_artifact = (source_artifact_id or "").strip()
     if not evidence_refs:
         raise ExtractPromoteError(
             f"assertion {assertion_id!r} is missing evidence_refs",
@@ -653,21 +685,17 @@ def _assert_and_project_candidate_evidence(
 
 
     assertions: list[ExactRunReviewAssertion] = []
-
-
-    def _project_holder(**holder) -> ExactRunReviewAssertion:
-        return project_candidate_record_evidence(
-            **holder, source_prose=source_prose,
-            source_artifact_id=source_artifact_id, span_index=span_index,
-            inspect_false_anchor_quotes=inspect_false_anchor_quotes,
-        )
+    project = candidate_evidence_projector(
+        source_prose=source_prose, source_artifact_id=source_artifact_id, span_index=span_index,
+        inspect_false_anchor_quotes=inspect_false_anchor_quotes,
+    )
 
     for node in typed.nodes:
         node_id = str(node.node_id or "").strip()
         if not node_id:
             continue
         assertions.append(
-            _project_holder(
+            project(
                 assertion_id=node_id,
                 kind="object",
                 label=str(node.label or node_id).strip() or node_id,
@@ -683,7 +711,7 @@ def _assert_and_project_candidate_evidence(
         if not edge_id:
             continue
         assertions.append(
-            _project_holder(
+            project(
                 assertion_id=edge_id,
                 kind="relationship",
                 label=str(getattr(edge, "label", None) or edge_id).strip() or edge_id,
@@ -699,7 +727,7 @@ def _assert_and_project_candidate_evidence(
             })
         )
     for observation in getattr(typed, "source_observations", ()):
-        assertions.append(_project_holder(
+        assertions.append(project(
             assertion_id=observation.observation_id, kind="source_observation",
             label=observation.title, summary=observation.description,
             evidence_refs=observation.evidence_refs,
