@@ -5412,7 +5412,7 @@ it('serializes two mounted Plan hosts so only one pending application can mutate
   first.unmount();second.unmount();
 });
 
-it.each(['valid','revision_failed','history_failed','foreign_history','offered_boundary','altered_boundary','wrong_work_revision','lost_confirm','lost_confirm_newer','lost_before_commit','newer_draft','move','composed','composed_lost_ack'] as const)('ordinary first Send stages an editable Plan object, saves once and reloads it without drafting in chat (%s)',async mode=>{
+it.each(['valid','revision_failed','history_failed','foreign_history','concurrent_reply','offered_boundary','altered_boundary','wrong_work_revision','lost_confirm','lost_confirm_newer','lost_before_commit','newer_draft','move','composed','composed_lost_ack'] as const)('ordinary first Send stages an editable Plan object, saves once and reloads it without drafting in chat (%s)',async mode=>{
   const composed = mode === 'composed' || mode === 'composed_lost_ack';
   const source = composed ? 'Original préparation.\n\nOriginal préparation.\n\n## Retained heading\n'
     : '# Plan\n\nOriginal preparation.\n';
@@ -5545,15 +5545,29 @@ it.each(['valid','revision_failed','history_failed','foreign_history','offered_b
     } finally {
       releaseHistory();
     }
-  } else if (mode === 'revision_failed' || mode === 'history_failed' || mode === 'foreign_history') {
+  } else if (mode === 'revision_failed' || mode === 'history_failed' || mode === 'foreign_history' || mode === 'concurrent_reply') {
     const failure = new Error('First Send verification unavailable');
-    if (mode === 'revision_failed') readRevision.mockRejectedValueOnce(failure);
+    if (mode === 'concurrent_reply') {
+      history.mockImplementationOnce(async owner => {
+        worldPlanAgentResponse({
+          schema: 'dmb_agent_turn_request_v1', client_thread_id: crypto.randomUUID(), turn_id: crypto.randomUUID(),
+          surface: {surface_id: 'plan', instance_id: 'other-tab'}, owner_scope: {kind: 'world', world_id: owner},
+          primary_work: {kind: 'plan', object_id: savedAgentPlanId, expected_revision: 7, expected_revision_n: 7,
+            expected_content_sha256: hash(source)},
+          client_work_state: 'saved_clean', graph_request: {mode: 'none'}, graph_selection: null,
+          message: 'Where is the keeper?',
+        });
+        return serverHistorySnapshot(owner);
+      });
+      readRevision.mockRejectedValueOnce(failure);
+    } else if (mode === 'revision_failed') readRevision.mockRejectedValueOnce(failure);
     else if (mode === 'foreign_history') history.mockImplementationOnce(async owner => ({...serverHistorySnapshot(owner), world_id: 'world-foreign'}));
     else history.mockRejectedValueOnce(failure);
     fireEvent.click(send);
     await screen.findByText(mode === 'foreign_history' ? /prepared World conversation changed/ : /First Send verification unavailable/);
     if (mode === 'revision_failed') expect(transcript).not.toHaveBeenCalled();
     else await waitFor(() => expect(transcript).toHaveBeenCalledTimes(1));
+    if (mode === 'concurrent_reply') await within(conversation).findByText('The keeper is below the black arch.');
     expect(post).not.toHaveBeenCalled();
     expect(Object.keys(localStorage).filter(key => key.startsWith('dmb:world-plan-pending-ask:v1:'))).toEqual([]);
     expect(messageDungeonBuddyField(conversation)).toHaveValue('Invent a short section of possible visitors and put it on this Plan.');
