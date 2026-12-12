@@ -770,8 +770,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const playableEditTargetStaleRef = useRef(false);
   selectedPlayableEditTargetRef.current = selectedPlayableEditTarget;
   const pendingWriteRef = useRef(initialLocalDraft?.pending_write ?? null);
-  const [initialAuthoringHold]=useState(()=>readPlanApplicationHold(worldId,initialDocumentId));
-  const authoringHoldRef=useRef<unknown>(initialAuthoringHold);
+  const authoringHoldRef = useRef<unknown>(null);
   const uncertainCreateDraftRef = useRef(localDraft?.uncertain_create_draft ?? null);
   const savingRef = useRef(false);
   const startPlayRequestRef = useRef(0);
@@ -1306,7 +1305,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   useEffect(() => {
     if (status !== "ready" || !documentId || recoveryConflict || createUncertain) return;
-    const hold = readPlanApplicationHold(worldId, documentId);
+    // adoptPlan reads the hold after admission. Recheck live ownership only
+    // for a recovery candidate and at the write boundary.
+    const hold = authoringHoldRef.current;
     if (!hold || typeof hold !== "object"
       || !("action_id" in hold) || typeof hold.action_id !== "string"
       || !("application_id" in hold) || typeof hold.application_id !== "string") return;
