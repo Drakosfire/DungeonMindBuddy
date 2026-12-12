@@ -10,6 +10,7 @@ import type { PlayRunContent } from "../playRunContentTypes";
 import { writePlayRunContentJournal } from "./playRunContentJournal";
 import { PlaySessionContentEditor } from "./PlaySessionContentEditor";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
+import { useSurfaceContext } from "../../surfaceInteraction/contextHost/useSurfaceContext";
 import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import * as liveApi from "../../api/liveApi";
 
@@ -70,6 +71,23 @@ function InlineEditor({ content, sceneId = "scene:gate" }: { content: PlayRunCon
 }
 
 describe("Inline Play card editor", () => {
+  it("keeps the navbar contribution stable until the save status or Run changes", async () => {
+    const updates = new Set();
+    function Probe() {
+      const entry = useSurfaceContext().contributions["play-editor-context"];
+      if (entry) updates.add(entry);
+      return null;
+    }
+    const view = (value: PlayRunContent) => <><Probe /><InlineEditor content={value} /></>;
+    const mounted = render(view(content));
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
+    updates.clear();
+    for (let i = 0; i < 10; i++) mounted.rerender(view({ ...content, origin: { ...content.origin } }));
+    expect(updates.size).toBe(1);
+    mounted.rerender(view({ ...content, run_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd" }));
+    expect(updates.size).toBeGreaterThan(1);
+  });
+
   it("treats an existing Plan context reference as a no-op", () => {
     const markdown = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + content.markdown;
     expect(addPlayWorldContext(markdown, { nodeId: "loc:edge", label: "Edge", role: "Location" })).toBe(markdown);
@@ -157,6 +175,7 @@ describe("Inline Play card editor", () => {
     const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
     const parse = vi.spyOn(await import("./playInlineSceneBody"), "playInlineSceneBody");
     act(() => { tiptap.commands.insertContentAt(tiptap.state.doc.content.size - 1, " A new clue."); });
+    expect(screen.getByText(/Unsaved changes/)).toBeInTheDocument();
     const updated = prefix + "\nOriginal prose. A new clue.\n\n" + suffix;
     await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
       expect.any(String), expect.objectContaining({ markdown: updated })));
