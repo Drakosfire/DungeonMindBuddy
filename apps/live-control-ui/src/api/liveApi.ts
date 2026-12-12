@@ -4528,6 +4528,17 @@ export function getNativeNamedClasses(worldId: string, signal?: AbortSignal): Pr
 export function getNativeGraphCatalog(scope:InspectionScope,signal?:AbortSignal):Promise<NativeGraphCatalog> {
  return apiFetch('/api/live/native-graph-inspection/catalog',{method:'POST',signal,body:JSON.stringify(scope)});
 }
+export function inspectCurrentWorldEntity(worldId: string, nodeId: string, signal: AbortSignal) {
+  return apiFetch<NativeGraphEntity & { entity: { identity: { space_id: string; revision_id: string; entity_id: string } } }>(
+    '/api/live/native-graph-inspection/read', {
+      method: 'POST', signal, body: JSON.stringify({
+        resolve: 'current', scope: { managed_world_id: worldId, scope_mode: 'world', campaign_id: null },
+        selection: { kind: 'entity', entity_id: nodeId },
+      }),
+    },
+  );
+}
+
 export function inspectNativeGraph(scope:InspectionPin,selection:InspectionSelection,signal?:AbortSignal):Promise<NativeGraphEntity|NativeGraphSource|NativeGraphPdfRegion> {
  return apiFetch('/api/live/native-graph-inspection/read',{method:'POST',signal,body:JSON.stringify({scope,selection})});
 }

@@ -1,9 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import type {Editor} from '@tiptap/core';
-import type {AuthoredGraphReferenceV1} from '../../api/types';
 import {GraphNodeChipRuntimeProvider} from '../../graphReference/GraphNodeChipRuntime';
 import {NativeGraphObjectPreview} from '../../graphLens/NativeGraphObjectPreview';
-import {readCurrentNativeObjectReference} from '../../graphLens/readCurrentNativeObjectReference';
 import {isValidGraphNodeId} from '../../tiptap/references/runbookReferences';
 
 interface ActivationValue {activateNode:(nodeId:string,trigger?:HTMLElement)=>void}
@@ -16,11 +14,11 @@ export function useWorldPlanGraphReferenceActivation():ActivationValue {
 
 export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,editor,enabled,children}:{worldId:string;ownerKey:string;editor:Editor|null;enabled:boolean;children:ReactNode}) {
  const owner=useMemo(()=>({worldId,ownerKey,editor,enabled}),[worldId,ownerKey,editor,enabled]);
- const live=useRef<typeof owner|null>(null),read=useRef<AbortController|null>(null);
- const [request,setRequest]=useState<{owner:typeof owner;nodeId:string;reference:AuthoredGraphReferenceV1|null;error:string|null}|null>(null);
+ const live=useRef<typeof owner|null>(null);
+ const [request,setRequest]=useState<{owner:typeof owner;nodeId:string}|null>(null);
  const currentRequest=request?.owner===owner?request:null;
  const requestRef=useRef(currentRequest);requestRef.current=currentRequest;
- useLayoutEffect(()=>{live.current=owner;setRequest(null);return()=>{live.current=null;read.current?.abort();};},[owner]);
+ useLayoutEffect(()=>{live.current=owner;setRequest(null);return()=>{live.current=null;};},[owner]);
   const triggerRef = useRef<HTMLElement | null>(null);
   const triggerScopeRef = useRef<HTMLElement | null>(null);
   const triggerPageRef = useRef<HTMLElement | null>(null);
@@ -34,7 +32,7 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
   const currentOwnerWorldIdRef = useRef(worldId);
   currentOwnerWorldIdRef.current = worldId;
    const hadRequestRef=useRef(false);
-  const activateNode=useCallback(async(nodeId:string,trigger?:HTMLElement)=>{
+  const activateNode=useCallback((nodeId:string,trigger?:HTMLElement)=>{
     if(live.current!==owner||!owner.enabled)return;
     const clickedReference=clickedReferenceRef.current;clickedReferenceRef.current=null;
     if(!currentRequest) {
@@ -63,14 +61,7 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
       triggerOwnerRef.current=owner;
       readerScrollRef.current = window.scrollY;
     }
-    read.current?.abort();const abort=new AbortController();read.current=abort;
-    setRequest({owner,nodeId,reference:null,error:null});
-    try {
-      const reference=await readCurrentNativeObjectReference(worldId,nodeId,abort.signal);
-      if(!abort.signal.aborted&&live.current===owner)setRequest({owner,nodeId,reference,error:null});
-    } catch(error) {
-      if(!abort.signal.aborted&&live.current===owner)setRequest({owner,nodeId,reference:null,error:error instanceof Error?error.message:'This object could not be opened.'});
-    }
+    setRequest({owner,nodeId});
   },[owner,currentRequest,worldId]);
   useEffect(() => {
     const captureClickedReference = (event: MouseEvent) => {
@@ -135,18 +126,14 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
     }
   }, [currentRequest, worldId, owner]);
 
-  const close=useCallback(()=>{if(live.current!==owner)return;read.current?.abort();setRequest(null);},[owner]);
+  const close=useCallback(()=>{if(live.current!==owner)return;setRequest(null);},[owner]);
   const runtime=useMemo(()=>({nodeViews:{},activeNodeId:currentRequest?.nodeId??null,onSelectNode:()=>undefined,onSelectEditorNode:(nodeId:string,sourceEditor:Editor)=>{
     if(live.current===owner&&sourceEditor===owner.editor&&!sourceEditor.isDestroyed)void activateNode(nodeId);
   },exactGraphScope:null}),[owner,currentRequest?.nodeId,activateNode]);
   return <ActivationContext.Provider value={{activateNode}}><GraphNodeChipRuntimeProvider value={runtime}>
     {children}
-    {currentRequest && (currentRequest.reference
-      ? <NativeGraphObjectPreview reference={currentRequest.reference} onClose={close} />
-      : <NativeGraphObjectPreview pending={{
-          label: triggerRef.current?.textContent?.trim() || "World object",
-          error: currentRequest.error,
-          retry: () => { void activateNode(currentRequest.nodeId); },
-        }} onClose={close} />)}
+    {currentRequest && <NativeGraphObjectPreview key={currentRequest.nodeId}
+      current={{worldId, nodeId: currentRequest.nodeId, label: triggerRef.current?.textContent?.trim() || "World object"}}
+      onClose={close} />}
   </GraphNodeChipRuntimeProvider></ActivationContext.Provider>;
 }

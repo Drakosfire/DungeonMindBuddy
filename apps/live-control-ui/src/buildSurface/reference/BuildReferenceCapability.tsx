@@ -13,8 +13,6 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { useAgentInteraction } from '../../agentInteraction/AgentInteractionProvider';
 import { usePublishSurfaceInteraction } from '../../agentInteraction/usePublishSurfaceInteraction';
 import type { InspectionPin } from '../../api/nativeGraphInspection';
-import {readCurrentNativeObjectReference} from '../../graphLens/readCurrentNativeObjectReference';
-import type { AuthoredGraphReferenceV1 } from '../../api/types';
 import { GraphNodeChipRuntimeProvider } from '../../graphReference/GraphNodeChipRuntime';
 import { insertMarkdownReference } from '../../graphReference/insertMarkdownReference';
 import { NativeGraphObjectPreview } from '../../graphLens/NativeGraphObjectPreview';
@@ -77,21 +75,16 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
         ? acceptedDocument.worldId : null;
     const owner = useMemo(() => ({ documentId: acceptedDocument?.documentId ?? null, worldId, editor: session?.editor ?? null }), [acceptedDocument?.documentId, worldId, session?.editor]);
     const live = useRef<typeof owner | null>(null);
-    const request = useRef<AbortController | null>(null);
     const contextTrigger = useRef<HTMLElement | null>(null);
     const [contextError, setContextError] = useState<string | null>(null);
-    const [preview, setPreview] = useState<AuthoredGraphReferenceV1 | null>(null);
-    const [opening, setOpening] = useState<{
-        nodeId: string;
-        error: string | null;
-    } | null>(null);
+    const [preview, setPreview] = useState<{owner: typeof owner; nodeId: string} | null>(null);
+    const currentPreview = preview?.owner === owner ? preview : null;
     useLayoutEffect(() => {
         live.current = owner;
         setPreview(null);
-        setOpening(null);
         setContextError(null);
         contextTrigger.current = null;
-        return () => { live.current = null; request.current?.abort(); };
+        return () => { live.current = null; };
     }, [owner]);
     const insertionAllowed = Boolean(owner.editor && !owner.editor.isDestroyed && session && isEditorInteractive(session.phase) && worldId);
     const liveInsertionAllowed = useRef(false);
@@ -101,27 +94,12 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
             return;
         insertMarkdownReference(owner.editor, { kind: 'ref', refType: 'graph-node', refId: nodeId, label });
     }, [owner]);
-    const openNode = useCallback(async (nodeId: string, sourceEditor?: Editor) => {
+    const openNode = useCallback((nodeId: string, sourceEditor?: Editor) => {
         // TipTap portals may use the module fallback runtime. Never use that fallback
         // to resolve another editor's link under this document's World authority.
         if (live.current !== owner || !owner.worldId || !owner.documentId || !sourceEditor || sourceEditor !== owner.editor || sourceEditor.isDestroyed)
             return;
-        request.current?.abort();
-        const abort = new AbortController();
-        request.current = abort;
-        setPreview(null);
-        setOpening({ nodeId, error: null });
-        try {
-            const reference = await readCurrentNativeObjectReference(owner.worldId, nodeId, abort.signal);
-            if (abort.signal.aborted || live.current !== owner)
-                return;
-            setOpening(null);
-            setPreview(reference);
-        }
-        catch (error) {
-            if (!abort.signal.aborted && live.current === owner)
-                setOpening({ nodeId, error: error instanceof Error ? error.message : 'This object could not be opened.' });
-        }
+        setPreview({owner, nodeId});
     }, [owner]);
     const referenceContext = useMemo<BuildReferenceContextBinding | null>(() => worldId && acceptedDocument ? {
         schema: 'dmb_build_reference_context_v3', documentId: acceptedDocument.documentId, worldId, insertChip, editorInsertDisabled: !insertionAllowed,
@@ -155,13 +133,11 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     useRulesLookupProjection('build', true);
     useStatblockWorkbenchProjection('build');
     useEffect(() => registerProjectionCatalog({ projectionId: BUILD_REFERENCE_SEARCH_PROJECTION_ID, surfaceId: 'build', kind: 'tool', preferredSize: 'wide', requiredBindingIds: [BUILD_REFERENCE_CONTEXT_BINDING_ID], render: ({ bindings }) => <BuildReferenceSearchProjection bindings={bindings}/> }), [registerProjectionCatalog]);
-    const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: preview?.node_id ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { void openNode(nodeId, editor); }, exactGraphScope: null }), [preview?.node_id, openNode]);
+    const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: currentPreview?.nodeId ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { openNode(nodeId, editor); }, exactGraphScope: null }), [currentPreview?.nodeId, openNode]);
     const contextDoc = worldId && owner.editor && !owner.editor.isDestroyed ? owner.editor.state.doc : null;
     const contextContent = useMemo(() => documentContextContent(contextDoc), [contextDoc]);
     const contextReferences = useMemo(() => worldContextReferences(contextContent), [contextContent]);
     const closeContextObject = () => {
-        request.current?.abort();
-        setOpening(null);
         setPreview(null);
         const trigger = contextTrigger.current;
         contextTrigger.current = null;
@@ -199,7 +175,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     <WorldContextPanel title="Document context"
     references={contextReferences} content={contextContent} worldId={worldId} onOpen={(nodeId, trigger) => {
         contextTrigger.current = trigger;
-        void openNode(nodeId, owner.editor ?? undefined);
+        openNode(nodeId, owner.editor ?? undefined);
     }}
     onRemove={canEditContext ? reference => {
         if (live.current !== owner || !liveInsertionAllowed.current || !owner.editor) return;
@@ -220,11 +196,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     {contextError && <p role="alert">{contextError}</p>}
   </WorldContextPanel></div>}
   </div>
-  {preview ? <NativeGraphObjectPreview reference={preview} onClose={closeContextObject} />
-    : opening ? <NativeGraphObjectPreview pending={{
-        label: contextTrigger.current?.textContent?.trim() || "World object",
-        error: opening.error,
-        retry: () => { void openNode(opening.nodeId, owner.editor ?? undefined); },
-      }} onClose={closeContextObject} /> : null}
+  {worldId && currentPreview && <NativeGraphObjectPreview key={currentPreview.nodeId}
+    current={{ worldId, nodeId: currentPreview.nodeId, label: contextTrigger.current?.textContent?.trim() || "World object" }}
+    onClose={closeContextObject} />}
  </GraphNodeChipRuntimeProvider>;
 }

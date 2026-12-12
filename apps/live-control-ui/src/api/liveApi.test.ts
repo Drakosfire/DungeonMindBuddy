@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   getNativeGraphObjects,
+  inspectCurrentWorldEntity,
   activateStatblockRetrieval,
   commitTiptapMarkdownWrite,
   invalidateHostedGraphAccess,
@@ -93,6 +94,23 @@ import type {
 } from "./types";
 
 afterEach(() => setNativeGraphAccessToken(null));
+
+it("resolves an explicit current World link with one entity request", async () => {
+  setNativeGraphAccessToken("test-only-local-operator-credential-value");
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse({}));
+  try {
+    await inspectCurrentWorldEntity("world-a", "ent:mill", new AbortController().signal);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toBe("/api/live/native-graph-inspection/read");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      resolve: "current", scope: {managed_world_id: "world-a", scope_mode: "world", campaign_id: null},
+      selection: {kind: "entity", entity_id: "ent:mill"},
+    });
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
 
 it("requests only the Graph object index for the selected World", async () => {
   setNativeGraphAccessToken("test-only-local-operator-credential-value");

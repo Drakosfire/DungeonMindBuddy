@@ -694,6 +694,11 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
     inspection = {'scope': catalog.json()['scope'], 'selection': {'kind': 'entity', 'entity_id': lane.ids['B']}}
     selected = client.post('/api/live/native-graph-inspection/read', headers=headers, json=inspection)
     assert selected.status_code == 200, selected.text
+    current_link = {**inspection, 'scope': inspection_scope, 'resolve': 'current'}
+    path = '/api/live/native-graph-inspection/read'
+    assert client.post(path, headers=headers, json=current_link).json() == selected.json()
+    foreign_link = {**current_link, 'scope': {**inspection_scope, 'managed_world_id': 'foreign-world'}}
+    assert client.post(path, headers=headers, json=foreign_link).status_code == 403
     forbidden = {**inspection, 'scope': {**inspection['scope'], 'managed_world_id': 'foreign-world'}}
     assert client.post('/api/live/native-graph-inspection/read', headers=headers, json=forbidden).status_code == 403
     forged = {**inspection, 'scope': {**inspection['scope'], 'native_world_id': lane.world.world_id}}

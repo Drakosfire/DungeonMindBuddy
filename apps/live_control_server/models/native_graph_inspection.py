@@ -69,6 +69,23 @@ class InspectionRead(Closed):
     selection: Annotated[EntitySelection | SourceSelection | ChronologySelection | NeighborhoodSelection, Field(discriminator="kind")]
 
 
+class CurrentEntityRead(Closed):
+    """Resolve only a live document link. Never infer current from a missing pin."""
+
+    resolve: Literal["current"]
+    scope: InspectionScope
+    selection: EntitySelection
+
+    @model_validator(mode="after")
+    def world_link(self):
+        if self.scope.scope_mode != "world" or self.selection.include_tagged_documents or self.selection.include_depictions:
+            raise ValueError("Current links select one World entity only")
+        return self
+
+
+GraphRead = InspectionRead | CurrentEntityRead
+
+
 class NativeCompleteObjectRead(Closed):
     scope: InspectionPin | None = None
     request: WorldGraphObjectProjectionRequest

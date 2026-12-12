@@ -2,9 +2,9 @@ import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
 import {afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import {NativeGraphObjectPreview} from './NativeGraphObjectPreview';
 import {SurfaceGraphReferenceInput} from '../surface/SurfaceGraphReferenceInput';
-import {listWorkspacePageInventory,inspectNativeGraph,listWorldMechanicsAssociations,getNativeGraphObjects,getNativeSourceCatalog} from '../api/liveApi';
+import {inspectCurrentWorldEntity,listWorkspacePageInventory,inspectNativeGraph,listWorldMechanicsAssociations,getNativeGraphObjects,getNativeSourceCatalog} from '../api/liveApi';
 import type {AuthoredGraphReferenceV1} from '../api/types';
-vi.mock('../api/liveApi',()=>({inspectNativeGraph:vi.fn(),listWorldMechanicsAssociations:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorkspacePageInventory:vi.fn().mockResolvedValue({records:[]})}));
+vi.mock('../api/liveApi',()=>({inspectCurrentWorldEntity:vi.fn(),inspectNativeGraph:vi.fn(),listWorldMechanicsAssociations:vi.fn(),getNativeGraphObjects:vi.fn(),getNativeSourceCatalog:vi.fn(),listWorkspacePageInventory:vi.fn().mockResolvedValue({records:[]})}));
 const ref:AuthoredGraphReferenceV1={schema:'dmb_authored_graph_reference_v1',managed_world_id:'world',native_world_id:'native',binding_version:2,graph_revision:'captured',node_id:'ooze',label:'Ooze'};
 const pin={managed_world_id:'world',native_world_id:'native',binding_version:2,revision_id:'captured',scope_mode:'world' as const,campaign_id:null};
 beforeAll(()=>{
@@ -17,7 +17,8 @@ afterEach(cleanup);beforeEach(()=>{vi.resetAllMocks();
  vi.mocked(getNativeSourceCatalog).mockResolvedValue({schema:'dmb_native_source_catalog_v1',scope:pin,catalogue:{space_id:pin.native_world_id,revision_id:pin.revision_id,source_authority_epoch:1,sources:[],complete:true},navigation_complete:true});
 vi.mocked(listWorldMechanicsAssociations).mockResolvedValue([]);vi.mocked(inspectNativeGraph).mockResolvedValue({schema:'dmb_native_graph_entity_v1',scope:pin,entity:{found:true,assertions:[],evidence:[],completeness:{status:'complete',reason:null}}});});
 it.each([false,true])('closes the native dialog while connected (pending=%s)', pending => {
- const props = pending ? { pending: { label: 'Ooze', error: null, retry: vi.fn() } } : { reference: ref };
+ const props = pending ? { current: { label: 'Ooze', worldId: 'world', nodeId: 'ooze' } } : { reference: ref };
+ vi.mocked(inspectCurrentWorldEntity).mockImplementation(() => new Promise(() => {}));
  vi.mocked(inspectNativeGraph).mockImplementation(() => new Promise(() => {}));
  const onClose = vi.fn(() => view.unmount());
  const view = render(<NativeGraphObjectPreview {...props} onClose={onClose} />);
@@ -33,6 +34,13 @@ it.each([false,true])('inspects selected surface/composer references without edi
  expect(inspectNativeGraph).not.toHaveBeenCalled();fireEvent.click(screen.getByRole('button',{name:'Inspect Ooze'}));
  const dialog=screen.getByRole('dialog',{name:'Object · Ooze'});await within(dialog).findByText('No statblock linked in this view.');expect(inspectNativeGraph).toHaveBeenCalledWith(pin,{kind:'entity',entity_id:'ooze'},expect.any(AbortSignal));expect(change).not.toHaveBeenCalled();if(readOnly){expect(getNativeGraphObjects).not.toHaveBeenCalled();expect(getNativeSourceCatalog).not.toHaveBeenCalled();}
  fireEvent.click(within(dialog).getByRole('button',{name:'Close object preview'}));expect(screen.queryByRole('dialog')).toBeNull();expect(screen.getByRole('button',{name:'Inspect Ooze'})).toBeVisible();
+});
+it('keeps the pinned object failure separate from current World links', async () => {
+ const error = Object.assign(new Error('Unavailable at the captured revision'), {code: 'native_inspection_entity_unavailable'});
+ vi.mocked(inspectNativeGraph).mockRejectedValueOnce(error);
+ render(<NativeGraphObjectPreview reference={ref} onClose={vi.fn()} />);
+ expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
+ expect(inspectCurrentWorldEntity).not.toHaveBeenCalled();
 });
 it('fails closed on a changed inspection pin and retries without changing the reference',async()=>{
  vi.mocked(inspectNativeGraph).mockResolvedValueOnce({schema:'dmb_native_graph_entity_v1',scope:{...pin,revision_id:'latest'},entity:{found:true,assertions:[],evidence:[],completeness:{status:'complete',reason:null}}});
