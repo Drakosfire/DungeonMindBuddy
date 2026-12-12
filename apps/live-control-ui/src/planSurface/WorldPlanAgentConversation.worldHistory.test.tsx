@@ -2365,7 +2365,7 @@ describe("World Plan conversation consumer", () => {
     expect(within(composer).getByRole("textbox", { name: "Message DungeonBuddy" })).toBeInTheDocument();
   });
 
-  it("shows the verified content version and keeps Ask and Edit targets distinct", async () => {
+  it("keeps Ask and Edit targets distinct without a header revision read", async () => {
     setupApi(history("conversation-a", 1, []));
     render(conversationElement({
       playableTarget: { kind: "scene", id: "scene:arrival" },
@@ -2374,8 +2374,8 @@ describe("World Plan conversation consumer", () => {
     }));
 
     const header = document.querySelector(".world-plan-agent-conversation__header")!;
-    expect(await within(header).findByText(/Saved Plan · version 1/)).toBeInTheDocument();
-    expect(header).not.toHaveTextContent("version 7");
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message DungeonBuddy" })).toBeEnabled());
+    expect(liveApi.getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
     expect(header).toHaveTextContent("The saved Plan.");
     expect(header).toHaveTextContent("Focus: arrival");
     expect(header).toHaveTextContent("Target: retreat");
@@ -5748,7 +5748,7 @@ describe("World Plan conversation consumer", () => {
     fireEvent.click(screen.getByText(`Graph Ask · ${sent[0]!.turn_id}`));
     expect(await screen.findByText(/Saved World history has not confirmed this Ask/)).toBeInTheDocument();
     expect(screen.getByText(/Refresh checks its original conversation and Plan basis without reposting it/)).toBeInTheDocument();
-    expect(api.getPlanBasis).toHaveBeenCalledTimes(3);
+    expect(api.getPlanBasis).toHaveBeenCalledTimes(1);
     expect(postAsk).toHaveBeenCalledTimes(1);
     expect(sent).toHaveLength(1);
     expect(localStorage.getItem(storedKey)).toBe(storedRaw);

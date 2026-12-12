@@ -2936,7 +2936,6 @@ export function WorldPlanAgentConversation({
     planReady,
     saveInFlight,
   });
-  const committedPlanVersionKey = JSON.stringify([verifiedWorldId, documentId, revision]);
   const askPresentationFenceKey = JSON.stringify({
     requestFenceKey,
     playableTarget: playableTarget ? {
@@ -3378,11 +3377,6 @@ export function WorldPlanAgentConversation({
     answer: string;
     notice: string;
   } | null>(null);
-  const [savedPlanVersion, setSavedPlanVersion] = useState<{
-    key: string;
-    revisionN: number | null;
-    status: "checking" | "verified" | "unavailable";
-  } | null>(null);
   const [editReview, setEditReview] = useState<WorldPlanEditReview | null>(null);
   const [reviewSnapshots, setReviewSnapshots] = useState<Record<string, FrozenPlanEditReview>>({});
   const [applyingTurnId, setApplyingTurnId] = useState<string | null>(null);
@@ -3679,32 +3673,6 @@ export function WorldPlanAgentConversation({
     documentId: agent.scope.documentId ?? null,
   } : null;
   latestRef.current.askVisible = Boolean(askSlot?.hostElement && agent.paneState.isOpen);
-
-  useEffect(() => {
-    if (!agent.paneState.isOpen) return;
-    let active = true;
-    setSavedPlanVersion({ key: committedPlanVersionKey, revisionN: null, status: "checking" });
-    if (!scopeMatches || !verifiedWorldId || !documentId || !isPositiveRevision(revision)) {
-      setSavedPlanVersion({ key: committedPlanVersionKey, revisionN: null, status: "unavailable" });
-      return () => { active = false; };
-    }
-
-    void getWorldOwnedPlanCommittedRevision(documentId)
-      .then((value: unknown) => {
-        if (!active) return;
-        const basis = readCommittedPlanBasis(value, verifiedWorldId, documentId, revision);
-        setSavedPlanVersion({
-          key: committedPlanVersionKey,
-          revisionN: basis?.revision_n ?? null,
-          status: basis ? "verified" : "unavailable",
-        });
-      })
-      .catch(() => {
-        if (active) setSavedPlanVersion({ key: committedPlanVersionKey, revisionN: null, status: "unavailable" });
-      });
-
-    return () => { active = false; };
-  }, [agent.paneState.isOpen, committedPlanVersionKey, documentId, revision, scopeMatches, verifiedWorldId]);
 
   useLayoutEffect(() => {
     latestRef.current.mounted = true;
@@ -7562,10 +7530,6 @@ export function WorldPlanAgentConversation({
       || pendingPlayRecoveryHydrating
       || (detectedComposerIntent === "discuss"
       && (historyLoading || !history || Boolean(historyError))));
-  const displayedSavedPlanVersion = savedPlanVersion?.key === committedPlanVersionKey
-    ? savedPlanVersion
-    : null;
-
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -9179,11 +9143,7 @@ export function WorldPlanAgentConversation({
         <div className="world-plan-agent-conversation__header-main">
           <div className="world-plan-agent-conversation__header-title">
             <h2>Plan conversation</h2>
-            <p>{worldName} · {displayedSavedPlanVersion?.status === "verified"
-              ? `Saved Plan · version ${displayedSavedPlanVersion.revisionN}`
-              : displayedSavedPlanVersion?.status === "unavailable"
-                ? "Saved Plan version unavailable"
-                : "Checking saved Plan version…"}</p>
+            <p>{worldName}</p>
           </div>
           {headerActions}
         </div>
