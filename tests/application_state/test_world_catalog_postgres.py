@@ -469,3 +469,74 @@ def test_grant_transforms_read_latest_serialized_state(monkeypatch):
         assert b.result(timeout=10).revision == initial.revision + 2
     assert "subject:first" in seen
     assert {g.subject for g in service.get_world(initial.record.world_id).record.access_grants} == {"subject:writer", "subject:reader", "subject:first", "subject:second"}
+
+
+def test_purge_binding_requires_current_exclusive_owner(application_state_dsn):
+    from application_state.errors import ApplicationStateNotFoundError
+    from application_state.world_catalog.purge import locked_purge_binding
+
+    service.adopt_world_catalog(_catalog(), dry_run=False)
+    for actor, world in [('subject:writer', 'reviewed'), ('subject:reader', 'reviewed'),
+                         ('subject:owner', 'unowned'), ('subject:owner', 'missing')]:
+        with pytest.raises(ApplicationStateNotFoundError), locked_purge_binding(actor_subject=actor, world_id=world):
+            pytest.fail("non-owner admitted")
+    for world in ('provisioning', 'inactive', 'reviewed'):
+        with pytest.raises(ApplicationStateConflictError), locked_purge_binding(actor_subject='subject:owner', world_id=world):
+            pytest.fail("unavailable or shared World admitted")
+    service.update_world_grants('elderwyld', lambda _: [])
+    with pytest.raises(ApplicationStateConflictError), locked_purge_binding(actor_subject='subject:owner', world_id='elderwyld'):
+        pytest.fail("inactive alias was ignored")
+    service.update_world_grants('reviewed', lambda _: [])
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO workspace.hosted_world_admission(world_id,creator_subject,revoked_at)
+                        VALUES ('reviewed','subject:owner',now())""")
+    with pytest.raises(ApplicationStateNotFoundError), locked_purge_binding(actor_subject='subject:owner', world_id='reviewed'):
+        pytest.fail("revoked World admitted")
+
+
+def test_purge_binding_excludes_concurrent_changes_and_guest_pins(application_state_dsn):
+    from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
+
+    record = _catalog().records[-1].model_copy(update={'access_grants': []})
+    service.save_world(record, expected_revision=0)
+    keys = dict(actor_subject='subject:owner', world_id='reviewed')
+    with psycopg.connect(application_state_dsn, autocommit=True) as other:
+        with locked_purge_binding(**keys) as (_, binding):
+            assert binding == PurgeBinding('subject:owner', 'reviewed', 'native:reviewed', 1, 7)
+            other.execute("SET lock_timeout='200ms'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                other.execute("UPDATE workspace.managed_world SET revision=2 WHERE world_id='reviewed'")
+            with pytest.raises(psycopg.errors.LockNotAvailable):
+                other.execute(
+                    "UPDATE workspace.world_native_binding SET status='inactive' WHERE world_id='reviewed'")
+        other.execute("UPDATE workspace.managed_world SET revision=2 WHERE world_id='reviewed'")
+        with locked_purge_binding(**keys) as (_, updated):
+            assert updated.catalog_revision == 2
+        other.execute("""INSERT INTO workspace.guest_release
+          (release_id,world_id,owner_subject,owner_generation,native_world_id,native_binding_version,
+           graph_revision,manifest_sha256,manifest)
+          VALUES (gen_random_uuid(),'reviewed','subject:owner',1,'native:reviewed',7,'rev:one',repeat('a',64),'{}')""")
+    with pytest.raises(ApplicationStateConflictError), locked_purge_binding(**keys):
+        pytest.fail("guest publication ignored")
+
+
+def test_purge_binding_checks_dynamic_admission_and_busy_world(application_state_dsn):
+    from application_state.errors import ApplicationStateNotFoundError
+    from application_state.world_catalog.purge import locked_purge_binding
+
+    service.save_world(_catalog().records[-1].model_copy(update={'access_grants': []}), expected_revision=0)
+    keys = dict(actor_subject='subject:owner', world_id='reviewed')
+    with psycopg.connect(application_state_dsn, autocommit=True) as writer:
+        writer.execute("""INSERT INTO workspace.hosted_world_admission(world_id,creator_subject)
+                          VALUES ('reviewed','subject:owner')""")
+        with pytest.raises(ApplicationStateNotFoundError), locked_purge_binding(**keys):
+            pytest.fail("disabled admission accepted")
+        writer.execute("""UPDATE workspace.hosted_world_creation_policy SET enabled=true,
+                        owner_world_limit=1, global_world_limit=2, owner_rate_limit=1,
+                        global_rate_limit=2, rate_window_seconds=60""")
+        with locked_purge_binding(**keys) as (_, binding):
+            assert binding.space_id == 'native:reviewed'
+        with writer.transaction():
+            writer.execute("SELECT 1 FROM workspace.managed_world WHERE world_id='reviewed' FOR UPDATE")
+            with pytest.raises(ApplicationStateConflictError, match="catalog is changing"), locked_purge_binding(**keys):
+                pytest.fail("catalog update was not excluded")
