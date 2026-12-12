@@ -47,7 +47,7 @@ independently because an empty directory cannot prove recovery completeness.
 Reopen the guard at confirmation and hold it through the journal claim.
 Zero local counts still require native citation, publication and byte checks.
 
-### Private PDF preview
+### Private PDF preview and consent
 
 After hosted authorization, the trusted host can call
 [preview_pdf_purge](../../apps/live_control_server/integrations/dungeonmind/pdf_purge_preview.py)
@@ -58,9 +58,17 @@ verify the selected revision and digest. A stale digest requires a fresh
 selection. A blocked preview has no native confirmation payload.
 
 Keep the native payload private. Preview writes no journal and grants no
-authority to commit. Recheck all counts, identity and versions before a
-durable claim. Production access remains disabled pending the coordinated
-release and evidence for all host dependencies.
+authority to commit. On explicit confirmation, reauthenticate the owner
+and hold the independent host dependency checks through `claim_pdf_purge`.
+Supply the original operation UUID and echoed confirmation. The claim
+recreates the preview under the owner lock and journals only an exact,
+eligible match. A changed World head, target, or new dependency requires a
+fresh preview. Only a successful insert creates the pending write fence.
+
+A duplicate claim or uncertain result must go through owner-scoped recovery.
+The claim never dispatches native deletion. A pending claim blocks new
+PDF-backed writes in the World. Keep production access disabled until
+native execution, writer exclusion and recovery are verified.
 
 ## Backup and recovery
 
