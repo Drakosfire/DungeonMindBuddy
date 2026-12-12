@@ -186,13 +186,13 @@ function turn(surface: "plan" | "play", sequence: number, answer: string) {
     },
   };
 }
-function PlanPublisher({ documentId, editBridge = null, dock = false }: { documentId: string; editBridge?: WorldPlanEditBridge | null; dock?: boolean }) {
-  const registration = (presentationHosts?: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
+function PlanPublisher({ documentId, editBridge = null }: { documentId: string; editBridge?: WorldPlanEditBridge | null }) {
+  const registration = (presentationHosts: PlanConversationPresentationHosts) => <WorldPlanConversationRegistration presentationHosts={presentationHosts} worldId={WORLD} worldName="Test World" documentId={documentId}
     surfaceInstanceId="plan-instance" revision={7} editBridge={editBridge} draftGeneration={0} selectionGeneration={0}
     savedDirty={false} pageReady saveInFlight={false} />;
-  return dock ? <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
+  return <DocumentConversationDock surface="plan" contextLabel="Plan" reader={<div>Saved Plan</div>}>
     {registration}
-  </DocumentConversationDock> : registration();
+  </DocumentConversationDock>;
 }
 function PlayPublisher({ admitted, sessionCopy = false, editContent, runRevision = 3, parentPlanId }: { admitted: boolean; sessionCopy?: boolean; editContent?: PlayRunContent; runRevision?: number; parentPlanId?: string }) {
   const context = useMemo(() => ({ surfaceId: "play" as const, label: "Play", campaignId: null,
@@ -256,8 +256,8 @@ function SceneEditorFixture({ content, allowed, onUnsubmitted }: { content: Play
 }
 function OpenGuidance({repeatCorrelation}:{repeatCorrelation?:string}){const tour=useGuidedTour();return <><button onClick={()=>tour?.open()}>Open guidance</button>{repeatCorrelation?<button onClick={()=>tour?.recordConversationDispatch(repeatCorrelation,tour.captureScope())}>Repeat request registration</button>:null}</>;}
 function TourBoundary({enabled,world,children,repeatCorrelation}:{enabled:boolean;world:string;children:ReactNode;repeatCorrelation?:string}){return enabled?<WorldGuidedTour worldId={world}><OpenGuidance repeatCorrelation={repeatCorrelation}/>{children}</WorldGuidedTour>:children;}
-function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, planDock = false, parentPlanId }: {
-  guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;planDock?:boolean;
+function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, parentPlanId }: {
+  guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;
   parentPlanId?: string;
 }) {
   const [surface, setSurface] = useState(initial);
@@ -274,7 +274,7 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
       <button type="button" onClick={() => setRunRevision(value => value === 3 ? 4 : 3)}>Switch Run revision</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
       <ProposalFixture /><NewerPendingFixture />
-      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} dock={planDock} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
+      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
       {editContent ? <SceneEditorFixture content={editContent} allowed={!sessionCopy} onUnsubmitted={setSessionCopy} /> : null}
       <AgentInteractionChrome />
       <WorldAgentConversation surface={surface} worldId={world} worldName="Test World" />
@@ -543,6 +543,13 @@ function openConversationOptions() {
   const menu=summary.closest("details")!;
   if (!menu.open) fireEvent.click(summary);
   return menu;
+}
+
+async function disablePlanWorldFacts() {
+  openConversationOptions();
+  fireEvent.click(screen.getByRole("button", { name: "Show context" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Use Test World facts · On" }));
+  fireEvent.click(screen.getByTitle("Conversation options"));
 }
 
 describe("one App-level World conversation host across Plan and Play", () => {
@@ -2690,14 +2697,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => current);
     const postTurn = surface === "plan" ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
     postTurn.mockReturnValue(new Promise((done, fail) => { resolve = done; reject = fail; }));
-    render(<Harness initial={surface} planDock />);
+    render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
-    if (surface === "plan") {
-      fireEvent.click(screen.getByTitle("Conversation options"));
-      fireEvent.click(screen.getByRole("button", {name:"Show context"}));
-      fireEvent.click(await screen.findByRole("button", {name:"Use Test World facts · On"}));
-      fireEvent.click(screen.getByTitle("Conversation options"));
-    }
+    if (surface === "plan") await disablePlanWorldFacts();
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:"Check the saved timing answer"}});
@@ -2867,7 +2869,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
     render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
-    if (surface === "plan") fireEvent.click(await screen.findByRole("button", {name:"Use Test World facts · On"}));
+    if (surface === "plan") await disablePlanWorldFacts();
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target:{value:"Check the saved timing answer"}});
@@ -4314,7 +4316,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   it("keeps the same transcript and composer draft for a Plan and its admitted run", async () => {
     const references = [authoredRef("west-gate")];
     writeComposerReferences(sessionStorage, WORLD, "plan-one", null, references, null, "plan");
-    const view = render(<Harness planDock parentPlanId="plan-one" />);
+    const view = render(<Harness parentPlanId="plan-one" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText("Original Plan answer");
     fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Ask about the west gate" } });
@@ -4342,7 +4344,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const runReference = authoredRef("run-selection");
     writeComposerReferences(sessionStorage, WORLD, "plan-one", null, [planReference], null, "plan");
     const original = writeComposerReferences(sessionStorage, WORLD, RUN, null, [runReference], null, "play");
-    render(<Harness planDock parentPlanId="plan-one" />);
+    render(<Harness parentPlanId="plan-one" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText("Original Plan answer");
     fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Question for the prepared scene" } });
@@ -4396,7 +4398,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it("keeps one transcript and restores unsent drafts to their original Plan or Run", async () => {
-    render(<Harness planDock />);
+    render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const composer = await screen.findByLabelText("Message DungeonBuddy");
     await screen.findByText("Original Plan answer");
@@ -5126,7 +5128,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     await screen.findByText("Original Plan answer");
-    fireEvent.click(screen.getByRole("button", { name: "Use Test World facts · On" }));
+    await disablePlanWorldFacts();
     const composer = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(composer).toBeEnabled());
     fireEvent.change(composer, { target: { value: "What changed in the Plan?" } });
@@ -5601,7 +5603,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const question = "Can I willingly end movement in another creature’s space?";
     vi.mocked(postWorldPlanAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
     vi.mocked(postWorldPlayAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
-    render(<Harness initial={surface} planDock />);
+    render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     fireEvent.change(input, { target: { value: question } });
