@@ -2,6 +2,8 @@
 
 Baseline `767fe504f92`. The first change to test is removing the second Plan snapshot on the way to a new Play session. For Worlds with many past sessions, measure the run listing separately. It finishes before either snapshot request starts.
 
+See the [revision coverage and remaining work](Buddy-audit-coverage-2026-12-12.md).
+
 ## Evidence and scope
 
 A byte inventory of all 9,870 tracked paths found 2,720,135 lines in files without NUL bytes, counting a final unterminated line. The UI tree excluding paths matching `.test.` or `/test/` has 1,005 files, the server 448 and src 719. These counts include assets and migrations. Dockerfile.production builds the browser distribution separately and installs src alongside the server. Deleting old reports, corpus examples or evaluation fixtures would not shorten that browser path.
