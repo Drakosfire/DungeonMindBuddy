@@ -136,3 +136,18 @@ Skip reply-object parsing for Run and for ordinary answers with explicit null co
 In a 300-paragraph fixture with CRLF, YAML and Unicode, admitting 53,912 source bytes encoded 16,213,582 bytes. Counting offsets while hashing each exact slice reduced encoding to 53,912 bytes. Parsing dominated the elapsed time. Reuse the admitted blocks during validation of the newly projected layout. Cold hydration still reconstructs its own blocks.
 
 The local alternating comparison put the first two paragraphs into a two-column row and checked identical output on every iteration. Median projection time after two warmups fell from 196.5 to 87.4 ms over nine samples per version. This measures the mapper only. Existing validation rejects lossy inputs and altered source bindings.
+
+## PDF inventory and direct opening, 12 December
+
+At 26f3795e7e1 the World library waited for every 100-row catalog page.
+A 101-file fixture lost all visible results when the second request failed.
+After #6833 the first 100 links require one request. Load more and Retry
+use the same continuation and leave the first page visible.
+
+At f58c5ab27cc the Build route still collected the entire catalog before
+looking up the requested revision. The BuildSurfacePage regression test uses
+two nonempty responses and one terminal empty response. Opening a first-page
+match fell from three metadata requests to one, a second-page match from
+three to two. A missing revision still checks all three. The document picker
+keeps reading every page because it searches the full catalog. These are
+fixture request counts. They exclude PDF transfer and rendering.

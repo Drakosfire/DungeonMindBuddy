@@ -74,14 +74,32 @@ export async function readPdfCatalogPage(
   return { documents, next: page.next };
 }
 
-export async function listRetainedPdfDocuments(worldId: string, signal: AbortSignal): Promise<RetainedPdf[]> {
+async function* pdfCatalog(worldId: string, signal: AbortSignal) {
   const shortcuts = pdfShortcuts(worldId);
-  const documents = new Map<string, RetainedPdf>();
+  const seen = new Set<string>();
   let after = "";
-  for (;;) {
+  while (!signal.aborted) {
     const page = await readPdfCatalogPage(worldId, signal, after, shortcuts);
-    for (const entry of page.documents) documents.set(entry.locator.source_revision_id, entry);
-    if (!page.next) return [...documents.values()];
+    if (signal.aborted) return;
+    yield page.documents;
+    if (!page.next) return;
+    if (seen.has(page.next)) throw new Error("PDF catalog repeated a page");
+    seen.add(page.next);
     after = page.next;
   }
+}
+
+export async function findRetainedPdf(worldId: string, id: string, signal: AbortSignal) {
+  for await (const documents of pdfCatalog(worldId, signal)) {
+    const matched = documents.find(entry => entry.locator.source_revision_id === id);
+    if (matched) return matched;
+  }
+}
+
+export async function listRetainedPdfDocuments(worldId: string, signal: AbortSignal): Promise<RetainedPdf[]> {
+  const documents = new Map<string, RetainedPdf>();
+  for await (const page of pdfCatalog(worldId, signal)) {
+    for (const entry of page) documents.set(entry.locator.source_revision_id, entry);
+  }
+  return [...documents.values()];
 }

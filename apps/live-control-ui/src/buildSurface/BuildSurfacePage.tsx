@@ -1,7 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { BuildNativeDocument } from "./BuildNativeDocument";
-import { listRetainedPdfDocuments, readRetainedPdfDocuments, type RetainedPdf } from "../api/retainedPdfRegions";
+import { findRetainedPdf, readRetainedPdfDocuments, type RetainedPdf } from "../api/retainedPdfRegions";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { SavedStatblockFullView } from "../statblocks/StatblockPage";
 import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
@@ -70,10 +70,9 @@ export function BuildSurfacePage() {
   useEffect(() => {
     if (!worldId || !pdfId || localPdf) return;
     const request = new AbortController();
-    listRetainedPdfDocuments(worldId, request.signal).then(
-      documents => {
-        if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId,
-          entry: documents.find(entry => entry.locator.source_revision_id === pdfId) });
+    findRetainedPdf(worldId, pdfId, request.signal).then(
+      entry => {
+        if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId, entry });
       },
       () => { if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId }); },
     );
