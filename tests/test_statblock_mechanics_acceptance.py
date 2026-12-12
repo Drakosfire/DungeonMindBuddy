@@ -1269,6 +1269,17 @@ def test_pdf_acceptance_inventory_and_late_claim(tmp_path, application_state_dsn
 
     assert accept(draft, request).result_label == "mechanics_saved"
     saved = get_acceptance_operation(tmp_path, draft_id=draft.draft_id, operation_id=request.operation_id)
+    from application_state.world_catalog.service import save_world
+    from apps.live_control_server.services.pdf_purge_inventory import PdfReferences, locked_pdf_references
+    from tests.application_state.test_world_catalog_postgres import _catalog, _world
+
+    monkeypatch.setenv("DMB_ARTIFACT_DATA_ROOT", str(tmp_path))
+    owner = _world(world, binding=_catalog().records[0].native_graph_binding)
+    save_world(owner.model_copy(update={"access_grants": []}), expected_revision=0)
+    with locked_pdf_references(
+        actor_subject=owner.owner_subject, world_id=world, source_revision_id="one",
+    ) as (_, _, counts):
+        assert counts == PdfReferences("one", 0, 1, 0, 0)
     with psycopg.connect(application_state_dsn) as conn:
         assert locked_pdf_acceptances(conn, tmp_path, world_id="other") == []
         assert locked_pdf_acceptances(conn, tmp_path, world_id=world, source_revision_id="two") == []

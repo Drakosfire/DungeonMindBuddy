@@ -38,6 +38,15 @@ alone cannot authorize deletion. The [coordinated contract](https://github.com/D
 also requires the exact local inventory, durable consent, write protection,
 verified native receipt and recoverable cleanup. Production purge remains disabled.
 
+For one native PDF revision, use [locked_pdf_references](../../apps/live_control_server/services/pdf_purge_inventory.py)
+after checking hosted access. The guard takes the owner lock before reading
+reviews, retained acceptance requests, revision operations and encounter
+versions. It counts each referring record once, including historical templates
+and session copies. It requires an explicit artifact root. Verify the mount
+independently because an empty directory cannot prove recovery completeness.
+Reopen the guard at confirmation and hold it through the journal claim.
+Zero local counts still require native citation, publication and byte checks.
+
 ## Backup and recovery
 
 Keep the application-state database, DungeonMind World data, and the file-backed
