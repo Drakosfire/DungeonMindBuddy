@@ -7,7 +7,7 @@ assessment local.
 
 ## Action catalog
 
-In Adventure Prep, clear question focus and refresh **Choose section**. Only headings fully inside the current Scene body should be offered. Verify that an inner heading selects its passage, and that the parent Beat and neighboring Scenes are absent before Send. [Focused and whole-document checks](../apps/live-control-ui/src/planSurface/WorldPlanAgentReviewedEdit.integration.test.tsx)
+In Adventure Prep, clear question focus and refresh **Choose section**. Only headings fully inside the current Scene body should be offered. Verify that an inner heading selects its passage, and that the parent Beat and neighboring Scenes are absent before Send. Switch Scenes and reopen the picker. The previous headings must be gone even before refresh, including when the destination exists only in the draft. [Focused and whole-document checks](../apps/live-control-ui/src/planSurface/WorldPlanAgentReviewedEdit.integration.test.tsx)
 
 To check whether a signed-in World send was saved after its first acknowledgement was lost, read its outcome by original client turn key. Verify the recovered origin, one durable row and one provider dispatch. The check reads across an active-conversation switch. [Saved-turn recovery checks](../tests/test_saved_turn_recovery.py)
 

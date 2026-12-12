@@ -641,9 +641,16 @@ async function currentSectionRoundTrip(
   }
 }
 
-it.each(["nested", "Session 29"])("limits section proposals to the focused Scene after clearing Ask focus (%s)", async fixture => {
+it.each(["nested", "switch", "draft switch", "Session 29"])("limits section proposals to the focused Scene after clearing Ask focus (%s)", async fixture => {
   setupWorldApi();
-  const source = fixture === "Session 29" ? session29Markdown : protectedScenePlanMarkdown.replace("A clearly synthetic", "#### Inside the scene\n\nA clearly synthetic");
+  const initial = fixture === "Session 29" ? session29Markdown : protectedScenePlanMarkdown.replace("A clearly synthetic", "#### Inside the scene\n\nA clearly synthetic");
+  const switching = fixture.endsWith("switch");
+  if (fixture === "draft switch") {
+    // Only the first Scene exists in the saved projection, so navigating cannot set Ask focus.
+    const saved = projection.buildWorldPlanCardProjectionModel({document: markdownToTiptapDoc(initial).doc, markdown: initial});
+    vi.spyOn(projection, "buildWorldPlanCardProjectionModel").mockReturnValue(saved);
+  }
+  const source = switching ? initial + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:second -->\n### Second scene\n\nSecond scene body.\n" : initial;
   const current = setupPlanAuthoringIntegration(planRecord(), source, "No change");
   const location = `/plan?world=${worldId}&documentId=${documentId}`;
   window.history.replaceState({}, "", location);
@@ -663,7 +670,23 @@ it.each(["nested", "Session 29"])("limits section proposals to the focused Scene
     fireEvent.click(conversation.getByRole("button", {name: "Refresh sections"}));
     const select = conversation.getByRole("combobox", {name: "Plan section (optional)"});
     await conversation.findByText(/inside this scene|no heading sections/i);
-    if (fixture === "nested") {
+    if (switching) {
+      await within(select).findByRole("option", {name: /Inside the scene/});
+      fireEvent.click(await screen.findByRole("button", {name:"Show scene: Second scene"}));
+      if (fixture === "switch") {
+        expect(select).not.toBeInTheDocument();
+        expect(conversation.getByLabelText("Actual Plan change target")).toHaveTextContent("Replace scene body: Second scene");
+        fireEvent.click(screen.getByRole("button", {name: "Clear Ask target"}));
+        fireEvent.click(conversation.getByText("Choose section"));
+      } else {
+        expect(screen.queryByRole("button", {name: "Clear Ask target"})).toBeNull();
+      }
+      const reopened = conversation.getByRole("combobox", {name: "Plan section (optional)"});
+      expect(reopened).not.toHaveTextContent("Inside the scene");
+      fireEvent.click(conversation.getByRole("button", {name: "Refresh sections"}));
+      await conversation.findByText(/no heading sections/i);
+      expect(reopened).not.toHaveTextContent("Inside the scene");
+    } else if (fixture === "nested") {
       const inside = await within(select).findByRole("option", {name: /Inside the scene/});
       expect(inside).toBeEnabled();
       fireEvent.change(select, {target: {value: (inside as HTMLOptionElement).value}});
