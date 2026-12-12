@@ -12,6 +12,8 @@ function errorText(error: unknown) {
  return error instanceof Error ? error.message : 'Reviewed Graph inspection is unavailable.';
 }
 
+const INITIAL_OBJECT_LIMIT = 50;
+
 const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphCatalog>; controller: AbortController; readers: number }>();
 
 function acquirePickerCatalog(worldId: string) {
@@ -44,12 +46,14 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
  const [failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0);
  const [query,setQuery]=useState('');
+ const [showAll, setShowAll] = useState(false);
  const [selected,setSelected]=useState<string|null>(null);
  const [detail,setDetail]=useState<NativeGraphEntity|null>(null);
  const [detailFailure,setDetailFailure]=useState<string|null>(null);
  const generation=useRef(0);
  useEffect(()=>{
   const epoch=++generation.current,abort=new AbortController();
+  setShowAll(false);
   setCatalog(null);setFailure(null);setSelected(null);setDetail(null);setDetailFailure(null);
   const shared = compactPicker ? acquirePickerCatalog(worldId) : null;
   (shared?.request ?? getNativeGraphCatalog({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal))
@@ -125,6 +129,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    {catalog && !failure && results.length > limit && <p>Showing {limit} of {results.length}. Search to narrow results.</p>}
   </section>;
  }
+ const visible = showAll ? nodes : nodes.slice(0, INITIAL_OBJECT_LIMIT);
  return <section className="native-graph-inspection" aria-label="Reviewed Graph inspection">
   <p role="note">{onChoose?(selectionAction==='Insert link'?'Insert a link to an existing object in this World.':'Select an object as context. Its sources are read when your request runs.'):'Read-only reviewed material. Question sources and publication are selected separately.'}</p>
   <button type="button" onClick={()=>{setCatalog(null);setDetail(null);setSelected(null);setRefresh(v=>v+1);}}>Refresh reviewed Graph</button>
@@ -132,8 +137,14 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    <p role="status">{catalog.catalogue.entities.length} objects · {connections} connections · {catalog.catalogue.completeness.status==='complete'?'Complete for this view':'Partial view'}</p>
    <p>This describes the selected published revision, not the completeness of your sources.</p>
    <div className="native-graph-inspection__layout"><nav aria-label="Reviewed Graph objects">
-    <label htmlFor={queryId}>Find an object</label><input id={queryId} type="search" autoFocus={Boolean(onChoose)} value={query} onChange={e=>setQuery(e.target.value)}/>
-    <ul>{nodes.map(n=><li key={n.entity_id}><button type="button" aria-label={onChoose&&labels.get(n.entity_id)!==n.entity_id?`${labels.get(n.entity_id)} ${n.entity_id}`:labels.get(n.entity_id)} aria-current={selected===n.entity_id?'true':undefined}
+    <label htmlFor={queryId}>Find an object</label><input id={queryId} type="search" autoFocus={Boolean(onChoose)} value={query} onChange={e=>{setQuery(e.target.value);setShowAll(false);}}/>
+    {nodes.length > INITIAL_OBJECT_LIMIT && (
+     <button type="button" aria-expanded={showAll} onClick={() => setShowAll(value => !value)}>
+      <span aria-hidden="true">{showAll ? '▴' : '▾'}</span>{' '}
+      {showAll ? `Show first ${INITIAL_OBJECT_LIMIT}` : `Show all ${nodes.length} objects`}
+     </button>
+    )}
+    <ul>{visible.map(n=><li key={n.entity_id}><button type="button" aria-label={onChoose&&labels.get(n.entity_id)!==n.entity_id?`${labels.get(n.entity_id)} ${n.entity_id}`:labels.get(n.entity_id)} aria-current={selected===n.entity_id?'true':undefined}
      onClick={()=>{if(selected===n.entity_id)return;setDetail(null);setDetailFailure(null);setSelected(n.entity_id);}}>{labels.get(n.entity_id)}{onChoose&&<small>{n.entity_id}</small>}</button>{onChoose&&<button type="button" disabled={disabled} aria-label={selectionAction==='Insert link'?`Insert link to ${labels.get(n.entity_id)}`:`Use ${labels.get(n.entity_id)} as context`} onClick={()=>{if(!disabled&&catalog.scope.managed_world_id===worldId)onChoose(catalog.scope,n.entity_id,labels.get(n.entity_id)??n.entity_id);}}>{selectionAction}</button>}</li>)}</ul>
     {!nodes.length?<p>{catalog.catalogue.entities.length?'No matching objects.':'No reviewed objects are available in this view.'}</p>:null}
    </nav><article aria-label="Reviewed object details">

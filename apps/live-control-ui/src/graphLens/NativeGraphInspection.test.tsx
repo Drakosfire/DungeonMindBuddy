@@ -205,3 +205,26 @@ it('reuses names while filtering and replaces them on catalog refresh', async ()
  fireEvent.click(screen.getByRole('button', {name:'Refresh reviewed Graph'}));
  expect(await screen.findByRole('button', {name:'Object 1'})).toBeVisible();
 });
+
+it('searches and links beyond the first 50 objects without expanding or reloading the catalog', async () => {
+ const entities = Array.from({length: 51}, (_, i) => ({entity_id: `e${i}`}));
+ vi.mocked(getNativeGraphCatalog).mockResolvedValue({
+  ...packet, catalogue: {...packet.catalogue, entities}, assertions: entities.map((_, i) => record(i)),
+ });
+ const choose = vi.fn();
+ render(<NativeGraphInspection worldId="w" onChoose={choose} selectionAction="Insert link" />);
+ await screen.findByRole('button', {name:'Show all 51 objects'});
+ const list = within(screen.getByRole('navigation', {name:'Reviewed Graph objects'}));
+ expect(list.getAllByRole('listitem')).toHaveLength(50);
+ const search = list.getByRole('searchbox');
+ fireEvent.change(search, {target:{value:'Object 50'}});
+ expect(list.queryByRole('button', {name:/Show all/})).toBeNull();
+ fireEvent.click(list.getByRole('button', {name:'Insert link to Object 50'}));
+ expect(choose).toHaveBeenCalledExactlyOnceWith(scope,'e50','Object 50');
+ fireEvent.change(search, {target:{value:''}});
+ fireEvent.click(list.getByRole('button', {name:'Show all 51 objects'}));
+ expect(list.getAllByRole('listitem')).toHaveLength(51);
+ fireEvent.click(list.getByRole('button', {name:'Show first 50'}));
+ expect(list.getAllByRole('listitem')).toHaveLength(50);
+ expect(getNativeGraphCatalog).toHaveBeenCalledTimes(1);
+});
