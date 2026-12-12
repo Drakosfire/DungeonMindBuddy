@@ -692,8 +692,7 @@ function PlayRuntimePage() {
   const startupTraceRef = useRef<{ serial: number; trace: NonNullable<ReturnType<typeof startRunStartupTrace>> } | null>(null);
   const rebaseRequestRef = useRef(0);
   const activeWriteRunRef = useRef<string | null>(null);
-  const activeWorldWriteFenceRef = useRef<{ key: string } | null>(null);
-  const settledWorldWriteIntentRef = useRef<{ key: string; status: "succeeded" | "failed" } | null>(null);
+  const worldSelectionRef = useRef<{ key: string; serial: number } | null>(null);
   const resumedRunRef = useRef<{
     opening: WorldPlayRunOpening;
     href: string;
@@ -920,37 +919,27 @@ function PlayRuntimePage() {
         setLoadStatus("ready");
         setDetail(null);
         setMutationStatus("idle");
-        if (selectedWorldId) {
-          const intentKey = JSON.stringify([
-            routeIdentityRef.current.generation,
-            selectedWorldId,
-            loaded.run_id,
-          ]);
-          const sameIntentInFlight = activeWorldWriteFenceRef.current?.key === intentKey;
-          const sameIntentSettled = settledWorldWriteIntentRef.current?.key === intentKey;
-          if (!skipActiveWrite && !sameIntentInFlight && !sameIntentSettled) {
-            activeWorldWriteFenceRef.current = { key: intentKey };
+        if (selectedWorldId && !skipActiveWrite) {
+          const key = JSON.stringify([route.generation, selectedWorldId, loaded.run_id]);
+          const previous = worldSelectionRef.current;
+          if (previous?.key === key) {
+            // Re-admission renews a queued selection without repeating a dispatched PUT.
+            previous.serial = serial;
+          } else {
+            const selection = { key, serial };
+            worldSelectionRef.current = selection;
             activeWriteQueueRef.current = activeWriteQueueRef.current
               .catch(() => undefined)
               .then(async () => {
-                if (loadSerialRef.current !== serial) {
-                  if (activeWorldWriteFenceRef.current?.key === intentKey) {
-                    activeWorldWriteFenceRef.current = null;
-                  }
+                if (worldSelectionRef.current !== selection) return;
+                if (loadSerialRef.current !== selection.serial) {
+                  worldSelectionRef.current = null;
                   return;
                 }
                 try {
                   await putWorldPlayActiveRun(selectedWorldId, loaded.run_id);
-                  if (activeWorldWriteFenceRef.current?.key === intentKey) {
-                    activeWorldWriteFenceRef.current = null;
-                    settledWorldWriteIntentRef.current = { key: intentKey, status: "succeeded" };
-                  }
                 } catch (error) {
-                  if (activeWorldWriteFenceRef.current?.key === intentKey) {
-                    activeWorldWriteFenceRef.current = null;
-                    settledWorldWriteIntentRef.current = { key: intentKey, status: "failed" };
-                  }
-                  if (loadSerialRef.current !== serial) return;
+                  if (loadSerialRef.current !== selection.serial) return;
                   if(canceledGuidance())return;
                   setDetail(
                     error instanceof Error
@@ -960,7 +949,7 @@ function PlayRuntimePage() {
                 }
               });
         }
-      } else if (!skipActiveWrite && activeWriteRunRef.current !== loaded.run_id) {
+      } else if (!selectedWorldId && !skipActiveWrite && activeWriteRunRef.current !== loaded.run_id) {
         activeWriteRunRef.current = loaded.run_id;
         activeWriteQueueRef.current = activeWriteQueueRef.current
           .catch(() => undefined)

@@ -727,7 +727,24 @@ describe("Play selected-World admission", () => {
     expect(putWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith("world-b", runId);
   });
 
-  it("keeps a newer World selection fence when an older active-pointer PUT fails late", async () => {
+  it("drops a queued World selection after returning to the first Run", async () => {
+    mockReadyWorldRuns([runId, secondRunId]);
+    const first = deferred<Awaited<ReturnType<typeof putWorldPlayActiveRun>>>();
+    vi.mocked(putWorldPlayActiveRun).mockReturnValueOnce(first.promise).mockResolvedValue(worldActiveRun());
+    window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
+    render(<PlaySurfacePage />);
+    await waitFor(() => expect(putWorldPlayActiveRun).toHaveBeenCalledOnce());
+    openPlayRoute(`/play?world=world-b&run=${secondRunId}`);
+    await screen.findByTestId("play-surface-ready");
+    openPlayRoute(`/play?world=world-b&run=${runId}`);
+    await screen.findByTestId("play-surface-ready");
+    expect(getWorldPlayRunOpening).toHaveBeenCalledTimes(3);
+    await act(async () => first.resolve(worldActiveRun()));
+    await waitFor(() => expect(putWorldPlayActiveRun).toHaveBeenCalledTimes(2));
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalledWith("world-b", secondRunId);
+  });
+
+  it.each([false, true])("keeps a newer World selection fence on late failure (note saved while queued: %s)", async queued => {
     mockReadyWorldRuns([runId, secondRunId]);
     const firstSelection = deferred<Awaited<ReturnType<typeof putWorldPlayActiveRun>>>();
     vi.mocked(putWorldPlayActiveRun).mockImplementation(async (_worldId, selectedRunId) => {
@@ -750,16 +767,21 @@ describe("Play selected-World admission", () => {
     openPlayRoute(`/play?world=world-b&run=${secondRunId}`);
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
 
+    async function saveNote() {
+      await user.click(screen.getByRole("button", { name: /Notes · Gate/ }));
+      fireEvent.change(screen.getByLabelText("Scene note"), { target: { value: "Trigger exact Run re-admission." } });
+      await user.click(screen.getByRole("button", { name: "Save note now", exact: true }));
+      await waitFor(() => expect(getWorldPlayRun).toHaveBeenCalledTimes(3));
+      await screen.findByTestId("play-surface-ready");
+    }
+    if (queued) await saveNote();
     await act(async () => {
       firstSelection.reject(new Error("stale pointer PUT failed"));
     });
     await waitFor(() => expect(putWorldPlayActiveRun).toHaveBeenCalledTimes(2));
     expect(putWorldPlayActiveRun).toHaveBeenLastCalledWith("world-b", secondRunId);
 
-    await user.click(screen.getByRole("button", { name: /Notes · Gate/ }));
-    fireEvent.change(screen.getByLabelText("Scene note"), { target: { value: "Trigger exact Run re-admission." } });
-    await user.click(screen.getByRole("button", { name: "Save note now", exact: true }));
-    await waitFor(() => expect(getWorldPlayRun).toHaveBeenCalledTimes(3));
+    if (!queued) await saveNote();
     expect(putWorldPlayActiveRun).toHaveBeenCalledTimes(2);
   });
 
