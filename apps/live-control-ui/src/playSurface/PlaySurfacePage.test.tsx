@@ -408,6 +408,9 @@ describe("Play selected-World admission", () => {
 
   it("explains Play at the exact root chooser without an inert Load or campaign creation form", async () => {
     selectedWorldHarness.legacy = true;
+    vi.mocked(getPlayActiveRun).mockResolvedValue({
+      schema_version: "dmb_play_active_run_v1", run_id: null, selected_at: null,
+    });
     vi.mocked(listPlayRuns).mockResolvedValue({records:[]} as never);
     window.history.replaceState({}, "", "/play?choose=1");
     render(<PlaySurfacePage/>);

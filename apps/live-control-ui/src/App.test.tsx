@@ -847,7 +847,7 @@ describe("App inspector integration", () => {
     expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Campaign run" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
-    expect(liveApi.getPlayActiveRun).toHaveBeenCalledTimes(2);
+    expect(liveApi.getPlayActiveRun).toHaveBeenCalledTimes(1);
     expect(liveApi.getSourceSessions).not.toHaveBeenCalled();
     expect(liveApi.getPlayRun).not.toHaveBeenCalled();
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
@@ -859,6 +859,27 @@ describe("App inspector integration", () => {
     );
     expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
     expect(screen.queryByText(/ofConks/i)).not.toBeInTheDocument();
+  });
+
+  it("explicit chooser prefers an older active Run without opening it", async () => {
+    const active = playRunRecord();
+    vi.mocked(liveApi.getPlayActiveRun).mockResolvedValue({
+      schema_version: "dmb_play_active_run_v1", run_id: active.run_id, selected_at: active.updated_at,
+    });
+    vi.mocked(liveApi.listPlayRuns).mockResolvedValue({
+      schema_version: "dmb_play_runs_list_v1",
+      records: [
+        { ...active, run_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", updated_at: "2026-08-18T00:00:00Z" },
+        active,
+      ],
+    });
+    window.history.pushState({}, "", "/adventure?mode=run&choose=1");
+    render(<App />);
+
+    expect(await screen.findByTestId(`play-session-${active.run_id}`)).toBeVisible();
+    expect(liveApi.getPlayActiveRun).toHaveBeenCalledTimes(1);
+    expect(liveApi.getPlayRun).not.toHaveBeenCalled();
+    expect(liveApi.putPlayActiveRun).not.toHaveBeenCalled();
   });
 
   it("resumes the exact active Run from bare /play without opening the chooser or creating a Run", async () => {
