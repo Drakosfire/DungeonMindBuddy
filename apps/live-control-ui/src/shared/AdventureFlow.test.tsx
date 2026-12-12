@@ -90,3 +90,25 @@ it("restores outline focus from the other workspace view and falls back after a 
   expect(screen.getByLabelText("Scene map").scrollLeft).toBe(0);
   expect(screen.getByRole("slider", { name: /Zoom/ })).toHaveValue("75");
 });
+
+it("zooms without rebuilding unrelated paths and updates the open map when scenes change", () => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true,
+    value(this: HTMLDialogElement) { this.setAttribute("open", ""); } });
+  const read = vi.fn(() => entries[1].paths);
+  const scenes = entries.map((entry, i) => i === 1 ? { ...entry, get paths() { return read(); } } : entry);
+  const onSelect = vi.fn();
+  const view = render(<AdventureFlow entries={scenes} selectedId="opening" onSelect={onSelect} />);
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+  const map = screen.getByLabelText("Scene map");
+  expect(read).toHaveBeenCalled();
+  read.mockClear();
+  const slider = screen.getByRole("slider");
+  for (const value of ["95", "90", "85", "80"]) fireEvent.change(slider, { target: { value } });
+  expect(map.style.getPropertyValue("--flow-zoom")).toBe("0.8");
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(<AdventureFlow entries={entries.slice(0, 1)} selectedId="opening" onSelect={onSelect} />);
+  expect(within(map).getAllByRole("button")).toHaveLength(1);
+  expect(map.querySelector(".adventure-flow__connector")).toBeNull();
+  expect(onSelect).not.toHaveBeenCalled();
+});

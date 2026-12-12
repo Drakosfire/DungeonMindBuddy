@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { ContentsEntry } from "./Contents";
 import "./AdventureFlow.css";
@@ -13,13 +13,12 @@ const inset = 30;
 
 /** Place scenes by authored route depth, with a stable fallback for islands and loops. */
 export function layoutAdventureFlow(entries: readonly ContentsEntry[]) {
-  const ids = new Set(entries.map(entry => entry.id));
   const incoming = new Set(entries.flatMap(entry => entry.paths?.map(path => path.sceneId) ?? []));
   const byId = new Map(entries.map(entry => [entry.id, entry]));
   const columns = new Map<string, number>();
   const queue: string[] = [];
   const visit = (id: string, column: number) => {
-    if (ids.has(id) && !columns.has(id)) {
+    if (byId.has(id) && !columns.has(id)) {
       columns.set(id, column);
       queue.push(id);
     }
@@ -32,7 +31,8 @@ export function layoutAdventureFlow(entries: readonly ContentsEntry[]) {
     queue.length = 0;
   };
   // Resolve one connected route before advancing to the next root.
-  for (const entry of entries.filter(entry => !incoming.has(entry.id))) {
+  for (const entry of entries) {
+    if (incoming.has(entry.id)) continue;
     visit(entry.id, 0);
     drain();
   }
@@ -97,6 +97,45 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
     }
   }, [open]);
 
+  const layout = useMemo(() => {
+    if (!open || !entries.length) return null;
+    const result = layoutAdventureFlow(entries);
+    return { ...result, byId: new Map(result.nodes.map(node => [node.entry.id, node])) };
+  }, [open, entries]);
+  const focused = (focusId === null ? undefined : layout?.byId.get(focusId)?.entry) ?? entries[0];
+  const focusedId = focused?.id;
+  const sceneMap = useMemo(() => {
+    if (!layout) return null;
+    const { nodes, width, height, byId } = layout;
+    return (
+      <div className="adventure-flow__map" style={{ width, height }}>
+        {nodes.flatMap(({ entry, x, y }) => entry.paths?.flatMap(path => {
+          const target = byId.get(path.sceneId);
+          if (!target || target.entry.id === entry.id) return [];
+          const forward = target.x > x;
+          const startX = forward ? x + cardWidth : x;
+          const endX = forward ? target.x : target.x + cardWidth;
+          // Side-by-side paths use card sides. Paths within a column use the gaps between cards.
+          const sameColumn = target.x === x;
+          const down = target.y > y;
+          return <span key={`${entry.id}:${path.optionId}:${path.targetId}`} aria-hidden="true"
+            className="adventure-flow__connector" data-highlight={entry.id === focusedId || undefined}
+            style={sameColumn
+              ? lineStyle(x + cardWidth / 2, y + (down ? cardHeight : 0),
+                x + cardWidth / 2, target.y + (down ? 0 : cardHeight))
+              : lineStyle(startX, y + cardHeight / 2, endX, target.y + cardHeight / 2)} />;
+        }) ?? [])}
+        {nodes.map(({ entry, x, y }, index) => <button key={entry.id} type="button"
+          className="adventure-flow__card" style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
+          aria-pressed={entry.id === focusedId} onClick={() => setFocusId(entry.id)}>
+          <span>{index + 1}{entry.groupTitle ? ` · ${entry.groupTitle}` : ""}</span>
+          <strong>{entry.title}</strong>
+          {entry.current && <small>Current scene</small>}
+        </button>)}
+      </div>
+    );
+  }, [layout, focusedId]);
+
   if (!entries.length) return null;
   const close = () => {
     if (memoryKey && viewport.current) {
@@ -110,9 +149,6 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
     setOpen(false);
     trigger.current?.focus();
   };
-  const focused = entries.find(entry => entry.id === focusId) ?? entries[0];
-  const { nodes, width, height } = open ? layoutAdventureFlow(entries) : { nodes: [], width: 0, height: 0 };
-  const byId = new Map(nodes.map(node => [node.entry.id, node]));
   return <>
     <button type="button" ref={trigger} className="adventure-flow-trigger" onClick={() => {
       let initialFocus = selectedId;
@@ -158,31 +194,7 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
         </div>
       </header>
       <div ref={viewport} className="adventure-flow__viewport" tabIndex={0} aria-label="Scene map">
-        <div className="adventure-flow__map" style={{ width, height }}>
-          {nodes.flatMap(({ entry, x, y }) => entry.paths?.flatMap(path => {
-            const target = byId.get(path.sceneId);
-            if (!target || target.entry.id === entry.id) return [];
-            const forward = target.x > x;
-            const startX = forward ? x + cardWidth : x;
-            const endX = forward ? target.x : target.x + cardWidth;
-            // Side-by-side paths use card sides. Paths within a column use the gaps between cards.
-            const sameColumn = target.x === x;
-            const down = target.y > y;
-            return <span key={`${entry.id}:${path.optionId}:${path.targetId}`} aria-hidden="true"
-              className="adventure-flow__connector" data-highlight={entry.id === focused.id || undefined}
-              style={sameColumn
-                ? lineStyle(x + cardWidth / 2, y + (down ? cardHeight : 0),
-                  x + cardWidth / 2, target.y + (down ? 0 : cardHeight))
-                : lineStyle(startX, y + cardHeight / 2, endX, target.y + cardHeight / 2)} />;
-          }) ?? [])}
-          {nodes.map(({ entry, x, y }, index) => <button key={entry.id} type="button"
-            className="adventure-flow__card" style={{ left: x, top: y, width: cardWidth, height: cardHeight }}
-            aria-pressed={entry.id === focused.id} onClick={() => setFocusId(entry.id)}>
-            <span>{index + 1}{entry.groupTitle ? ` · ${entry.groupTitle}` : ""}</span>
-            <strong>{entry.title}</strong>
-            {entry.current && <small>Current scene</small>}
-          </button>)}
-        </div>
+        {sceneMap}
       </div>
       <section className="adventure-flow__selection" aria-label="Selected scene">
         <h3>{focused.title}</h3>
@@ -191,7 +203,7 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
           {focused.paths.map(path => <li key={`${path.optionId}:${path.targetId}`}>
             <button type="button" onClick={() => {
               setFocusId(path.sceneId);
-              const position = byId.get(path.sceneId);
+              const position = layout?.byId.get(path.sceneId);
               if (position && viewport.current) viewport.current.scrollTo((position.x - inset) * zoom / 100, (position.y - inset) * zoom / 100);
             }}>{path.label} → {path.sceneTitle}</button>
             {onInsert && <button type="button" onClick={() => { close(); onInsert(path); }}>Insert scene</button>}
