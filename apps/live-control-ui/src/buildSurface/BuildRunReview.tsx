@@ -102,8 +102,6 @@ function ExactReview({ document, currentRevision, run, handoff, sourceContentSha
   useEffect(() => {
     let current = true; setReview(null); setCatalog(null); setError(null);
     void getExactRunReviewPackage(run.run_id).then(async result => {
-      const canCorrectWorldbuilding=run.source_domain==='worldbuilding'&&run.profile_id==='worldbuilding_shepherds_flock_v0@0.1';
-      const spans=canCorrectWorldbuilding&&result.inspectionStatus==='invalid_evidence'?await getWorldbuildingFrozenSpans(run.run_id):null;
       if (!current) return;
       const recap=run.source_domain==='recap';
       const context=run.lineage?.world_campaign_ingest_context as Record<string,unknown>|undefined;
@@ -118,7 +116,12 @@ function ExactReview({ document, currentRevision, run, handoff, sourceContentSha
         || (run.lineage?.parent_run_id && result.derivedFromRunId !== run.lineage.parent_run_id)) {
         throw new Error('The review does not match this saved document, run, source revision and World.');
       }
-      if(canCorrectWorldbuilding&&result.inspectionStatus==='invalid_evidence'&&(!spans||!validFrozenCatalog(spans,result,run,worldId)))throw new Error('The frozen source paragraphs do not match this exact extraction. Reopen its review.');
+      let spans:WorldbuildingFrozenSpanCatalog|null=null;
+      if(run.source_domain==='worldbuilding'&&run.profile_id==='worldbuilding_shepherds_flock_v0@0.1'&&result.inspectionStatus==='invalid_evidence'){
+        spans=await getWorldbuildingFrozenSpans(run.run_id);
+        if(!current)return;
+        if(!spans||!validFrozenCatalog(spans,result,run,worldId))throw new Error('The frozen source paragraphs do not match this exact extraction. Reopen its review.');
+      }
       setCatalog(spans);setReview(result);
     }).catch(reason => { if(current) setError(message(reason)); });
     return () => {current = false;};
