@@ -267,7 +267,20 @@ dependency for verified commands without work. The existing Graph writer
 and transcript links serve both surfaces. Focused service checks cover
 owner denial, streaming, interrupted execution, same-key retry, replay
 and both record IDs. Client checks cover readback and deliberate retry.
-Verify both links, Graph reload and a non-writing suggestion live.
+[#6860](https://github.com/Drakosfire/DungeonMindBuddy/pull/6860) shipped
+`2689c9966f0` in [49038022430](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49038022430).
+24 service and 71 UI cases passed, including conversation switches and
+mismatched retry roots. In the signed-in test World, brainstorming Sable
+Merefin left the revision and 27 objects / 4 relationships unchanged.
+One Adventure sample reached first render in 6,135.8 ms with one refresh,
+5,911 input / 1,133 output tokens and $0.000205 partial list cost.
+
+Explicit commands on New Plan and New page respectively connected Sable
+and Edda Quillfield to Lantern County. All four links opened the correct
+records through reload. Totals reached 29 objects / 6 relationships.
+Same-key retry was exercised in focused tests. The wrapped Build edge link
+opened with Enter after a center click missed. Reuse the transcript’s
+wrapping action row to keep each link together and retest pointer access.
 
 ## Evidence and closeout
 
@@ -294,7 +307,7 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
 | 2026-12-12 | A1a.3 | [Live delivery and recovery](#a1a3-delivery-evidence). | A1b |
 | 2026-12-12 | A1b | [Composer verification](#a1b-first-message) including Adventure repair. | A1c |
-| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Release pending. | A2a after verification |
+| 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Live, pointer retest pending. | A2a after verification |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

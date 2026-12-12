@@ -8084,9 +8084,8 @@ export function WorldPlanAgentConversation({
     const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
     const graphWriteReply = graphWrite ? <>
       <p>{turn.assistant_text}</p>
-      <p>
+      <p className="world-plan-agent-conversation__source-actions">
         <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})}>Open saved node</a>
-        {" · "}
         <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge: graphWrite.assertion_id})}>Open saved relationship</a>
       </p>
     </> : null;
