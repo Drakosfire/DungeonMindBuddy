@@ -763,9 +763,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     && documentIdRef.current === expectedDocumentId;
 
   const navigationIdentity = `${worldId}:${documentId ?? localDraftId}:${selectionEpochRef.current}`;
-  const visualDocument = editor?.getJSON() ?? editorContent;
-  const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
-  const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
+  const editorDocument = editor?.state.doc;
+  const cardProjectionDocument = useMemo(() => {
+    const visualDocument = editorDocument?.toJSON() ?? editorContent;
+    return composing ? flattenPresentation(visualDocument) : visualDocument;
+  }, [editorDocument, editorContent, composing]);
+  const playableStructure = useMemo(
+    () => indexPlayableStructureV2(cardProjectionDocument),
+    [cardProjectionDocument],
+  );
   const currentCardProjection = useMemo(
     () => buildWorldPlanCardProjectionModel({
       document: cardProjectionDocument,
