@@ -223,7 +223,9 @@ it('opens relationship review from the shared selection toolbar only on a saved 
  vi.mocked(getGraphObjectAuthoringKinds).mockResolvedValue({objectKinds:['npc','location']});
  render(<BuildConnectedPageControl selectDocument={vi.fn(async()=>true)} refreshDocuments={vi.fn()}/>);
  fireEvent.click(screen.getByRole('button',{name:'Relationship'}));expect(await screen.findByRole('alert')).toHaveTextContent('Save the page');expect(screen.queryByRole('dialog',{name:'Review relationship'})).not.toBeInTheDocument();
+ const serialize=vi.spyOn(editor,'getJSON');
  state.session.dirty=false;fireEvent.click(screen.getByRole('button',{name:'Relationship'}));await screen.findByRole('dialog',{name:'Review relationship'});expect(await screen.findByLabelText('Supporting passage')).toHaveValue('Brin’s Blacksmithy');
+ expect(serialize).not.toHaveBeenCalled();
  expect(api.prepareConnectedPage).not.toHaveBeenCalled();expect(api.confirmConnectedPage).not.toHaveBeenCalled();
  localStorage.clear();
 });

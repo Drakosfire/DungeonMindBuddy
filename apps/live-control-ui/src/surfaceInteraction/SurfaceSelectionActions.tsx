@@ -5,17 +5,31 @@ import {TextSelection} from '@tiptap/pm/state';
 import './SurfaceSelectionActions.css';
 
 export interface SurfaceTextCapture {editor_json:string;editor_sha256:string;selection_from:number;selection_to:number;selected_text:string}
+function passageError(selection: Editor['state']['selection']) {
+  if (!(selection instanceof TextSelection) || selection.empty || selection.$from.parent !== selection.$to.parent
+    || !['paragraph','heading'].includes(selection.$from.parent.type.name)) return 'Select text within one paragraph or heading.';
+  let textOnly = true;
+  selection.$from.parent.forEach(child => { if (!child.isText) textOnly = false; });
+  if (!textOnly) return 'Choose a paragraph or heading containing text.';
+}
+
+export function selectedPassage(editor: Editor) {
+  if (editor.isDestroyed) throw new Error('The page or selection changed. Select the passage again.');
+  const { selection, doc } = editor.state;
+  const error = passageError(selection);
+  if (error) throw new Error(error);
+  const text = doc.textBetween(selection.from, selection.to, '\n');
+  if (!text.trim()) throw new Error('Select the name or passage for the new page.');
+  return text;
+}
+
 export async function captureSurfaceTextSelection(editor:Editor, isCurrent:()=>boolean):Promise<SurfaceTextCapture>{
-  const selection=editor.state.selection;
-  if(!(selection instanceof TextSelection)||selection.empty||selection.$from.parent!==selection.$to.parent
-    ||!['paragraph','heading'].includes(selection.$from.parent.type.name))throw new Error('Select text within one paragraph or heading.');
-  let textOnly=true;selection.$from.parent.forEach(child=>{if(!child.isText)textOnly=false;});
-  if(!textOnly)throw new Error('Choose a paragraph or heading containing text.');
+  const selected_text = selectedPassage(editor);
+  const { selection, doc } = editor.state;
   const editor_json=JSON.stringify(editor.getJSON());
-  const selected_text=editor.state.doc.textBetween(selection.from,selection.to,'\n');
-  if(!selected_text.trim())throw new Error('Select the name or passage for the new page.');
   const editor_sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(editor_json))),b=>b.toString(16).padStart(2,'0')).join('');
-  if(!isCurrent()||editor.isDestroyed||JSON.stringify(editor.getJSON())!==editor_json
+  if(!isCurrent()||editor.isDestroyed
+    || (editor.state.doc !== doc && JSON.stringify(editor.getJSON()) !== editor_json)
     ||editor.state.selection.from!==selection.from||editor.state.selection.to!==selection.to)
     throw new Error('The page or selection changed. Select the passage again.');
   return {editor_json,editor_sha256,selection_from:selection.from,selection_to:selection.to,selected_text};
@@ -28,13 +42,7 @@ export function SurfaceSelectionActions({editor,actions}:{editor:Editor|null;act
   const register=context?.registerContribution;
   useEffect(()=>{
     if(!editor){setAvailable(false);return;}
-    const update=()=>{
-      const selection=editor.state.selection;
-      let textOnly=true;
-      if(selection instanceof TextSelection)selection.$from.parent.forEach(child=>{if(!child.isText)textOnly=false;});
-      setAvailable(!editor.isDestroyed&&editor.isEditable&&selection instanceof TextSelection&&!selection.empty
-        &&selection.$from.parent===selection.$to.parent&&['paragraph','heading'].includes(selection.$from.parent.type.name)&&textOnly);
-    };
+    const update=()=>setAvailable(!editor.isDestroyed && editor.isEditable && !passageError(editor.state.selection));
     const retire=()=>setAvailable(false);
     editor.on('selectionUpdate',update);editor.on('update',update);editor.on('destroy',retire);
     update();return()=>{editor.off('selectionUpdate',update);editor.off('update',update);editor.off('destroy',retire);};

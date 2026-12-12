@@ -13,7 +13,9 @@ function editor(content:string){const e=new Editor({extensions:[StarterKit],cont
 it('captures the actual marked UTF16 selection and exact editor snapshot',async()=>{
  const e=editor('<p>🔨 <strong>Brin’s Blacksmithy</strong>: repairs gear.</p>');
  e.commands.setTextSelection({from:4,to:4+'Brin’s Blacksmithy'.length});
+ const serialize=vi.spyOn(e,'getJSON');
  const result=await captureSurfaceTextSelection(e,()=>true);
+ expect(serialize).toHaveBeenCalledOnce();
  expect(result.selected_text).toBe('Brin’s Blacksmithy');expect(result.selection_from).toBe(4);
  expect(JSON.parse(result.editor_json)).toEqual(e.getJSON());expect(result.editor_sha256).toMatch(/^[a-f0-9]{64}$/);
 });
@@ -49,4 +51,20 @@ it('does not float actions when no navigation host exists',()=>{
  const e=editor('<p>Forge</p>');e.commands.setTextSelection({from:1,to:6});
  render(<SurfaceSelectionActions editor={e} actions={[{id:'new',label:'New page',invoke:vi.fn()}]}/>);
  expect(screen.queryByRole('toolbar')).toBeNull();
+});
+
+it('rejects content changes during hashing even at unchanged selection offsets',async()=>{
+ const e=editor('<p>Forge</p>');e.commands.setTextSelection({from:1,to:6});
+ const pending=captureSurfaceTextSelection(e,()=>true);
+ e.commands.toggleBold();
+ expect(e.state.selection).toMatchObject({from:1,to:6});
+ await expect(pending).rejects.toThrow('changed');
+});
+it('does not scan inline content for a collapsed cursor',()=>{
+ const e=editor('<p>Forge</p>');
+ const parent=e.state.selection.$from.parent;
+ const scan=vi.spyOn(parent,'forEach');
+ render(<SurfaceContextProvider><SurfaceSelectionActions editor={e} actions={[{id:'new',label:'New page',invoke:vi.fn()}]}/></SurfaceContextProvider>);
+ for(let pos=2;pos<=5;pos++)act(()=>{e.commands.setTextSelection(pos);});
+ expect(scan).not.toHaveBeenCalled();
 });
