@@ -214,8 +214,15 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
               return button;
             }, { side: -1, key: `start-writing:${scope.sceneId}`, stopEvent: () => true }));
           }
-          const structure = indexPlayableStructureV2(state.doc.toJSON());
-          if (range && structure.status === "ready") {
+          const items: { node: PMNode; pos: number }[] = [];
+          if (range) state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+            if (node.type.name !== "listItem") return;
+            if (node.attrs.playableElementId) items.push({ node, pos });
+            // Only root list items can own routes. The full index validates their targets.
+            return false;
+          });
+          const structure = items.length ? indexPlayableStructureV2(state.doc.toJSON()) : null;
+          if (structure?.status === "ready") {
             const { options, choices, scenes } = structure.index;
             const destinations = new Map<string, string>();
             const titles = new Map<string, string>();
@@ -232,13 +239,12 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
               choice.sceneId ?? destinations.get(choice.beatId)
             ) === scope.sceneId).map(choice => choice.choiceId));
             const sceneOptions = new Map(options.filter(option => sceneChoices.has(option.choiceId)).map(option => [option.optionId, option]));
-            state.doc.nodesBetween(range.from, range.to, (node, pos) => {
-              if (node.type.name !== "listItem") return;
+            for (const { node, pos } of items) {
               const option = sceneOptions.get(node.attrs.playableElementId);
               const label = node.firstChild?.textContent.trim();
-              if (!option || !label) return;
+              if (!option || !label) continue;
               const targets = [...new Set(option.activates.flatMap(id => destinations.get(id) ?? []))];
-              if (!targets.length) return;
+              if (!targets.length) continue;
               const plainLabel = node.firstChild?.childCount === 1 && node.firstChild.firstChild?.isText
                 && !node.firstChild.firstChild.marks.length;
               decorations.push(Decoration.node(pos, pos + node.nodeSize, {
@@ -269,8 +275,7 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
                 }
                 return group;
               }, { side: -1, key: JSON.stringify([option.optionId, targets, labels, plainLabel, editable]), stopEvent: () => true }));
-              return false;
-            });
+            }
           }
           state.doc.forEach((node, pos) => {
             if (!range || pos < range.heading || pos >= range.to) {

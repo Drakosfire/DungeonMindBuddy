@@ -25,14 +25,24 @@ afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
 it("reuses scene decorations across cursor moves and refreshes on scope, editability and content changes", () => {
   const ed = setup();
+  ed.commands.insertContentAt(ed.state.doc.content.size, markdownToTiptapDoc(
+    "<!-- dmb-playable-element:v2 kind=choice id=choice:return scene=scene:b -->\n### Return\n\n" +
+    "<!-- dmb-playable-element:v2 kind=option id=option:back activates=scene:a -->\n- Go back\n",
+  ).doc.content!);
   setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
   const start = planCardRange(ed.state.doc, "scene:a")!.from + 1;
   const index = vi.spyOn(playable, "indexPlayableStructureV2");
   try {
     for (let offset = 1; offset <= 5; offset++) ed.commands.setTextSelection(start + offset);
     expect(ed.state.selection.from).toBe(start + 5);
+    ed.commands.insertContent("Extra ");
+    expect(ed.getText()).toContain("AlphaExtra ");
     expect(index).not.toHaveBeenCalled();
     setPlanCardScope(ed, { active: true, sceneId: "scene:b" });
+    expect(ed.view.dom.querySelector(".plan-card-scene-button")?.textContent).toBe("Go back");
+    const calls = index.mock.calls.length;
+    ed.commands.setTextSelection(planCardRange(ed.state.doc, "scene:b")!.from + 1);
+    expect(index).toHaveBeenCalledTimes(calls);
     expect(ed.view.dom.querySelector(".plan-card-title")?.textContent).toBe("Scene B");
     ed.setEditable(false);
     expect(index).toHaveBeenCalledTimes(2);
