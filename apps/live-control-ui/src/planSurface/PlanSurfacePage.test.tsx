@@ -5845,7 +5845,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
       act(() => { editor.commands.undo(); });
       expect(surface().querySelector("[data-page-row]")).toBeNull();
     }
-    fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retry save" }));
   }
   await screen.findByText("Saved to this World.");
   if (receipt === "lost acknowledgement then Undo") {
