@@ -379,11 +379,13 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   if (explicitWorld) {
     fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
       target: { value: third.document_id },
     });
     await screen.findByText("The guard returns.");
+    await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(third.document_id));
     fireEvent.click(await screen.findByRole("button", { name: "Compose layout" }));
     const insertRow = await screen.findByRole("button", { name: "Two-column row" });
     await waitFor(() => expect(insertRow).toBeEnabled());
@@ -402,6 +404,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   act(() => window.history.go(explicitWorld ? 2 : 1));
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   expect(screen.queryByText("The keeper waits beneath the black arch.")).not.toBeInTheDocument();
   expect(read.mock.calls.map(([id]) => id)).toEqual([
     first.document_id, second.document_id, ...(explicitWorld ? [third.document_id] : []),
@@ -413,10 +416,14 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   const draftSurface = screen.getByTestId("world-owned-plan-markdown-editor");
   const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
   act(() => { draftEditor.commands.insertContent("Notes for the next game."); });
+  const readBlank = planImageHostCapture.props.readWorkingTarget;
+  expect(readBlank()).toMatchObject({documentId:null,state:"populated"});
   act(() => window.history.back());
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   expect(read).toHaveBeenLastCalledWith(second.document_id);
+  expect(readBlank()).toBeNull();
   act(() => window.history.forward());
   await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Unsaved history draft"));
   await screen.findByText("Notes for the next game.");
@@ -427,6 +434,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   const historyKey = worldPlanLocalDraftKey(world.world_id, "account:plan-history-test");
   const displaced = { ...JSON.parse(readSelectedPlanDraft(historyKey)!), document_id: "pre-split",
     clean: false, pending_write: { phase: "prepare", base_revision: 1, base_markdown: "old", markdown: "keep", edit_generation: 1 } };

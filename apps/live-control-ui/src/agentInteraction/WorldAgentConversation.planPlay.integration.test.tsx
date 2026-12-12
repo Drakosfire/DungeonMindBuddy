@@ -6440,15 +6440,17 @@ it.each(["build","plan"] as const)("invalidates stale %s editor registrations an
   });
   try {
     const initialProps: Parameters<typeof useWorkingTarget>[0] = {
-      surface,worldId:WORLD,localId:"local",generation:0,editable:true,populated:false,
+      editor:{},surface,worldId:WORLD,localId:"local",generation:0,editable:true,populated:false,
       documentId:null,revision:null,dirty:false,
     };
     const hook = renderHook(useWorkingTarget,{initialProps});
     const empty = hook.result.current;
     expect(empty()).toEqual({state:"empty",account:"user:gm",surface,worldId:WORLD,localId:"local",
       documentId:null,revision:null,generation:0});
-    hook.rerender({...initialProps,populated:true,generation:1});
+    hook.rerender({...initialProps,editor:{}});
     expect(empty()).toBeNull();
+    expect(hook.result.current()?.state).toBe("empty");
+    hook.rerender({...initialProps,populated:true,generation:1});
     const populated = hook.result.current;
     expect(populated()?.state).toBe("populated");
     const saved = {...initialProps,generation:1,documentId:"saved",revision:1};

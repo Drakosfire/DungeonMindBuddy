@@ -238,7 +238,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, una
   const changed = draft.content !== buildStarterContent || Boolean(draft.title.trim());
 
   const readWorkingTarget = useWorkingTarget({
-    surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
+    editor, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
     editable: !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable,
     populated: canSave, documentId: null, revision: null, dirty: changed,
   });
@@ -356,7 +356,7 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
     return () => { editor.off("update", draft); editor.off("selectionUpdate", selection); };
   }, [session.editor]);
   const readWorkingTarget = useWorkingTarget({
-    surface: "build", worldId: conversationContext?.worldId ?? null,
+    editor: session.editor, surface: "build", worldId: conversationContext?.worldId ?? null,
     localId: conversationContext?.surfaceInstanceId ?? "", generation: composeGeneration.current.draft,
     editable: !!composeCurrent.current?.canEdit, populated: true,
     documentId: conversationContext?.documentId ?? null, revision: conversationContext?.revision ?? null,

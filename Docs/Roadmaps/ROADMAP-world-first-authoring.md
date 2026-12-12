@@ -293,6 +293,10 @@ serializing content. Focused checks cover the same ID across scopes,
 unassigned recovery, changing accounts while mounted, guest boundaries,
 blocked browser storage, discard, saved editors and stale registrations.
 Verify on signed-in Build and Adventure before moving to first save.
+Before exposing draft text, isolate saved Build browser recovery by
+account as well. Its document-only key predates this work. The hosted
+snapshot checks current ownership, but that cannot identify the author
+of older local edits if ownership changes.
 
 ## Evidence and closeout
 

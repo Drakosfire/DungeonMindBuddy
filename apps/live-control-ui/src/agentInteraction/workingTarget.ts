@@ -4,6 +4,7 @@ import {useHostedAuthStatus} from "../auth/HostedAuthGate";
 
 type Workspace = "build" | "plan";
 type WorkingCopy = {
+  editor: object | null;
   surface: Workspace;
   worldId: string | null;
   localId: string;
@@ -23,7 +24,7 @@ export function conversationAccount(status: string, subject: string | null) {
 /** Host-only metadata. No editor snapshot or save permission. */
 export function workingTarget(copy: WorkingCopy, account: string | null) {
   const {worldId, localId, generation, surface, documentId, revision} = copy;
-  if (!account || !worldId || !localId || !copy.editable || !Number.isSafeInteger(generation) || generation < 0) return null;
+  if (!copy.editor || !account || !worldId || !localId || !copy.editable || !Number.isSafeInteger(generation) || generation < 0) return null;
   const base = {account, worldId, surface, localId, generation};
   if (documentId === null) return revision === null
     ? {...base, state: copy.populated ? "populated" as const : "empty" as const, documentId, revision} : null;
@@ -37,10 +38,10 @@ export type ReadWorkingTarget = () => ReturnType<typeof workingTarget>;
 export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
   const auth = useHostedAuthStatus();
   const account = guestBuildActive() ? null : conversationAccount(auth.status, auth.subject);
-  const {surface, worldId, localId, generation, editable, populated, documentId, revision, dirty} = copy;
+  const {editor, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty} = copy;
   const target = useMemo(() => workingTarget({
-    surface, worldId, localId, generation, editable, populated, documentId, revision, dirty,
-  }, account), [account, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty]);
+    editor, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty,
+  }, account), [account, editor, surface, worldId, localId, generation, editable, populated, documentId, revision, dirty]);
   const current = useRef<typeof target>(null);
   useLayoutEffect(() => {
     current.current = target;
