@@ -2055,8 +2055,8 @@ def test_cached_anchor_follows_visible_revision_and_restores_historical_content(
 def test_selected_neighborhood_and_anchor_share_explicit_source_proof_owner(inspection, monkeypatch):
     x = inspection
     query, counts = _shared_anchor_reuse_fixture(x, monkeypatch)
-    pool = service._SourceVerificationProofPool()
-    monkeypatch.setattr(service, "_shared_verification_caches", pool)
+    pool = service.native.SourceVerificationProofPool()
+    monkeypatch.setattr(service.native, "source_verification_caches", pool)
     factories = []
     def factory(**kwargs):
         factories.append(kwargs)
@@ -2093,7 +2093,7 @@ def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspectio
     after = catalog(inspection, view="objects")
     assert after["scope"] == before["scope"]
     assert after["objects"] == []
-    assert owners == [service._shared_verification_caches.for_scope(space, None)] * 2
+    assert owners == [service.native.source_verification_caches.for_scope(space, None)] * 2
 
 
 def test_standalone_inspection_does_not_inject_source_verification_cache(inspection, monkeypatch):
@@ -2134,7 +2134,7 @@ def test_read_only_repository_factory_forwards_optional_proof_cache_without_open
 
 
 def test_source_proof_pool_retains_two_pins_with_a_fixed_total_budget():
-    pool = service._SourceVerificationProofPool()
+    pool = service.native.SourceVerificationProofPool()
     def pin(world, revision):
         return SimpleNamespace(native_world_id=world, revision_id=revision)
     old = pool.for_pin(pin("space:a", "rev:old"))
@@ -2153,7 +2153,7 @@ def test_source_proof_pool_retains_two_pins_with_a_fixed_total_budget():
 def test_source_proof_pool_concurrent_pin_selection_has_one_owner_per_pin():
     from concurrent.futures import ThreadPoolExecutor
 
-    pool = service._SourceVerificationProofPool()
+    pool = service.native.SourceVerificationProofPool()
     pins = [SimpleNamespace(native_world_id="space:a", revision_id=f"rev:{i}") for i in range(2)]
     owners = [pool.for_pin(pin) for pin in pins]
     with ThreadPoolExecutor(max_workers=8) as executor:

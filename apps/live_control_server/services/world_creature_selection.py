@@ -55,14 +55,15 @@ class CreatureCatalog:
 def catalog(world_id, *, revision_id=None):
     try:
         bound = native.binding(world_id)
-        repo = native.read_repository()
+        verification_cache = native.source_verification_caches.for_scope(bound["native_world_id"], revision_id)
+        repo = native.read_repository(verification_cache=verification_cache)
         head = repo.get_head(bound["native_world_id"])
         if head is None:
             raise ApplicationStateUnavailableError("Native World has no published head")
         revision = revision_id or head.head_revision_id
         read, access, _, _ = native.read_context(
             repo, bound["native_world_id"], revision, None, "gm", scope_mode="world",
-            parsed_cache=managed.managed_projection_parsed_cache,
+            parsed_cache=managed.managed_projection_parsed_cache, prefer_verified_source_rows=True,
         )
         listing = EntityReadService().list_entities(read)
         names, actors = {}, {}

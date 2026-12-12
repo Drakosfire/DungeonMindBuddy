@@ -4,8 +4,10 @@ This module performs no directory discovery or source admission.
 """
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import asdict, dataclass
 from functools import wraps
+from threading import Lock
 from time import perf_counter
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from fastapi.encoders import jsonable_encoder
@@ -18,11 +20,51 @@ from dungeonmind.application.vnext import (
     open_native_text_source_access_context,
 )
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 
 from .native_document_support import project_current_document_sources
+
+
+class SourceVerificationProofPool:
+    """Explicit per-worker retention; pin identity selects a slot, never authority.
+
+    Two Core proof objects each enforce a 32 MiB content cap. Core still fetches and
+    compares the complete current source on every use. Detached in-flight slots
+    are request-owned until completion and are not counted as retained pool RSS.
+    """
+    max_bytes = 64 * 1024 * 1024
+
+    def __init__(self):
+        self._lock = Lock()
+        self._entries = OrderedDict()
+
+    def for_pin(self, pin):
+        return self.for_scope(pin.native_world_id, pin.revision_id)
+
+    def for_scope(self, native_world_id: str, revision_id: str | None):
+        # A moving head uses one bounded slot. Core still keys each proof by
+        # the exact revision and the complete current source row.
+        key = (native_world_id, revision_id)
+        with self._lock:
+            if key in self._entries:
+                self._entries.move_to_end(key)
+                return self._entries[key]
+            cache = VerifiedKnowledgeRevisionCache(max_bytes=self.max_bytes // 2)
+            self._entries[key] = cache
+            if len(self._entries) > 2:
+                self._entries.popitem(last=False)
+            return cache
+
+    @property
+    def retained_bytes(self):
+        with self._lock:
+            return sum(cache.retained_bytes for cache in self._entries.values())
+
+
+source_verification_caches = SourceVerificationProofPool()
 
 
 def repository(*, verification_cache=None):
