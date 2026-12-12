@@ -24,3 +24,77 @@ def test_review_keeps_regions_through_edits_and_rejects_stale_writes(application
     with pytest.raises(ApplicationStateConflictError):
         save_review(**key, expected_revision=1, definition=initial, regions=regions)
     assert read_review(**key) == second
+
+
+def test_inventory_is_exact_and_excludes_overlapping_review_saves(application_state_dsn):
+    import psycopg
+    from application_state.pdf_statblock_review import locked_review_inventory
+
+    def create(world, *ids):
+        review_id = uuid4()
+        save_review(world_id=world, review_id=review_id, expected_revision=0, definition={},
+                    regions=[dict(source_revision_id=key, content_sha256="a"*64) for key in ids])
+        return str(review_id)
+
+    selected = create("world", "one", "one", "two")
+    sibling = create("world", "two")
+    with psycopg.connect(application_state_dsn) as conn:
+        assert locked_review_inventory(conn, world_id="world", source_revision_id="one") == [(selected, 1)]
+        assert locked_review_inventory(conn, world_id="world") == sorted([(selected, 1), (sibling, 1)])
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            create("world", "one")
+        create("other", "one")
+    create("world", "one")
+
+
+def test_save_prevents_inventory_until_commit(application_state_dsn):
+    import psycopg
+    from application_state.pdf_statblock_review import _require_writable_reviews, locked_review_inventory
+
+    with psycopg.connect(application_state_dsn) as writer, psycopg.connect(application_state_dsn) as reader:
+        _require_writable_reviews(writer, "world", [{"source_revision_id": "one"}])
+        with pytest.raises(ApplicationStateConflictError, match="busy"):
+            locked_review_inventory(reader, world_id="world")
+        writer.commit()
+        assert locked_review_inventory(reader, world_id="world") == []
+
+
+@pytest.mark.parametrize("kind", ["world", "pdf_revision"])
+def test_late_save_cannot_recreate_references_after_cleanup(application_state_dsn, kind):
+    import psycopg
+    from tests.application_state.test_purge_journal import _insert
+
+    def create(key):
+        save_review(world_id="w", review_id=uuid4(), expected_revision=0, definition={},
+                    regions=[dict(source_revision_id=key, content_sha256="a"*64)])
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        _insert(conn, target_kind=kind, target_id="one" if kind == "pdf_revision" else "s")
+        with pytest.raises(ApplicationStateConflictError):
+            create("two")
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+                     'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)""")
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    with pytest.raises(ApplicationStateConflictError):
+        create("one")
+    if kind == "pdf_revision":
+        create("two")
+    else:
+        with pytest.raises(ApplicationStateConflictError):
+            create("two")
+
+
+def test_review_inventory_refuses_unresolved_or_stale_snapshots(application_state_dsn):
+    import psycopg
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.pdf_statblock_review import locked_review_inventory
+
+    save_review(world_id="w", review_id=uuid4(), expected_revision=0, definition={}, regions=[])
+    with psycopg.connect(application_state_dsn) as conn:
+        with pytest.raises(ApplicationStateIntegrityError, match="Unresolved"):
+            locked_review_inventory(conn, world_id="w")
+        conn.commit()
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        with pytest.raises(ApplicationStateIntegrityError, match="read committed"):
+            locked_review_inventory(conn, world_id="w")
