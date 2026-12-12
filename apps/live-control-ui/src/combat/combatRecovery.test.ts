@@ -54,6 +54,19 @@ it('compares JSON object content independently of transport key order',()=>{
   expect(combatDraftEqual({one:1,two:{a:2,b:3}},{two:{b:3,a:2},one:1})).toBe(true);
 });
 
+it('matches optional fields as stored without dropping explicit nulls or later edits',()=>{
+  const draft = {entities:[{hp:0, note:undefined}, {hp:null}], tags:[undefined]};
+  const saved = JSON.parse(JSON.stringify(draft));
+  expect(combatDraftEqual(draft,saved)).toBe(true);
+  expect(combatDraftEqual(saved,draft)).toBe(true);
+  expect(combatDraftEqual(draft,{...saved,entities:[{hp:0},{}]})).toBe(false);
+  expect(combatDraftEqual(draft,{...saved,entities:[...saved.entities].reverse()})).toBe(false);
+  expect(combatDraftEqual(draft,{...saved,entities:[...saved.entities,{}]})).toBe(false);
+  expect(combatDraftEqual(draft,{...saved,tags:{0:null}})).toBe(false);
+  expect(combatDraftEqual(draft,{...saved,extra:0})).toBe(false);
+  expect(combatDraftEqual({extra:undefined},{extra:false})).toBe(false);
+});
+
 it('refuses malformed nested mechanics and keeps the original bytes',async()=>{
   const key=combatRecoveryKey(record.world_id,record.encounter_id);
   const entity={id:'actor',name:'Keeper',team:'enemy',order:1,init:null,ac:null,hp:null,max_hp:null,temp_hp:0,defeated:false,notes:'',conditions:[],tags:[],statblock_path:null,statblock_artifact_id:null,statblock_title:null,corpus_fingerprint:null,source:'manual',world_identity:null,provenance:[],mechanics_snapshot:{}};
