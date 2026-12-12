@@ -557,6 +557,19 @@
   background: transparent;
   padding: 0;
 }
+/* The inline reference sits on paper, but its preview has a dark background. */
+.build-workspace-projection .build-surface-editor .recap-node-token:not([data-md-theme] *, .recap-node-hover-card *) {
+  color: var(--fg);
+  border-color: currentColor;
+}
+.build-workspace-projection .build-surface-editor .recap-node-token:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.build-workspace-projection .build-surface-editor .recap-node-hover-card {
+  --fg: var(--ui-text-primary);
+  --fg-mute: var(--ui-text-secondary);
+}
 .build-document-context-main .build-workspace-projection .build-surface-with-graph-context {
   gap: .625rem;
 }
