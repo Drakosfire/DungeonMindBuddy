@@ -7,7 +7,7 @@ export async function uploadPdfSource(worldId: string, file: File, admission: {
   id: string; createdAt: string;
 }): Promise<PdfReceipt> {
   const tooLarge = "Choose a PDF of 32 MB or less.";
-  const retry = "Buddy couldn’t save this PDF. Check your connection and try again.";
+  const retry = "Buddy couldn’t confirm the save. Check your account and the PDFs in your World library before retrying.";
   if (file.size > 32 * 1024 * 1024) throw new PdfUploadError(tooLarge);
   const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources`;
   const result = await authenticatedApiFetch(`${path}?admission_id=${admission.id}`, {

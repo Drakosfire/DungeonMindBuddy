@@ -185,7 +185,17 @@ it("keeps transport details and incomplete receipts out of review", async () => 
   vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(new Error("private"))
     .mockResolvedValueOnce(reply(200, { source_revision_id: "private" }))
     .mockResolvedValueOnce(reply(403, {}));
-  for (const message of ["Check your connection", "Check your connection", "Sign in"]) {
+  for (const message of ["Check your account", "Check your account", "Sign in"]) {
     await expect(uploadPdfSource("world", pdf, admission)).rejects.toThrow(message);
+  }
+});
+
+it("warns about a possible save when the account changes during upload or receipt decoding", async () => {
+  const changed = Object.assign(new Error("private"), { status: 401 });
+  const saved = reply(200, first);
+  vi.spyOn(saved.response, "json").mockRejectedValueOnce(changed);
+  vi.mocked(authenticatedApiFetch).mockRejectedValueOnce(changed).mockResolvedValueOnce(saved);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(uploadPdfSource("world", pdf, admission)).rejects.toThrow("World library before retrying");
   }
 });
