@@ -14,11 +14,10 @@ const WORLD_CATALOG_CHANGED = "dmb:world-catalog-changed";
 export function WorldSelector({
   compact = false,
   homeActions = false,
-  inline = false,
   selectionPath,
   creationPath = "/adventure",
   openForCreation = false,
-}: { compact?: boolean; homeActions?: boolean; inline?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
+}: { compact?: boolean; homeActions?: boolean; selectionPath?: string; creationPath?: string; openForCreation?: boolean } = {}) {
   const auth = useHostedAuthStatus();
   const canList = auth.status === "local_operator" || auth.status === "authenticated" && auth.subject !== null;
   const selected = useSelectedWorld();
@@ -95,19 +94,19 @@ export function WorldSelector({
   }, [canList]);
 
   useEffect(() => {
-    if (!canList || (!inline && (!openForCreation || auth.status !== "authenticated"))) return;
+    if (!canList || !openForCreation || auth.status !== "authenticated") return;
     opener.current = "select";
     setCreateIntent(openForCreation);
     setOpen(true);
     void refresh();
-  }, [auth.status, authIdentity, canList, inline, openForCreation, refresh]);
+  }, [auth.status, authIdentity, canList, openForCreation, refresh]);
 
   useEffect(() => {
-    if (!inline || !canList) return;
+    if (!open || !canList || creatingWorld) return;
     const update = () => { void refresh(); };
     window.addEventListener(WORLD_CATALOG_CHANGED, update);
     return () => window.removeEventListener(WORLD_CATALOG_CHANGED, update);
-  }, [canList, inline, refresh]);
+  }, [canList, open, creatingWorld, refresh]);
 
   useEffect(() => {
     if (open && createIntent && status === "ready" && canCreate && document.activeElement === createTrigger.current) {
@@ -121,7 +120,7 @@ export function WorldSelector({
   const compactLabel = selected.kind === "legacy" ? "Choose World" : worldLabel;
   const compactAction = selected.kind === "legacy" ? "Choose World" : selected.kind === "loading" ? "Opening World…; choose another World" : `Switch World: ${worldLabel}`;
   const options = <>
-    {worlds.length === 0 ? <p>{inline ? "No Worlds yet." : canCreate ? "No managed Worlds yet." : "No existing Worlds owned by this account are available on this deployment."}</p> : null}
+    {worlds.length === 0 ? <p>{canCreate ? "No managed Worlds yet." : "No existing Worlds owned by this account are available on this deployment."}</p> : null}
     {worlds.map((world) => (
       <button
         key={world.world_id}
@@ -143,12 +142,10 @@ export function WorldSelector({
       </button>
     ))}
   </>;
-  const worldOptions = status !== "ready" || (inline && worlds.length === 0 && canCreate) ? null
-    : inline ? <section className="world-start__library" aria-label="Your Worlds"><h2>Your Worlds</h2>{options}</section>
-    : options;
+  const worldOptions = status === "ready" ? options : null;
   return (
-    <div className={`app-world-selector${inline ? " app-world-selector--inline" : ""}${homeActions ? " signed-in-home__world-actions" : ""}`} data-testid="world-selector" onKeyDown={(event) => {
-      if (inline || event.key !== "Escape" || !open) return;
+    <div className={`app-world-selector${homeActions ? " signed-in-home__world-actions" : ""}`} data-testid="world-selector" onKeyDown={(event) => {
+      if (event.key !== "Escape" || !open) return;
       event.preventDefault();
       event.stopPropagation();
       setWorldChangeError(null);
@@ -166,7 +163,7 @@ export function WorldSelector({
         setOpen(true);
         if (!open) void refresh();
       }}>{homeActions ? <><span aria-hidden="true">＋</span> New</> : "Create World"}</button> : null}
-      {!inline && <button ref={selectTrigger} className={compact ? "app-world-selector__switch" : undefined} type="button" aria-controls={menuId} aria-expanded={open && (!homeActions || !createIntent)} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
+      <button ref={selectTrigger} className={compact ? "app-world-selector__switch" : undefined} type="button" aria-controls={menuId} aria-expanded={open && (!homeActions || !createIntent)} aria-label={compact ? compactAction : undefined} title={compact ? compactAction : undefined} onClick={() => {
         setWorldChangeError(null);
         opener.current = "select";
         if (open && createIntent) {
@@ -178,11 +175,11 @@ export function WorldSelector({
         if (!open) void refresh();
       }}>
         {homeActions ? <><span aria-hidden="true">▱</span> Load World</> : compact ? <>{selected.kind === "managed" || selected.kind === "error" ? <span className="app-world-selector__prefix" aria-hidden="true">World:</span> : null}<span className="app-world-selector__name">{compactLabel}</span><span aria-hidden="true">▾</span></> : `World: ${worldLabel}`}
-      </button>}
-      {open || inline ? (
+      </button>
+      {open ? (
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
-          {status === "ready" && (createIntent || inline) && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}
-          {status === "loading" || inline && status === "idle" ? <p role="status">Loading Worlds…</p> : null}
+          {status === "ready" && createIntent && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}
+          {status === "loading" ? <p role="status">Loading Worlds…</p> : null}
           {status === "error" ? (
             <div role="alert">
               <p>{error}</p>
@@ -191,7 +188,7 @@ export function WorldSelector({
           ) : null}
           {worldChangeError ? <p role="alert">{worldChangeError}</p> : null}
           {!createIntent ? worldOptions : null}
-          {canCreate && (!homeActions || createIntent) ? <form className={inline ? "world-start__create" : undefined} onSubmit={(event) => {
+          {canCreate && (!homeActions || createIntent) ? <form onSubmit={(event) => {
             event.preventDefault();
             const name = newWorldName.trim();
             if (!canCreate || !name || creatingWorld) return;
@@ -249,8 +246,7 @@ export function WorldSelector({
               if (mounted.current && authGuard.current.epoch === startingAuthEpoch) setError(reason instanceof Error ? reason.message : "World could not be created.");
             }).finally(() => { if (mounted.current && authGuard.current.epoch === startingAuthEpoch) setCreatingWorld(false); });
           }}>
-            {(homeActions || inline && !openForCreation) && <h2>Create a World</h2>}
-            {inline && <p>Give your setting a name. Your first page is waiting in Build.</p>}
+            {homeActions && <h2>Create a World</h2>}
             <label>
               New World name
               <input ref={createInput} value={newWorldName} maxLength={100} disabled={creatingWorld} onChange={(event) => setNewWorldName(event.target.value)} />
@@ -264,7 +260,7 @@ export function WorldSelector({
           {!homeActions && canCreate && selected.kind === "managed" ? <a href={worldScopedSurfaceHref("/build", selected.worldId)}>
             Open this World in Build
           </a> : null}
-          {!homeActions && !inline && status === "ready" ? <p className="app-world-selector__hint">
+          {!homeActions && status === "ready" ? <p className="app-world-selector__hint">
             {canCreate
               ? "A new World starts empty. Add content in Build, then explore its Graph."
               : "Your available Worlds are listed here. Creating a World is not available for this account."}

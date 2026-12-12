@@ -13,6 +13,12 @@ locates its entry points.
   and keep navigation visible by default. The compass collapses it. Carry the
   selected World through navigation and preserve ordinary link behavior,
   including opening another tab and browser Back.
+- When a signed-in destination requires a World and none is selected, place
+  Home’s illustrated welcome inside the workspace. Keep the route heading and
+  show one New / Load World control group there. Omit the duplicate header
+  picker. Start closed at every width, load the catalog on demand, and return
+  focus to the opener on Escape. Load stays on the selected surface. New opens
+  Build. Keep the welcome scrollable within the available height.
 - Keep one Adventure entry in the shared header. Use the Play triangle to
   start or resume and the Stop square to leave live play. Reset opens the
   opening card without clearing session progress. Keep the same

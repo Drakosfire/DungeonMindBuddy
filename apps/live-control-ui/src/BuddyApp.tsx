@@ -1,7 +1,6 @@
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
 import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import "./statblocks/render/statblockCampaignTheme.css";
-import "./selectedWorld/WorldStart.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
@@ -16,7 +15,7 @@ import {
 } from "./chrome/appNavigation";
 import { BuildOpening } from "./buildSurface/BuildOpening";
 import { deferredComponent } from "./ui/deferredComponent";
-import { isWorkspaceStartRoute, workspaceStartHref, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
+import { workspaceStartHref, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "./auth/HostedAuthGate";
 
 import {
@@ -25,7 +24,7 @@ import {
   useSelectedWorld,
 } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_HOME, worldScopedSurfaceHref } from "./selectedWorld/worldSelectionNavigation";
-import { SignedInHome } from "./home/SignedInHome";
+import { SignedInHome, WorldWelcome } from "./home/SignedInHome";
 import { homeDestination, rememberHomeContinuation } from "./home/homeContinuation";
 import { WorldSelector } from "./selectedWorld/WorldSelector";
 import { GuestReleaseDrawer } from "./guestRelease/GuestReleaseDrawer";
@@ -205,20 +204,27 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
 }) {
   const auth = useHostedAuthStatus();
   const route = appRouteFromLocationSnapshot(locationSnapshot);
+  const selectedWorld = useSelectedWorld();
+  const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
+  const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
+    .some(param => routeParams.has(param));
+  const worldPicker = auth.status === "authenticated" && selectedWorld.kind === "legacy"
+    && route !== "index" && route !== "surface" && !buildDraftWithoutWorld;
   return (
     <WorkspacePrimaryNavigation route={route}
-      localOnly={guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
+      localOnly={worldPicker || guestBuild || !!signedOutStart || (route === "index" && auth.status === "signed_out")}
       signInReturnTo={signedOutStart ? locationSnapshot : undefined}>
       {signedOutStart ? (
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : <BuddySurface route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
+      ) : <BuddySurface worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
     </WorkspacePrimaryNavigation>
   );
 }
 
-function BuddySurface({ locationSnapshot, route, guestBuild }: {
+function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
+  worldPicker: boolean;
   locationSnapshot: string;
   route: AppRouteKey;
   guestBuild: boolean;
@@ -233,17 +239,13 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   const projectionReuse = useMemo<GraphProjectionReuse | undefined>(() =>
     projectionAccount && projectionWorld ? {} : undefined, [projectionAccount, projectionWorld]);
 
-  const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
   useEffect(() => {
     if (guestBuild || auth.status !== "authenticated" || !auth.subject || admission.kind !== "managed") return;
     const href = homeDestination(locationSnapshot, admission.worldId);
     if (href) rememberHomeContinuation(auth.subject, admission.name, href);
   }, [admission, auth.status, auth.subject, guestBuild, locationSnapshot]);
-  const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
-    .some(param => routeParams.has(param));
   const hostedLiveControl = route === "surface" && auth.status === "authenticated";
-  const canOpenWorkspace = selectedWorld.kind === "managed" || buildDraftWithoutWorld
-    || (auth.status !== "authenticated" && selectedWorld.kind === "legacy");
+  const canOpenWorkspace = !worldPicker && (selectedWorld.kind === "managed" || selectedWorld.kind === "legacy");
   useEffect(() => {
     if (route === "index" || hostedLiveControl || !canOpenWorkspace) return;
     if (route === "graph" && selectedWorld.kind === "legacy" && auth.status === "signed_out"
@@ -254,7 +256,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
-      <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} requestedWorldId={routeParams.get("world")?.trim() ?? null} />
+      <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} requestedWorldId={new URL(locationSnapshot, "http://localhost").searchParams.get("world")?.trim() ?? null} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (hostedLiveControl) return <IsolatedEntry>
     <AppChrome activeRoute="surface">
@@ -287,16 +289,11 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
     </main>;
     return error;
   }
-  if (auth.status === "authenticated" && selectedWorld.kind !== "managed" && !buildDraftWithoutWorld) {
+  if (worldPicker) {
     return <IsolatedEntry>
       <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} toolbar={toolbar} editorAccount={auth.subject}>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
-        {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}>
-          <WorldSelector inline creationPath="/build" />
-        </WorkspaceStart> : <main className="workspace-start workspace-start--world">
-          <h1>Open a World</h1>
-          <WorldSelector inline creationPath="/build" />
-        </main>}
+        <WorldWelcome key={route} route={route} />
       </AppChrome>
       </DocumentReferenceProvider>
     </IsolatedEntry>;

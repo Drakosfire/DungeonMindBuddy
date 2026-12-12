@@ -864,6 +864,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Start with a connection" })).toBeInTheDocument();
+    await userEvent.setup().click(within(screen.getByRole("main")).getByRole("button", { name: "Load World" }));
     const world = await within(screen.getByRole("main")).findByRole("button", { name: "World A", exact: true });
     expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/native-graph-explorer/graph"
       || String(path).startsWith("/api/live/index-graph/"))).toBe(false);
@@ -871,7 +872,7 @@ describe("canonical local guest entry", () => {
     expect(window.location.pathname + window.location.search).toBe("/graph?world=world-a");
   });
 
-  it("retries the inline World list and creates a named World from Plan", async () => {
+  it("retries the World list and creates a named World from Plan", async () => {
     window.history.replaceState({}, "", "/plan");
     const fallback = managedServerFetch({ authStatus: "authenticated" });
     let listAttempts = 0;
@@ -885,6 +886,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
     const user = userEvent.setup();
     const start = within(await screen.findByRole("main", { name: "Prepare an opening scene" }));
+    await user.click(start.getByRole("button", { name: "New" }));
     const retry = await start.findByRole("button", { name: "Retry World list" });
     expect(start.queryByLabelText("New World name")).not.toBeInTheDocument();
     await user.click(retry);
@@ -913,12 +915,17 @@ describe("canonical local guest entry", () => {
     render(<App />);
     const user = userEvent.setup();
     const start = within(await screen.findByRole("main", { name: "Prepare an opening scene" }));
+    await user.click(start.getByRole("button", { name: "New" }));
     await user.type(await start.findByLabelText("New World name"), world.name);
     await user.click(start.getByRole("button", { name: "Create World and open Build" }));
     await waitFor(() => expect(completeCreation).toBeDefined());
     const nav = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     await user.click(nav.getByRole("link", { name: tab, exact: true }));
     const newStart = within(await screen.findByRole("main", { name: heading }));
+    if (tab === "Graph") {
+      await user.click(newStart.getByRole("button", { name: "Load World" }));
+      expect(await newStart.findByText("No managed Worlds yet.")).toBeInTheDocument();
+    }
     await act(async () => { created = true; completeCreation(Response.json(world)); });
     if (tab === "Home") await user.click(newStart.getByRole("button", { name: "Load World" }));
     expect(await newStart.findByRole("button", { name: world.name })).toBeInTheDocument();
@@ -951,7 +958,7 @@ describe("canonical local guest entry", () => {
     await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-a"));
   });
 
-  it.each(["/", "/graph", "/build"])("opens a newly created World in Build from the header on %s", async (startingPath) => {
+  it.each(["/", "/build"])("opens a newly created World in Build from the header on %s", async (startingPath) => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", startingPath);
     const fallback = managedServerFetch({ authStatus: "authenticated" });
@@ -1378,7 +1385,7 @@ describe("canonical local guest entry", () => {
   it.each([
     ["/plan", "Prepare an opening scene"], ["/play", "Start at the table"],
     ["/ingest", "Start with your notes"], ["/combat", "Prepare an encounter"],
-    ["/statblock", "Open a World"], ["/surface", "Open a World"],
+    ["/statblock", "Open a World"],
   ])(
     "requires an admitted World before mounting %s",
     async (path, heading) => {
@@ -1388,8 +1395,17 @@ describe("canonical local guest entry", () => {
       render(<App />);
 
       expect(await screen.findByRole("heading", { name: heading })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
-      await within(screen.getByRole("main")).findByRole("button", { name: "World A", exact: true });
+      expect(screen.queryByRole("button", { name: "Choose World" })).not.toBeInTheDocument();
+      expect(screen.getAllByTestId("world-selector")).toHaveLength(1);
+      expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session"]);
+      const main = within(screen.getByRole("main"));
+      const user = userEvent.setup();
+      const load = main.getByRole("button", { name: "Load World" });
+      await user.click(load);
+      await main.findByRole("button", { name: "World A", exact: true });
+      await user.keyboard("{Escape}");
+      expect(load).toHaveFocus();
+      expect(main.queryByRole("button", { name: "World A" })).not.toBeInTheDocument();
       expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual(["/api/auth/session", "/api/live/world-containers"]);
     },
   );
