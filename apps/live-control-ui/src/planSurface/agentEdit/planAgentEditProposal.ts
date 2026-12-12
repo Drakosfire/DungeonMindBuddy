@@ -424,41 +424,28 @@ function worldPlanProtectedStructureInventory(
   return inventory;
 }
 
-function rootNodesOverlappingSelection(
-  editor: Editor,
-  from: number,
-  to: number,
-  target: NonNullable<ReturnType<typeof planSectionTargetForSelection>>,
-): {
-  rootContent: JSONContent[];
-  applyFrom: number;
-  applyTo: number;
-  applyRootStartIndex: number;
-  applyRootEndIndex: number;
-} {
-  const nodes: JSONContent[] = [];
-  let applyFrom: number | null = null;
-  let applyTo: number | null = null;
-  let applyRootStartIndex: number | null = null;
-  let applyRootEndIndex: number | null = null;
-  editor.state.doc.forEach((node, position, rootIndex) => {
-    if (position + node.nodeSize <= from || position >= to) return;
-    if (rootIndex < target.rootNodeStart || rootIndex >= target.rootNodeEnd) {
+// All callers resolve the target against this editor synchronously before reading it.
+function sectionRootSlice(editor: Editor, target: PlanSectionTarget) {
+  const doc = editor.state.doc;
+  const rootContent: JSONContent[] = [];
+  const applyRootStartIndex = target.rootNodeStart;
+  // Heading selections begin one position inside the root heading.
+  const applyFrom = target.from - 1;
+  let applyTo = applyFrom;
+  let applyRootEndIndex = applyRootStartIndex;
+  // Stop at the last selectable block. Trailing rules can precede the next heading.
+  while (applyTo < target.to) {
+    if (applyRootEndIndex >= target.rootNodeEnd || applyRootEndIndex >= doc.childCount) {
       throw new PlanEditGuardError("The selected Plan section no longer matches its root heading bounds.");
     }
-    nodes.push(node.toJSON() as JSONContent);
-    applyFrom ??= position;
-    applyTo = position + node.nodeSize;
-    applyRootStartIndex ??= rootIndex;
-    applyRootEndIndex = rootIndex + 1;
-  });
-  if (!nodes.length || nodes[0]?.type !== "heading") {
+    const node = doc.child(applyRootEndIndex++);
+    rootContent.push(node.toJSON() as JSONContent);
+    applyTo += node.nodeSize;
+  }
+  if (rootContent[0]?.type !== "heading") {
     throw new PlanEditGuardError("The selected Plan section cannot be captured as a complete heading range.");
   }
-  if (applyFrom === null || applyTo === null || applyRootStartIndex === null || applyRootEndIndex === null) {
-    throw new PlanEditGuardError("The selected Plan section cannot be captured as a complete root range.");
-  }
-  return { rootContent: nodes, applyFrom, applyTo, applyRootStartIndex, applyRootEndIndex };
+  return { rootContent, applyFrom, applyTo, applyRootStartIndex, applyRootEndIndex };
 }
 
 function canonicalSectionMarkdownFromDraft(draftMarkdown: string, rootContent: JSONContent[]): string {
@@ -559,7 +546,7 @@ export function worldPlanSectionUnavailableReason(
   target: PlanSectionTarget,
 ): string | null {
   try {
-    const section = rootNodesOverlappingSelection(editor, target.from, target.to, target);
+    const section = sectionRootSlice(editor, target);
     return worldPlanSectionRoundTripUnavailableReason(section.rootContent);
   } catch (reason) {
     return reason instanceof Error
@@ -610,7 +597,7 @@ export async function captureWorldPlanEditTarget(
     if (!planCardSelectionAllowed(editor)) {
       throw new PlanEditGuardError("Select a section inside the current scene before requesting an edit.");
     }
-    const sectionSlice = rootNodesOverlappingSelection(editor, from, to, matchedSection);
+    const sectionSlice = sectionRootSlice(editor, matchedSection);
     const sectionRootContent = sectionSlice.rootContent;
     selectedText = canonicalSectionMarkdownFromDraft(draftMarkdown, sectionRootContent);
     const unavailableReason = worldPlanSectionRoundTripUnavailableReason(sectionRootContent);
@@ -1047,7 +1034,7 @@ export async function restoreWorldPlanSelection(
     throw new PlanEditGuardError("The Plan draft changed. Start a fresh edit.");
   }
   const section = planSectionTargetForSelection(editor, anchor.from, anchor.to);
-  const sectionSlice = section ? rootNodesOverlappingSelection(editor, anchor.from, anchor.to, section) : null;
+  const sectionSlice = section ? sectionRootSlice(editor, section) : null;
   if ((section === null) !== (anchor.section === null)
     || (section && anchor.section && (section.id !== anchor.section.id
       || sectionSlice?.applyFrom !== anchor.section.apply_from

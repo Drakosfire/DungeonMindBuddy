@@ -27,6 +27,7 @@ import {
   preparePlanAuthoringApplication,
   previewWorldPlanEditProposal,
   restoreWorldPlanSelection,
+  worldPlanSectionUnavailableReason,
   type ExpectedWorldPlanEditAgentBinding,
   type PlanEditEditorState,
   type WorldPlanEditAgentBinding,
@@ -810,6 +811,23 @@ describe("reviewed World-only Plan edit admission and Apply", () => {
     expect(captured.sectionTarget).toBeUndefined();
     const response = await worldResponseFor(captured, `Rewrite this: ${SECTION_LINK}`);
     await expect(admitWorldPlanEditProposal(captured, response)).rejects.toThrow(/unsupported markup/);
+  });
+
+  it("checks section availability without rescanning unrelated roots and leaves trailing rules outside the edit", async () => {
+    const { editor, state } = mountedState("# Intro\n\n## First\n\nBody.\n\n---\n\n## Next\n\nOther.");
+    const target = planSectionTargets(editor).find(section => section.heading === "First")!;
+    const scan = vi.spyOn(editor.state.doc, "forEach");
+    try {
+      expect(worldPlanSectionUnavailableReason(editor, target)).toBeNull();
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      scan.mockRestore();
+    }
+    editor.commands.setTextSelection({from: target.from, to: target.to});
+    const captured = await captureWorldPlanEditTarget(worldState(state));
+    expect(captured.request.selected_text.trim()).toBe("## First\n\nBody.");
+    expect(captured.sectionTarget?.applyRootEndIndex).toBe(target.rootNodeEnd - 1);
+    expect(captured.sectionTarget?.roundTripSuffix[0]?.type).toBe("horizontalRule");
   });
 
   it("refuses duplicate ambiguous sections while retaining complete large sections", async () => {
