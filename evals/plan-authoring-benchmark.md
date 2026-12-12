@@ -57,6 +57,8 @@ The [fresh Build claim check](../tests/test_surface_native_build_decision.py) ke
 
 The [shared Graph offer check](../tests/test_native_plan_assertions.py) compares exact cold and warm query bytes under one immutable Graph pin. Count assertion wire conversions independently of Core search and entity admission. A changed Graph pin rebuilds the digests. A record outside the exact parsed snapshot is hashed independently. Selected reads and citation reopening use the committed grant and current evidence authority.
 
+The [native relationship read](../tests/test_native_plan_assertions.py) selects one known object and opens a relationship with the supported name of its other endpoint in the same grant. The [scope check](../tests/test_native_object_retrieval.py) excludes names from another campaign and incomplete endpoint reads.
+
 The [pending Build dispatch check](../tests/test_build_source_free_protocol.py) verifies that dispatch reuses the prepared scope without a second Turn codec. Changed question, provenance, receipt or execution refuses the request before Jev transport. Locked App admission still verifies the scope and exact request bytes.
 
 The [native ballot selection check](../tests/test_build_source_free_protocol.py) counts semantic wire verification in App authorization and selection recording. Selection uses the durable parent and wire digests. A substituted parent or wire still refuses the append, as do a changed protected response and a lost claim.
