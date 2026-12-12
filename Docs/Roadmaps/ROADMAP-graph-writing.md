@@ -3,8 +3,9 @@
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. The disposable World has both C6 campaigns and three saved recaps.
-C6 still needs signed-in publication evidence. C7–C10 and the fresh-chat relationship
-citation are verified.
+C6 publication, cross-session reuse, and campaign namesake isolation are
+verified in Graph. C6 chronology and fresh-chat recap citations remain open.
+C7–C10 and the fresh-chat relationship citation are verified.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -45,6 +46,7 @@ below before selecting the next slice.
 | C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Three recaps are saved in two registered campaigns. Signed-in publication and readback remain open. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
 | C6 campaign setup | Verified. The owner created both fixture campaigns from Recap settings. An ordinary save reused the Harrow Gate campaign for session two, and source settings survived reload. [Campaign setup #6805](https://github.com/Drakosfire/DungeonMindBuddy/pull/6805) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49013480360) |
 | C6 exact Ingest readback | Verified. Signed-in Ingest opened Harrow Gate session one from its exact retained run. Source prose, assertions and evidence were visible, and preparation controls were absent. Focused checks cover a foreign World mismatch. [Readback fix #6809](https://github.com/Drakosfire/DungeonMindBuddy/pull/6809) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49014930534) |
+| C6 publication receipts | Verified. Signed-in owner readback showed grouped outcomes for the current runs in both campaigns. The first Harrow Gate and Copper Fen recaps completed; Harrow Gate session two published some candidates and held others. [Receipt diagnostics #6814](https://github.com/Drakosfire/DungeonMindBuddy/pull/6814) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49016912339) |
 | C7 visual originals and depictions | Verified with App 0239. In the signed-in disposable World, a private generated portrait opened on its selected Graph object after reload. Replacement rendered a different image and kept one link. Removing the link left both originals available in the picker. Focused hosted tests cover private file import, byte-identical reuse, original readback, and foreign-owner denial. The live file chooser did not complete. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48911189289) |
 | C8 visual evidence | Verified with App 0240. A signed-in Graph link started reading a retained private portrait automatically. After reload, Graph rendered the same portrait and showed the visible nameplate text alongside separate observations about clothing and background. Focused checks cover oriented pixels, transparency, interrupted work, repeated use and original access after reader failure. [Automatic visual reader #6624](https://github.com/Drakosfire/DungeonMindBuddy/pull/6624) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998135283) |
 | C9 addressable regions | Verified. Signed-in Graph opened the **HARROW GATE** label on an authorized retained map and zoomed to its cited pixels. After the map was detached and Graph reloaded, the old citation stayed unavailable. Focused tests cover oriented raster coordinates and authenticated original retrieval. [Region viewer #6774](https://github.com/Drakosfire/DungeonMindBuddy/pull/6774) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998952728) |
@@ -74,7 +76,7 @@ unplaced. All three current revisions reported held publication. The
 fixture reused the name of the pre-existing World-wide Rowan Testvale. Use
 a fresh shared name for the positive campaign namesake check, and retain
 this run as evidence of partial publication. Cross-session identity reuse,
-campaign isolation and explicit chronology still need live proof. The
+campaign isolation were subsequently verified using Tamsin Reedvale. The
 [hosted recap fixture](../Plans/PLAN-automatic-corpus.md#disposable-hosted-recap-fixture)
 runs use the
 `roadmap-harrow-gate` and `roadmap-copper-fen` campaigns.
@@ -90,10 +92,14 @@ the replacement run `aaaf1006-8543-5f1b-a93f-016f6cc55d06` without another
 save. Graph showed the Harrow Gate courier as
 `ent:f20fc2ce801e62ef0316ef58415c452e`, with a cited relationship to Lantern
 County. The Copper Fen lighthouse keeper retained its separate object and
-relationship. The Harrow Gate revision remains held for other candidates.
-The saved session-two recap explicitly links to the Harrow Gate character.
-Verify that publication adds session-two evidence to that same object and
-that the explicit chronology is readable from Graph.
+relationship. The first Harrow Gate revision completed. Session two used a
+saved object link to the Harrow Gate courier. After Graph reload, the same
+object showed the first session's red ledger and the second session's sealed
+letter with separate sources in the Harrow Gate campaign. The second run
+`5894914d-28ff-5b17-8901-ef89136aecd2` remains held for other candidates.
+The fixture World's active semantic profile does not admit the recap
+`precedes` predicate. The remaining C6 checks are explicit chronology and
+fresh-chat recap citations across the two campaigns.
 
 Conversation cleanup verified against the authenticated disposable World
 inventory. Buddy reported three permanent deletions with zero failures or
