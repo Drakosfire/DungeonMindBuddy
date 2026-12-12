@@ -1501,6 +1501,22 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("reuses Contents during note edits and refreshes it on scene inspection", () => {
+    const deck = readyWorldDeck(currentWorldRun());
+    const courtyard = deck.beats[0].scenes.find(scene => scene.id === "scene:courtyard")!;
+    const read = vi.fn().mockReturnValue(courtyard.bodyContent);
+    Object.defineProperty(courtyard, "bodyContent", { get: read, configurable: true });
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    const field = sceneNoteField();
+    expect(read).toHaveBeenCalled();
+    read.mockClear();
+    for (const text of ["G", "Ga", "Gat", "Gate"]) fireEvent.change(field, { target: { value: text } });
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Show scene: Courtyard" }));
+    expect(screen.getByRole("button", { name: "Make Courtyard current" })).toBeVisible();
+    expect(read).toHaveBeenCalled();
+  });
+
   it("reports scene note status changes without re-notifying the parent for each character", () => {
     const notify = vi.fn();
     const props = { mutationStatus: "idle" as const, onMutationStatus: vi.fn(), onAuthoritativeRun: vi.fn(), onNoteUnsubmittedChange: notify };

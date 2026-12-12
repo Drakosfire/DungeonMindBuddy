@@ -953,7 +953,7 @@ export function PlayCurrentMomentCockpit({
     restoreWorkspaceFocus();
   };
 
-  const toggleOutline = () => {
+  const toggleOutline = useCallback(() => {
     const nextCollapsed = !beatCollapsed;
     if (compactLayoutRef.current && !nextCollapsed) {
       compactPanelFocusRef.current = "scenes";
@@ -961,7 +961,7 @@ export function PlayCurrentMomentCockpit({
     }
     setBeatCollapsed(nextCollapsed);
     if (!nextCollapsed) queueMicrotask(() => compactOutlineToggleRef.current?.focus());
-  };
+  }, [beatCollapsed]);
 
   const toggleOutcomes = () => {
     const nextCollapsed = !glanceCollapsed;
@@ -982,7 +982,7 @@ export function PlayCurrentMomentCockpit({
     queueMicrotask(() => (panel === "scenes" ? scenesNavbarToggleRef.current : moreNavbarToggleRef.current)?.focus());
   };
 
-  const openInspect = (scene: NativeRunbookSceneV2) => {
+  const openInspect = useCallback((scene: NativeRunbookSceneV2) => {
     if (compactLayoutRef.current) {
       setBeatCollapsed(true);
       setGlanceCollapsed(true);
@@ -991,7 +991,7 @@ export function PlayCurrentMomentCockpit({
     const isCurrent = !activeFork && scene.id === currentScene?.id;
     setWorkspace(isCurrent ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
     onCardFocusChange?.(isCurrent ? null : scene.id);
-  };
+  }, [activeFork, currentScene?.id, onCardFocusChange]);
 
   const browseAdjacentScene = (direction: -1 | 1) => {
     const scenes = preparedScenes;
