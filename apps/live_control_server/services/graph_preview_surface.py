@@ -176,21 +176,16 @@ def _recap_text_for_run_bundle(
     *,
     source_recap_path: str | None = None,
 ) -> tuple[str, str]:
-    base = run_bundle if run_bundle.is_absolute() else root / run_bundle
-    manifest = _load_json(base / "run_manifest.json")
-    input_rel = (source_recap_path or str(manifest["source"]["input_path_record"])).replace("\\", "/")
+    if not source_recap_path:
+        manifest = _load_json(root / run_bundle / "run_manifest.json")
+        source_recap_path = str(manifest["source"]["input_path_record"])
+    input_rel = source_recap_path.replace("\\", "/")
     recap_path = Path(input_rel)
     if not recap_path.is_absolute():
         recap_path = root / recap_path
     if not recap_path.is_file():
         raise GraphPreviewSurfaceError(f"recap source not found: {input_rel}", status_code=404)
     return recap_path.read_text(encoding="utf-8"), input_rel
-
-
-def _default_run_bundle_dir(root: Path) -> Path:
-    ensure_recap_artifacts_registry(root)
-    record = resolve_recap_artifact_record(root)
-    return root / record.run_bundle_uri
 
 
 def _resolve_recap_artifact(
@@ -677,18 +672,22 @@ def _build_candidates(
     return rows
 
 
+def _require_bundle(root: Path, record: RecapArtifactRecord) -> Path:
+    if not record.run_bundle_uri:
+        raise GraphPreviewSurfaceError("No graph run bundle for this recap")
+    return root / record.run_bundle_uri
+
+
 def _prepare_preview_source(
-    root: Path, run_bundle_dir: Path | None, artifact_record: RecapArtifactRecord | None,
+    root: Path, bundle: Path, artifact_record: RecapArtifactRecord | None,
 ) -> tuple[Path, dict[str, Mapping[str, Any]], list[str], str]:
-    bundle = run_bundle_dir
-    if bundle is None and artifact_record is not None:
-        bundle = root / artifact_record.run_bundle_uri
-    if bundle is None:
-        bundle = _default_run_bundle_dir(root)
     if not bundle.is_dir():
         raise GraphPreviewSurfaceError(f"run bundle not found: {bundle}", status_code=404)
 
-    span_index = _load_json(bundle / "source_span_index.json")
+    try:
+        span_index = _load_json(bundle / "source_span_index.json")
+    except FileNotFoundError as exc:
+        raise GraphPreviewSurfaceError("Graph bundle is missing source_span_index.json") from exc
     span_lookup = {
         key: sp
         for sp in span_index.get("spans", [])
@@ -713,6 +712,9 @@ def build_graph_preview_surface(
     artifact_record: RecapArtifactRecord | None = None,
     _loaded_run: _LoadedRun | None = None,
 ) -> GraphPreviewSurfaceResponse:
+    if run_bundle_dir is None:
+        artifact_record = artifact_record or _resolve_recap_artifact(root)
+        run_bundle_dir = _require_bundle(root, artifact_record)
     if _loaded_run is None:
         resolved_run = _resolve_run_dir(root, run_dir)
         validation, graph = _load_run_graph(resolved_run)
@@ -781,6 +783,7 @@ def build_latest_graph_preview_surface(
         campaign_id=campaign_id,
         session_id=session_id,
     )
+    bundle = _require_bundle(base, record)
     loaded_run = None
     run_dir = record.default_graph_run_uri
     if not run_dir:
@@ -792,7 +795,7 @@ def build_latest_graph_preview_surface(
     return build_graph_preview_surface(
         base,
         run_dir,
-        run_bundle_dir=base / record.run_bundle_uri,
+        run_bundle_dir=bundle,
         artifact_record=record,
         _loaded_run=loaded_run,
     )
@@ -817,7 +820,7 @@ def build_recap_graph_presentation(
     loaded_run = None
     selected_run = run_dir or record.default_graph_run_uri
     if not selected_run:
-        picked = _pick_latest_run(root, record.graph_run_refs)
+        picked = _pick_latest_run(root, record.graph_run_refs) if run_bundle_dir or record.run_bundle_uri else None
         if picked is None:
             recap_text, recap_path = _recap_text_for_run_bundle(
                 root,
@@ -835,6 +838,7 @@ def build_recap_graph_presentation(
         run, loaded_run = picked
         selected_run = run.run_uri
 
+    bundle = run_bundle_dir or _require_bundle(root, record)
     if loaded_run is None:
         resolved_run = _resolve_run_dir(root, selected_run)
         _, graph = _load_run_graph(resolved_run)
