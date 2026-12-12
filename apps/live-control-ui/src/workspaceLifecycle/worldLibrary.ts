@@ -6,7 +6,7 @@ import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 export const folders = ["Pages", "Adventures", "Sessions", "PDFs", "Statblocks"] as const;
 export type Folder = typeof folders[number];
 export type Cursor = { updatedAt: string; documentId: string };
-export type Entry = { name: string; href: string; removal?: { id: string; revision: number } & ({folder:"sessions"; plan:string} | {folder:"adventures"}); statblock?: { draftId: string; version: number } };
+export type Entry = { name: string; href: string; removal?: { id: string; revision: number } & ({folder:"sessions"; plan:string} | {folder:"adventures" | "pages"}); statblock?: { draftId: string; version: number } };
 export type Page = { items: Entry[]; next?: Cursor };
 
 export async function readFolder(world: string, folder: Folder, signal: AbortSignal, before?: Cursor): Promise<Page> {
@@ -44,7 +44,7 @@ export async function readFolder(world: string, folder: Folder, signal: AbortSig
       }
       const params = new URLSearchParams({ world, documentId: record.document_id });
       return { name: record.title,
-        removal: pages ? undefined : {folder:"adventures" as const, id:record.document_id, revision:record.revision},
+        removal: {folder:pages ? "pages" as const : "adventures" as const, id:record.document_id, revision:record.revision},
         href: pages ? "/build?" + params : adventureHref("prep", params) };
     }),
     next: documentId && updatedAt ? { documentId, updatedAt } : undefined,

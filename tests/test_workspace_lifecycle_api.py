@@ -276,14 +276,14 @@ def test_permanent_adventure_deletion(api):
 
 
 def test_adventure_deletion_late_denial_rolls_back(api):
-    from application_state.content.deletion import adventure_deletion
+    from application_state.content.deletion import document_deletion
     from application_state.content.service import create_world_plan, commit_plan
     from tests.application_state.test_play_run_editions_postgres import V2_SOURCE_MARKDOWN
 
     plan = create_world_plan(title="Keep this", world_id=WORLD)
     commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN, expected_revision=plan.object_revision)
     keys = dict(world_id=WORLD, document_id=plan.work_object_id)
-    preview = adventure_deletion(**keys, authorize=lambda: None)
+    preview = document_deletion(page=False, **keys, authorize=lambda: None)
     checks = iter([True, False])
 
     def authorize():
@@ -291,5 +291,40 @@ def test_adventure_deletion_late_denial_rolls_back(api):
             raise PermissionError()
 
     with pytest.raises(PermissionError):
-        adventure_deletion(**keys, authorize=authorize, confirmation=preview["confirmation"])
-    assert adventure_deletion(**keys, authorize=lambda: None) == preview
+        document_deletion(page=False, **keys, authorize=authorize, confirmation=preview["confirmation"])
+    assert document_deletion(page=False, **keys, authorize=lambda: None) == preview
+
+
+def test_page_delete_queues_support_withdrawal(api, tmp_path):
+    from application_state.content import pages
+    from application_state.unit_of_work import checked_unit_of_work
+
+    page = source(tmp_path)
+    ident = page.document_id
+    params = {"world_id": WORLD}
+    path = f"{BASE}/pages/{ident}"
+    assert api.get(f"{BASE}/adventures/{ident}/deletion", headers=HEADERS, params=params).status_code == 404
+    pages.commit_page(ident, "# Location", world_id=WORLD, expected_revision=page.revision,
+                      expected_working_copy_revision=None)
+    def preview():
+        response = api.get(path + "/deletion", headers=HEADERS, params=params)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    def remove(review):
+        return api.post(path + "/delete", headers=HEADERS, params=params,
+                        json={"confirmation": review["confirmation"]})
+
+    old = preview()
+    pages.save_draft(ident, "# Location changed", world_id=WORLD, expected_revision=old["revision"],
+                     expected_working_copy_revision=pages.snapshot_page(ident, world_id=WORLD).working_copy_revision)
+    assert remove(old).status_code == 409
+    result = remove(preview())
+    assert result.status_code == 200, result.text
+    with checked_unit_of_work() as conn:
+        assert conn.execute(
+            "SELECT status, revision_id FROM ingest.document_support_work WHERE world_id=%s AND source_id=%s",
+            (WORLD, ident),
+        ).fetchone() == ("deleted", None)
+        for table in ("work_object", "work_revision", "working_copy", "page_metadata"):
+            assert not conn.execute(f"SELECT 1 FROM content.{table} WHERE work_object_id=%s", (ident,)).fetchone()

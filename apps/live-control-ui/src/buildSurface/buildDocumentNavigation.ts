@@ -51,3 +51,36 @@ export function rememberBuildArticle(worldId: string | null, documentId: string)
     // Opening an article does not depend on browser storage.
   }
 }
+
+export function forgetBuildArticle(worldId: string, documentId: string): void {
+  try {
+    if (readLastBuildArticle(worldId) === documentId) window.localStorage.removeItem(lastArticleKey(worldId));
+  } catch { /* Storage is optional. */ }
+}
+
+const PENDING_SOURCE_IMPORT_STORAGE_KEY = "dmb.build.pendingSourceImport.v1";
+
+export function readPendingImportDocumentIdFromStorage(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(PENDING_SOURCE_IMPORT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { documentId?: string };
+    const documentId = parsed.documentId?.trim();
+    return documentId || null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePendingImportDocumentIdToStorage(documentId: string | null): void {
+  if (typeof window === "undefined") return;
+  if (documentId) {
+    sessionStorage.setItem(
+      PENDING_SOURCE_IMPORT_STORAGE_KEY,
+      JSON.stringify({ documentId }),
+    );
+  } else {
+    sessionStorage.removeItem(PENDING_SOURCE_IMPORT_STORAGE_KEY);
+  }
+}

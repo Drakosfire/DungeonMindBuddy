@@ -1012,7 +1012,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   if (method === "GET" && /^\/api\/live\/world-play-runs\/v2\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/content\/(?:revisions\/[1-9][0-9]*|commands\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})\?world_id=[a-z0-9][a-z0-9_-]{0,62}$/.test(path)) {
     return init?.body == null;
   }
-  const removal = /^\/api\/live\/world-workspace\/(?:sessions|adventures)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(deletion|delete)\?world_id=[a-z0-9][a-z0-9_-]{0,62}$/.exec(path);
+  const removal = /^\/api\/live\/world-workspace\/(?:sessions|adventures|pages)\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/(deletion|delete)\?world_id=[a-z0-9][a-z0-9_-]{0,62}$/.exec(path);
   if (removal) {
     if (removal[1] === "deletion") return method === "GET" && init?.body == null;
     const body = requestBodyRecord(init?.body);
@@ -4667,7 +4667,7 @@ export async function listPdfStatblockReviews(worldId: string, signal: AbortSign
   return result.reviews;
 }
 
-export async function workspaceDeletion(world: string, folder: "sessions" | "adventures", id: string, revision: number,
+export async function workspaceDeletion(world: string, folder: "sessions" | "adventures" | "pages", id: string, revision: number,
   request: {signal: AbortSignal} | {confirmation: string}) {
   const preview = "signal" in request;
   const path = "/api/live/world-workspace/" + folder + "/" + encodeURIComponent(id)

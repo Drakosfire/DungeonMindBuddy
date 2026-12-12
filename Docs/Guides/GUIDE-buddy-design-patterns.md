@@ -19,6 +19,9 @@ locates its entry points.
   at narrow widths. Escape cancels confirmation first, then closes the drawer
   and returns focus. Keep existing World Trash recovery inside its own branch.
   Name the World, object and effects before permanent deletion.
+  Page deletion includes layouts, working copies and revisions. Keep existing
+  graph data, media and conversations. Block Pages tied to guest releases,
+  connected Page operations, confirmed lore or recap sessions.
   Adventures use the same check and confirmation as sessions. Keep an open
   Adventure, saved sessions and encounter templates safe by blocking removal
   while linked. Deleting an Adventure removes its draft and saved revisions.
