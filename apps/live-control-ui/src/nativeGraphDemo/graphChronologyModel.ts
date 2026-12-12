@@ -66,6 +66,14 @@ export function buildGraphChronology(graph: NativeGraph, catalogue: NativeGraphC
       }
       const session = field(record(temporal.source_time).session_id) || field(temporal.session_id);
       if (session) sourceSessions.add(session);
+      if (assertion.predicate === "dnd5e:summary"
+        && assertion.metadata.claim_mode === "dungeonbuddy.claim:observed_event"
+        && temporal.schema === "dungeonbuddy.time:fictional_anchor_v1") {
+        const observedSession = record(record(temporal.payload).start).session;
+        if (typeof observedSession === "number" && Number.isSafeInteger(observedSession) && observedSession > 0) {
+          sourceSessions.add(`Session ${observedSession}`);
+        }
+      }
     }
     return {
       node, assertions, placements, placementSessions, campaignIds: [...campaignIds],

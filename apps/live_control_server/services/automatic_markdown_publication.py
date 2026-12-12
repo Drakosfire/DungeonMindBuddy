@@ -4,7 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 
-from dungeonmind.application.vnext import EntityReadService
+from dungeonmind.application.vnext import EntityReadService, open_admitted_native_text_batch
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from worldkeeper.application import contracts as wk
 from worldkeeper.application.preparation import InvalidWorldChange
@@ -29,14 +29,19 @@ from apps.live_control_server.services.automatic_markdown_identity import (
     IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
 )
 from apps.live_control_server.services.automatic_markdown_relationships import (
-    automatic_relationship_operation, contradicts_admitted_relationship, relationship_predicate_is_declared,
+    automatic_relationship_operation, contradicts_admitted_relationship, recap_precedence_operation,
+    relationship_predicate_is_declared,
 )
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
-from apps.live_control_server.services.native_recap_preparation import _KINDS, _reviewable_preview
+from apps.live_control_server.services.native_recap_preparation import (
+    FICTIONAL_ANCHOR, TIMELINE_PREDICATE, ReviewRefused, _KINDS, _campaign_timeline,
+    _reviewable_preview, _validate_unplaced_occurrence, is_explicit_prep_event,
+)
 from apps.live_control_server.services.tagged_document_context import graph_references
 from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
 from graph_memory.anchor_quotes import find_anchor_quote_matches, normalize_for_match
+from graph_memory.predicate_catalog import SOURCE_PRECEDENCE_PREDICATE
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS
 
 
@@ -63,15 +68,28 @@ def _current_identities(repository, space, revision, campaign):
     rows = []
     for (entity, scope), assertions in facts.items():
         names, summaries, classifications = [], [], []
+        observed_sessions, occurrence_supports = set(), []
         for item in assertions:
             if item.predicate == "dnd5e:name" and item.value.kind == "literal" and isinstance(item.value.value, str):
                 names.append(item.value.value)
             elif item.predicate == "dnd5e:summary" and item.value.kind == "literal" and isinstance(item.value.value, str):
                 summaries.append(item.value.value)
+                if item.metadata.claim_mode == "dungeonbuddy.claim:observed_event":
+                    temporal = native.assertion_contract(item).metadata.temporal_scope
+                    if temporal.kind == "domain_ref" and temporal.schema_term == FICTIONAL_ANCHOR:
+                        payload = temporal.payload
+                        if isinstance(payload, dict) and isinstance(payload.get("start"), dict):
+                            session = payload["start"].get("session")
+                            if type(session) is int and session > 0:
+                                observed_sessions.add(session)
+                                occurrence_supports.append(tuple(item.metadata.evidence_ref_ids))
             elif item.predicate == "dnd5e:classification" and item.value.kind == "term_ref":
                 classifications.append(kinds.get(item.value.term, item.value.term))
         if names:
-            rows.append(PublicationIdentity(entity, scope, classifications[0] if len(set(classifications)) == 1 else "", tuple(names), tuple(summaries)))
+            rows.append(PublicationIdentity(
+                entity, scope, classifications[0] if len(set(classifications)) == 1 else "",
+                tuple(names), tuple(summaries), frozenset(observed_sessions), tuple(occurrence_supports),
+            ))
     return tuple(rows), access, tuple(scoped_assertion_ids)
 
 
@@ -86,7 +104,31 @@ def _metadata(refs, campaign, audience_schema):
     )
 
 
-def _node_operations(record, entity_id, metadata, *, identity_scope, supported_summary):
+def _observed_metadata(metadata, session):
+    return replace(
+        metadata, claim_mode="dungeonbuddy.claim:observed_event",
+        temporal_scope=wk.TemporalScope.domain_ref(FICTIONAL_ANCHOR, {"start": {"session": session}}),
+    )
+
+
+def _recap_placement(record, entity_id, metadata, *, access, space, campaign, session):
+    """Place the occurrence only on an independently admitted campaign timeline."""
+    try:
+        timeline = _campaign_timeline(access, space, campaign)
+        if entity_id is not None:
+            _validate_unplaced_occurrence(access, space, campaign, entity_id, timeline)
+    except ReviewRefused as exc:
+        if exc.code in {"campaign_timeline_requires_unique_identity", "event_already_placed_on_timeline"}:
+            return ()
+        raise
+    return (wk.CreateRelationship(
+        f"{record.node_id}:placement",
+        wk.DurableObjectRef(entity_id) if entity_id is not None else wk.ResultOf(record.node_id),
+        TIMELINE_PREDICATE, wk.DurableObjectRef(timeline), _observed_metadata(metadata, session),
+    ),)
+
+
+def _node_operations(record, entity_id, metadata, *, identity_scope, supported_summary, observed_session=None):
     facts = []
     if entity_id is None:
         identity_metadata = replace(metadata, scope=identity_scope)
@@ -95,8 +137,9 @@ def _node_operations(record, entity_id, metadata, *, identity_scope, supported_s
             wk.CreateFact(f"{record.node_id}:kind", "dnd5e:classification", wk.TermRefFactValue(_KINDS[record.node_type]), identity_metadata),
         ))
     if supported_summary:
+        summary_metadata = _observed_metadata(metadata, observed_session) if observed_session is not None else metadata
         facts.append(wk.CreateFact(
-            f"{record.node_id}:summary", "dnd5e:summary", wk.LiteralFactValue.from_json(supported_summary), metadata,
+            f"{record.node_id}:summary", "dnd5e:summary", wk.LiteralFactValue.from_json(supported_summary), summary_metadata,
         ))
     if entity_id:
         return (wk.UseExisting(entity_id, tuple(facts)),)
@@ -118,7 +161,35 @@ def _committed_endpoint(candidate, record):
     return None
 
 
-def _candidate_identity(record, identities, campaign, quoted_passages, source_blocks):
+def _occurrence_witnesses(access, admitted, spans, identities):
+    expected = {
+        (span.start_byte, span.end_byte, span.expected_slice_sha256)
+        for span in spans
+    }
+    eligible_groups = [
+        (entity.entity_id, support) for entity in identities for support in entity.occurrence_supports
+        if support and all(
+            (ref := access.parsed.get_evidence(evidence_id)) is not None
+            and ref.source_artifact_id == admitted.source_artifact_id
+            and ref.source_revision_id == admitted.source_revision_id
+            for evidence_id in support
+        )
+    ]
+    ids = list(dict.fromkeys(evidence_id for _, group in eligible_groups for evidence_id in group))
+    opened = dict(zip(ids, open_admitted_native_text_batch(access, ids), strict=True)) if ids else {}
+    return frozenset(
+        entity_id for entity_id, group in eligible_groups
+        if all(opened[evidence_id].status == "available" for evidence_id in group)
+        and {
+            (opened[evidence_id].span_start_byte, opened[evidence_id].span_end_byte, opened[evidence_id].span_sha256)
+            for evidence_id in group
+        } == expected
+    )
+
+
+def _candidate_identity(
+    record, identities, campaign, quoted_passages, source_blocks, *, observed_session=None, occurrence_source=None,
+):
     linked_ids = {
         href.removeprefix("#dmb-ref:graph-node:").removeprefix("dmb-node:")
         for block in source_blocks for href, label in graph_references(block)
@@ -127,6 +198,19 @@ def _candidate_identity(record, identities, campaign, quoted_passages, source_bl
     if len(linked_ids) > 1:
         return IdentityDisposition("defer", "ambiguous_identity")
     explicit = next(iter(linked_ids), None)
+    if observed_session is not None:
+        identities = tuple(
+            row for row in identities
+            if row.campaign_id == campaign and row.observed_sessions == {observed_session}
+            and (row.entity_id == explicit or any(normalize_for_match(label) == normalize_for_match(record.label) for label in row.names))
+        )
+        if explicit is None:
+            matched = _occurrence_witnesses(*occurrence_source, identities)
+            identities = tuple(row for row in identities if row.entity_id in matched)
+        return resolve_automatic_identity(
+            record, identities, campaign_id=campaign, explicit_id=explicit,
+            corroborated_ids=frozenset(row.entity_id for row in identities),
+        )
     corroborated = frozenset(
         entity.entity_id for entity in identities if any(
             find_anchor_quote_matches(passage, list(entity.summaries)) for passage in quoted_passages
@@ -146,7 +230,7 @@ def _literal_name_is_supported(name, passages):
     return False
 
 
-def _ground_candidates(data, records, work_id):
+def _ground_candidates(data, records, work_id, *, recap=False, assessment_model=None):
     node_labels = {identifier: label for kind, identifier, label, _ in records if kind == "node"}
     support = {}
     claims = []
@@ -169,10 +253,16 @@ def _ground_candidates(data, records, work_id):
         }
         support[kind, identifier] = (spans, excerpts, source_blocks)
         if kind == "node":
-            claims.append({"assertion": {"name": label, "kind": record.node_type}, **context})
+            identity_claim = {"name": label, "kind": record.node_type}
+            if recap and record.node_type == "event":
+                identity_claim["requires_played_occurrence"] = True
+            claims.append({"assertion": identity_claim, **context})
             keys.append((kind, identifier, "identity"))
             if (record.description or "").strip():
-                claims.append({"assertion": {"subject": label, "description": record.description}, **context})
+                assertion = {"subject": label, "description": record.description}
+                if recap and record.node_type == "event":
+                    assertion["requires_played_occurrence"] = True
+                claims.append({"assertion": assertion, **context})
                 keys.append((kind, identifier, "summary"))
         elif kind == "edge":
             if record.from_node_id in node_labels and record.to_node_id in node_labels:
@@ -188,7 +278,7 @@ def _ground_candidates(data, records, work_id):
             keys.append((kind, identifier, "summary"))
     if not claims:
         return support, {}
-    model = data.run.lineage.get("model_id")
+    model = assessment_model or data.run.lineage.get("model_id")
     if not model:
         raise ValueError("Saved reader run does not specify its assessment model")
     return support, dict(zip(keys, assess_markdown_claims(work_id, model, claims), strict=True))
@@ -209,15 +299,51 @@ def _record_reader_rejections(work_id, run, prior, binding_version):
 
 def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     """Drain source-backed candidates under the reader's existing per-work lease."""
+    return _publish_saved_run(
+        root, work, run, saved_revision, is_current=is_current, source_campaign=work.campaign_id,
+    )
+
+
+def publish_recap_run(root, work, run, saved, *, is_current):
+    """Adapt the recap's native World and campaign to the shared document writer."""
+    return _publish_saved_run(
+        root, work, run, saved.page.object_revision, is_current=is_current,
+        source_campaign=saved.page.campaign_id, recap_session=saved.metadata.recap_session,
+    )
+
+
+def _publish_saved_run(root, work, run, saved_revision, *, is_current, source_campaign, recap_session=None):
     data = load_reviewable_extraction_data(root, run.run_id)
-    if (data.source_artifact.workspace_document_id != str(work.source_id)
-            or data.source_artifact.world_id != work.world_id
-            or data.source_artifact.campaign_id != work.campaign_id
-            or data.source_artifact.content_sha256 != work.content_sha256
-            or sha256(data.source_bytes).hexdigest() != work.content_sha256):
+    artifact = data.source_artifact
+    if (
+        artifact.workspace_document_id != str(work.source_id)
+        or artifact.campaign_id != work.campaign_id
+        or artifact.content_sha256 != work.content_sha256
+        or sha256(data.source_bytes).hexdigest() != work.content_sha256
+    ):
         raise ValueError("Retained reader output does not belong to this document revision")
+
+    if recap_session is None:
+        if artifact.world_id != work.world_id or data.run.source_domain == "recap":
+            raise ValueError("Retained Markdown reader output belongs to another source scope")
+    else:
+        current = native.binding(work.world_id)
+        launch = data.run.lineage.get("world_campaign_ingest_context", {})
+        if (
+            data.run.source_domain != "recap"
+            or artifact.source_domain != "recap"
+            or data.run.campaign_id != work.campaign_id
+            or artifact.session_id != f"session-{recap_session}"
+            or data.run.session_id != artifact.session_id
+            or artifact.world_id != current["native_world_id"]
+            or launch.get("managed_world_id") != work.world_id
+            or launch.get("native_world_id") != current["native_world_id"]
+            or launch.get("binding_version") != current["binding_version"]
+            or launch.get("campaign_id") != work.campaign_id
+        ):
+            raise ValueError("Retained recap reader output belongs to another source scope")
     preview = _reviewable_preview(data)
-    campaign = work.campaign_id if work.campaign_id != work.world_id else None
+    campaign = work.campaign_id if recap_session is not None or work.campaign_id != work.world_id else None
     records = [("node", item.node_id, item.label, item) for item in preview.nodes]
     records.extend(("edge", item.edge_id, item.label, item) for item in preview.edges)
     records.extend(("source_observation", item.observation_id, item.title, item) for item in preview.source_observations)
@@ -227,6 +353,8 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
 
     initialize_empty_world_graph(work.world_id, authorize_world=authorize_world)
     binding = native.binding(work.world_id)
+    if recap_session is not None and binding != current:
+        raise AutomaticPublicationPinChanged("Saved recap World binding changed")
     space = binding["native_world_id"]
     binding_version = binding["binding_version"]
     prior = read_publication_candidates(work.work_id, binding_version=binding_version)
@@ -257,7 +385,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     try:
         admission = sources.admit_native_world_source(
             root, str(work.source_id), expected_revision=saved_revision,
-            expected_body_sha256=work.content_sha256, expected_campaign_id=work.campaign_id,
+            expected_body_sha256=work.content_sha256, expected_campaign_id=source_campaign,
             authorize_world=authorize_world,
         )
     except sources.NativeWorldSourceAdmissionError as exc:
@@ -274,9 +402,15 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         raise AutomaticPublicationPinChanged("Saved document source admission changed")
     source_fence = sources.bind_native_source_write(
         root, str(work.source_id), expected_revision=saved_revision,
-        expected_body_sha256=work.content_sha256, expected_campaign_id=work.campaign_id, authorize_world=authorize_native,
+        expected_body_sha256=work.content_sha256, expected_campaign_id=source_campaign, authorize_world=authorize_native,
     )
-    support, judgments = _ground_candidates(data, records, work.work_id)
+    candidates_to_assess = records if recap_session is None else [
+        item for item in records if not is_explicit_prep_event(item[3])
+    ]
+    support, judgments = _ground_candidates(
+        data, candidates_to_assess, work.work_id, recap=recap_session is not None,
+        assessment_model="gpt-5.4-mini" if recap_session is not None else None,
+    )
     endpoints = {}
     rejected_nodes = set()
     deferred = False
@@ -314,6 +448,11 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             if kind == "node":
                 rejected_nodes.add(identifier)
             continue
+        if recap_session is not None and is_explicit_prep_event(record):
+            _mark(candidate, "rejected", "recap_preparation_not_played")
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
         evidence = support.get((kind, identifier))
         if evidence is None:
             _mark(candidate, "rejected", "no_exact_candidate_support")
@@ -333,15 +472,25 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         }
         supported_summary = getattr(record, "description", None) if assessed.get("summary") == "entailed" else None
         if kind == "node":
-            identities, _, _ = _current_identities(repository, space, context["revision_id"], campaign)
-            identity = _candidate_identity(record, identities, campaign, quoted_passages, source_blocks)
+            observed_session = recap_session if record.node_type == "event" else None
+            if observed_session is not None and not supported_summary:
+                _mark(candidate, "rejected", "recap_occurrence_not_entailed", assessment=assessed)
+                rejected_nodes.add(identifier)
+                continue
+            identities, identity_access, _ = _current_identities(repository, space, context["revision_id"], campaign)
+            identity_record = record if recap_session is None else replace(record, description=supported_summary)
+            identity = _candidate_identity(
+                identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
+                occurrence_source=(identity_access, admission, spans),
+            )
             if identity.state == "defer":
                 _mark(candidate, "deferred", identity.reason, pin=pin)
                 deferred = True
                 continue
             object_id = identity.entity_id
             if object_id is None and (
-                record.node_type not in _KINDS or not _literal_name_is_supported(record.label, quoted_passages)
+                record.node_type not in _KINDS or not record.label.strip()
+                or (observed_session is None and not _literal_name_is_supported(record.label, quoted_passages))
                 or assessed.get("identity") != "entailed"
             ):
                 _mark(candidate, "rejected", "new_identity_not_supported", assessment=assessed)
@@ -389,10 +538,20 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             raise AutomaticPublicationPinChanged("Native source or Graph changed after evidence admission")
         metadata = _metadata(evidence, campaign, access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
         if kind == "node":
-            identities, _, _ = _current_identities(repository, space, current["revision_id"], campaign)
-            if _candidate_identity(record, identities, campaign, quoted_passages, source_blocks) != identity:
+            identities, identity_access, _ = _current_identities(repository, space, current["revision_id"], campaign)
+            if _candidate_identity(
+                identity_record, identities, campaign, quoted_passages, source_blocks, observed_session=observed_session,
+                occurrence_source=(identity_access, admission, spans),
+            ) != identity:
                 raise AutomaticPublicationPinChanged("Candidate identity changed during publication")
-            operations = _node_operations(record, object_id, metadata, identity_scope=metadata.scope, supported_summary=supported_summary)
+            operations = _node_operations(
+                record, object_id, metadata, identity_scope=metadata.scope, supported_summary=supported_summary,
+                observed_session=observed_session,
+            )
+            if observed_session is not None:
+                operations += _recap_placement(
+                    record, object_id, metadata, access=access, space=space, campaign=campaign, session=observed_session,
+                )
         elif kind == "edge":
             identities, read_access, admitted_ids = _current_identities(repository, space, current["revision_id"], campaign)
             visible_kinds = {}
@@ -404,20 +563,25 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
                 kinds = visible_kinds.get(entity, set())
                 if len(kinds) == 1:
                     verified_endpoints[key] = (entity, next(iter(kinds)))
+            assertions = tuple(read_access.parsed.get_assertion(i) for i in admitted_ids)
             try:
-                operations = (automatic_relationship_operation(
-                    record, verified_endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET,
-                ),)
+                if recap_session is not None and record.relationship_type == SOURCE_PRECEDENCE_PREDICATE:
+                    operation = recap_precedence_operation(record, verified_endpoints, metadata, assertions)
+                else:
+                    operation = automatic_relationship_operation(
+                        record, verified_endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET,
+                    )
             except ValueError as exc:
                 _mark(candidate, "rejected", str(exc))
                 continue
             _, profile = native.descriptors(repository, space, current["revision_id"])
-            if not relationship_predicate_is_declared(profile, operations[0].predicate):
+            if not relationship_predicate_is_declared(profile, operation.predicate):
                 _mark(candidate, "rejected", "relationship_predicate_not_admitted_by_world")
                 continue
-            if contradicts_admitted_relationship(operations[0], (read_access.parsed.get_assertion(i) for i in admitted_ids)):
+            if contradicts_admitted_relationship(operation, assertions):
                 _mark(candidate, "rejected", "contradicts_admitted_relationship")
                 continue
+            operations = (operation,)
         else:
             operations = (wk.UseExisting(object_id, (wk.CreateFact(
                 identifier, "dnd5e:summary", wk.LiteralFactValue.from_json(record.description), metadata,

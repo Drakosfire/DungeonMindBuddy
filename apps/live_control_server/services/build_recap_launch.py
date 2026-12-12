@@ -18,29 +18,36 @@ from graph_memory.extraction.recap_extraction_profile import resolve_legacy_grap
 _NAMESPACE = UUID("b4c1d0a6-c412-4c42-ad34-8e513ac6de1d")
 
 
-def _identity(request_id: UUID) -> str:
-    return str(uuid5(_NAMESPACE, str(request_id)))
+def _identity(request_id: UUID, *, automatic: bool = False) -> str:
+    name = f"automatic:{request_id}" if automatic else str(request_id)
+    return str(uuid5(_NAMESPACE, name))
 
 
-def recover_build_recap_launch(root: Path, *, request_id: UUID, document_id: UUID, managed_world_id: str):
-    run = get_extraction_run(_identity(request_id))
+def recover_build_recap_launch(
+    root: Path, *, request_id: UUID, document_id: UUID, managed_world_id: str, automatic: bool = False,
+):
+    run = get_extraction_run(_identity(request_id, automatic=automatic))
     launch = run.lineage.get("build_launch", {})
     request = launch.get("request", {})
     if (launch.get("schema") != "dmb_build_recap_launch_v1" or request.get("request_id") != str(request_id)
-            or request.get("document_id") != str(document_id) or request.get("managed_world_id") != managed_world_id):
+            or request.get("document_id") != str(document_id) or request.get("managed_world_id") != managed_world_id
+            or (launch.get("automatic_recap") is True) != automatic):
         raise GraphRunRegistryError("Build launch does not match this document and World",status_code=409)
     return run
 
 
 def launch_build_recap(root: Path, body: BuildRecapLaunchRequest, *, category_client: Any | None = None,
-    authorize: Callable[[], None] | None = None):
+    authorize: Callable[[], None] | None = None, automatic: bool = False):
     request = body.model_dump(mode="json")
     fingerprint = hashlib.sha256(json.dumps(request,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
-    run_id = _identity(body.request_id)
+    run_id = _identity(body.request_id, automatic=automatic)
 
     def existing():
         try:
-            run = recover_build_recap_launch(root,request_id=body.request_id,document_id=body.document_id,managed_world_id=body.managed_world_id)
+            run = recover_build_recap_launch(
+                root, request_id=body.request_id, document_id=body.document_id,
+                managed_world_id=body.managed_world_id, automatic=automatic,
+            )
         except GraphRunRegistryError as exc:
             if exc.status_code == 404:
                 return None
@@ -67,6 +74,8 @@ def launch_build_recap(root: Path, body: BuildRecapLaunchRequest, *, category_cl
             "server_configuration":{"profile_id":profile_id,"profile_version":profile_version,
                 "provider":"openrouter","model":DEEPSEEK_MODEL,"route":"ordinary_recap_generation_engine_v1",
                 "enable_node_vocabulary_packet":False,"enable_edge_vocabulary_packet":False}}}
+    if automatic:
+        lineage["build_launch"]["automatic_recap"] = True
     if authorize is not None:
         authorize()
     try:

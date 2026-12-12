@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from application_state.content.pages import committed_page
+from application_state.ingest.document_publication import read_publication_candidates
 from application_state.ingest.document_work import (
     DocumentRevisionWork,
     claim_markdown_import_work,
@@ -18,6 +19,9 @@ from apps.live_control_server.services.build_worldbuilding_launch import (
     execute_reserved_build_worldbuilding,
     recover_build_worldbuilding_launch,
     reserve_build_worldbuilding,
+)
+from apps.live_control_server.services.automatic_recap_reader import (
+    MAX_RECAP_READER_ATTEMPTS, read_saved_recap_run, recap_reader_can_retry, recover_recap_reader_run,
 )
 from apps.live_control_server.services.graph_run_registry import (
     GraphRunRegistryError,
@@ -61,7 +65,7 @@ def _eligible(work: DocumentRevisionWork, markdown: str) -> bool:
     return work.authored_markdown and has_authored_prose(markdown)
 
 
-def current_markdown_reader_status(world_id: str, document_id: UUID):
+def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Path | None = None):
     """Describe the reader only while its saved revision owns the document."""
     work = current_markdown_reader_work(world_id, document_id)
     if work is None:
@@ -70,23 +74,47 @@ def current_markdown_reader_status(world_id: str, document_id: UUID):
     revision = saved.revision
     if revision is None or revision.work_revision_id != work.revision_id:
         return {"state": "none"}
-    if saved.metadata.recap_session is not None or not _eligible(work, revision.markdown):
-        return {"state": "none"}
+    if work.is_recap:
+        if root is None:
+            from apps.live_control_server.config import repo_root
+            root = repo_root()
+        from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+
+        binding_version = resolve_managed_world_binding(world_id).binding_version
+        recover = lambda attempt: recover_recap_reader_run(root, work, binding_version, attempt)
+        attempts = MAX_RECAP_READER_ATTEMPTS
+    else:
+        if saved.metadata.recap_session is not None or not _eligible(work, revision.markdown):
+            return {"state": "none"}
+        recover = lambda attempt: _recover(work, attempt)
+        attempts = MAX_READER_ATTEMPTS
     state = "failed"
     run_id = None
     run_document_revision = None
-    for attempt in range(1, MAX_READER_ATTEMPTS + 1):
-        run = _recover(work, attempt)
+    for attempt in range(1, attempts + 1):
+        run = recover(attempt)
         if run is None or run.status in {*_INTERRUPTED_STAGES, ExtractionRunStatus.DRAFT}:
             state = "pending"
             break
         if run.status == ExtractionRunStatus.REVIEWABLE:
+            if work.is_recap and not work.completed:
+                decisions = read_publication_candidates(work.work_id, binding_version=binding_version)
+                current = [row for row in decisions.values() if row.run_id == run.run_id]
+                state = "held" if (
+                    any(row.state == "deferred" and row.payload.get("pin") for row in current)
+                    and not any(row.state == "prepared" for row in current)
+                ) else "pending"
+                break
             state, run_id = "complete", run.run_id
             run_document_revision = run.lineage["build_launch"]["request"]["expected_revision"]
             break
-        if run.status != ExtractionRunStatus.FAILED or run.lineage.get("failure_kind") not in _RETRYABLE_FAILURES:
+        retry = recap_reader_can_retry(run) if work.is_recap else (
+            run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES
+        )
+        if not retry:
             break
-    if current_markdown_reader_work(world_id, document_id) != work:
+    latest = current_markdown_reader_work(world_id, document_id)
+    if latest is None or latest.work_id != work.work_id:
         return {"state": "none"}
     return {
         "state": state, "run_id": run_id, "run_document_revision": run_document_revision,
@@ -111,6 +139,20 @@ def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
                 or revision.work_revision_id != work.revision_id
                 or revision.content_sha256 != work.content_sha256):
             return False
+        if work.is_recap:
+            from apps.live_control_server.services.automatic_markdown_publication import publish_recap_run
+
+            def is_current():
+                return _current(work)
+
+            run = read_saved_recap_run(root, work, saved, is_current=is_current)
+            if run is None:
+                return False
+            if run.status == ExtractionRunStatus.REVIEWABLE and not publish_recap_run(
+                root, work, run, saved, is_current=is_current,
+            ):
+                return False
+            return complete_document_work(work, lambda *_: None)
         if saved.metadata.recap_session is not None or not _eligible(work, revision.markdown):
             return complete_document_work(work, lambda *_: None)
 

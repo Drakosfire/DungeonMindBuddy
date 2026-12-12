@@ -98,6 +98,7 @@ def lane(monkeypatch, tmp_path, request):
     text = "A traveller met Pippa near the towér.\r\n\r\nThe traveller brought a lantern.\r\n\r\nAnother unrelated episode.\r\n"
     if getattr(request, "param", None) == "automatic_markdown":
         text = text.replace("A traveller met Pippa near the towér.", "A traveller met Pippa. Pippa is inside the towér.")
+        text = text.replace("The traveller brought a lantern.", "At dusk a traveller met Pippa again.")
     source_order = getattr(request, "param", None) in {"source_order", "source_order_closed", "source_order_observation", "source_order_manual"}
     if source_order:
         text = ("An arrival happened. A discussion happened. Each occurred before a departure. "
@@ -955,6 +956,7 @@ def world_lane(lane, application_state_dsn, monkeypatch, request):
 @pytest.mark.parametrize(("world_lane", "mode"), [
     (None, "normal"), ("fixture-campaign", "normal"), (None, "edit"), ("fixture-campaign", "edit"),
     (None, "rebind_prepared"), (None, "rebind_partial"), (None, "tagged_enrichment"),
+    ("fixture-campaign", "recap"),
 ], indirect=["world_lane"])
 def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, mode):
     from application_state.ingest.document_work import pending_document_work
@@ -962,12 +964,38 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     from apps.live_control_server.services import automatic_markdown_publication as publisher
 
     lane = world_lane
+    if mode == "recap":
+        from application_state.content import pages
+        from tests.test_native_recap_event_placement import _declare_campaign
+
+        _declare_campaign(lane, 1, alternate_timeline=True, campaign_id=lane.record.campaign_id)
+        pages.update_page(
+            lane.record.document_id, world_id=lane.world.world_id,
+            expected_revision=lane.record.revision, recap_campaign_id=lane.record.campaign_id, recap_session=8,
+        )
+        saved_recap = pages.committed_page(lane.record.document_id, world_id=lane.world.world_id)
+        lane.data.source_artifact = lane.data.source_artifact.model_copy(
+            update={"world_id": SPACE_ID, "source_domain": "recap", "session_id": "session-8"},
+        )
+        lane.run.source_domain, lane.run.session_id = "recap", "session-8"
+        lane.run.status = "reviewable"
+        lane.payload["session_id"] = "session-8"
+        lane.run.lineage["world_campaign_ingest_context"] = {
+            "managed_world_id": lane.world.world_id, "native_world_id": SPACE_ID,
+            "binding_version": 3, "campaign_id": lane.record.campaign_id,
+        }
+
+    def publish_current():
+        if mode == "recap":
+            return publisher.publish_recap_run(lane.tmp_path, work, lane.run, saved_recap, is_current=lambda: True)
+        return publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+
     work, = [item for item in pending_document_work() if str(item.source_id) == lane.record.document_id]
     monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: lane.data)
     monkeypatch.setattr(publisher, "initialize_empty_world_graph", lambda world, *, authorize_world: authorize_world(world))
     lane.run.lineage["model_id"] = "test-source-assessor"
     def assess(_work, model, claims):
-        assert model == "test-source-assessor"
+        assert model == ("gpt-5.4-mini" if mode == "recap" else "test-source-assessor")
         return ["not_supported" if (
             item["assertion"].get("description") == "Pippa commands a fleet."
             or item["assertion"].get("predicate") == "owns"
@@ -989,6 +1017,24 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
             "title": "Encounter", "description": "A traveller met Pippa", "confidence": "high",
             "semantic_state": omitted["semantic_state"], "evidence_refs": omitted["evidence_refs"],
         }]
+    if mode == "recap":
+        planned = copy.deepcopy(lane.payload["nodes"][0])
+        planned.update(node_id="planned", label="Unplayed voyage", node_type="event")
+        planned["semantic_state"]["authority_state"] = "gm_prep"
+        lane.payload["nodes"].append(planned)
+        played = copy.deepcopy(lane.payload["nodes"][0])
+        played.update(
+            node_id="played", label="A meeting with Pippa", description="A traveller met Pippa", node_type="event",
+        )
+        played["evidence_refs"][0]["anchor_quotes"] = ["A traveller met Pippa"]
+        lane.payload["nodes"].append(played)
+        played_again = copy.deepcopy(played)
+        played_again["node_id"] = "played-again"
+        played_again["evidence_refs"][0].update(
+            source_span_ref_id=lane.data.span_index.spans[1].source_span_id,
+            anchor_quotes=["At dusk a traveller met Pippa again"],
+        )
+        lane.payload["nodes"].append(played_again)
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
@@ -1050,7 +1096,51 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         )
         change_binding(work.world_id, native_world_id=space, binding_version=4)
         lane.bound.update(native_world_id=space, binding_version=4)
-    assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+    if mode == "recap":
+        from apps.live_control_server.services import automatic_markdown_reader, automatic_recap_reader, managed_world_graph_projection
+
+        assert work.is_recap
+        native_binding = SimpleNamespace(native_world_id=SPACE_ID, binding_version=3)
+        monkeypatch.setattr(automatic_recap_reader, "resolve_verified_recap_campaign", lambda **_: native_binding)
+        monkeypatch.setattr(automatic_recap_reader, "resolve_managed_world_binding", lambda _: native_binding)
+        monkeypatch.setattr(managed_world_graph_projection, "resolve_managed_world_binding", lambda _: native_binding)
+        launched = []
+        retained = {}
+
+        def launch(_root, request, *, authorize, automatic):
+            assert automatic
+            authorize()
+            assert request.campaign_id == work.campaign_id and request.session == 8
+            assert request.expected_revision == saved_recap.page.object_revision
+            assert request.expected_content_sha256 == work.content_sha256
+            launched.append(request.request_id)
+            attempt = len(launched)
+            if attempt == 1:
+                retained[attempt] = SimpleNamespace(status="failed", lineage={"failure_kind": "model"})
+            else:
+                lane.run.lineage["build_launch"] = {"request": request.model_dump(mode="json"), "automatic_recap": True}
+                retained[attempt] = lane.run
+            return retained[attempt]
+
+        monkeypatch.setattr(automatic_recap_reader, "launch_build_recap", launch)
+        def recover(_root, _work, binding_version, attempt):
+            assert binding_version == 3
+            return retained.get(attempt)
+
+        monkeypatch.setattr(automatic_recap_reader, "recover_recap_reader_run", recover)
+        monkeypatch.setattr(automatic_markdown_reader, "recover_recap_reader_run", recover)
+        status = lambda: automatic_markdown_reader.current_markdown_reader_status(
+            work.world_id, work.source_id, root=lane.tmp_path,
+        )["state"]
+        assert status() == "pending"
+        assert not automatic_markdown_reader.read_markdown_import(lane.tmp_path, work)
+        assert status() == "pending" and len(launched) == 1
+        assert automatic_markdown_reader.read_markdown_import(lane.tmp_path, work)
+        assert status() == "complete"
+        assert not automatic_markdown_reader.read_markdown_import(lane.tmp_path, work)
+        assert len(set(launched)) == 2
+    else:
+        assert publish_current()
     records = read_publication_candidates(work.work_id)
     expected_states = {
         ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
@@ -1060,9 +1150,15 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         expected_states.update({
             ("node", "omitted"): "rejected", ("source_observation", "observation:omitted"): "rejected",
         })
+    if mode == "recap":
+        expected_states["node", "planned"] = "rejected"
+        expected_states["node", "played"] = "published"
+        expected_states["node", "played-again"] = "published"
     assert {key: value.state for key, value in records.items()} == expected_states, {
         key: value.payload.get("reason") for key, value in records.items()
     }
+    if mode == "recap":
+        assert records["node", "planned"].payload["reason"] == "recap_preparation_not_played"
     if mode == "normal":
         assert records["source_observation", "observation:omitted"].payload["reason"] == "observation_subject_rejected"
     assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
@@ -1075,7 +1171,6 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     _, access = publisher.native.access_context(lane.repo, space)
     if mode == "normal":
         from contextlib import nullcontext
-        from types import SimpleNamespace
 
         from dungeonmind.application.vnext import open_admitted_native_text
 
@@ -1105,66 +1200,126 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         with pytest.raises(AutomaticSupportRoleConflict):
             register_candidate_support(lane.repo, source, (span,), source_fence=nullcontext)
         assert lane.repo.get_head(space) == before
+    if mode == "recap":
+        claimed = records["node", "played"].payload["result"]["assertion_results"]
+        summary_id = next(row["durable_assertion_id"] for row in claimed if row["client_op_id"] == "played:summary")
+        summary = publisher.native.assertion_contract(access.parsed.get_assertion(summary_id))
+        assert summary.metadata.claim_mode == "dungeonbuddy.claim:observed_event"
+        assert summary.metadata.temporal_scope.payload == {"start": {"session": 8}}
+        occurrence = records["node", "played"].payload["result"]["object_results"][0]["durable_object_id"]
+        repeated = records["node", "played-again"].payload["result"]["object_results"][0]["durable_object_id"]
+        assert repeated != occurrence
+
+        placement_id = next(row["durable_assertion_id"] for row in claimed if row["client_op_id"] == "played:placement")
+        placement = publisher.native.assertion_contract(access.parsed.get_assertion(placement_id))
+        assert placement.predicate == "dungeonbuddy.custom:on_timeline"
+        assert placement.subject_entity_id == occurrence and placement.value.entity_id == "ent:location"
+        assert placement.metadata.temporal_scope.payload == {"start": {"session": 8}}
     edge_scope = access.parsed.get_assertion(edge_id).metadata.scope
     expected_campaign = lane.record.campaign_id if lane.record.campaign_id != work.world_id else None
     assert [(part.axis, part.value) for part in edge_scope] == (
         [(publisher.CAMPAIGN_SCOPE_AXIS, expected_campaign)] if expected_campaign else []
     )
     head = lane.repo.get_head(space)
-    assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+    assert publish_current()
     assert lane.repo.get_head(space) == head
     assert read_publication_candidates(work.work_id) == records
     if mode.startswith("rebind"):
         assert lane.repo.get_head(SPACE_ID) == old_head
         assert read_publication_candidates(work.work_id, binding_version=3) == old_records
-    if mode == "tagged_enrichment":
+    if mode in {"tagged_enrichment", "recap"}:
         from application_state.content import pages
         from apps.live_control_server.services.source_artifact_registry import create_source_artifact_from_workspace_document
         from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
 
         pippa = records["node", "new"].payload["result"]["object_results"][0]["durable_object_id"]
-        page = pages.create_page(
-            world_id=work.world_id, title="Keeper history", campaign_id=work.world_id,
-            metadata=pages.PageMetadata(document_class="lore"),
-        )
-        document = str(page.page.work_object_id)
-        quote = f"[Pippa](#dmb-ref:graph-node:{pippa}) keeps a ledger."
-        initial = pages.snapshot_page(document, world_id=work.world_id)
-        saved, revision = pages.commit_page(
-            document, quote + "\n", world_id=work.world_id,
-            expected_revision=page.page.object_revision, expected_working_copy_revision=initial.working_copy_revision,
-        )
-        next_work, = [item for item in pending_document_work(automatic_reader_only=True) if str(item.source_id) == document]
-        assert next_work.authored_markdown and next_work.revision_id == revision.work_revision_id
-        artifact = create_source_artifact_from_workspace_document(
-            lane.tmp_path, document_id=document, expected_revision=saved.page.object_revision,
-        )
-        data = copy.copy(lane.data)
-        data.run = copy.copy(lane.run)
-        data.run.run_id = "authored-enrichment"
-        data.source_artifact = artifact
-        data.source_bytes = revision.markdown.encode()
-        data.span_index = build_source_span_index_for_text(
-            source_artifact_id=artifact.source_artifact_id, content_sha256=revision.content_sha256, text=revision.markdown,
-        )
-        payload = copy.deepcopy(lane.payload)
-        payload.update(source_artifact_ids=[artifact.source_artifact_id], nodes=[payload["nodes"][0]],
-                       edges=[], beats=[], ignored_items=[], deferred_items=[])
-        payload["nodes"][0].update(description="Pippa keeps a ledger.", evidence_refs=[{
-            **payload["nodes"][0]["evidence_refs"][0], "source_artifact_id": artifact.source_artifact_id,
-            "source_span_ref_id": data.span_index.spans[0].source_span_id, "anchor_quotes": [quote],
-        }])
-        data.candidate_bytes = json.dumps(payload).encode()
-        monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: data)
-        assert publisher.publish_markdown_run(lane.tmp_path, next_work, data.run, saved.page.object_revision, is_current=lambda: True)
-        enrichment = read_publication_candidates(next_work.work_id)["node", "new"]
-        assert enrichment.payload["entity_id"] == pippa and enrichment.payload["result"]["object_results"] == []
-        claim_id = enrichment.payload["result"]["assertion_results"][0]["durable_assertion_id"]
-        _, access = publisher.native.access_context(lane.repo, space)
-        assertion = access.parsed.get_assertion(claim_id)
-        assert assertion.subject_entity_id == pippa and assertion.value.value == "Pippa keeps a ledger."
-        assert assertion.metadata.evidence_ref_ids
-        assert read_tagged_document_context(work.world_id, pippa) == [{"document_id": document, "title": "Keeper history"}]
+        cases = [(work.campaign_id, pippa), ("another-campaign", None)] if mode == "recap" else [(work.world_id, pippa)]
+        for campaign, explicit_pippa in cases:
+            page = pages.create_page(
+                world_id=work.world_id, title="Keeper history", campaign_id=campaign,
+                metadata=pages.PageMetadata(document_class="lore"),
+            )
+            document = str(page.page.work_object_id)
+            if mode == "recap":
+                page = pages.update_page(
+                    document, world_id=work.world_id, expected_revision=page.page.object_revision,
+                    recap_campaign_id=campaign, recap_session=9,
+                )
+            subject = f"[Pippa](#dmb-ref:graph-node:{explicit_pippa})" if explicit_pippa else "Pippa"
+            quote = f"{subject} keeps a ledger."
+            initial = pages.snapshot_page(document, world_id=work.world_id)
+            text = quote + ("\n\nA traveller met Pippa.\n" if mode == "recap" else "\n")
+            saved, revision = pages.commit_page(
+                document, text, world_id=work.world_id,
+                expected_revision=page.page.object_revision, expected_working_copy_revision=initial.working_copy_revision,
+            )
+            next_work, = [item for item in pending_document_work(automatic_reader_only=True) if str(item.source_id) == document]
+            assert next_work.authored_markdown and next_work.revision_id == revision.work_revision_id
+            artifact = create_source_artifact_from_workspace_document(
+                lane.tmp_path, document_id=document, expected_revision=saved.page.object_revision,
+            )
+            data = copy.copy(lane.data)
+            data.run = copy.copy(lane.run)
+            data.run.run_id = f"enrichment-{document}"
+            if mode == "recap":
+                artifact = artifact.model_copy(update={"world_id": SPACE_ID, "source_domain": "recap", "session_id": "session-9"})
+                data.run.campaign_id, data.run.session_id = campaign, "session-9"
+                data.run.lineage = {
+                    **lane.run.lineage, "world_campaign_ingest_context": {
+                        **lane.run.lineage["world_campaign_ingest_context"], "campaign_id": campaign,
+                    },
+                }
+            data.source_artifact = artifact
+            data.source_bytes = revision.markdown.encode()
+            data.span_index = build_source_span_index_for_text(
+                source_artifact_id=artifact.source_artifact_id, content_sha256=revision.content_sha256, text=revision.markdown,
+            )
+            payload = copy.deepcopy(lane.payload)
+            payload.update(
+                campaign_id=campaign, session_id=artifact.session_id, source_artifact_ids=[artifact.source_artifact_id],
+                nodes=[payload["nodes"][0]], edges=[], beats=[], ignored_items=[], deferred_items=[],
+            )
+            payload["nodes"][0].update(description="Pippa keeps a ledger.", evidence_refs=[{
+                **payload["nodes"][0]["evidence_refs"][0], "source_artifact_id": artifact.source_artifact_id,
+                "source_span_ref_id": data.span_index.spans[0].source_span_id, "anchor_quotes": [quote],
+            }])
+            if mode == "recap":
+                occurrence_candidate = copy.deepcopy(next(item for item in lane.payload["nodes"] if item["node_id"] == "played"))
+                occurrence_candidate["evidence_refs"] = [{
+                    **occurrence_candidate["evidence_refs"][0], "source_artifact_id": artifact.source_artifact_id,
+                    "source_span_ref_id": data.span_index.spans[-1].source_span_id, "anchor_quotes": ["A traveller met Pippa"],
+                }]
+                payload["nodes"].append(occurrence_candidate)
+            data.candidate_bytes = json.dumps(payload).encode()
+            monkeypatch.setattr(publisher, "load_reviewable_extraction_data", lambda *_: data)
+            if mode == "recap":
+                saved_recap = pages.committed_page(document, world_id=work.world_id)
+                assert publisher.publish_recap_run(lane.tmp_path, next_work, data.run, saved_recap, is_current=lambda: True)
+            else:
+                assert publisher.publish_markdown_run(
+                    lane.tmp_path, next_work, data.run, saved.page.object_revision, is_current=lambda: True,
+                )
+            later_records = read_publication_candidates(next_work.work_id)
+            if mode == "recap":
+                later_occurrence = later_records["node", "played"].payload["result"]["object_results"][0]["durable_object_id"]
+                assert later_occurrence != occurrence
+            enrichment = later_records["node", "new"]
+            if explicit_pippa:
+                assert enrichment.payload["entity_id"] == pippa and enrichment.payload["result"]["object_results"] == []
+                expected_id = pippa
+            else:
+                expected_id = enrichment.payload["result"]["object_results"][0]["durable_object_id"]
+                assert expected_id != pippa
+            claim_id = next(
+                item["durable_assertion_id"] for item in enrichment.payload["result"]["assertion_results"]
+                if item["client_op_id"] == "new:summary"
+            )
+            _, access = publisher.native.access_context(lane.repo, space)
+            assertion = access.parsed.get_assertion(claim_id)
+            assert assertion.subject_entity_id == expected_id and assertion.value.value == "Pippa keeps a ledger."
+            assert assertion.metadata.evidence_ref_ids
+            if mode != "recap":
+                assert read_tagged_document_context(work.world_id, pippa) == [{"document_id": document, "title": "Keeper history"}]
 
 
 def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(world_lane):

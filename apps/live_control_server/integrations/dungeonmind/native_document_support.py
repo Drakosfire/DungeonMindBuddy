@@ -8,7 +8,7 @@ from dungeonmind.contracts.vnext.common import LabelsAllVisibility
 from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
 from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
 
-from application_state.ingest.document_support_work import current_document_support_visibility
+from application_state.ingest.document_support_work import current_document_support_policy, document_origin_is_current
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
 from .native_world_source_admission import ORIGIN_NAMESPACE
@@ -32,7 +32,7 @@ def document_support_restrictions(
             document_ids.append(UUID(origin.object_id))
         except ValueError:
             document_ids.append(None)
-    current = current_document_support_visibility(
+    current = current_document_support_policy(
         native_world_id, {document_id for document_id in document_ids if document_id is not None},
     )
     restrictions = []
@@ -40,13 +40,13 @@ def document_support_restrictions(
         if origin.namespace != ORIGIN_NAMESPACE:
             restrictions.append(None)
             continue
-        visibility = current.get((document_id, digest)) if document_id is not None else None
-        if visibility == "player_safe":
-            restrictions.append(None)
-        elif visibility == "internal":
+        policy = current.get((document_id, digest)) if document_id is not None else None
+        if policy is None or not document_origin_is_current(origin.revision_id, policy.recap_source_revision_floor):
+            restrictions.append(False)
+        elif policy.visibility == "internal":
             restrictions.append(LabelsAllVisibility(labels=[GM_LABEL]))
         else:
-            restrictions.append(False)
+            restrictions.append(None)
     return tuple(restrictions)
 
 

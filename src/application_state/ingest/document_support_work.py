@@ -27,20 +27,33 @@ class DocumentSupportWork:
 _WORK_FIELDS = "world_id, source_id, generation, revision_id, status, visibility"
 
 
-def current_document_support_visibility(
-    native_world_id: str, document_ids: Collection[UUID],
-) -> dict[tuple[UUID, str], Literal["internal", "player_safe"]]:
-    """Find active saved content and its current visibility in one database read.
+@dataclass(frozen=True, slots=True)
+class DocumentSupportPolicy:
+    visibility: Literal["internal", "player_safe"]
+    recap_source_revision_floor: int | None
 
-    The content digest distinguishes stale support from a save that only changes
-    metadata. Missing entries deny current support, including discarded pages,
-    deleted pages, and pages belonging to another native World.
-    """
+
+def document_origin_is_current(revision_id: str, floor: int | None) -> bool:
+    """A recap binding replaces all previous interpretations of that page."""
+    if floor is None:
+        return True
+    revision = revision_id.removeprefix("registry-revision:")
+    return (
+        revision != revision_id and len(revision) <= 10 and revision.isascii()
+        and revision.isdecimal() and int(revision) >= floor
+    )
+
+
+def current_document_support_policy(
+    native_world_id: str, document_ids: Collection[UUID],
+) -> dict[tuple[UUID, str], DocumentSupportPolicy]:
+    """Read the saved digest, audience and recap source revision floor together."""
     if not document_ids:
         return {}
     with unit_of_work() as conn:
         rows = conn.execute(
-            """SELECT page.work_object_id, revision.content_sha256, metadata.visibility_state
+            """SELECT page.work_object_id, revision.content_sha256, metadata.visibility_state,
+                       metadata.recap_source_revision_floor
                 FROM workspace.world_native_binding AS binding
                 JOIN content.work_object AS page ON page.world_id = binding.world_id
                 JOIN content.page_metadata AS metadata ON metadata.work_object_id = page.work_object_id
@@ -53,7 +66,19 @@ def current_document_support_visibility(
                   AND page.kind = 'worldbuilding_source'""",
             (native_world_id, list(document_ids)),
         ).fetchall()
-    return {(document_id, digest): visibility for document_id, digest, visibility in rows}
+    return {
+        (document_id, digest): DocumentSupportPolicy(visibility, floor)
+        for document_id, digest, visibility, floor in rows
+    }
+
+
+def current_document_support_visibility(
+    native_world_id: str, document_ids: Collection[UUID],
+) -> dict[tuple[UUID, str], Literal["internal", "player_safe"]]:
+    return {
+        key: policy.visibility
+        for key, policy in current_document_support_policy(native_world_id, document_ids).items()
+    }
 
 
 def pending_document_support_work(

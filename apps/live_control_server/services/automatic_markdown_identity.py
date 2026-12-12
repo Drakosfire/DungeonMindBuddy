@@ -15,6 +15,8 @@ class PublicationIdentity:
     node_type: str
     names: tuple[str, ...]
     summaries: tuple[str, ...] = ()
+    observed_sessions: frozenset[int] = frozenset()
+    occurrence_supports: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True)

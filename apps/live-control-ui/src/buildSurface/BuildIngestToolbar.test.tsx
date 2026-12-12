@@ -123,6 +123,8 @@ describe("BuildIngestToolbar", () => {
     expect(await screen.findByLabelText("Recap source campaign")).toHaveValue("winter-campaign");
     expect(screen.getByLabelText("Recap source session")).toHaveValue(8);
     expect(screen.getByRole("button", { name: "Save recap session" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Extract", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByText("Review extracted knowledge")).not.toBeInTheDocument();
   });
 
   it("offers Recap source configuration without changing the existing document",async()=>{

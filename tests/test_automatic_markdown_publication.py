@@ -243,7 +243,7 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     raw = b"A keeper guarded Tideglass.\n"
     digest = sha256(raw).hexdigest()
     work = SimpleNamespace(work_id=1, world_id="world", source_id="page", content_sha256=digest, campaign_id=None)
-    run = SimpleNamespace(run_id="saved-run")
+    run = SimpleNamespace(run_id="saved-run", source_domain="worldbuilding")
     artifact = SimpleNamespace(workspace_document_id="page", world_id="world", campaign_id=None, content_sha256=digest)
     node = SimpleNamespace(node_id="keeper", label="Keeper")
     journal = PublicationCandidate(1, "node", "keeper", run.run_id, "Keeper", "deferred", 1, {
@@ -322,3 +322,59 @@ def test_source_assessment_rejects_an_incomplete_response_before_saving(monkeypa
     monkeypatch.setattr(grounding, "save_publication_assessment", lambda *_: pytest.fail("Incomplete judgment persisted"))
     with pytest.raises(ValueError, match="account for every claim"):
         grounding.assess_markdown_claims(1, "assessor", [{"assertion": {"description": "A note"}}])
+
+
+def test_recap_chronology_uses_explicit_played_endpoints_and_rejects_cycle():
+    from apps.live_control_server.services.automatic_markdown_relationships import recap_precedence_operation
+
+    edge = SimpleNamespace(edge_id="order", from_node_id="early", to_node_id="late")
+    endpoints = {"early": ("arrived", "event"), "late": ("departed", "event")}
+    operation = recap_precedence_operation(edge, endpoints, None, ())
+    assert operation.predicate == "dungeonbuddy.custom:precedes"
+    assert operation.source.durable_object_id == "arrived"
+    assert operation.target.durable_object_id == "departed"
+
+    def precedence(source, target):
+        return SimpleNamespace(
+            predicate=operation.predicate, subject_entity_id=source,
+            value=SimpleNamespace(kind="entity_ref", entity_id=target),
+        )
+
+    with pytest.raises(ValueError, match="precedence_would_create_cycle"):
+        recap_precedence_operation(
+            edge, endpoints, None, [precedence("departed", "reported"), precedence("reported", "arrived")],
+        )
+    with pytest.raises(ValueError, match="precedence_requires_event_occurrences"):
+        recap_precedence_operation(edge, endpoints | {"late": ("town", "location")}, None, ())
+
+
+@pytest.mark.parametrize(
+    ("status", "lineage"),
+    [
+        ("failed", {"failure_kind": "model"}),
+        ("failed", {"failure_kind": "schema"}),
+        ("incomplete", {"execution_evidence_state": "needs_reconciliation"}),
+    ],
+)
+def test_recap_reader_does_not_dispatch_after_terminal_or_exhausted_attempt(tmp_path, monkeypatch, status, lineage):
+    from apps.live_control_server.services import automatic_recap_reader
+
+    work = SimpleNamespace(campaign_id="campaign", world_id="world", revision_id="revision", content_sha256="digest")
+    saved = SimpleNamespace(
+        metadata=SimpleNamespace(recap_campaign_id="campaign", recap_session=7),
+        page=SimpleNamespace(status="active"),
+        revision=SimpleNamespace(work_revision_id="revision", content_sha256="digest"),
+    )
+    retained = SimpleNamespace(status=status, lineage=lineage)
+    attempts = []
+
+    def recover(_root, _work, binding_version, attempt):
+        assert binding_version == 3
+        attempts.append(attempt)
+        return retained
+
+    monkeypatch.setattr(automatic_recap_reader, "resolve_verified_recap_campaign", lambda **_: SimpleNamespace(binding_version=3))
+    monkeypatch.setattr(automatic_recap_reader, "recover_recap_reader_run", recover)
+    monkeypatch.setattr(automatic_recap_reader, "launch_build_recap", lambda *args, **kwargs: pytest.fail("unexpected retry"))
+    assert automatic_recap_reader.read_saved_recap_run(tmp_path, work, saved, is_current=lambda: True) is retained
+    assert attempts == ([1, 2, 3] if lineage.get("failure_kind") == "model" else [1])

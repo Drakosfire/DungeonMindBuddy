@@ -32,7 +32,7 @@ export const launchBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)=
 export const recoverBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)=>read(`/api/live/graph-preview/build-worldbuilding-launches/${encodeURIComponent(request.request_id)}?`+new URLSearchParams({document_id:request.document_id,managed_world_id:request.managed_world_id}));
 
 export type AutomaticMarkdownStatus = {state:"none"} | {
-  state:"pending"|"failed"|"complete"; run_id: string | null;
+  state:"pending"|"failed"|"complete"|"held"; run_id: string | null;
   document_revision: number; run_document_revision: number | null; source_content_sha256: string;
 };
 
