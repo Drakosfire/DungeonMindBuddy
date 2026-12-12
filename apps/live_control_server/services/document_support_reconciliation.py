@@ -12,6 +12,7 @@ from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNative
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from application_state.ingest.document_support_work import (
+    document_origin_is_current,
     DocumentSupportWork,
     complete_document_support_work,
     pending_document_support_work,
@@ -36,6 +37,7 @@ def plan_document_support_changes(
     native_world_id: str,
     work: DocumentSupportWork,
     saved_content_sha256: str | None,
+    recap_source_revision_floor: int | None = None,
 ) -> Iterator[DocumentSupportChange]:
     """Plan against one epoch. Preserve reversible access changes as distinct actions."""
     if work.status == "active" and (not saved_content_sha256 or work.revision_id is None):
@@ -63,7 +65,12 @@ def plan_document_support_changes(
             if work.status != "active":
                 yield DocumentSupportChange(admission, work.status)
                 continue
-            if revision.content_sha256 != saved_content_sha256:
+            if revision.content_sha256 != saved_content_sha256 or (
+                recap_source_revision_floor is not None
+                and not document_origin_is_current(
+                    admission.origin.revision_id if admission.origin else "", recap_source_revision_floor,
+                )
+            ):
                 yield DocumentSupportChange(admission, "edited")
                 continue
             if work.visibility == "internal" and _contract_visibility_visible(
@@ -89,11 +96,12 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
             raise ValueError("Document support World binding unavailable")
         native_world_id = binding[0]
         repository = _repository()
-        saved_digest = None
+        saved_digest, recap_floor = None, None
         if current.status == "active":
             row = conn.execute(
-                """SELECT revision.content_sha256
+                """SELECT revision.content_sha256, metadata.recap_source_revision_floor
                    FROM content.work_object AS page
+                   JOIN content.page_metadata AS metadata ON metadata.work_object_id = page.work_object_id
                    JOIN content.work_revision AS revision
                      ON revision.work_revision_id = page.current_revision_id
                      AND revision.work_object_id = page.work_object_id
@@ -104,12 +112,13 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
             ).fetchone()
             if row is None:
                 raise ValueError("Current document support input does not match the saved revision")
-            saved_digest = row[0]
+            saved_digest, recap_floor = row
         changes = plan_document_support_changes(
             repository,
             native_world_id=native_world_id,
             work=current,
             saved_content_sha256=saved_digest,
+            recap_source_revision_floor=recap_floor,
         )
         for item in changes:
             if item.reason not in {"edited", "deleted"}:

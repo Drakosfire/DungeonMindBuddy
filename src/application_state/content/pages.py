@@ -460,15 +460,6 @@ def update_page(
                 raise ApplicationStateValidationError("Recap requires an active Build page")
             if state.page.campaign_id not in {None, state.page.world_id, recap_campaign_id}:
                 raise ApplicationStateValidationError("Recap campaign differs from the page campaign")
-            if state.metadata.recap_session is None and conn.execute(
-                """SELECT 1 FROM ingest.document_revision_work work
-                   JOIN ingest.document_publication_candidate candidate USING (work_id)
-                   WHERE work.world_id = %s AND work.source_id = %s
-                     AND work.revision_id = %s AND candidate.state IN ('prepared', 'published')
-                   LIMIT 1""",
-                (world_id, state.page.work_object_id, state.page.current_revision_id),
-            ).fetchone() is not None:
-                raise ApplicationStateConflictError("This revision already has automatic lore publication")
             updated_meta = PageMetadata.model_validate(
                 updated_meta.model_dump() | {"recap_campaign_id": recap_campaign_id, "recap_session": recap_session}
             )

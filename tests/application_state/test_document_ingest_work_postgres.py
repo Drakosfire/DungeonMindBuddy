@@ -20,6 +20,7 @@ from application_state.ingest.document_publication import (
 from application_state.ingest.document_work import complete_document_work, pending_document_work
 from application_state.ingest.document_support_work import (
     complete_document_support_work,
+    current_document_support_policy,
     current_document_support_visibility,
     pending_document_support_work,
 )
@@ -86,6 +87,47 @@ def test_unresolved_mentions_search_reads_only_current_authorized_world_sources(
     assert search_unresolved_document_mentions(world, "lodie")
     _save(world, saved, "Current source has no such mention.\n")
     assert search_unresolved_document_mentions(world, "lodie") == []
+
+
+def test_recap_settings_replace_old_lore_support_without_a_body_edit(application_state_dsn):
+    from application_state.unit_of_work import unit_of_work
+
+    world, page = _page()
+    saved, revision = _save(world, page, "The party crossed the winter bridge.\n")
+    lore, = pending_document_work()
+    previous_support, = pending_document_support_work()
+    candidate = save_publication_candidate(PublicationCandidate(
+        lore.work_id, "node", "bridge", "run", "Winter bridge", "deferred", 0, {}, 1,
+    ))
+    prepared = save_publication_candidate(replace(candidate, state="prepared"))
+    published = save_publication_candidate(replace(prepared, state="published"))
+    assert complete_document_support_work(previous_support, lambda *_: None)
+
+    with unit_of_work() as conn:
+        native_world, = conn.execute(
+            "SELECT native_world_id FROM workspace.world_native_binding WHERE world_id = %s", (world,),
+        ).fetchone()
+    document = str(saved.page.work_object_id)
+    recap = pages.update_page(
+        document, world_id=world, expected_revision=saved.page.object_revision,
+        recap_campaign_id="winter-campaign", recap_session=8,
+    )
+    current_support, = pending_document_support_work()
+    assert current_support.generation > previous_support.generation
+    assert current_support.revision_id == revision.work_revision_id
+    assert read_publication_candidates(lore.work_id)["node", "bridge"] == published
+    policy = current_document_support_policy(native_world, [saved.page.work_object_id])[
+        saved.page.work_object_id, revision.content_sha256
+    ]
+    assert policy.recap_source_revision_floor == recap.page.object_revision
+    renamed = pages.update_page(
+        document, world_id=world, expected_revision=recap.page.object_revision, title="Renamed recap",
+    )
+    assert renamed.page.object_revision > recap.page.object_revision
+    assert current_document_support_policy(native_world, [saved.page.work_object_id])[
+        saved.page.work_object_id, revision.content_sha256
+    ] == policy
+    assert pending_document_support_work() == [current_support]
 
 
 def test_recap_campaign_and_session_changes_replace_pending_work(application_state_dsn):
@@ -391,7 +433,7 @@ def test_support_worker_retries_after_remote_commit_without_reapplying(applicati
         retired.add(identity["source_revision_id"])
         raise RuntimeError("reply lost after withdrawal")
 
-    def plan(repository, *, native_world_id, work, saved_content_sha256):
+    def plan(repository, *, native_world_id, work, saved_content_sha256, recap_source_revision_floor):
         assert native_world_id == native_world
         assert work == current
         if not retired:

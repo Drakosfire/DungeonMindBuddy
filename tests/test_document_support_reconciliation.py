@@ -7,6 +7,7 @@ def test_current_document_support_restricts_only_registered_sources(monkeypatch)
     from dungeonmind.contracts.vnext.common import LabelsAllVisibility
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
     from graph_memory.vnext.domain_runtime import GM_LABEL
+    from application_state.ingest.document_support_work import DocumentSupportPolicy
     from apps.live_control_server.integrations.dungeonmind import native_document_support as support
 
     internal, public, gone = (UUID(int=number) for number in range(1, 4))
@@ -14,35 +15,40 @@ def test_current_document_support_restricts_only_registered_sources(monkeypatch)
     def current(world, ids):
         assert world == "world:test"
         assert ids == {internal, public, gone}
-        return {(internal, "current"): "internal", (public, "current"): "player_safe"}
+        return {
+            (internal, "current"): DocumentSupportPolicy("internal", 2),
+            (public, "current"): DocumentSupportPolicy("player_safe", None),
+        }
 
-    monkeypatch.setattr(support, "current_document_support_visibility", current)
+    monkeypatch.setattr(support, "current_document_support_policy", current)
 
-    def origin(document, namespace=support.ORIGIN_NAMESPACE):
+    def origin(document, namespace=support.ORIGIN_NAMESPACE, revision=1):
         return NativeTextSourceOriginV1(
-            namespace=namespace, object_id=str(document), revision_id="registry-revision:1",
+            namespace=namespace, object_id=str(document), revision_id=f"registry-revision:{revision}",
         )
 
     assert support.document_support_restrictions("world:test", (
+        (origin(internal, revision=2), "current"),
         (origin(internal), "current"),
         (origin(internal), "old"),
         (origin(public), "current"),
         (origin(gone), "current"),
         (origin("invalid"), "current"),
         (origin(UUID(int=4), "unrelated"), "current"),
-    )) == (LabelsAllVisibility(labels=[GM_LABEL]), False, None, False, False, None)
+    )) == (LabelsAllVisibility(labels=[GM_LABEL]), False, False, None, False, False, None)
 
 
 @pytest.mark.parametrize(
-    ("status", "visibility", "expected"),
+    ("status", "visibility", "floor", "expected"),
     [
-        ("active", "player_safe", [("old", "edited")]),
-        ("active", "internal", [("old", "edited"), ("public", "visibility")]),
-        ("discarded", "internal", [(doc, "discarded") for doc in ("old", "private", "public")]),
-        ("deleted", None, [(doc, "deleted") for doc in ("old", "private", "public")]),
+        ("active", "player_safe", None, [("old", "edited")]),
+        ("active", "player_safe", 3, [("old", "edited"), ("private", "edited")]),
+        ("active", "internal", None, [("old", "edited"), ("public", "visibility")]),
+        ("discarded", "internal", None, [(doc, "discarded") for doc in ("old", "private", "public")]),
+        ("deleted", None, None, [(doc, "deleted") for doc in ("old", "private", "public")]),
     ],
 )
-def test_reconciliation_plans_exact_stale_document_admissions(status, visibility, expected):
+def test_reconciliation_plans_exact_stale_document_admissions(status, visibility, floor, expected):
     from types import SimpleNamespace
     from uuid import UUID
 
@@ -60,6 +66,7 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
         SimpleNamespace(
             source_artifact_id=identity, source_revision_id=identity,
             source_authority_epoch=epoch,
+            origin=SimpleNamespace(revision_id=f"registry-revision:{epoch}"),
         )
         for epoch, identity in enumerate(("old", "private", "public", "already-retracted", "after-pin"), start=1)
     ]
@@ -88,6 +95,7 @@ def test_reconciliation_plans_exact_stale_document_admissions(status, visibility
     changes = list(plan_document_support_changes(
         repository, native_world_id="native", work=work,
         saved_content_sha256="current" if status == "active" else None,
+        recap_source_revision_floor=floor,
     ))
     assert [(item.admission.source_revision_id, item.reason) for item in changes] == expected
     assert calls == [
@@ -114,7 +122,7 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
     repository = Mock()
     conn = Mock()
     conn.execute.return_value.fetchone.side_effect = [
-        None if scenario == "rebound" else ("native",), ("saved",),
+        None if scenario == "rebound" else ("native",), ("saved", None),
     ]
     monkeypatch.setattr(service, "_repository", lambda: repository)
 
@@ -139,7 +147,10 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
         assert service.reconcile_retired_document_support(work) is (scenario != "stale")
 
     if scenario == "edited":
-        plan.assert_called_once_with(repository, native_world_id="native", work=work, saved_content_sha256="saved")
+        plan.assert_called_once_with(
+            repository, native_world_id="native", work=work, saved_content_sha256="saved",
+            recap_source_revision_floor=None,
+        )
         repository.withdraw_native_source.assert_called_once_with(
             space_id="native", source_artifact_id="artifact:old", source_revision_id="revision:old",
         )

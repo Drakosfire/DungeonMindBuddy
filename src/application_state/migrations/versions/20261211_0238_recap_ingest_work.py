@@ -10,6 +10,34 @@ depends_on = None
 
 def upgrade():
     op.execute("""
+        ALTER TABLE content.page_metadata ADD COLUMN recap_source_revision_floor integer
+            CHECK (recap_source_revision_floor > 0);
+        UPDATE content.page_metadata AS metadata
+           SET recap_source_revision_floor = page.object_revision
+          FROM content.work_object AS page
+         WHERE page.work_object_id = metadata.work_object_id AND metadata.recap_session IS NOT NULL;
+        UPDATE ingest.document_support_work AS work
+           SET generation = DEFAULT, completed_at = NULL
+          FROM content.page_metadata AS metadata
+         WHERE work.source_id = metadata.work_object_id AND metadata.recap_session IS NOT NULL;
+
+        CREATE FUNCTION ingest.pin_recap_source_revision() RETURNS trigger
+        LANGUAGE plpgsql SET search_path = pg_catalog AS $$
+        BEGIN
+            SELECT page.object_revision INTO NEW.recap_source_revision_floor
+              FROM content.work_object AS page WHERE page.work_object_id = NEW.work_object_id;
+            UPDATE ingest.document_support_work SET generation = DEFAULT, completed_at = NULL
+              WHERE source_id = NEW.work_object_id;
+            RETURN NEW;
+        END
+        $$;
+        CREATE TRIGGER pin_recap_source_revision
+        BEFORE UPDATE OF recap_campaign_id, recap_session ON content.page_metadata
+        FOR EACH ROW WHEN (
+            (OLD.recap_campaign_id, OLD.recap_session)
+            IS DISTINCT FROM (NEW.recap_campaign_id, NEW.recap_session)
+        ) EXECUTE FUNCTION ingest.pin_recap_source_revision();
+
         CREATE OR REPLACE VIEW ingest.current_document_ingest_input AS
         SELECT w.world_id, w.work_object_id AS source_id,
             r.work_revision_id AS revision_id,
