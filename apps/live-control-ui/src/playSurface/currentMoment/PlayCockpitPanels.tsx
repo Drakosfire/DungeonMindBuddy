@@ -1,7 +1,7 @@
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { sceneProse } from "../../worldContext/worldContextReferences";
-import { Contents } from "../../shared/Contents";
-import { memo, type RefObject } from "react";
+import { Contents, type ContentsEntry } from "../../shared/Contents";
+import { memo, useMemo, type RefObject } from "react";
 
 import type {
   NativeRunbookReadyV2,
@@ -19,6 +19,35 @@ export function sceneInAnyBeat(deck: NativeRunbookReadyV2, sceneId: string): Nat
 
 export function beatForScene(deck: NativeRunbookReadyV2, sceneId: string): NativeRunbookReadyV2["beats"][number] | null {
   return deck.beats.find((beat) => beat.scenes.some((scene) => scene.id === sceneId)) ?? null;
+}
+
+function runSceneEntries(deck: NativeRunbookReadyV2, currentSceneId: string | null) {
+  const destinations = new Map(deck.beats.flatMap(beat => [
+    ...beat.scenes.map(scene => [scene.id, { sceneId: scene.id, sceneTitle: scene.title }] as const),
+    ...(beat.scenes[0] ? [[beat.id, {
+      sceneId: beat.scenes[0].id, sceneTitle: `${beat.title} (opens ${beat.scenes[0].title})`,
+    }] as const] : []),
+  ]));
+  const targetsByOption = new Map(deck.structure.options.map(option => [option.optionId, option.activates]));
+  return deck.beats.flatMap(beat => {
+    const entries = beat.scenes.map(scene => {
+      const paths: NonNullable<ContentsEntry["paths"]>[number][] = [];
+      return { ...sceneProse(scene), groupTitle: beat.title, current: scene.id === currentSceneId, paths };
+    });
+    const byId = new Map(entries.map(entry => [entry.id, entry]));
+    for (const choice of beat.choices) {
+      const sourceId = choice.sceneId;
+      const source = sourceId ? byId.get(sourceId) : entries[0];
+      if (!source) continue;
+      for (const option of choice.options) {
+        for (const targetId of targetsByOption.get(option.id) ?? []) {
+          const target = destinations.get(targetId);
+          if (target) source.paths.push({ ...target, optionId: option.id, targetId, label: option.title });
+        }
+      }
+    }
+    return entries;
+  });
 }
 
 export const PlaySceneOutline = memo(function PlaySceneOutline({
@@ -44,21 +73,7 @@ export const PlaySceneOutline = memo(function PlaySceneOutline({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   fallbackFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const destinations = new Map(deck.beats.flatMap(beat => [
-    ...beat.scenes.map(scene => [scene.id, { sceneId: scene.id, sceneTitle: scene.title }] as const),
-    ...(beat.scenes[0] ? [[beat.id, {
-      sceneId: beat.scenes[0].id, sceneTitle: `${beat.title} (opens ${beat.scenes[0].title})`,
-    }] as const] : []),
-  ]));
-  const targetsByOption = new Map(deck.structure.options.map(option => [option.optionId, option.activates]));
-  const entries = deck.beats.flatMap(beat => beat.scenes.map((scene, index) => ({
-    ...sceneProse(scene), groupTitle: beat.title, current: scene.id === currentSceneId,
-    paths: beat.choices.filter(choice => choice.sceneId === scene.id || (!choice.sceneId && index === 0))
-      .flatMap(choice => choice.options.flatMap(option => (targetsByOption.get(option.id) ?? []).flatMap(targetId => {
-        const target = destinations.get(targetId);
-        return target ? [{ ...target, optionId: option.id, targetId, label: option.title }] : [];
-      }))),
-  })));
+  const entries = useMemo(() => runSceneEntries(deck, currentSceneId), [deck, currentSceneId]);
   const owner = "world_id" in deck.run ? deck.run.world_id : "local";
   return <aside className={`play-cockpit-rail play-outline${collapsed ? " is-collapsed" : ""}`}
     data-testid="play-beat-context">

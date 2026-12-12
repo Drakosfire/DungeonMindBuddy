@@ -16,6 +16,7 @@ import type {
 } from "../../api/types";
 import { admitNativeRunbook, overlayRuntimeOnV2Ready } from "../runbook/nativeRunbookProjection";
 import type { RunbookMutationStatus } from "./playRunMutation";
+import { PlaySceneOutline } from "./PlayCockpitPanels";
 import { PlayCurrentMomentCockpit } from "./PlayCurrentMomentCockpit";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
 import { BREACH_DOGFOOD_RUNBOOK_MARKDOWN, breachDogfoodManifestV2 } from "../../test/breachDogfoodFixture";
@@ -830,6 +831,43 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(screen.getByTestId("play-workspace-beat-only")).toBeInTheDocument();
 
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("indexes outline choices once per beat and reuses paths when inspecting", ({ onTestFinished }) => {
+    const original = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    onTestFinished(() => {
+      if (original) HTMLDialogElement.prototype.showModal = original;
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
+    });
+    const deck = readyWorldDeck();
+    const beat = deck.beats[0];
+    const read = vi.fn(() => null);
+    beat.choices.push({
+      kind: "choice", id: "fork", title: "Fork", bodyText: "", beatId: beat.id,
+      get sceneId() { return read(); },
+      options: [{ kind: "option", id: "go", choiceId: "fork", title: "Go", bodyText: "" }],
+    });
+    deck.structure.options.push({ optionId: "go", choiceId: "fork", order: 0,
+      activates: ["missing", beat.scenes[1].id, beat.id], suppresses: [] });
+    beat.choices.push({
+      kind: "choice", id: "gate", title: "Gate", bodyText: "", beatId: beat.id, sceneId: beat.scenes[1].id,
+      options: [{ kind: "option", id: "enter", choiceId: "gate", title: "Enter", bodyText: "" }],
+    });
+    deck.structure.options.push({ optionId: "enter", choiceId: "gate", order: 1,
+      activates: [beat.scenes[2].id], suppresses: [] });
+    const props = { deck, currentSceneId: beat.scenes[0].id, collapsed: false, compact: false,
+      onToggle: vi.fn(), onInspect: vi.fn(), toggleRef: { current: null },
+      returnFocusRef: { current: null }, fallbackFocusRef: { current: null } };
+    const view = render(<PlaySceneOutline {...props} inspectedSceneId={null} />);
+    expect(read).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+    expect(within(screen.getByRole("list", { name: "Authored paths" })).getAllByRole("button")
+      .map(button => button.textContent)).toEqual(["Go → North Gate", "Go → Survive the Current Breach (opens Tunnel Breach)"]);
+    fireEvent.click(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /North Gate/ }));
+    expect(screen.getByRole("list", { name: "Authored paths" }).textContent).toBe("Enter → Courtyard");
+    view.rerender(<PlaySceneOutline {...props} inspectedSceneId={beat.scenes[1].id} />);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("shows scenes in the outline and keeps the current scene in the central workspace", () => {
