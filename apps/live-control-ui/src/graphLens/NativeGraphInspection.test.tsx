@@ -179,3 +179,15 @@ it('uses a compact single-action picker with exact matches first and retry only 
  expect(screen.getByRole('button',{name:'Add e30'})).toHaveTextContent('Unnamed objecte30');
  expect(inspectNativeGraph).not.toHaveBeenCalled();
 });
+
+it.each([false, true])('explains pending publication and retries in compact mode %s', async compactPicker => {
+ const code = 'native_graph_provisioning_pending';
+ vi.mocked(getNativeGraphCatalog).mockRejectedValueOnce(Object.assign(new Error(JSON.stringify({code})), {code}));
+ render(<NativeGraphInspection worldId="w" compactPicker={compactPicker} onChoose={vi.fn()} />);
+ const alert = await screen.findByRole('alert');
+ expect(alert).toHaveTextContent('Try again after publication.');
+ expect(alert).not.toHaveTextContent(code);
+ fireEvent.click(screen.getByRole('button', {name: compactPicker ? 'Retry' : 'Refresh reviewed Graph'}));
+ expect(await screen.findByRole('button', {name: compactPicker ? 'Add Object 0' : 'Object 0 e0'})).toBeVisible();
+ expect(screen.queryByRole('alert')).toBeNull();
+});

@@ -5,7 +5,12 @@ import {getNativeGraphCatalog,inspectNativeGraph} from '../api/liveApi';
 import type {NativeGraphCatalog,NativeGraphEntity,InspectionPin} from '../api/nativeGraphInspection';
 import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
 
-const errorText=(e:unknown)=>e instanceof Error?e.message:'Reviewed Graph inspection is unavailable.';
+function errorText(error: unknown) {
+ if (error instanceof Error && 'code' in error && error.code === 'native_graph_provisioning_pending') {
+  return 'This World’s Graph hasn’t been published yet. Try again after publication.';
+ }
+ return error instanceof Error ? error.message : 'Reviewed Graph inspection is unavailable.';
+}
 
 const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphCatalog>; controller: AbortController; readers: number }>();
 
