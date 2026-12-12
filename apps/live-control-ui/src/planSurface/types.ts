@@ -74,9 +74,3 @@ export interface SurfaceConfig {
   canvas: SurfaceCanvasConfig;
   theme: SurfaceThemeConfig;
 }
-
-export interface PlanSurfaceConfig extends Omit<SurfaceConfig, "id" | "sessionDescriptor" | "context"> {
-  id: "plan";
-  context: PlanContextDescriptor;
-  sessionDescriptor: PlanSessionDescriptor;
-}

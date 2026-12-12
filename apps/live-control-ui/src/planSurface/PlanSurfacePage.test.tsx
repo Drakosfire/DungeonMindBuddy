@@ -259,6 +259,30 @@ it("checks a pending application added while resolving a Plan conflict", async (
   await waitFor(() => expect(read).toHaveBeenCalledWith(worldId, hold.action_id));
 });
 
+it.each([
+  ["world_id", "other-world"],
+  ["document_id", "other-document"],
+  ["campaign_id", "longmont-c2"],
+  ["kind", "worldbuilding_source"],
+  ["status", "archived"],
+  ["revision", 8],
+] as const)("rejects a Plan snapshot with mismatched %s before displaying its content", async (field, value) => {
+  const record = mockSavedPlanForAgent();
+  vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValueOnce({
+    schema_version: "dmb_workspace_document_snapshot_v2",
+    record: { ...record, [field]: value },
+    markdown: "Unverified content",
+    content_sha256: "b".repeat(64),
+    file_fingerprint: "postgres",
+    file_exists: true,
+    loaded_revision: record.revision,
+  });
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await screen.findByText(/This Plan does not belong to the selected World/);
+  expect(screen.queryByText("Unverified content")).not.toBeInTheDocument();
+  expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledTimes(1);
+});
+
 it("opens an exact hosted Plan with one snapshot read", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();
