@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement, useMemo, useRef, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -101,7 +101,31 @@ function DualProviderHost({
 
 describe("GraphNodeChipRuntimeProvider stack", () => {
   afterEach(() => {
+    cleanup();
     __resetGraphNodeChipRuntimeForTests();
+  });
+
+  it("updates only consumers of the changed owner and restores the newest canvas", () => {
+    const fromCanvas = vi.fn(), fromStore = vi.fn();
+    function Probe({ observe }: { observe: (id: string | null) => void }) {
+      observe(useGraphNodeChipRuntime().activeNodeId);
+      return null;
+    }
+    const canvasProbe = <Probe observe={fromCanvas} />;
+    const canvas = { nodeViews: {}, activeNodeId: "canvas", onSelectNode: vi.fn() };
+    const host = render(<GraphNodeChipRuntimeProvider value={canvas}>{canvasProbe}</GraphNodeChipRuntimeProvider>);
+    render(<Probe observe={fromStore} />);
+    expect(fromStore).toHaveBeenLastCalledWith("canvas");
+    fromCanvas.mockClear();
+    const tool = render(<GraphNodeChipRuntimeProvider value={{ ...canvas, activeNodeId: "tool" }}>Tool</GraphNodeChipRuntimeProvider>);
+    expect(fromStore).toHaveBeenLastCalledWith("tool");
+    expect(fromCanvas).not.toHaveBeenCalled();
+    fromStore.mockClear();
+    host.rerender(<GraphNodeChipRuntimeProvider value={{ ...canvas, activeNodeId: "updated" }}>{canvasProbe}</GraphNodeChipRuntimeProvider>);
+    expect(fromCanvas).toHaveBeenLastCalledWith("updated");
+    expect(fromStore).not.toHaveBeenCalled();
+    tool.unmount();
+    expect(fromStore).toHaveBeenCalledExactlyOnceWith("updated");
   });
 
   it("restores the canvas runtime when a sibling tool provider unmounts", async () => {
@@ -128,7 +152,7 @@ describe("GraphNodeChipRuntimeProvider stack", () => {
       );
     });
 
-    screen.getByRole("button", { name: "Close tool" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Close tool" }));
 
     await waitFor(() => {
       expect(screen.queryByTestId("tool")).toBeNull();
@@ -171,7 +195,7 @@ describe("GraphNodeChipRuntimeProvider stack", () => {
       expect(screen.getByTestId("outside-probe").getAttribute("data-labels")).toBe("Bubbles");
     });
 
-    screen.getByRole("button", { name: "Unmount" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Unmount" }));
     await waitFor(() => {
       expect(screen.getByTestId("outside-probe").getAttribute("data-labels")).toBe("");
       expect(screen.getByTestId("outside-probe").getAttribute("data-active")).toBe("");
@@ -267,7 +291,7 @@ describe("GraphNodeChipRuntimeProvider stack", () => {
       );
     });
 
-    screen.getByRole("button", { name: "Update canvas" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Update canvas" }));
 
     await waitFor(() => {
       // A’s context must reflect the update (proves the value landed),
@@ -281,7 +305,7 @@ describe("GraphNodeChipRuntimeProvider stack", () => {
       );
     });
 
-    screen.getByRole("button", { name: "Close tool" }).click();
+    fireEvent.click(screen.getByRole("button", { name: "Close tool" }));
 
     await waitFor(() => {
       expect(screen.queryByTestId("tool")).toBeNull();
