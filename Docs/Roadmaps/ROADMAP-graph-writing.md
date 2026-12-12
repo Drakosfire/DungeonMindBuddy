@@ -3,9 +3,8 @@
 **Delivery checkpoint, 2026-12-12.** Graph writing, chat receipt recovery,
 automatic Markdown and recap publication, and explicit private depictions are
 deployed. C6 still needs signed-in recap publication evidence in a disposable
-World with registered campaigns. C7 and C8 are verified. C9's region viewer
-is merged and its production release is in progress. Automatic place links
-and C10 remain open.
+World with registered campaigns. C7, C8, and C9's region viewer are verified.
+Automatic place links and C10 remain open.
 [Delivery evidence](#delivery-evidence-through-2026-12-12)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
@@ -46,7 +45,7 @@ below before selecting the next slice.
 | C6 automatic publication | Deployed with App 0238. Saved recap revisions enter the shared publisher. Focused checks cover session chronology, exact receipts, campaign scope, and retry. Signed-in acceptance still needs a disposable World with registered campaigns. [Automatic publication #6608](https://github.com/Drakosfire/DungeonMindBuddy/pull/6608) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48908554182) |
 | C7 visual originals and depictions | Verified with App 0239. In the signed-in disposable World, a private generated portrait opened on its selected Graph object after reload. Replacement rendered a different image and kept one link. Removing the link left both originals available in the picker. Focused hosted tests cover private file import, byte-identical reuse, original readback, and foreign-owner denial. The live file chooser did not complete. [Depictions #6617](https://github.com/Drakosfire/DungeonMindBuddy/pull/6617) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48911189289) |
 | C8 visual evidence | Verified with App 0240. A signed-in Graph link started reading a retained private portrait automatically. After reload, Graph rendered the same portrait and showed the visible nameplate text alongside separate observations about clothing and background. Focused checks cover oriented pixels, transparency, interrupted work, repeated use and original access after reader failure. [Automatic visual reader #6624](https://github.com/Drakosfire/DungeonMindBuddy/pull/6624) · [App deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998135283) |
-| C9 addressable regions | Merged. The viewer opens an immutable original and lets the reader zoom to the cited region. Focused checks cover exact raster identity, orientation and readback. Production rollout and signed-in map verification are in progress. [Region viewer #6774](https://github.com/Drakosfire/DungeonMindBuddy/pull/6774) |
+| C9 addressable regions | Verified. Signed-in Graph opened the **HARROW GATE** label on an authorized retained map and zoomed to its cited pixels. After the map was detached and Graph reloaded, the old citation stayed unavailable. Focused tests cover oriented raster coordinates and authenticated original retrieval. [Region viewer #6774](https://github.com/Drakosfire/DungeonMindBuddy/pull/6774) · [Production rollout](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48998952728) |
 | C9 automatic place links and C10 | Open. Publish supported map labels through the shared writer, then retire redundant workflows individually after parity and recovery checks. See the [delivery plan](../Plans/PLAN-automatic-corpus.md). |
 
 Update this table as each slice closes. Record its merged PR, applicable
