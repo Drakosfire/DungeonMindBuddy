@@ -90,3 +90,21 @@ calling the adapter. The callback commits the first validated acknowledgement
 digest independently and returns it on every retry. A conflicting readback
 must stop recovery. Only subsequent independent receipt verification permits
 recording the receipt. The digest alone never permits cleanup.
+
+### PDF review draft dependencies
+
+After verifying the exclusive World binding, obtain
+`pdf_statblock_review.locked_review_inventory` in the same READ COMMITTED
+transaction that will insert the confirmed journal claim. Recompute at
+confirmation. Never hold it while the user considers the preview. Match
+the exact revision ID, including unnamed drafts and all pages. Validate
+the byte digest separately at the native authority. A missing or malformed
+region identity stops deletion. For whole Worlds include every review.
+Each resulting pair identifies one review and its current revision.
+
+Ordinary saves share the World review lock and recheck committed claims
+in the next statement. A pending operation blocks saves in that World.
+Completed World or PDF deletions still prevent delayed extraction from
+recreating those references. Other Worlds remain independent. This check
+only covers editable reviews. Account separately for accepted mechanics,
+publications, saved encounters and agent evidence before enabling deletion.
