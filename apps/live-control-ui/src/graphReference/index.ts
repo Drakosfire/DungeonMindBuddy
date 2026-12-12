@@ -2,7 +2,6 @@ export type {
   GraphNodeChipDeltaPresentation,
   GraphNodeChipRuntimeValue,
   GraphNodeGlancePresentation,
-  GraphNodeGlanceThreadHint,
   GraphReferenceCorpusFallback,
   GraphReferenceProjectionBinding,
   GraphReferenceProjectionState,

@@ -10,30 +10,8 @@ const presentation: GraphNodeGlancePresentation = {
   kind: "creature",
   role: "creature",
   summary: "A float goat rescued from the flooded river.",
+  focusSession: false,
   whyNow: "Helped the party secure the south gate this session.",
-  knownBefore: "Tied to Mirathorn politics in character notes",
-  planningChips: [{ label: "creature", tone: "neutral" }],
-  threadHints: [
-    {
-      nodeId: "node:mireward",
-      label: "Mireward Gate Incident",
-      edgeLabel: "participated in Mireward Gate Incident",
-      anchoredToFocusSession: true,
-      rankReason: "current session",
-    },
-    {
-      nodeId: "node:river",
-      label: "Flooded River",
-      edgeLabel: "rescued from Flooded River",
-      anchoredToFocusSession: false,
-    },
-    {
-      nodeId: "node:extra",
-      label: "Extra Thread",
-      edgeLabel: "should not appear in glance",
-      anchoredToFocusSession: false,
-    },
-  ],
 };
 
 describe("GraphNodeHoverToken", () => {
@@ -131,8 +109,6 @@ describe("GraphNodeHoverToken", () => {
           ...presentation,
           summary: null,
           whyNow: null,
-          knownBefore: null,
-          threadHints: [],
         }}
         label={presentation.label}
         pinned={false}
@@ -157,9 +133,7 @@ describe("GraphNodeHoverToken", () => {
           role: "creature",
           summary: "A latching siege threat beneath Mireward.",
           whyNow: null,
-          knownBefore: null,
-          planningChips: [],
-          threadHints: [],
+          focusSession: false,
         }}
         label="Mireward Latchling"
         pinned={false}
@@ -185,9 +159,7 @@ describe("GraphNodeHoverToken", () => {
           ...presentation,
           role: "npc",
           kind: "creature",
-          knownBefore: null,
-          planningChips: [],
-          threadHints: [],
+          focusSession: false,
         }}
         label={presentation.label}
         pinned={false}

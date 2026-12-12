@@ -103,7 +103,6 @@ export function GraphNodeHoverToken({
   const { open, placement } = glance;
 
   const role = presentation.role || presentation.kind || "node";
-  const focusSession = presentation.planningChips.some((chip) => chip.tone === "evidence");
   const normalizedDeltaStatus = deltaStatus ?? "unclassified";
   const showDeltaBadge =
     normalizedDeltaStatus !== "unknown"
@@ -182,7 +181,7 @@ export function GraphNodeHoverToken({
     >
       <button
         type="button"
-        className={`recap-node-token role-${roleClass(role)} delta-${normalizedDeltaStatus}${pinned ? " pinned" : ""}${focusSession ? " session-active" : ""}${counterpartHighlighted ? " counterpart-highlighted" : ""}${tokenClassName ? ` ${tokenClassName}` : ""}`}
+        className={`recap-node-token role-${roleClass(role)} delta-${normalizedDeltaStatus}${pinned ? " pinned" : ""}${presentation.focusSession ? " session-active" : ""}${counterpartHighlighted ? " counterpart-highlighted" : ""}${tokenClassName ? ` ${tokenClassName}` : ""}`}
         data-graph-node-id={presentation.nodeId}
         data-delta-status={normalizedDeltaStatus}
         data-counterpart-highlighted={counterpartHighlighted ? "true" : undefined}

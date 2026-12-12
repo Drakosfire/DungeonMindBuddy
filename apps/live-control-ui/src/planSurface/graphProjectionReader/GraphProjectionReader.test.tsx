@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { GraphProjectionNodeView } from "../../api/types";
+import { session23UnionSupergraphFixture } from "../../test/unionSupergraphFixture";
 import { GraphProjectionReader } from "./GraphProjectionReader";
 
 const aldenNode: GraphProjectionNodeView = {
@@ -121,10 +122,16 @@ describe("GraphProjectionReader", () => {
   });
 
   it("opens the internal explorer when no external inspection handler is provided", async () => {
+    const edge = session23UnionSupergraphFixture.node_views.pc_caelynn.adjacency[0];
+    const adjacency = Array.from({ length: 6 }, (_, index) => ({
+      ...edge,
+      edge_id: String(index),
+      label: `Neighbor ${index + 1}`,
+    }));
     render(
       <GraphProjectionReader
         markdown="The party met [Alden](dmb-node:alden) at the gate."
-        nodeViews={{ alden: aldenNode }}
+        nodeViews={{ alden: { ...aldenNode, adjacency } }}
         sourceSpans={[]}
       />,
     );
@@ -139,6 +146,10 @@ describe("GraphProjectionReader", () => {
 
     fireEvent.click(aldenPill);
     expect(screen.getByLabelText("Graph node explorer")).toBeInTheDocument();
+    expect(screen.getByText("Neighbor 5")).toBeInTheDocument();
+    expect(screen.queryByText("Neighbor 6")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 6 connections" }));
+    expect(screen.getByText("Neighbor 6")).toBeInTheDocument();
   });
 
   it("shows the authoring action and forwards the callback when a valid selection exists", async () => {
