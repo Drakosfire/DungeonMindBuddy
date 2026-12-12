@@ -481,6 +481,13 @@ function persistWorldPlanLocalDraft(worldId: string, scope: string, draft: PlanD
   }
 }
 
+function matchesActivePlan(snapshot: WorldOwnedPlanSnapshotV2, worldId: string, documentId: string) {
+  const { record } = snapshot;
+  return record.document_id === documentId && record.world_id === worldId
+    && record.campaign_id === null && record.kind === "plan" && record.status === "active"
+    && record.revision === snapshot.loaded_revision;
+}
+
 function worldPlanCardBasisFromSnapshot(
   snapshot: WorldOwnedPlanSnapshotV2,
   hasPendingWrite = false,
@@ -614,15 +621,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const [savedBasis, setSavedBasis] = useState<WorldPlanCardBasis>({ status: "unavailable" });
   const [createUncertain, setCreateUncertain] = useState(initialLocalDraft?.create_uncertain ?? false);
   const [uncertainCreateDraft, setUncertainCreateDraft] = useState(localDraft?.uncertain_create_draft ?? null);
-  const [recoveryConflict, setRecoveryConflict] = useState(false);
-  const [serverDraft, setServerDraft] = useState<{
-    title: string;
-    markdown: string;
-    revision: number;
-    contentSha256: string;
-    contentStatus: WorldOwnedPlanRecordV2["content_status"];
-    presentation?: PagePresentation | null;
-  } | null>(null);
+  const [serverDraft, setServerDraft] = useState<WorldOwnedPlanSnapshotV2 | null>(null);
+  const recoveryConflict = serverDraft !== null;
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [selectionGeneration, setSelectionGeneration] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -1125,7 +1125,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         if (initialDocumentId && snapshotRead) {
           const snapshot = await snapshotRead;
           if (cancelled) return;
-          if (snapshot.record.world_id !== worldId || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan") {
+          if (!matchesActivePlan(snapshot, worldId, initialDocumentId)) {
             throw new Error("This Plan does not belong to the selected World.");
           }
           assertDestinationCurrent();
@@ -1182,15 +1182,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           setMarkdown(nextMarkdown);
           setEditorGeneration((value) => value + 1);
           if (revisionChangedUnderDraft) {
-            setRecoveryConflict(true);
-            setServerDraft({
-              title: snapshot.record.title,
-              markdown: snapshot.markdown,
-              revision: snapshot.loaded_revision,
-              contentSha256: snapshot.content_sha256,
-              contentStatus: snapshot.record.content_status,
-              presentation: savedPresentation,
-            });
+            setServerDraft(snapshot);
             setError("The saved Plan changed since this local draft. Your draft is preserved; choose which version to keep before saving.");
           }
           if (!new URLSearchParams(window.location.search).has("documentId")) {
@@ -1305,7 +1297,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setError(null);
     try {
       const snapshot = await getWorldOwnedPlanSnapshot(nextDocumentId);
-      if (snapshot.record.world_id !== worldId || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan") {
+      if (!matchesActivePlan(snapshot, worldId, nextDocumentId)) {
         throw new Error("This Plan does not belong to the selected World.");
       }
       if (!selectedViewIsCurrent(epoch, priorDocumentId)) return;
@@ -1350,7 +1342,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       setTitle(snapshot.record.title);
       setMarkdown(snapshot.markdown);
       setEditorGeneration((value) => value + 1);
-      setRecoveryConflict(false);
       setServerDraft(null);
       setCreateUncertain(false);
       persistDraft({
@@ -1456,7 +1447,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setAutoSavePaused(false);
     pendingWriteRef.current = null;
     authoringHoldRef.current=null;
-    setRecoveryConflict(false);
     setServerDraft(null);
     setCreateUncertain(false);
     const url = new URL(window.location.href);
@@ -1646,9 +1636,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         : pendingWriteRef.current;
       if (previousPending) {
         const snapshot = await getWorldOwnedPlanSnapshot(exactId);
-        if (snapshot.record.document_id !== exactId || snapshot.record.world_id !== worldId
-          || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan"
-          || snapshot.record.status !== "active" || snapshot.record.revision !== snapshot.loaded_revision) {
+        if (!matchesActivePlan(snapshot, worldId, exactId)) {
           throw new Error("Pending write recovery could not verify the selected World Plan.");
         }
         const snapshotPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
@@ -1685,15 +1673,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           && snapshot.markdown === previousPending.base_markdown;
         if (!committed && !preparedCopy && !prepareApplied && !prepareDidNotApply) {
           if (isCurrent()) {
-            setRecoveryConflict(true);
-            setServerDraft({
-              title: snapshot.record.title,
-              markdown: snapshot.markdown,
-              revision: snapshot.loaded_revision,
-              contentSha256: snapshot.content_sha256,
-              contentStatus: snapshot.record.content_status,
-              presentation: snapshotPresentation,
-            });
+            setServerDraft(snapshot);
             setError("The previous save outcome cannot be proven against the current World revision. Your local draft is preserved and saving is blocked until you choose a version.");
           }
           return;
@@ -1902,7 +1882,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         }
         retainInventoryRecord(committed.committed_record);
         setCreateUncertain(false);
-        setRecoveryConflict(false);
         setServerDraft(null);
         setMessage(announceSuccess ? "Saved to this World." : null);
       }
@@ -1931,9 +1910,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     if (isRecoveryCurrent && (snapshot.record.content_status !== "committed" || committed.has_divergent_working_copy))
       throw new Error("The current Plan is not an exact saved revision.");
     const savedPresentation = checkedPlanPresentation(snapshot.markdown, snapshot);
-    if(snapshot.record.world_id!==worldId||snapshot.record.document_id!==exactId
-      ||snapshot.record.kind!=='plan'||snapshot.record.campaign_id!==null||snapshot.record.status!=='active'
-      ||committed.work_revision_id!==application.saved_work_revision_id
+    if (!matchesActivePlan(snapshot, worldId, exactId)) throw new Error("The saved suggestion returned a different Plan.");
+    if(committed.work_revision_id!==application.saved_work_revision_id
       ||committed.revision_n!==application.saved_revision_n||committed.object_revision!==snapshot.loaded_revision
       ||committed.world_id!==worldId||committed.document_id!==exactId
       ||snapshot.markdown!==application.after_markdown||snapshot.content_sha256!==application.after_draft_sha256
@@ -1941,9 +1919,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       ||(application.after_page_presentation_sha256 !== undefined
         && presentationFingerprint(savedPresentation) !== application.after_page_presentation_sha256)){
       if (!isRecoveryCurrent) {
-        setRecoveryConflict(true);setServerDraft({title:snapshot.record.title,markdown:snapshot.markdown,
-          revision:snapshot.loaded_revision,contentSha256:snapshot.content_sha256,contentStatus:snapshot.record.content_status,
-          presentation:savedPresentation});
+        setServerDraft(snapshot);
       }
       throw new Error('The saved page changed after this suggestion. Your local draft is retained; inspect both copies.');
     }
@@ -1972,7 +1948,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setAutoSavePaused(authoringHoldRef.current!==null || newerComposedDraft);
     setSavedBasis(worldPlanCardBasisFromSnapshot(snapshot));setLastSavedAt(durableTimestamp(snapshot.record.updated_at));
     retainInventoryRecord(snapshot.record);
-    setRecoveryConflict(false);setServerDraft(null);setCreateUncertain(false);
+    setServerDraft(null);setCreateUncertain(false);
     setMessage(newerComposedDraft ? 'Suggestion saved. Your newer draft is retained.' : 'Suggestion saved to this Plan.');
   };
   authoringReconcileRef.current=async(actionId,applicationId)=>{
@@ -2067,37 +2043,35 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   };
 
   const useServerVersion = () => {
-    if (statusRef.current !== "ready" || !serverDraft) return;
-    titleRef.current = serverDraft.title;
-    markdownRef.current = serverDraft.markdown;
-    serverTitleRef.current = serverDraft.title;
-    serverMarkdownRef.current = serverDraft.markdown;
-    serverPresentationRef.current = serverDraft.presentation ?? null;
+    if (statusRef.current !== "ready" || !serverDraft || serverDraft.record.document_id !== documentIdRef.current) return;
+    const { record, markdown, loaded_revision: revision, page_presentation: layout } = serverDraft;
+    titleRef.current = record.title;
+    markdownRef.current = markdown;
+    serverTitleRef.current = record.title;
+    serverMarkdownRef.current = markdown;
+    serverPresentationRef.current = layout ?? null;
     updatePresentation(serverPresentationRef.current);
-    setComposing(Boolean(serverPresentationRef.current));
-    serverDigestRef.current = serverDraft.contentSha256;
-    revisionRef.current = serverDraft.revision;
-    setSavedBasis(serverDraft.contentStatus === "committed"
-      ? { status: "verified", revision: serverDraft.revision, contentSha256: serverDraft.contentSha256 }
-      : serverDraft.contentStatus === "draft"
-        ? { status: "server-draft" }
-        : { status: "unavailable" });
+    setComposing(Boolean(layout));
+    serverDigestRef.current = serverDraft.content_sha256;
+    revisionRef.current = revision;
+    setSavedBasis(worldPlanCardBasisFromSnapshot(serverDraft));
+    setLastSavedAt(record.content_status === "committed" ? durableTimestamp(record.updated_at) : null);
+    retainInventoryRecord(record);
     pendingWriteRef.current = null;
     setAutoSavePaused(false);
     const generation = ++editGenerationRef.current;
-    setTitle(serverDraft.title);
-    setMarkdown(serverDraft.markdown);
+    setTitle(record.title);
+    setMarkdown(markdown);
     setEditorGeneration((value) => value + 1);
-    setRecoveryConflict(false);
     setServerDraft(null);
     setError(null);
     persistDraft({
       document_id: documentIdRef.current,
-      title: serverDraft.title,
-      markdown: serverDraft.markdown,
+      title: record.title,
+      markdown,
       page_presentation: serverPresentationRef.current,
       page_presentation_sha256: presentationFingerprint(serverPresentationRef.current),
-      revision: serverDraft.revision,
+      revision,
       edit_generation: generation,
       create_uncertain: false,
       pending_write: null,
@@ -3071,7 +3045,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             <button type="button" onClick={discardUncertainDraft} disabled={saving || status !== "ready"}>Discard recovered draft</button>
           </section>
         ) : null}
-        {recoveryConflict && serverDraft ? (
+        {recoveryConflict ? (
           <section role="alert">
             <p>The server Plan changed while a local draft was pending. Your local text is preserved, but cannot overwrite the newer server version silently.</p>
             <button type="button" onClick={useServerVersion}>Use saved Plan version</button>
