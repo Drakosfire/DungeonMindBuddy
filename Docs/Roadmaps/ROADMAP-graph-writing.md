@@ -70,8 +70,9 @@ C6 still needs a disposable World with two registered campaigns for positive
 recap publication, cross-session reuse, and campaign namesake isolation. The
 walkthrough World rejected its default campaign coordinate even after the
 untagged Markdown import published. Its saved recap test page is empty.
-Final conversation cleanup remains pending after the test export could not
-return the exact conversation identifiers.
+Conversation cleanup verified against the authenticated disposable World
+inventory. Buddy reported three permanent deletions with zero failures or
+skips. All three recorded test IDs were absent on reload.
 
 ## Product decision and ownership
 
