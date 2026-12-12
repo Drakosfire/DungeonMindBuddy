@@ -1,11 +1,11 @@
 import { listWorkspacePageInventory, listWorldPlanInventoryPage, listWorldPlayRuns, listWorldThreatDrafts } from "../api/liveApi";
-import { listRetainedPdfDocuments, retainedPdfBuildHref } from "../api/retainedPdfRegions";
+import { readPdfCatalogPage, retainedPdfBuildHref } from "../api/retainedPdfRegions";
 import { adventureHref } from "../chrome/appNavigation";
 import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 
 export const folders = ["Pages", "Adventures", "Sessions", "PDFs", "Statblocks"] as const;
 export type Folder = typeof folders[number];
-export type Cursor = { updatedAt: string; documentId: string };
+export type Cursor = { updatedAt: string; documentId: string } | { after: string };
 export type Entry = { name: string; href: string; removal?: { id: string; revision: number } & ({folder:"sessions"; plan:string} | {folder:"adventures" | "pages"}); statblock?: { draftId: string; version: number } };
 export type Page = { items: Entry[]; next?: Cursor };
 
@@ -19,8 +19,11 @@ export async function readFolder(world: string, folder: Folder, signal: AbortSig
     })) };
   }
   if (folder === "PDFs") {
-    const documents = await listRetainedPdfDocuments(world, signal);
-    return { items: documents.map(pdf => ({ name: pdf.name, href: retainedPdfBuildHref(world, pdf) })) };
+    const {documents, next} = await readPdfCatalogPage(world, signal, before && "after" in before ? before.after : "");
+    return {
+      items: documents.map(pdf => ({ name: pdf.name, href: retainedPdfBuildHref(world, pdf) })),
+      next: next ? {after: next} : undefined,
+    };
   }
   if (folder === "Statblocks") {
     const drafts = await listWorldThreatDrafts(world, signal);
@@ -30,6 +33,7 @@ export async function readFolder(world: string, folder: Folder, signal: AbortSig
       statblock: { draftId: draft.draft_id, version: draft.version },
     }] : []) };
   }
+  if (before && "after" in before) throw new Error("Invalid document cursor");
   const pages = folder === "Pages";
   const result = pages ? await listWorkspacePageInventory({worldId: world, status: "active"}, before, signal)
     : await listWorldPlanInventoryPage(world, before, signal);

@@ -18,6 +18,8 @@ locates its entry points.
   closed. Load one folder at a time per World. Keep search and close reachable
   at narrow widths. Escape cancels confirmation first, then closes the drawer
   and returns focus. Keep existing World Trash recovery inside its own branch.
+  Use Load more for PDF catalog pages as well as Pages and Adventures.
+  A failed continuation keeps earlier results visible while Retry reloads only that page.
   Name the World, object and effects before permanent deletion.
   Page deletion includes layouts, working copies and revisions. Keep existing
   graph data, media and conversations. Block Pages tied to guest releases,

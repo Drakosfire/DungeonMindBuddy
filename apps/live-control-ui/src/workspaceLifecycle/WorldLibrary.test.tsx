@@ -7,7 +7,7 @@ import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
-  listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
+  authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
   workspaceDeletion: vi.fn(), listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
 }));
 const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
@@ -236,4 +236,27 @@ it.each([true,false])("protects a pending Page import before or after preview (%
   } finally {
     writePendingImportDocumentIdToStorage(null);
   }
+});
+
+it("renders the first 100 PDFs without requesting the next page and retries only that page", async () => {
+  const pdf = (n:number) => ({
+    source_revision_id:"rev-"+String(n).padStart(3,"0"), content_sha256:String(n).padStart(8,"0"), created_at:"2026-12-12",
+  });
+  const result = (documents:ReturnType<typeof pdf>[], next:string|null) =>
+    ({response: Response.json({documents, next})} as Awaited<ReturnType<typeof api.authenticatedApiFetch>>);
+  const fetch = vi.mocked(api.authenticatedApiFetch)
+    .mockResolvedValueOnce(result(Array.from({length:100}, (_,i) => pdf(i)), "rev-099"))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(result([pdf(100)], null));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("PDFs");
+  await screen.findByText("PDF · 2026-12-12 · 00000099");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await click("Load more");
+  await click("Retry");
+  const last = await screen.findByText("PDF · 2026-12-12 · 00000100");
+  expect(last).toHaveAttribute("href", "/build?world=w&pdf=rev-100");
+  expect(screen.getAllByText(/^PDF ·/)).toHaveLength(101);
+  expect(fetch.mock.calls.map(([path]) => path.split("?")[1])).toEqual(["after=", "after=rev-099","after=rev-099"]);
+  expect(screen.queryByText("Load more")).toBeNull();
 });
