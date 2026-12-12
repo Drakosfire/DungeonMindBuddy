@@ -4,8 +4,24 @@ import copy
 
 import pytest
 
-from contracts.schema_validation import list_validation_failures, validate_many
-from tests.evals.scenario_utils import load_json, load_manifest, scenario_paths
+from contracts.schema_validation import list_validation_failures, validate_instance, validate_many
+from ingestion.source_anchor import hash_source_bytes
+from tests.evals.scenario_utils import ROOT, load_json, load_manifest, scenario_paths
+
+
+EXAMPLES = ROOT / "schemas" / "v0.1" / "examples"
+
+
+@pytest.mark.parametrize("example", sorted(EXAMPLES.glob("*.example.json")), ids=lambda path: path.name)
+def test_minimal_example_matches_contract(example) -> None:
+    validate_instance(load_json(example), example.name.replace(".example.json", ".schema.json"))
+
+
+def test_placeholder_evidence_does_not_claim_a_verified_source() -> None:
+    row = load_json(EXAMPLES / "evidence_unit.example.json")
+    anchor, = row["source_anchors"]
+    assert anchor["source_type"] == "legacy_unanchored"
+    assert anchor["content_hash"] == hash_source_bytes(row["text"].encode("utf-8"))
 
 
 def test_scenario_inputs_validate_against_contracts() -> None:
