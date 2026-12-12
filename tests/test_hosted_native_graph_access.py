@@ -3123,14 +3123,30 @@ def test_hosted_plan_context_requires_exact_owned_world(hosted):
     world_id = next(iter(access.hosted_auth.hosted_world_access()))
     for query, version in ((f"world_id={world_id}", "v1"), (f"scope_mode=world&world_id={world_id}", "v2")):
         path = f"/api/live/plan-view?{query}"
+        hosted.catalog_reads.clear()
         response = hosted.client.request("GET", path)
         assert response.status_code == 200, response.text
+        assert hosted.catalog_reads == [world_id, world_id]  # middleware and route recheck
         assert response.json()["world_id"] == world_id
         assert response.json()["schema_version"] == f"dmb_managed_world_plan_context_{version}"
         assert response.headers["cache-control"] == "no-store"
         assert hosted.client.request("GET", path, session="other-session").status_code == 403
     for query in ("", f"?world_id={world_id}&world_id={world_id}", f"?world_id={world_id}&campaign_id=other"):
         assert hosted.client.request("GET", f"/api/live/plan-view{query}").status_code == 403
+
+
+def test_plan_context_rechecks_ownership_after_admission(hosted, monkeypatch):
+    read = catalog.get_world
+
+    def transfer_after_read(world_id):
+        snapshot = read(world_id)
+        hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return snapshot
+
+    monkeypatch.setattr(catalog, "get_world", transfer_after_read)
+    response = hosted.client.request("GET", "/api/live/plan-view?world_id=managed")
+    assert response.status_code == 403
+    assert hosted.catalog_reads == ["managed", "managed"]
 
 
 def test_hosted_plan_inventory_reopens_an_exact_owned_plan(hosted, application_state_dsn, tmp_path):

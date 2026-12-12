@@ -42,6 +42,7 @@ from apps.live_control_server.services.agent_graph_auth import (
 from apps.live_control_server.services.dms_principal import DmsPrincipal
 from apps.live_control_server.services.world_container_registry import (
     WorldContainerPublicRecord,
+    WorldContainerRecord,
     WorldContainersListResponse,
     WorldContainerRegistryError,
     get_world_container,
@@ -1327,7 +1328,8 @@ async def resolve_hosted_plan_world_context(request: Request) -> str:
     return world.world_id
 
 
-def require_hosted_plan_world_context(request: Request | None, world_id: str | None) -> None:
+def require_hosted_plan_world_context(request: Request | None, world_id: str | None) -> WorldContainerRecord | None:
+    """Return the freshly checked owner record when available for this request."""
     if hosted_auth.deployment_environment() != hosted_auth.PRODUCTION_ENVIRONMENT:
         return
     if request is None or not world_id or getattr(request.state, "hosted_plan_context_world", None) != world_id:
@@ -1336,7 +1338,7 @@ def require_hosted_plan_world_context(request: Request | None, world_id: str | N
         from apps.live_control_server.services.guest_build_access import require_guest_build_world
         require_guest_build_world(request, world_id)
         return
-    _owned_world(_hosted_subject(request), world_id)
+    return _owned_world(_hosted_subject(request), world_id)
 
 
 async def resolve_hosted_build_page_inventory(request: Request) -> str:
