@@ -48,13 +48,6 @@ export {
 } from "./WorldGraphLensContext";
 
 export {
-  GraphLoadPanel,
-  PlanGraphLoadPanel,
-  type PlanGraphLoadLensControls,
-  type PlanGraphLoadPanelProps,
-} from "./GraphLoadPanel";
-
-export {
   buildWorldGraphLensProjectionRequest,
   getWorldGraphContextFromLens,
   type PlanWorldGraphContext,
