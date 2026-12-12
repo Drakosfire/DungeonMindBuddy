@@ -49,29 +49,39 @@ export function readRetainedPdfDocuments(worldId: string): RetainedPdf[] {
   return [...documents.values()];
 }
 
-export async function listRetainedPdfDocuments(worldId: string, signal: AbortSignal): Promise<RetainedPdf[]> {
-  const shortcuts = new Map(readRetainedPdfDocuments(worldId)
-    .map(entry => [entry.locator.source_revision_id, entry]));
-  const documents = new Map<string, RetainedPdf>();
+function pdfShortcuts(worldId: string) {
+  return new Map(readRetainedPdfDocuments(worldId).map(entry => [entry.locator.source_revision_id, entry]));
+}
+
+export async function readPdfCatalogPage(
+  worldId: string, signal: AbortSignal, after = "", shortcuts = pdfShortcuts(worldId),
+) {
   const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources`;
-  let after: string | null = "";
-  do {
-    const { response } = await authenticatedApiFetch(
-      path + "?" + new URLSearchParams({ after }), { signal },
-    );
-    if (!response.ok) throw new Error("PDF catalog unavailable");
-    const page: { documents: Array<PdfReceipt & { created_at: string }>; next: string | null } =
-      await response.json();
-    for (const { created_at, ...receipt } of page.documents) {
-      const shortcut = shortcuts.get(receipt.source_revision_id);
-      documents.set(receipt.source_revision_id, {
-        name: shortcut?.name ?? `PDF · ${created_at.slice(0, 10)} · ${receipt.content_sha256.slice(0, 8)}`,
-        locator: shortcut?.locator.content_sha256 === receipt.content_sha256 ? shortcut.locator
-          : { ...receipt, page: 1, left: 0, top: 0, right: 1, bottom: 1 },
-      });
-    }
-    if (page.next === after) throw new Error("PDF catalog did not advance");
+  const { response } = await authenticatedApiFetch(path + "?" + new URLSearchParams({ after }), { signal });
+  if (!response.ok) throw new Error("PDF catalog unavailable");
+  const page: { documents: Array<PdfReceipt & { created_at: string }>; next: string | null } =
+    await response.json();
+  if (page.next !== null && (!page.next || page.next === after ||
+      page.next !== page.documents.at(-1)?.source_revision_id)) throw new Error("PDF catalog did not advance");
+  const documents = page.documents.map(({ created_at, ...receipt }) => {
+    const shortcut = shortcuts.get(receipt.source_revision_id);
+    if (shortcut?.locator.content_sha256 === receipt.content_sha256) return shortcut;
+    return {
+      name: `PDF · ${created_at.slice(0, 10)} · ${receipt.content_sha256.slice(0, 8)}`,
+      locator: { ...receipt, page: 1, left: 0, top: 0, right: 1, bottom: 1 },
+    };
+  });
+  return { documents, next: page.next };
+}
+
+export async function listRetainedPdfDocuments(worldId: string, signal: AbortSignal): Promise<RetainedPdf[]> {
+  const shortcuts = pdfShortcuts(worldId);
+  const documents = new Map<string, RetainedPdf>();
+  let after = "";
+  for (;;) {
+    const page = await readPdfCatalogPage(worldId, signal, after, shortcuts);
+    for (const entry of page.documents) documents.set(entry.locator.source_revision_id, entry);
+    if (!page.next) return [...documents.values()];
     after = page.next;
-  } while (after);
-  return [...documents.values()];
+  }
 }
