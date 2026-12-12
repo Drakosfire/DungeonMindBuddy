@@ -467,3 +467,10 @@ it('matches evidence in either order but cannot reuse a reference for a missing 
   evidence[1]=evidence[0];
   expect(()=>assertFirstWorldPlan(retained,two)).toThrow('retained envelope');
 });
+
+it('refuses to retain a prepared plan that changed the reviewed choice',async()=>{
+  await expect(saveFirstWorldRecovery(review,plan,false,()=>true,[
+    {assertionId:'keeper',decision:'reject'},
+  ])).rejects.toThrow('does not match');
+  expect(localStorage.length).toBe(0);
+});
