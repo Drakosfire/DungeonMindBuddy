@@ -170,7 +170,8 @@ primary work on Build and Adventure. [Route checks](../../tests/test_agent_turn_
 cover scope and saved-work restrictions. [Execution checks](../../tests/test_plan_jev_harness.py)
 use disposable PostgreSQL, published fixture data and synthetic provider
 transports. Each surface cites the published assertion on a fresh turn and
-a follow-up. Each Send prepares the source once, queries Graph once and
+a follow-up. A source-only question cites admitted text with Graph unavailable.
+Each Send prepares the source once, queries Graph once and
 calls the writer once. The controller selects evidence then concludes
 retrieval. The follow-up reads history once. Replaying the same key
 returns the stored citation without another acquisition or provider call.
