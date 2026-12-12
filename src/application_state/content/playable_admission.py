@@ -141,6 +141,7 @@ def admit_playable_revision(
 class PinnedPlayableRevision(NamedTuple):
     revision: WorkRevision
     object_revision: int
+    active_source_title: str | None
 
 
 def resolve_pinned_playable_revision(
@@ -214,7 +215,9 @@ def resolve_pinned_playable_revision(
         raise ApplicationStateConflictError(
             "playable revision content SHA does not match its Markdown"
         )
-    return PinnedPlayableRevision(revision, obj.object_revision)
+    return PinnedPlayableRevision(
+        revision, obj.object_revision, obj.title if obj.status == "active" else None,
+    )
 
 
 def _lock_work_revision_for_share(
