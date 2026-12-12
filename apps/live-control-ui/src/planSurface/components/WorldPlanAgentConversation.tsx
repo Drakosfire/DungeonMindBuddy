@@ -4430,7 +4430,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function sendNewConversationCommand(stored: StoredPendingNewConversation) {
+  async function sendNewConversationCommand(stored: StoredPendingNewConversation, callerVerifiesHistory = false) {
     const envelope = stored.envelope;
     if (!envelope || verifiedWorldId !== envelope.worldId
       || newConversationRef.current !== null) return;
@@ -4488,7 +4488,7 @@ export function WorldPlanAgentConversation({
           : "The command succeeded, but its local recovery envelope could not be cleared. Retrying remains safe.");
       }
       setConversationNotice(null);
-      setHistoryRefreshNonce((current) => current + 1);
+      if (!callerVerifiesHistory) setHistoryRefreshNonce((current) => current + 1);
       return response;
     } catch (reason) {
       if (!stillCurrent()) return;
@@ -4886,20 +4886,30 @@ export function WorldPlanAgentConversation({
         localStorage.setItem(storageKey,serialized);
         if(localStorage.getItem(storageKey)!==serialized)throw new Error('The conversation command could not be retained. Nothing was sent.');
         refreshPendingCommandList();
-        const created=await sendNewConversationCommand({storageKey,envelope,error:null});
+        const created=await sendNewConversationCommand({storageKey,envelope,error:null}, true);
         if(!created)throw new Error('The conversation could not be confirmed. Your message is retained; inspect its saved command before continuing.');
         // Start both reads together. Handle rejection even if history invalidates this Send.
         const revisionRead = readRevision().then(value => ({value}), error => ({error}));
-        const fresh = await getWorldAgentConversationHistory(worldId, {includeTurnCorrelation: true});
-        if(!latestRef.current.mounted||latestRef.current.documentId!==documentId||latestRef.current.fenceKey!==startingFenceKey
-          ||!requestOwner.owns(preparationToken))return;
-        if(!isWorldConversationHistory(fresh)||!await areHistoryReceiptDigestsBound(fresh)
-          ||fresh.conversation_id!==created.conversation_id||fresh.active_conversation_id!==created.conversation_id
-          ||fresh.pointer_revision!==created.pointer_revision)throw new Error('The prepared World conversation changed. Refresh history before sending.');
-        const existing=historySnapshotRef.current;
-        if(existing&&existing.conversation_id!==null&&!sameHistoryPointer(existing,fresh))throw new Error('Another conversation became active while preparing this request.');
-        pointerSnapshot=fresh;historySnapshotRef.current=fresh;setHistory(fresh);setHistoryLoading(false);
-        setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:fresh.conversation_id,pointerRevision:fresh.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
+        // A verified empty conversation needs no separate display read. Recover the
+        // active transcript on failed verification, or if another tab already posted.
+        let refreshTranscript = true;
+        try {
+          const fresh = await getWorldAgentConversationHistory(worldId, {includeTurnCorrelation: true});
+          if(!isWorldConversationHistory(fresh)||fresh.world_id!==worldId||!await areHistoryReceiptDigestsBound(fresh)
+            ||fresh.conversation_id!==created.conversation_id||fresh.active_conversation_id!==created.conversation_id
+            ||fresh.pointer_revision!==created.pointer_revision)throw new Error('The prepared World conversation changed. Refresh history before sending.');
+          if(!latestRef.current.mounted||latestRef.current.documentId!==documentId||latestRef.current.fenceKey!==startingFenceKey
+            ||!requestOwner.owns(preparationToken))return;
+          const existing=historySnapshotRef.current;
+          if(existing&&existing.conversation_id!==null&&!sameHistoryPointer(existing,fresh))throw new Error('Another conversation became active while preparing this request.');
+          pointerSnapshot=fresh;historySnapshotRef.current=fresh;setHistory(fresh);setHistoryLoading(false);
+          setSubmittedMessage({id:submittedTurnId,scopeKey,conversationId:fresh.conversation_id,pointerRevision:fresh.pointer_revision,message,kind:'discuss',authoredReferences:planReferenceInput});
+          refreshTranscript = fresh.turns.length > 0 || fresh.next_before_sequence != null;
+        } finally {
+          if (refreshTranscript && latestRef.current.mounted && latestRef.current.verifiedWorldId === worldId) {
+            setHistoryRefreshNonce(current => current + 1);
+          }
+        }
         conversationReady?.();
         const revisionResult = await revisionRead;
         if (!stillPreparing()) return;
