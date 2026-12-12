@@ -3,11 +3,10 @@ import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { loadNativeDocuments, nativeDocumentHref } from "./buildNativeDocuments";
-import type { NativeSourceMetadata } from "../api/nativeSourceInspection";
 import { useEffect, useId, useMemo, useState, useRef } from "react";
 
-import { listRetainedPdfDocuments, retainedPdfBuildHref, type RetainedPdf } from "../api/retainedPdfRegions";
-import { deleteBuildStatblock, listPdfStatblockReviews, listWorldMechanicsAssociations, listWorldThreatDrafts, withdrawBuildSource, type PdfStatblockReviewSummary, type WorldThreatDraftSummary } from "../api/liveApi";
+import { listRetainedPdfDocuments, retainedPdfBuildHref } from "../api/retainedPdfRegions";
+import { deleteBuildStatblock, listPdfStatblockReviews, listWorldMechanicsAssociations, listWorldThreatDrafts, withdrawBuildSource } from "../api/liveApi";
 import { buildSavedStatblockHref, readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { formatReviewCampaignLabel } from "../graphLens/sessionCampaignContext";
@@ -67,7 +66,7 @@ export function BuildDocumentSelector({
   const pickerOpener = useRef<HTMLElement | null>(null);
   const selectedWorld = useSelectedWorld();
   const [query, setQuery] = useState("");
-  const [catalogRequestedFor, setCatalogRequestedFor] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [directDeleteRequest, setDirectDeleteRequest] = useState<{ id: string } | null>(null);
   const directDeleteId = directDeleteRequest?.id ?? null;
   const [category, setCategory] = useState<PickerCategory>("Recent");
@@ -90,60 +89,23 @@ export function BuildDocumentSelector({
   const all = Boolean(filter) || category === "All documents";
   const onRecent = !filter && category === "Recent";
   const needReviews = !filter && category === "Statblock drafts";
-  const needStatblocks = all || needReviews || category === "Statblocks" || (onRecent && recentSources.has("draft"));
+  const activeStatblock = readSavedStatblockTarget(window.location.href);
+  const needStatblocks = all || category === "Statblocks" ||
+    (onRecent && (recentSources.has("draft") || Boolean(activeStatblock && activeStatblock.worldId === worldId)));
+  const needAssociations = needStatblocks || needReviews;
   const needPdfs = all || category === "PDFs" || (onRecent && (Boolean(activePdfId) || recentSources.has("pdf")));
   const needNative = all || category === "Recaps" || category === "Ingested text" ||
     (onRecent && (Boolean(activeNativeId) || recentSources.has("nativeDocument")));
-  const statblockCatalogWorld = directDeleteRequest ? worldId : needStatblocks ? catalogRequestedFor : null;
-  const [catalog, setCatalog] = useState<{
-    worldId: string;
-    drafts: WorldThreatDraftSummary[];
-    published: Map<string, Set<string>>;
-    error: boolean;
-    directDeleteRequest: typeof directDeleteRequest;
-  }>();
-  const cachedStatblockWorld = directDeleteRequest ? null : catalog?.worldId;
-  useEffect(() => {
-    if (guest || !worldId || statblockCatalogWorld !== worldId) return;
-    if (cachedStatblockWorld === worldId) return;
-    const request = new AbortController();
-    Promise.all([listWorldThreatDrafts(worldId, request.signal), listWorldMechanicsAssociations(worldId)]).then(
-      ([drafts, associations]) => {
-        const published = new Map<string, Set<string>>();
-        for (const { request: association, proof } of associations) {
-          if (association.target.campaign_scope !== null) continue;
-          const revisions = published.get(association.draft_id) ?? new Set<string>();
-          revisions.add(proof.locator.revision_id);
-          published.set(association.draft_id, revisions);
-        }
-        if (!request.signal.aborted) setCatalog({ worldId, drafts, published, error: false, directDeleteRequest });
-      },
-    ).catch(() => {
-      if (!request.signal.aborted) setCatalog({ worldId, drafts: [], published: new Map(), error: true, directDeleteRequest });
-    });
-    return () => request.abort();
-  }, [directDeleteRequest, statblockCatalogWorld, worldId, guest, cachedStatblockWorld]);
-  const [reviewCatalog, setReviewCatalog] = useState<{ worldId: string; reviews: PdfStatblockReviewSummary[]; error?: boolean }>();
-  useEffect(() => {
-    if (guest || !worldId || catalogRequestedFor !== worldId || !needReviews || reviewCatalog?.worldId === worldId) return;
-    const request = new AbortController();
-    listPdfStatblockReviews(worldId, request.signal).then(
-      reviews => { if (!request.signal.aborted) setReviewCatalog({ worldId, reviews }); },
-      () => { if (!request.signal.aborted) setReviewCatalog({ worldId, reviews: [], error: true }); },
-    );
-    return () => request.abort();
-  }, [catalogRequestedFor, worldId, guest, needReviews, reviewCatalog?.worldId]);
-  const currentReviews = reviewCatalog?.worldId === worldId ? reviewCatalog : undefined;
-  const currentCatalog = catalog?.worldId === worldId ? catalog : undefined;
+  const pickerWorld = guest ? null : worldId ?? null;
+  const currentCatalog = usePickerCatalog(pickerWorld, pickerOpen && needStatblocks, listWorldThreatDrafts, directDeleteRequest);
+  const associations = usePickerCatalog(pickerWorld, pickerOpen && needAssociations, loadPublishedRevisions, directDeleteRequest);
+  const currentReviews = usePickerCatalog(pickerWorld, pickerOpen && needReviews, listPdfStatblockReviews);
+  const currentPdfCatalog = usePickerCatalog(pickerWorld, pickerOpen && needPdfs, listRetainedPdfDocuments);
+  const currentNativeCatalog = usePickerCatalog(pickerWorld, pickerOpen && needNative, loadNativeDocuments);
   const rowPrefix = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    setCatalogRequestedFor(dialog.current?.open ? worldId ?? null : null);
     if (dialog.current?.open) setRecent(readRecent(recentKey));
-    setCatalog(undefined);
-    setReviewCatalog(undefined);
-    setPdfCatalog(undefined);
-    setNativeCatalog(undefined);
   }, [worldId, recentKey]);
   const search = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -153,44 +115,19 @@ export function BuildDocumentSelector({
   const [deleteError, setDeleteError] = useState("");
   const [deletedStatblockDrafts, setDeletedStatblockDrafts] = useState<string[]>([]);
   const [withdrawn, setWithdrawn] = useState<string[]>([]);
-  const statblocks = (currentCatalog?.drafts ?? []).flatMap(draft => {
+  const statblocks = (currentCatalog?.value ?? []).flatMap(draft => {
     if (draft.world_id !== worldId || deletedStatblockDrafts.includes(draft.draft_id)) return [];
-    return Array.from(currentCatalog?.published.get(draft.draft_id) ?? [], revisionId => ({
+    return Array.from(associations?.value?.get(draft.draft_id) ?? [], revisionId => ({
       href: buildSavedStatblockHref({ worldId: draft.world_id, draftId: draft.draft_id, revisionId }),
       title: draft.name,
       statblock: { draftId: draft.draft_id, version: draft.version },
       draftId: draft.draft_id,
     }));
   });
-  const [pdfCatalog, setPdfCatalog] = useState<{ worldId: string; documents: RetainedPdf[]; error?: boolean }>();
-  useEffect(() => {
-    if (guest || !worldId || catalogRequestedFor !== worldId || !needPdfs || pdfCatalog?.worldId === worldId) return;
-    const request = new AbortController();
-    listRetainedPdfDocuments(worldId, request.signal).then(documents => {
-      if (!request.signal.aborted) setPdfCatalog({ worldId, documents });
-    }, () => {
-      if (!request.signal.aborted) setPdfCatalog({ worldId, documents: [], error: true });
-    });
-    return () => request.abort();
-  }, [catalogRequestedFor, worldId, guest, needPdfs, pdfCatalog?.worldId]);
-  const currentPdfCatalog = pdfCatalog?.worldId === worldId ? pdfCatalog : undefined;
-  const retainedPdfs = currentPdfCatalog?.documents ?? [];
+  const retainedPdfs = currentPdfCatalog?.value ?? [];
   const activePdf = retainedPdfs.find(entry => entry.locator.source_revision_id === activePdfId);
-  const [nativeCatalog, setNativeCatalog] = useState<{ worldId: string; sources: NativeSourceMetadata[]; error?: boolean }>();
-  useEffect(() => {
-    if (guest || !worldId || catalogRequestedFor !== worldId || !needNative || nativeCatalog?.worldId === worldId) return;
-    const request = new AbortController();
-    void loadNativeDocuments(worldId, request.signal).then(({ sources }) => {
-      if (!request.signal.aborted) setNativeCatalog({ worldId, sources });
-    }, () => {
-      if (!request.signal.aborted) setNativeCatalog({ worldId, sources: [], error: true });
-    });
-    return () => request.abort();
-  }, [catalogRequestedFor, worldId, guest, needNative, nativeCatalog?.worldId]);
-  const currentNativeCatalog = nativeCatalog?.worldId === worldId ? nativeCatalog : undefined;
-  const nativeSources = currentNativeCatalog?.sources ?? [];
+  const nativeSources = currentNativeCatalog?.value?.sources ?? [];
   const activeNative = nativeSources.find(source => source.source_revision.source_revision_id === activeNativeId);
-  const activeStatblock = readSavedStatblockTarget(window.location.href);
 
   const groupedOptions = useMemo(() => {
     const campaignOrder = [...BUILD_KNOWN_CAMPAIGN_IDS] as BuildKnownCampaignId[];
@@ -275,8 +212,8 @@ export function BuildDocumentSelector({
       ...option, category: "Pages" as const, detail: group.label,
     }))),
     ...statblocks.map(item => ({ id: item.href, label: item.title, statblock: item.statblock, category: "Statblocks" as const })),
-    ...(worldId ? (currentReviews?.reviews ?? []).filter(review =>
-      currentCatalog && !currentCatalog.error && !currentCatalog.published.has(review.draft_id)
+    ...(worldId ? (currentReviews?.value ?? []).filter(review =>
+      associations?.value && !associations.value.has(review.draft_id)
     ).map(review => ({
       id: "/build?" + new URLSearchParams({ world: worldId, pdfReview: review.review_id }),
       label: review.name, category: "Statblock drafts" as const, detail: "PDF extraction draft",
@@ -297,7 +234,7 @@ export function BuildDocumentSelector({
     if (!activeId) return;
     try {
       const ids = readRecent(recentKey);
-      localStorage.setItem(recentKey, JSON.stringify([activeId, ...ids.filter(id => id !== activeId)].slice(0, 20)));
+      localStorage.setItem(recentKey, JSON.stringify(withActive(ids, activeId)));
     } catch {
       // The picker remains available when browser storage is disabled.
     }
@@ -309,21 +246,21 @@ export function BuildDocumentSelector({
   const directStatblockId = !guest && activeStatblock && activeStatblock.worldId === worldId
     ? buildSavedStatblockHref({ worldId: activeStatblock.worldId, draftId: activeStatblock.draftId, revisionId: activeStatblock.revisionId })
     : null;
-  const directDeleteReadFinished = currentCatalog?.directDeleteRequest === directDeleteRequest;
+  const directDeleteReadFinished = currentCatalog?.refresh === directDeleteRequest && associations?.refresh === directDeleteRequest;
   const confirmationTarget = directDeleteId
     ? directDeleteReadFinished && directDeleteId === directStatblockId ? byId.get(directDeleteId) : undefined
     : deleteTarget;
   const visible = filter
     ? entries.filter(entry => entry.category !== "Statblock drafts" && `${entry.label} ${entry.category} ${entry.detail ?? ""}`.toLowerCase().includes(filter))
     : category === "Recent"
-      ? recent.flatMap(id => byId.get(id) ?? []).filter(entry => entry.category !== "Statblock drafts")
+      ? (activeId ? withActive(recent, activeId) : recent).flatMap(id => byId.get(id) ?? []).filter(entry => entry.category !== "Statblock drafts")
       : entries.filter(entry => category === "All documents" ? entry.category !== "Statblock drafts" : entry.category === category);
   const pending = ((all || onRecent || category === "Pages") && listStatus === "loading") ||
-    Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needReviews && !currentReviews) ||
+    Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needAssociations && !associations) || (needReviews && !currentReviews) ||
       (needPdfs && !currentPdfCatalog) || (needNative && !currentNativeCatalog)));
   const errors = [
     needReviews && currentReviews?.error && "PDF extraction drafts unavailable",
-    needStatblocks && currentCatalog?.error && "Saved statblocks unavailable",
+    ((needStatblocks && currentCatalog?.error) || (needAssociations && associations?.error)) && "Saved statblocks unavailable",
     needPdfs && currentPdfCatalog?.error && "PDF documents unavailable",
     needNative && currentNativeCatalog?.error && "Ingested text documents unavailable",
   ].filter(Boolean);
@@ -334,7 +271,7 @@ export function BuildDocumentSelector({
   }
 
   function dismissPicker() {
-    setCatalogRequestedFor(null);
+    setPickerOpen(false);
     setDeleteTarget(null);
     setDirectDeleteRequest(null);
     setDeleteError("");
@@ -367,7 +304,7 @@ export function BuildDocumentSelector({
   function openPicker() {
     if (dialog.current?.open) return;
     pickerOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setCatalogRequestedFor(worldId ?? null);
+    setPickerOpen(true);
     setCategory("Recent");
     setQuery("");
     setRecent(readRecent(recentKey));
@@ -492,6 +429,45 @@ export function BuildDocumentSelector({
 const PICKER_CATEGORIES = ["Recent", "All documents", "Pages", "Statblocks", "Statblock drafts", "PDFs", "Recaps", "Ingested text"] as const;
 type PickerCategory = typeof PICKER_CATEGORIES[number];
 type PickerEntry = { id: string; label: string; category: PickerCategory; detail?: string; statblock?: { draftId: string; version: number }; withdrawal?: { kind: "pdf" | "text"; revision_id: string } };
+
+function withActive(ids: string[], activeId: string) {
+  return [activeId, ...ids.filter(id => id !== activeId)].slice(0, 20);
+}
+
+async function loadPublishedRevisions(worldId: string) {
+  const published = new Map<string, Set<string>>();
+  for (const { request, proof } of await listWorldMechanicsAssociations(worldId)) {
+    if (request.target.campaign_scope !== null) continue;
+    const revisions = published.get(request.draft_id) ?? new Set<string>();
+    revisions.add(proof.locator.revision_id);
+    published.set(request.draft_id, revisions);
+  }
+  return published;
+}
+
+function usePickerCatalog<T>(
+  worldId: string | null, needed: boolean, load: (world: string, signal: AbortSignal) => Promise<T>,
+  refresh: object | null = null,
+) {
+  const [result, setResult] = useState<{ worldId: string; value?: T; error?: boolean; refresh: object | null }>();
+  const current = result && result.worldId === worldId ? result : undefined;
+  // Direct deletion must verify both the draft version and publication again.
+  const ready = Boolean(current && (!refresh || current.refresh === refresh));
+  useEffect(() => {
+    if (result && result.worldId !== worldId) {
+      setResult(undefined);
+      return;
+    }
+    if (!worldId || (!needed && !refresh) || ready) return;
+    const request = new AbortController();
+    load(worldId, request.signal).then(
+      value => { if (!request.signal.aborted) setResult({ worldId, value, refresh }); },
+      () => { if (!request.signal.aborted) setResult({ worldId, error: true, refresh }); },
+    );
+    return () => request.abort();
+  }, [worldId, needed, refresh, ready, load, result]);
+  return current;
+}
 
 function readRecent(key: string): string[] {
   try {

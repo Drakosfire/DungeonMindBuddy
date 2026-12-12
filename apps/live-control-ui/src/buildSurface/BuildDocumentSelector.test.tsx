@@ -231,6 +231,51 @@ describe("BuildDocumentSelector", () => {
     }
   });
 
+  it("shows a directly opened PDF on the first Recent view with empty history", async () => {
+    const previous = window.location.href;
+    window.history.replaceState({}, "", "/build?world=first&pdf=remote");
+    setNativeGraphAccessToken("fixture");
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
+      next: null, documents: [{ source_revision_id: "remote", content_sha256: "abcde123", created_at: "2026-11-11" }],
+    })));
+    try {
+      render(<BuildDocumentSelector worldId="first" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Recent"));
+      expect(await dialog.findByRole("button", { name: /^PDF ·/ })).toHaveAttribute("aria-current", "page");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      request.mockRestore();
+      localStorage.removeItem("buddy:build:recent:first");
+      window.history.replaceState({}, "", previous);
+      setNativeGraphAccessToken(null);
+    }
+  });
+
+  it("checks publication without loading threat drafts for PDF extractions", async () => {
+    setNativeGraphAccessToken("fixture");
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      if (String(url).includes("world-mechanics/associations")) return Response.json([]);
+      if (String(url).includes("statblock-reviews")) return Response.json({
+        reviews: [{ draft_id: "one", review_id: "review", name: "Unpublished review" }],
+      });
+      return new Response("{}", { status: 503 });
+    });
+    try {
+      render(<BuildDocumentSelector worldId="reviews" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Statblock drafts"));
+      expect(await dialog.findByRole("button", { name: "Unpublished review" })).toBeVisible();
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(request.mock.calls.some(([url]) => String(url).includes("threat-drafts"))).toBe(false);
+    } finally {
+      request.mockRestore();
+      setNativeGraphAccessToken(null);
+    }
+  });
+
   it("loads the current World’s catalogs while the picker is open", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
