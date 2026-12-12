@@ -1187,6 +1187,7 @@ class ExactRunReviewPackage(_ExtractPromoteModel):
     source_prose: str
     assertions: list[ExactRunReviewAssertion] = Field(default_factory=list)
     inspection_status: ExtractPromoteInspectionStatus = "ready"
+    review_authority: Literal["manual", "automatic", "unavailable"] | None = None
     invalid_evidence_count: int = 0
     diagnostics: list[str] = Field(default_factory=list)
     # BLD-07 narrowed: worldbuilding_draft runs are inspect-only; publication

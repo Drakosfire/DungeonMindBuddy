@@ -188,6 +188,7 @@ function CreationEntry(props:GraphReviewFirstWorldPublishSheetProps){
   if(initial.saved)return <GraphReviewFirstWorldRecovery worldId={props.review.worldId} runId={props.review.runId}
     isCurrent={props.isCurrent} onConfirmInFlightChange={props.onConfirmInFlightChange}/>;
   if(props.review.firstWorldPublishEligible!==true)return null;
+  if(props.review.reviewAuthority==='automatic'||props.review.reviewAuthority==='unavailable')return null;
   return <FirstWorldPublish {...props} isScopeCurrent={()=>props.isCurrent?.()??true}/>;
 }
 function ObsoleteCreationRecovery({review,message,isCurrent,onArchived}: {
@@ -206,8 +207,8 @@ function ObsoleteCreationRecovery({review,message,isCurrent,onArchived}: {
     finally{locked.current=false;if(alive.current)setBusy(false);}
   };
   return <section><p role="alert">{error??message}</p>{raw?<>
-    <p>This plan was never submitted. Archive it to review the source again. No publication will be sent.</p>
-    <button disabled={busy} onClick={()=>void archive()}>Archive old plan and review again</button>
+    <p>This plan was never submitted. Archiving it does not publish any changes.</p>
+    <button disabled={busy} onClick={()=>void archive()}>Archive old plan</button>
   </>:null}</section>;
 }
 function FirstWorldPublish({review,onConfirmInFlightChange,isScopeCurrent}:GraphReviewFirstWorldPublishSheetProps&{

@@ -81,6 +81,7 @@ function ExistingWorldPublication(props: Props & {managedWorldId: string; onRese
   // Even an unsubmitted classic packet keeps its original protocol. New work
   // never selects that protocol, and native errors cannot fall back to it.
   if (saved.classic) return <Publication {...props}/>;
+  if (props.review.reviewAuthority === "automatic" || props.review.reviewAuthority === "unavailable") return null;
   return <FreshPublication {...props}/>;
 }
 
@@ -150,6 +151,7 @@ function NativePublicationRecovery({review, managedWorldId, isCurrent, onConfirm
 }
 
 function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, isCurrent}: Props & {managedWorldId: string; onReset: () => void}) {
+  const canPrepare = review.reviewAuthority == null || review.reviewAuthority === "manual";
   const semantics = useMemo(() => indexReviewSemantics(review.assertions), [review.assertions]);
   const [saved] = useState(() => {
     try { return {recovery: readWorldbuildingPublicationRecovery(review, managedWorldId), error: null}; }
@@ -208,7 +210,7 @@ function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, 
   const busy = phase === "preparing" || phase === "confirming";
   const selected = Object.values(decisions).some(d => ["create_new", "bind_existing", "accept"].includes(d.decision));
   const update = async (id: string, decision: WorldbuildingDecision["decision"], targetNodeId?: string) => {
-    if (lock.current || submitted || receipt || saved.error) return;
+    if (!canPrepare || lock.current || submitted || receipt || saved.error) return;
     if (plan) {
       lock.current = true;
       try { await clearUnsubmittedWorldbuildingPublication(review, managedWorldId, plan); }
@@ -220,7 +222,7 @@ function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, 
     setDecisions(d => ({...d, [id]: {assertionId: id, decision, ...(targetNodeId ? {targetNodeId} : {})}}));
   };
   async function prepare() {
-    if (!ready || !projection || lock.current || !selected || receipt || submitted || saved.error) return;
+    if (!canPrepare || !ready || !projection || lock.current || !selected || receipt || submitted || saved.error) return;
     lock.current = true; setPhase("preparing"); setError(null); setPlan(null);
     try {
       const result = await prepareWorldbuilding({runId: review.runId,
@@ -283,7 +285,7 @@ function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, 
     {!projection && !error ? <p role="status">Reading the World’s existing identities…</p> : null}
     {projection ? <>
       <p>Existing World: {managedWorldId}. Review each identity and relationship. Unreviewed items stay deferred.</p>
-      <fieldset disabled={!ready || busy || !!receipt || submitted || !!saved.error}>
+      <fieldset disabled={!canPrepare || !ready || busy || !!receipt || submitted || !!saved.error}>
         <legend>Publication choices</legend>
         {review.assertions.map(a => <details key={a.assertionId}>
           <summary>{a.label} · {decisions[a.assertionId].decision}</summary>
@@ -304,7 +306,7 @@ function Publication({review, managedWorldId, onConfirmInFlightChange, onReset, 
             </select></label> : null}
         </details>)}
       </fieldset>
-      {!receipt && !plan ? <>
+      {canPrepare && !receipt && !plan ? <>
         <p>Preparing records exact source provenance and seals these choices. It does not publish graph facts.</p>
         <button disabled={!ready || busy || !selected || submitted || !!saved.error
           || Object.values(decisions).some(d => d.decision === "bind_existing" && !d.targetNodeId)} onClick={() => void prepare()}>

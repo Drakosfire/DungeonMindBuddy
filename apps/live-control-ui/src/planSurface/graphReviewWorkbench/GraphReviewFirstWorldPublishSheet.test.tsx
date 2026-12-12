@@ -204,13 +204,17 @@ describe("GraphReviewFirstWorldPublishSheet", () => {
       expect(localStorage.length).toBe(0);
     });
 
-  it('offers explicit archive and fresh review only for an unsubmitted obsolete plan',async()=>{
+  it.each(['manual','automatic','unavailable'] as const)('archives an obsolete unsubmitted %s plan',async(reviewAuthority)=>{
     const raw=JSON.stringify({schema:'dmb_first_world_publication_recovery_v1',scope:firstWorldScope(baseReview),
       plan:{...sealedPlan(),schema:'dmb_first_world_graph_plan_v2'},submitted:false});
     localStorage.setItem(firstWorldRecoveryKey(baseReview),raw);
-    render(<GraphReviewFirstWorldPublishSheet review={baseReview}/>);
-    await userEvent.click(screen.getByRole('button',{name:'Archive old plan and review again'}));
-    expect(await screen.findByTestId('graph-review-first-world-create-cta')).toBeInTheDocument();
+    render(<GraphReviewFirstWorldPublishSheet review={{...baseReview,reviewAuthority}}/>);
+    await userEvent.click(screen.getByRole('button',{name:'Archive old plan'}));
+    if(reviewAuthority==='manual')expect(await screen.findByTestId('graph-review-first-world-create-cta')).toBeInTheDocument();
+    else {
+      await waitFor(()=>expect(screen.queryByRole('button',{name:'Archive old plan'})).not.toBeInTheDocument());
+      expect(screen.queryByTestId('graph-review-first-world-create-cta')).not.toBeInTheDocument();
+    }
     expect(extractPromoteApi.prepareNativeFirstWorld).not.toHaveBeenCalled();
     expect(extractPromoteApi.confirmNativeFirstWorld).not.toHaveBeenCalled();
     expect(localStorage.getItem(localStorage.key(0)!)).toBe(raw);

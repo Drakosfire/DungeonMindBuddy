@@ -1155,6 +1155,8 @@ def get_exact_run_review_package(run_id: str) -> ExactRunReviewPackage:
             if exc.status_code != 404:
                 raise
         semantic_held = semantic_assessment is not None and not semantic_assessment.accepted
+        from apps.live_control_server.services.build_worldbuilding_launch import build_review_authority
+
         return ExactRunReviewPackage(
             run_id=run.run_id,
             derived_from_run_id=derived_from_run_id,
@@ -1166,6 +1168,7 @@ def get_exact_run_review_package(run_id: str) -> ExactRunReviewPackage:
             source_prose=source_prose,
             assertions=assertions,
             inspection_status="invalid_evidence" if invalid_evidence_count else "ready",
+            review_authority=build_review_authority(run) if run.source_domain == "worldbuilding" else None,
             invalid_evidence_count=invalid_evidence_count,
             diagnostics=[*run.diagnostics.messages, "resolved via database ExtractionRun bytes", *([
                 "unresolved_quote_binding:" + json.dumps({

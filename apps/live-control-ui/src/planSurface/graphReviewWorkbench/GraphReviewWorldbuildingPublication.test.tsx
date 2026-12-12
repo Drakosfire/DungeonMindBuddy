@@ -83,6 +83,13 @@ function renderRetainedClassic() {
   return render(<GraphReviewWorldbuildingPublication review={review}/>);
 }
 describe("retained classic Worldbuilding publication", () => {
+  it("shows only retained choices for an automatic run", async () => {
+    seedRetainedClassic();
+    render(<GraphReviewWorldbuildingPublication review={{...review, reviewAuthority: "automatic"}} />);
+    expect(await screen.findByLabelText("Decision for Edge")).toBeDisabled();
+    expect(screen.getByRole("button", {name: "Confirm publication"})).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name: "Prepare proposed changes"})).not.toBeInTheDocument();
+  });
   it("reads only, with all assertions deferred, despite generic false and stale first-World eligibility", async () => {
     renderRetainedClassic(); await ready();
     expect(screen.queryByText("First World review")).toBeNull();
@@ -423,7 +430,7 @@ it('holds publication safely when browser recovery storage is unreadable',()=>{
   expect(api.prepareWorldbuilding).not.toHaveBeenCalled();expect(api.confirmWorldbuilding).not.toHaveBeenCalled();
 });
 
-it("replays a retained native publication when Graph Review reopens", async () => {
+it("replays a retained native publication even when fresh preparation is unavailable", async () => {
   const packet = {
     envelope: {
       purpose: "dmb_native_worldbuilding_confirm_v1",
@@ -436,7 +443,7 @@ it("replays a retained native publication when Graph Review reopens", async () =
   await retainNativeWorldbuildingConfirmation(review, "world-a", packet);
   const confirm = vi.spyOn(native, "confirmNativeWorldbuilding")
     .mockResolvedValue({ recovered: true, result: { child_revision_id: "rev:child" } });
-  render(<GraphReviewWorldbuildingPublication review={review} />);
+  render(<GraphReviewWorldbuildingPublication review={{...review, reviewAuthority: "automatic"}} />);
   expect(confirm).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Retry saved publication" }));
   await screen.findByText("Worldbuilding publication confirmed.");
@@ -568,6 +575,11 @@ it('selects native first-World review for an eligible source-only empty head',as
 
 
 describe("fresh native routing guards", () => {
+  it.each(["automatic", "unavailable"] as const)("keeps %s exact runs out of fresh preparation", (reviewAuthority) => {
+    render(<GraphReviewWorldbuildingPublication review={{...review, reviewAuthority}} />);
+    expect(screen.queryByRole("button", {name: "Prepare selected facts"})).not.toBeInTheDocument();
+    expect(api.prepareWorldbuilding).not.toHaveBeenCalled();
+  });
   it.each([undefined, "stale-world", "world-a"])("skips projection for an initialized review with selector %s and never falls back", async selector => {
     if (selector !== undefined) vi.stubEnv("VITE_NATIVE_WORLDBUILDING_WORLD", selector);
     try {
