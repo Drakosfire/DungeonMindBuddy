@@ -82,6 +82,11 @@ vi.mock("../chrome/AppChrome", async () => {
   };
 });
 
+vi.mock("./config/planSurfaceConfig", async importOriginal => ({
+  ...await importOriginal<typeof import("./config/planSurfaceConfig")>(),
+  SHOW_PLAN_INLINE_TOOLBAR: true,
+}));
+
 vi.mock("../tiptap/MarkdownEditorToolbar", async (original) => {
   const actual = await original<typeof import("../tiptap/MarkdownEditorToolbar")>();
   return {
@@ -89,7 +94,7 @@ vi.mock("../tiptap/MarkdownEditorToolbar", async (original) => {
     MarkdownEditorToolbar: (props: Parameters<typeof actual.MarkdownEditorToolbar>[0]) => {
       chromeCapture.editorTools = { tools: props.model };
       // Exercise retained authoring commands independently of hosted visibility.
-      return <actual.MarkdownEditorToolbar {...props} hiddenSections={undefined} />;
+      return <actual.MarkdownEditorToolbar {...props} />;
     },
   };
 });

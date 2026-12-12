@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { useAgentInteraction } from "../agentInteraction/useAgentInteraction";
 import * as liveApi from "../api/liveApi";
+import * as authoring from "./planPlayableAuthoring";
 import type { WorldOwnedPlanRecordV2 } from "../api/types";
 import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
@@ -137,6 +138,8 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
     loaded_revision: 3,
   });
 
+  const structureActions = vi.spyOn(authoring, "planStructureActions");
+  const sceneCue = vi.spyOn(authoring, "canInsertAfterSceneCue");
   renderPlan();
   const navbar = await screen.findByRole("group", { name: "Plan document actions" });
   await waitFor(() => expect(within(navbar).getByRole("button", { name: "Save Plan" })).toBeEnabled());
@@ -154,6 +157,7 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   expect(within(navbar).getByLabelText("Plan title")).toHaveValue("Plan");
   fireEvent.change(within(navbar).getByLabelText("Plan title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
+  expect([structureActions.mock.calls.length, sceneCue.mock.calls.length]).toEqual([0, 0]);
   expect(screen.queryByRole("button", { name: "Edit Markdown source" })).not.toBeInTheDocument();
   for (const label of ["Page layout", "Playable structure", "Text", "Insert blocks"]) {
     expect(screen.queryByText(label, { selector: "summary" })).not.toBeInTheDocument();

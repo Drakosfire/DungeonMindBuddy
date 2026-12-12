@@ -96,14 +96,10 @@ const record: WorldOwnedPlanRecordV2 = {
 };
 
 // Keep testing option destination behavior while its inline controls are hidden.
-vi.mock("../tiptap/MarkdownEditorToolbar", async importOriginal => {
-  const actual = await importOriginal<typeof import("../tiptap/MarkdownEditorToolbar")>();
-  return {
-    ...actual,
-    MarkdownEditorToolbar: (props: Parameters<typeof actual.MarkdownEditorToolbar>[0]) =>
-      <actual.MarkdownEditorToolbar {...props} hiddenSections={undefined} />,
-  };
-});
+vi.mock("./config/planSurfaceConfig", async importOriginal => ({
+  ...await importOriginal<typeof import("./config/planSurfaceConfig")>(),
+  SHOW_PLAN_INLINE_TOOLBAR: true,
+}));
 
 function renderPlan(selectedWorldId = worldId) {
   return render(

@@ -8,6 +8,9 @@ import {
   type PlanSessionLocationOverrides,
 } from "./planSessionDescriptor";
 
+// Inline authoring is paused. Skip its document scans and action models too.
+export const SHOW_PLAN_INLINE_TOOLBAR = false;
+
 export const PLAN_SURFACE_SPIKE_THEME_ID = "mireward-runbook";
 
 export const PLAN_SURFACE_THEME_TOKENS: Record<string, string> = {
