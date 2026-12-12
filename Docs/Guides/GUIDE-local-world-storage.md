@@ -209,3 +209,17 @@ a lost acknowledgement and unavailable first readback, then recover twice
 through Buddy against the actual native receipt. Check the original counts,
 purge identity and pending cleanup. The rehearsal used fixture admission
 and did not exercise ordinary writer exclusion or local cleanup.
+
+### Completing PDF cleanup
+
+Call `finish_pdf_purge` after native execution or on authenticated retry.
+It reads the exact native receipt through WorldKeeper and commits the
+verified result to the journal before checking local storage. A missing
+receipt leaves the claim pending. Never dispatch again from cleanup.
+
+Only PDFs without local dependencies are eligible. Recheck the owner,
+native binding and all local references before marking cleanup complete.
+A new reference, changed binding or unavailable store leaves the World
+fenced for investigation or retry. Never remove a late reference to force
+completion. Keep the journal after completion. Its exact revision continues
+to block late writes while unrelated PDF revisions can be used again.

@@ -14,9 +14,12 @@ from pydantic import TypeAdapter
 from worldkeeper import OwnerScopedPurgeCoordinator, PurgePreview, VerifiedPurgeResult
 from worldkeeper.integrations.dungeonmind import DungeonMindPurgeAuthority
 
-from application_state.errors import ApplicationStateIntegrityError, ApplicationStateNotFoundError
+from application_state.errors import (
+    ApplicationStateConflictError, ApplicationStateIntegrityError, ApplicationStateNotFoundError,
+)
 from application_state.unit_of_work import checked_unit_of_work
 from application_state.world_catalog.purge_journal import pin_receipt_sha256
+from apps.live_control_server.services.pdf_purge_inventory import locked_pdf_references
 
 
 _preview = TypeAdapter(PurgePreview)
@@ -25,6 +28,45 @@ _preview = TypeAdapter(PurgePreview)
 def recover_purge(
     database: PostgresDatabase, *, actor_subject: str, operation_id: UUID
 ) -> VerifiedPurgeResult:
+    result, _, _ = _recover(database, actor_subject, operation_id)
+    return result
+
+
+def finish_pdf_purge(
+    database: PostgresDatabase, *, actor_subject: str, operation_id: UUID
+) -> VerifiedPurgeResult:
+    """Persist an independently read receipt before releasing the World write fence."""
+    result, intent, cleaned = _recover(database, actor_subject, operation_id, pdf_only=True)
+    if cleaned:
+        return result
+
+    # Eligible PDFs have no local dependents. Never remove a late local reference.
+    with locked_pdf_references(
+        actor_subject=actor_subject, world_id=intent.managed_world_id, source_revision_id=intent.target_id,
+    ) as (conn, binding, refs):
+        if binding.space_id != intent.space_id or binding.binding_version != intent.binding_version:
+            raise ApplicationStateConflictError("PDF binding changed before cleanup.")
+        if refs.reviews or refs.acceptances or refs.revisions or refs.encounters:
+            raise ApplicationStateConflictError("PDF dependencies remain after native deletion.")
+        row = conn.execute(
+            """SELECT cleaned_at FROM workspace.purge_operation
+               WHERE operation_id=%s AND owner_subject=%s AND purge_id=%s
+                 AND acknowledgement_sha256=%s AND receipt IS NOT NULL FOR UPDATE""",
+            (operation_id, actor_subject, result.purge_id, result.authority_version_after),
+        ).fetchone()
+        if row is None:
+            raise ApplicationStateIntegrityError("Missing verified PDF receipt.")
+        if row[0] is None:
+            conn.execute(
+                "UPDATE workspace.purge_operation SET cleaned_at=clock_timestamp() WHERE operation_id=%s",
+                (operation_id,),
+            )
+    return result
+
+
+def _recover(
+    database: PostgresDatabase, actor_subject: str, operation_id: UUID, *, pdf_only: bool = False,
+) -> tuple[VerifiedPurgeResult, DeletionRequest, bool]:
     """Use only the reauthenticated subject and journal, even after World removal.
 
     The immutable journal identity survives cleanup. Never lock its row across
@@ -41,6 +83,8 @@ def recover_purge(
         raise ApplicationStateNotFoundError("Purge operation not found.")
     request, native, owner, consent, digest, version, purge_id = row
     intent = DeletionRequest.model_validate(request)
+    if pdf_only and intent.target_kind != "pdf_revision":
+        raise ApplicationStateNotFoundError("PDF purge operation not found.")
     preview = _preview.validate_json(json.dumps(owner), strict=True)
     if (
         canonical_sha256(intent.wire()) != digest
@@ -79,8 +123,8 @@ def recover_purge(
         raise ApplicationStateIntegrityError("Missing verified native receipt.")
 
     with checked_unit_of_work() as conn:
-        stored, acknowledgement = conn.execute(
-            """SELECT receipt, acknowledgement_sha256 FROM workspace.purge_operation
+        stored, acknowledgement, cleaned = conn.execute(
+            """SELECT receipt, acknowledgement_sha256, cleaned_at FROM workspace.purge_operation
                WHERE operation_id=%s AND owner_subject=%s FOR UPDATE""",
             (operation_id, actor_subject),
         ).fetchone()
@@ -93,4 +137,4 @@ def recover_purge(
                 "UPDATE workspace.purge_operation SET receipt=%s WHERE operation_id=%s",
                 (Jsonb(receipt), operation_id),
             )
-    return result
+    return result, intent, cleaned is not None
