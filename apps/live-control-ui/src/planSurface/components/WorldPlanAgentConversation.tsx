@@ -2323,11 +2323,15 @@ async function worldTurnIdempotencyKey(worldId: string, turnId: string): Promise
   }
 }
 
-async function confirmedReadOnlyTurn(page: WorldAgentConversationHistoryResponse, stored: StoredPendingPlayTurn) {
+async function confirmedReadOnlyTurn(
+  page: WorldAgentConversationHistoryResponse, stored: StoredPendingPlayTurn,
+  correlations?: ReadonlyMap<string, string>,
+) {
   const request = stored.request;
   if (page.world_id !== request.owner_scope.world_id || page.conversation_state !== "active"
     || page.active_conversation_id !== page.conversation_id) return null;
-  const key = await worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id);
+  const key = correlations?.get(request.turn_id)
+    ?? await worldTurnIdempotencyKey(request.owner_scope.world_id, request.turn_id);
   const matching = page.turns.filter(turn => {
     const basis = turn.provenance.primary_work;
     return (turn.turn_id === request.turn_id || (key && "idempotency_key" in turn && turn.idempotency_key === key))
@@ -3886,8 +3890,16 @@ export function WorldPlanAgentConversation({
     const controller = new AbortController();
     const observedTiming = replyTiming.current?.scopeKey === scopeKey ? replyTiming.current : null;
     const observedRefresh = observedTiming?.startHistoryRefresh();
-    const pendingKey = (clientTurnId: string) => observedTiming?.recovered && observedTiming.turnId === clientTurnId
-      && observedTiming.correlation ? observedTiming.correlation : worldTurnIdempotencyKey(verifiedWorldId, clientTurnId);
+    // Only reuse successful correlations within this verified World and refresh.
+    const correlations = new Map<string, string>();
+    const pendingKey = async (clientTurnId: string) => {
+      const existing = correlations.get(clientTurnId);
+      if (existing) return existing;
+      const key = await (observedTiming?.recovered && observedTiming.turnId === clientTurnId
+        && observedTiming.correlation ? observedTiming.correlation : worldTurnIdempotencyKey(verifiedWorldId, clientTurnId));
+      if (key) correlations.set(clientTurnId, key);
+      return key;
+    };
     const observe = observedRefresh?.start;
     let refreshFailed = false;
     function observePublication(snapshot: object, source: HistoryPublicationTiming["source"]) {
@@ -3978,7 +3990,7 @@ export function WorldPlanAgentConversation({
           turn.turn_id === current.turnId && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status)) ? null : current);
         setHistoryError(null);
         const finishReconciliation = observe?.("history-reconciliation");
-        const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn);
+        const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn, correlations);
         if (!active || generation !== historyGenerationRef.current) return;
         if (pendingPlayTurn && readOnlyConfirmed) {
           const clarifyQuery = needsContextualQueryClarification(readOnlyConfirmed);
@@ -3994,7 +4006,7 @@ export function WorldPlanAgentConversation({
         }
         const settled = new Set<(typeof worldReadOnlyRecoveries)[number]>();
         for (const item of worldReadOnlyRecoveries) {
-          const terminal = await confirmedReadOnlyTurn(page, item.stored);
+          const terminal = await confirmedReadOnlyTurn(page, item.stored, correlations);
           if (!active || generation !== historyGenerationRef.current) return;
           if (!terminal) continue;
           if (needsContextualQueryClarification(terminal)) {

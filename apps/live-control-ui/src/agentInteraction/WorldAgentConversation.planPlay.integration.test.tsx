@@ -1072,7 +1072,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }finally{spy?.mockRestore();}
   });
 
-  it('unblocks after a visible completed Build reply', async () => {
+  it('unblocks after a visible completed Build reply', async ({ onTestFinished }) => {
     const id='00000000-0000-4000-8000-000000000022', cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:id,
       surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
@@ -1085,12 +1085,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const terminal={...base,turn_id:id,idempotency_key:await expectedHistoryCorrelationKey(WORLD,id),lifecycle_status:'completed' as const,user_text:request.message,
       provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}}};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'} as WorldAgentConversationHistoryResponse);
+    const digest = vi.spyOn(crypto.subtle, "digest");
+    onTestFinished(() => { digest.mockRestore(); });
     render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     await screen.findByText('Completed answer');
     await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
     await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    expect(digest.mock.calls.filter(([algorithm]) => algorithm === "SHA-1")).toHaveLength(1);
   });
 
   it("hands keyboard focus between the Play launcher and its mounted dock", async () => {
