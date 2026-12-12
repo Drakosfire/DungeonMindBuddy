@@ -12,6 +12,16 @@
   "canon_layer": "campaign",
   "campaign_id": "campaign_2",
   "text": "The party found Lysandra frantically unpacking the wagon and building a hovel from stored materials.",
+  "source_anchors": [
+    {
+      "source_type": "legacy_unanchored",
+      "path": "synthetic/session20_recap.md",
+      "line_start": 1,
+      "line_end": 1,
+      "content_hash": "f0b5163c6bde64e71dbd950f878635a355c51746c833daa5d9e73baef998cad0",
+      "commit_sha": ""
+    }
+  ],
   "section_path": [
     "Session 20",
     "Lysandra Scene"
