@@ -23,16 +23,18 @@ function formatShortDate(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function buildDocumentOptionLabel(
-  record: WorkspaceDocumentRecord,
-  sameCampaignRecords: WorkspaceDocumentRecord[],
-): string {
-  const duplicateTitle = sameCampaignRecords.filter(
-    (entry) => entry.title.trim().toLowerCase() === record.title.trim().toLowerCase(),
-  ).length > 1;
-  if (!duplicateTitle) return record.title;
-  const documentClass = record.document_class ?? "lore";
-  return `${record.title} · ${documentClass} · updated ${formatShortDate(record.updated_at)}`;
+function campaignOptions(records: WorkspaceDocumentRecord[]) {
+  const counts = new Map<string, number>();
+  for (const { title } of records) {
+    const key = title.trim().toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return records.map(({ document_id: id, title, document_class, updated_at }) => ({
+    id,
+    label: counts.get(title.trim().toLowerCase()) === 1
+      ? title
+      : `${title} · ${document_class ?? "lore"} · updated ${formatShortDate(updated_at)}`,
+  }));
 }
 
 interface BuildDocumentSelectorProps {
@@ -163,10 +165,7 @@ export function BuildDocumentSelector({
       groups.push({
         campaignId,
         label: formatReviewCampaignLabel(campaignId).replace(/^Longmont /, ""),
-        options: records.map((record) => ({
-          id: record.document_id,
-          label: buildDocumentOptionLabel(record, records),
-        })),
+        options: campaignOptions(records),
       });
     }
 
@@ -176,10 +175,7 @@ export function BuildDocumentSelector({
         campaignId,
         label: selectedWorld.kind === "managed" && campaignId === selectedWorld.worldId
           ? selectedWorld.name : campaignId ? formatReviewCampaignLabel(campaignId) : "Pages without a campaign tag",
-        options: records.map((record) => ({
-          id: record.document_id,
-          label: buildDocumentOptionLabel(record, records),
-        })),
+        options: campaignOptions(records),
       });
     }
 
