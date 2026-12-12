@@ -485,6 +485,7 @@ def list_world_play_run_aggregates(
     *,
     world_id: str,
     playable_artifact_id: UUID | str | None = None,
+    latest_only: bool = False,
 ) -> list[WorldPlayRunAggregate]:
     canonical_world_id = _require_world_id(world_id)
     artifact = (
@@ -492,12 +493,15 @@ def list_world_play_run_aggregates(
         if playable_artifact_id is None
         else _as_uuid(playable_artifact_id, field_name="playable_artifact_id")
     )
+    if latest_only and artifact is None:
+        raise ApplicationStateValidationError("Latest session lookup requires a playable artifact")
     with checked_unit_of_work() as conn:
         runs = repo.list_runs(
             conn,
             owner="world",
             world_id=canonical_world_id,
             playable_work_object_id=artifact,
+            latest_only=latest_only,
         )
         titles: dict[UUID, str | None] = {}
         # The object and retained revision stay locked for this transaction.

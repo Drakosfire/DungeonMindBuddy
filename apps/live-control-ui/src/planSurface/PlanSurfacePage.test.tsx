@@ -4827,7 +4827,7 @@ it("resumes only the most recent Run for the selected Adventure from Play", asyn
   await waitFor(() => expect(new URLSearchParams(window.location.search).get("run")).toBe(runId));
   expect(new URLSearchParams(window.location.search).get("mode")).toBe("run");
   expect(screen.queryByRole("dialog", { name: "Start Play" })).not.toBeInTheDocument();
-  expect(liveApi.listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith(worldId, { artifactId: savedAgentPlanId });
+  expect(liveApi.listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith(worldId, { artifactId: savedAgentPlanId, latestOnly: true });
 });
 
 it("opens the scene handed off from Run ahead of the previous Prep card", async () => {

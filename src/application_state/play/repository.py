@@ -99,6 +99,7 @@ def list_runs(
     world_id: str | None = None,
     owner: str = "campaign",
     playable_work_object_id: UUID | None = None,
+    latest_only: bool = False,
 ) -> list[PlayRun]:
     if owner not in {"campaign", "world"}:
         raise ValueError("owner must be campaign or world")
@@ -121,11 +122,12 @@ def list_runs(
         params.append(playable_work_object_id)
     clauses.append("lifecycle_status = 'active'")
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    order = "updated_at DESC, run_id ASC LIMIT 1" if latest_only else "created_at DESC, run_id ASC"
     sql = f"""
         SELECT {_RUN_COLUMNS}
         FROM play.run
         {where}
-        ORDER BY created_at DESC, run_id ASC
+        ORDER BY {order}
     """
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(sql, params)

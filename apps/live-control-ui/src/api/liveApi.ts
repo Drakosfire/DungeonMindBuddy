@@ -4277,11 +4277,11 @@ export async function putPlayRunProgress(
 
 export async function listWorldPlayRuns(
   worldId: string,
-  { artifactId, signal }: { artifactId?: string | null; signal?: AbortSignal } = {},
+  { artifactId, signal, latestOnly }: { artifactId?: string | null; signal?: AbortSignal; latestOnly?: boolean } = {},
 ): Promise<WorldPlayRunsListResponseV2> {
   const filter = artifactId == null ? "" : `&playable_artifact_id=${encodeURIComponent(artifactId)}`;
   const response = await apiFetch<WorldPlayRunsListResponseV2>(
-    `/api/live/world-play-runs/v2?${worldQuery(worldId)}${filter}`,
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}${filter}${latestOnly ? "&latest_only=true" : ""}`,
     signal ? { signal } : undefined,
   );
   if (
