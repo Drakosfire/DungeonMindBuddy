@@ -225,7 +225,7 @@ the latest body as dirty text. Scope chat text to the local draft. Move it only 
 destination. Retry from the draft directly, without the destination picker.
 
 Adventure retains the initial title and key through subsequent typing.
-After transport loss retry once while the same draft is active. Verify an
+Read back the durable key before dispatch. After transport loss retry once while the same draft is active. Verify an
 untouched Plan and retain its binding before preparing content. A newer
 edit gets its own autosave. Keep manual recovery only for previously
 unidentified creations where replay could duplicate work.

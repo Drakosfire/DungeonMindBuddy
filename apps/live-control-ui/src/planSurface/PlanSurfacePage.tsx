@@ -365,11 +365,20 @@ function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: str
     }
   } catch { /* An exact blank draft can still be available in this tab. */ }
   if (historyId === undefined) return latest;
-  if (latest?.document_id === null && latest.local_draft_id === historyId) return latest;
+  if (latest?.local_draft_id === historyId) return latest;
   const key = planDraftHistoryKey(worldId, scope, historyId);
   let raw = inMemoryPlanHistory.get(key) ?? null;
   if (raw === null) {
     try { raw = sessionStorage.getItem(key); } catch { /* Browser storage is best effort. */ }
+  }
+  if (raw?.startsWith("plan:")) {
+    const id = raw.slice(5);
+    // Clean recovery slots can be pruned. Reopen through the usual authorized snapshot.
+    return readDocumentDraft(worldId, scope, id) ?? {
+      schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+      local_draft_id: historyId, history_scope: scope, document_id: id,
+      title: "Plan", markdown: "", revision: null, clean: true,
+    };
   }
   const retained = parseWorldPlanLocalDraft(worldId, raw);
   return retained?.document_id === null && retained.local_draft_id === historyId
@@ -1367,6 +1376,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   const protectPlanRecovery = () => {
     if (protectLayoutRecovery()) return true;
+    if (!documentIdRef.current && readMountedBlank()?.first_save) {
+      setError("Retry this Plan’s first save before opening another Plan. Your draft is still here.");
+      return true;
+    }
     if (!documentIdRef.current || (!pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current && !hasUnsavedPlan())) return false;
     setError("Save or resolve this Plan’s draft before opening another Plan.");
     return true;
@@ -1571,6 +1584,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     try {
       if (!exactId) {
         const blankDraft = readMountedBlank();
+        if (blankDraft?.document_id) throw new Error("This draft was saved elsewhere. Reopen the saved Plan.");
         submittedTitle = blankDraft?.title ?? submittedTitle;
         submittedMarkdown = blankDraft?.markdown ?? submittedMarkdown;
         submittedGeneration = blankDraft?.edit_generation ?? submittedGeneration;
@@ -1581,7 +1595,12 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           markdown: submittedMarkdown, revision: null, edit_generation: submittedGeneration, first_save: attempt,
         }, blankDraft);
         const retained = () => readWorldPlanLocalDraft(worldId, draftScope, localId);
-        if (!attempt.id || retained()?.first_save?.id !== attempt.id) {
+        // The in-memory history fallback cannot reconcile a lost reply after reload.
+        const durable = readWorldPlanLocalDraft(worldId, draftScope);
+        if (!attempt.id || durable?.history_scope !== draftScope || durable.local_draft_id !== localId
+          || durable.first_save?.id !== attempt.id || durable.first_save.title !== attempt.title
+          || durable.edit_generation !== submittedGeneration || durable.markdown !== submittedMarkdown
+          || durable.title !== submittedTitle) {
           throw new Error("Keep this draft open. Buddy could not retain a safe retry for this Plan.");
         }
         const request = {
@@ -1613,8 +1632,13 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         if (bound?.local_draft_id !== localId || bound.edit_generation !== latest.edit_generation) {
           throw new Error("Keep this tab open. Buddy could not retain the Plan on this device.");
         }
+        const pointer = "plan:" + exactId;
+        try {
+          sessionStorage.setItem(localPlanDraftKey, pointer);
+          inMemoryPlanHistory.delete(localPlanDraftKey);
+        } catch { inMemoryPlanHistory.set(localPlanDraftKey, pointer); }
+        bindComposer("plan:" + localPlanDraftKey, pointer);
         if (isCurrent()) {
-          bindComposer("plan:" + localPlanDraftKey, "plan:" + exactId);
           uiDocumentId = exactId;
           documentIdRef.current = exactId;
           revisionRef.current = currentRevision;

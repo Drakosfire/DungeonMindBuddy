@@ -2360,12 +2360,18 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
 it("keeps a late World A create acknowledgement in A's recovery journal after navigating to World B", async () => {
   const worldA = "world-a";
   const worldB = "world-b";
+  const id = "local-plan:world-a:original";
+  const scope = "local_operator";
+  const {composerDraftStorageKey} = await import("../agentInteraction/conversationComposerDrafts");
+  const composer = composerDraftStorageKey(worldA);
+  sessionStorage.setItem(composer, JSON.stringify({schema:"dmb_conversation_composer_drafts_v1", world_id:worldA,
+    drafts:{["plan:dmb:prep-draft-history:"+JSON.stringify([worldA,scope,id])]:"Unsent note"}}));
   const keyA = `dmb:world-plan-local-draft:v2:${worldA}`;
   const keyB = `dmb:world-plan-local-draft:v2:${worldB}`;
   localStorage.setItem(keyA, JSON.stringify({
     schema_version: "dmb_plan_promotion_recovery_v2",
     scope_mode: "world",
-    world_id: worldA,
+    world_id: worldA, local_draft_id:id, history_scope:scope,
     document_id: null,
     title: "A plan",
     markdown: "# World A notes\n",
@@ -2403,7 +2409,7 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
     world_id: id,
     records: [],
   }));
-  window.history.replaceState({}, "", `/plan?world=${worldA}`);
+  window.history.replaceState({prepDraft:{id,scope,worldId:worldA}}, "", `/plan?world=${worldA}`);
   const view = render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldA}`}>
       <VerifiedPlanPage />
@@ -2414,7 +2420,7 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldA })));
 
-  window.history.replaceState({}, "", `/plan?world=${worldB}`);
+  window.history.pushState({}, "", `/plan?world=${worldB}`);
   view.rerender(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldB}`}>
       <VerifiedPlanPage />
@@ -2435,6 +2441,17 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
   });
   await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldA })));
   expect(commit).not.toHaveBeenCalled();
+  expect(JSON.parse(sessionStorage.getItem(composer)!).drafts).toEqual({"plan:created-in-a":"Unsent note"});
+  vi.spyOn(liveApi,"getWorldOwnedPlanSnapshot").mockResolvedValue({
+    schema_version:"dmb_workspace_document_snapshot_v2",
+    record:{...worldPlanRecord("created-in-a",worldA),title:"A plan",content_status:"draft"},
+    loaded_revision:1,markdown:"",content_sha256:"a".repeat(64),file_fingerprint:"postgres",file_exists:false,
+  });
+  act(()=>window.history.back());
+  await waitFor(()=>expect(location.search).toBe(`?world=${worldA}`));
+  view.rerender(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldA}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await waitFor(()=>expect(new URLSearchParams(location.search).get("documentId")).toBe("created-in-a"));
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
 it.each(["matching", "changed-text", "changed-title", "matching-layout", "changed-layout"] as const)(
@@ -2622,7 +2639,7 @@ it("persists the prepared revision before commit and retries against that exact 
   expect(commit.mock.calls.map(([request]) => request.expected_revision)).toEqual([2, 3]);
 });
 
-it.each(["conflict","delayed"])("retains the Plan allocation across reload after a lost response (%s)", async outcome => {
+it.each(["conflict","delayed","storage blocked"])("retains the Plan allocation across reload after a lost response (%s)", async outcome => {
   localStorage.setItem(`dmb:world-plan-local-draft:v2:${worldId}`, JSON.stringify({
     schema_version: "dmb_plan_promotion_recovery_v2",
     scope_mode: "world",
@@ -2648,7 +2665,7 @@ it.each(["conflict","delayed"])("retains the Plan allocation across reload after
     schema_version: "dmb_workspace_document_registry_v2",
     scope_mode: "world",
     world_id: worldId,
-    records: [],
+    records: [worldPlanRecord("different",worldId)],
   });
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
   const page = render(
@@ -2658,12 +2675,23 @@ it.each(["conflict","delayed"])("retains the Plan allocation across reload after
   );
   await screen.findByTestId("world-owned-plan");
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  if (outcome === "storage blocked") {
+    const writes = vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("Storage blocked");});
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+      await screen.findByText(/could not retain a safe retry/);
+      expect(create).not.toHaveBeenCalled();
+    } finally { writes.mockRestore(); }
+    return;
+  }
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await screen.findByText(/network lost/);
   expect(create).toHaveBeenCalledTimes(2);
   const first = create.mock.calls[0][0];
   expect(first.first_save_id).toMatch(/^[a-f0-9-]{36}$/);
   expect(create.mock.calls[1][0]).toEqual(first);
+  fireEvent.change(screen.getByLabelText("Plan document"),{target:{value:"different"}});
+  await screen.findByText(/Retry this Plan’s first save/);
   page.unmount();
   let resolve!: (record:WorldOwnedPlanRecordV2)=>void;
   const delayed = new Promise<WorldOwnedPlanRecordV2>(done=>{resolve=done;});
