@@ -265,7 +265,7 @@ def test_postgres_publication_survives_fresh_core_repository(creation_core_dsn, 
 
     # The blank PDF exercises real storage and locator validation. Supply the
     # extractor output to keep text extraction independent of this contract.
-    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_: "Reviewed mechanics.")
+    monkeypatch.setattr(build_pdf_region_render, "read_region_text", lambda *_, **kwargs: "Reviewed mechanics.")
     packet = prepare(case)
     response = confirm(case, packet)
     assert response.status_code == 200, response.text

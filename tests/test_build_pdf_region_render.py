@@ -148,3 +148,40 @@ def test_statblock_support_reads_only_the_exact_stored_passage(monkeypatch, pass
         {"assertion_id": assertions[i], "evidence_ref_id": ref, "text": "Stored passage."}
         for i, ref in enumerate(expected_refs)
     ]
+
+
+def test_creature_review_reopens_each_crop_but_parses_the_pdf_once(monkeypatch):
+    from apps.live_control_server.services import build_pdf_region_render as renderer, native_pdf_evidence as evidence
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    stream = BytesIO()
+    writer.write(stream)
+    pdf = stream.getvalue()
+    regions = [
+        NativePdfRegionV1(source_revision_id="srev:reviewed", content_sha256="a" * 64,
+                          page=1, left=left, top=0, right=left + 0.5, bottom=1)
+        for left in (0, 0.5)
+    ]
+    opened, parsed = [], []
+    reader = renderer.PdfReader
+
+    def open_crop(locator, *, space_id, load):
+        opened.append(locator)
+        return locator, pdf
+
+    def count_reader(stream):
+        parsed.append(stream.getvalue())
+        return reader(stream)
+
+    monkeypatch.setattr(evidence, "open_admitted_pdf_evidence", open_crop)
+    monkeypatch.setattr(renderer, "PdfReader", count_reader)
+    monkeypatch.setattr(renderer, "run", lambda *args, **kwargs: SimpleNamespace(stdout=b""))
+    repo = SimpleNamespace(get_native_source_admission_receipt=lambda *_: None, get_native_pdf_source=None)
+    access = SimpleNamespace(parsed=SimpleNamespace(get_evidence=lambda key: key))
+    for _ in range(2):
+        assert evidence.register_reviewed_region_text(repo, "world", regions, {}, access, None)[2] == ()
+    assert len(set(opened)) == 2
+    assert opened == opened[:2] * 2
+    assert parsed == [pdf, pdf]
