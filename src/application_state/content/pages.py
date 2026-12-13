@@ -550,6 +550,7 @@ def find_page(document_id: str) -> PageState | None:
 def page_inventory(
     *,
     world_id: str | None = None,
+    page_ids: set[UUID] | None = None,
     campaign_id: str | None = None,
     status: str | None = "active",
     limit: int | None = None,
@@ -559,9 +560,15 @@ def page_inventory(
     """Workspace inventory over the same Page owner; campaign is only a tag."""
     if status not in {None, "active", "discarded"}:
         raise ApplicationStateValidationError("invalid page status")
-    with unit_of_work(_dsn()) as conn:
+    if page_ids is not None and not page_ids:
+        return []
+    with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
         clauses, params = ["w.kind='worldbuilding_source'"], []
+        if page_ids is not None:
+            clauses.append("w.work_object_id = ANY(%s)")
+            params.append(list(page_ids))
         if world_id is not None:
             clauses.append("w.world_id=%s")
             params.append(world_id)

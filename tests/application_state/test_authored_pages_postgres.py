@@ -1367,3 +1367,25 @@ def test_concurrent_first_save_replays_one_allocation(world, kind):
     other = pages.create_page if kind == "plan" else service.create_world_plan
     with pytest.raises(ApplicationStateConflictError):
         other(**request)
+
+
+def test_page_inventory_limits_label_reads_to_requested_world_pages(world, monkeypatch):
+    other = create_world(name="Other label owner", owner_subject="subject:owner").record.world_id
+    selected, _, foreign = [
+        pages.create_page(world_id=owner, title=title, metadata=pages.PageMetadata())
+        for owner, title in [(world, "Selected"), (world, "Unrelated"), (other, "Foreign")]
+    ]
+    checked = []
+    verify = pages.assert_connection_at_head
+
+    def check(conn):
+        verify(conn)
+        checked.append(conn)
+
+    monkeypatch.setattr(pages, "assert_connection_at_head", check)
+    assert pages.page_inventory(
+        world_id=world, status=None,
+        page_ids={selected.page.work_object_id, foreign.page.work_object_id},
+    ) == [selected]
+    assert len(checked) == 1
+    assert pages.page_inventory(world_id=world, page_ids=set()) == []
