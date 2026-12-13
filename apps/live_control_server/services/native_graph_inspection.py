@@ -304,20 +304,14 @@ def inspect(
         )
     if selection.kind == "chronology":
         listing, admitted = EntityReadService().list_entities_with_assertions(read)
-        event_ids = set()
-        for parsed in admitted:
-            if parsed.predicate != "dnd5e:classification":
-                continue
-            value = native.assertion_contract(parsed).value
-            if value.kind == "term_ref" and value.term in {"dnd5e:event", "dungeonbuddy:event"}:
-                event_ids.add(parsed.subject_entity_id)
-        assertions = []
-        for parsed in admitted:
-            if parsed.subject_entity_id not in event_ids:
-                continue
-            assertion = native.assertion_contract(parsed)
-            if parsed.predicate == "dungeonbuddy.custom:on_timeline" or assertion.metadata.temporal_scope is not None:
-                assertions.append(assertion.model_dump(mode="json"))
+        event_ids = {
+            row.subject_entity_id for row in admitted
+            if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"
+            and row.value.term in {"dnd5e:event", "dungeonbuddy:event"}
+        }
+        # Core always supplies a temporal scope, including unknown and timeless.
+        # Preserve all admitted Event claims, including order without a timestamp.
+        assertions = [_wire_assertion(row) for row in admitted if row.subject_entity_id in event_ids]
         return _response(
             bound, pin, schema="dmb_native_graph_chronology_v1",
             assertions=assertions,
