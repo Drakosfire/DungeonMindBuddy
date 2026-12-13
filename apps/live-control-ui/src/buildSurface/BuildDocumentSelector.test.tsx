@@ -270,7 +270,7 @@ describe("BuildDocumentSelector", () => {
       await dialog.findByText("Ingested text documents unavailable");
       const urls = request.mock.calls.map(([url]) => String(url));
       expect(urls).toHaveLength(4);
-      for (const path of ["world-mechanics/associations", "threat-drafts", "build-pdf-sources", "native-source-inspection/catalog"]) {
+      for (const path of ["world-mechanics/associations", "threat-drafts?world_id=search-world&view=picker", "build-pdf-sources", "native-source-inspection/catalog"]) {
         expect(urls.some(url => url.includes(path))).toBe(true);
       }
       expect(urls.some(url => url.includes("statblock-reviews"))).toBe(false);

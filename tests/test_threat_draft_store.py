@@ -91,7 +91,9 @@ def test_world_draft_version_and_scope_survive_store_lifecycle(tmp_path: Path) -
     assert loaded.workflow_state == "mechanics_saved"
     summaries, _ = list_threat_drafts(tmp_path, world_id="world_1")
     assert summaries[0].saved_revision_id == locator.revision_id
-    from apps.live_control_server.services.threat_draft_store import archive_saved_threat_draft
+    from apps.live_control_server.services.threat_draft_store import archive_saved_threat_draft, world_picker_drafts
+
+    assert world_picker_drafts(tmp_path, "world_1")[0]["saved_revision_id"] == locator.revision_id
 
     with pytest.raises(ThreatDraftStoreError) as error:
         archive_saved_threat_draft(tmp_path, world_id="world_2", draft_id=loaded.draft_id, expected_version=loaded.version)
@@ -101,6 +103,7 @@ def test_world_draft_version_and_scope_survive_store_lifecycle(tmp_path: Path) -
     assert error.value.status_code == 409
     archive_saved_threat_draft(tmp_path, world_id="world_1", draft_id=loaded.draft_id, expected_version=loaded.version)
     assert list_threat_drafts(tmp_path, world_id="world_1") == ([], 0)
+    assert world_picker_drafts(tmp_path, "world_1") == []
     assert get_threat_draft(tmp_path, loaded.draft_id) == loaded
 
     from apps.live_control_server.services.threat_draft_store import verify_statblock_purge_owner

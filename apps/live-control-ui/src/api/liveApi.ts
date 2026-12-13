@@ -3284,16 +3284,11 @@ export interface WorldThreatDraftSummary {
 }
 
 export async function listWorldThreatDrafts(worldId: string, signal: AbortSignal): Promise<WorldThreatDraftSummary[]> {
-  const drafts: WorldThreatDraftSummary[] = [];
-  const limit = 100;
-  for (let offset = 0; ; offset += limit) {
-    const query = new URLSearchParams({ world_id: worldId, limit: String(limit), offset: String(offset) });
-    const page = await apiFetch<{ drafts: WorldThreatDraftSummary[]; total: number }>(
-      `/api/live/threat-drafts?${query}`, { signal },
-    );
-    drafts.push(...page.drafts);
-    if (!page.drafts.length || offset + limit >= page.total) return drafts;
-  }
+  const query = new URLSearchParams({ world_id: worldId, view: "picker" });
+  const { drafts } = await apiFetch<{ drafts: WorldThreatDraftSummary[] }>(
+    `/api/live/threat-drafts?${query}`, { signal },
+  );
+  return drafts;
 }
 
 export async function getThreatDraft(draftId: string): Promise<ThreatDraft> {

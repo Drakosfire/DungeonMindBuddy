@@ -344,3 +344,37 @@ def test_world_draft_admission_uses_configured_world_root(monkeypatch, tmp_path)
     assert client.get("/api/live/threat-drafts", params={"world_id": payload["world_id"]}).json()["total"] == 1
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")
+
+
+def test_world_picker_reads_once_beyond_first_page(monkeypatch, tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+    from tests.test_threat_draft_store import _world_create_request
+
+    monkeypatch.setattr(threat_drafts_routes, "statblock_data_root", lambda _: tmp_path)
+    client = TestClient(create_app(), client=("127.0.0.1", 50000))
+    for i in range(102):
+        store.create_threat_draft(tmp_path, _world_create_request(world_id="world_1" if i < 101 else "other"))
+    reads = []
+    original = store._read_draft_file
+
+    def observe(root, draft_id):
+        reads.append(draft_id)
+        return original(root, draft_id)
+
+    monkeypatch.setattr(store, "_read_draft_file", observe)
+    path = "/api/live/threat-drafts?world_id=world_1"
+    expected = []
+    fields = {"draft_id", "name", "version", "world_id", "saved_revision_id"}
+    for offset in (0, 100):
+        result = client.get(f"{path}&limit=100&offset={offset}")
+        assert result.status_code == 200, result.text
+        page = result.json()
+        expected.extend({key: row[key] for key in fields} for row in page["drafts"])
+    assert len(expected) == 101 and len(reads) == 204
+    reads.clear()
+    result = client.get(path + "&view=picker")
+    assert result.status_code == 200, result.text
+    assert result.json() == {"drafts": expected}
+    assert len(reads) == len(set(reads)) == 102
+    for query in ("view=picker", "view=picker&world_id=", "view=picker&world_id=world_1&offset=0"):
+        assert client.get("/api/live/threat-drafts?" + query).status_code == 422
