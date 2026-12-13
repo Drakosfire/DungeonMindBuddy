@@ -92,6 +92,11 @@
   max-width: 100%;
 }
 
+.world-plan-document-navbar input::placeholder {
+  color: inherit;
+  opacity: .75;
+}
+
 .world-plan-context-toolbar__save .durable-save-status {
   white-space: normal;
   max-width: 20rem;
