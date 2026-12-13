@@ -36,6 +36,20 @@ const removalTypes = {
   },
 };
 
+function deletionBlocker(worldId: string, removal: NonNullable<Entry["removal"]>, scope: string) {
+  if (removal.folder === "pages" && readPendingImportDocumentIdFromStorage() === removal.id) {
+    return "Finish the pending import before deleting this Page.";
+  }
+  if (removal.folder === "adventures" && adventureCache(worldId, removal.id, scope).blocked) {
+    return "Open this Adventure and resolve local edits before deleting it.";
+  }
+  const query = new URLSearchParams(window.location.search);
+  const activeKeys = removal.folder === "sessions" ? ["run"] : ["documentId", "plan"];
+  if (activeKeys.some(key => query.get(key)?.trim().toLowerCase() === removal.id.toLowerCase())) {
+    return `Leave this ${removalTypes[removal.folder].name} before deleting it.`;
+  }
+}
+
 function Contents({ world, folder, open, remove }: Actions & { world: WorldContainerRecord; folder: Folder }) {
   const [page, setPage] = useState<Page>();
   const [cursor, setCursor] = useState<Cursor>();
@@ -104,28 +118,17 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const navigation = useWorkspacePrimaryNavigation();
   const auth = useHostedAuthStatus();
   const scope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
-  const importWarning = "Finish the pending import before deleting this Page.";
-  const draftWarning = "Open this Adventure and resolve local edits before deleting it.";
   const [confirmation, setConfirmation] = useState("");
   useEffect(() => {
     const removal = target?.item.removal;
     if (!target || !removal) return;
-    const session = removal.folder === "sessions";
+    setConfirmation("");
+    const blocker = deletionBlocker(target.world.world_id, removal, scope);
+    if (blocker) {
+      setNotice(blocker);
+      return;
+    }
     const {name, dependencies} = removalTypes[removal.folder];
-    if (removal.folder === "pages" && readPendingImportDocumentIdFromStorage() === removal.id) {
-      setNotice(importWarning);
-      return;
-    }
-    if (removal.folder === "adventures" && adventureCache(target.world.world_id, removal.id, scope).blocked) {
-      setNotice(draftWarning);
-      return;
-    }
-    const query = new URLSearchParams(window.location.search);
-    const activeKeys = session ? ["run"] : ["documentId", "plan"];
-    if (activeKeys.some(key => query.get(key)?.trim().toLowerCase() === removal.id.toLowerCase())) {
-      setNotice(`Leave this ${name} before deleting it.`);
-      return;
-    }
     const controller = new AbortController();
     const {signal} = controller;
     setNotice(`Checking ${name}…`);
@@ -173,14 +176,10 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     }
     const {item, world} = target;
     const {removal, statblock} = item;
-    if (removal?.folder === "pages" && readPendingImportDocumentIdFromStorage() === removal.id) {
+    const blocker = removal && deletionBlocker(world.world_id, removal, scope);
+    if (blocker) {
       setConfirmation("");
-      setNotice(importWarning);
-      return;
-    }
-    if (removal?.folder === "adventures" && adventureCache(world.world_id, removal.id, scope).blocked) {
-      setConfirmation("");
-      setNotice(draftWarning);
+      setNotice(blocker);
       return;
     }
     setPending(true);
