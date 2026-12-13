@@ -48,10 +48,10 @@ type Change = NonNullable<Excerpt["requested_change"]>;
 
 function requestedChange(message: string): Change | undefined {
   const instruction = message.trim().replace(/^please\s+/i, "");
-  if (/\?|\b(?:suggest|brainstorm|options|ideas|instead|without|do not|don['’]t)\b/i.test(instruction)) return;
+  if (/\?|\b(?:chat|conversation|suggest|brainstorm|options|ideas|instead|without|based on|set in|do not|don['’]t)\b/i.test(instruction)) return;
   if (/^(?:(?:title|name|call) (?:this|the|my) (?:page|draft|adventure|plan)|set (?:the |this |my )?(?:page |plan )?title to)\b/i.test(instruction)) return "title";
   if (/^(?:start|begin|open) (?:this|the|my) (?:page|draft|adventure|plan) with\b/i.test(instruction)
-      || /^(?:put|write|add|insert) .+\b(?:on|to|into|in) (?:this|the|my) (?:page|draft|adventure|plan)\b/i.test(instruction)) return "opening";
+      || /^(?:(?:put|write|insert) .+ (?:on|into)|add .+ to) (?:this|the|my) (?:page|draft|plan)[.!]?$/i.test(instruction)) return "opening";
 }
 
 export function prepareDraftTurn(read: ReadWorkingTarget | undefined, message: string,
@@ -128,7 +128,9 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
             // Use the text field's native undo stack and the same input handler as typing.
             input.focus();
             input.select();
-            return read() !== null && input.ownerDocument.execCommand("insertText", false, text.trim())
+            return read() !== null && input.ownerDocument.activeElement === input && input.value === title
+              && input.selectionStart === 0 && input.selectionEnd === title.length && !input.readOnly
+              && input.ownerDocument.execCommand("insertText", false, text.trim())
               && input.value === text.trim();
           }
           const {content} = admitMarkdownInsertion(text);

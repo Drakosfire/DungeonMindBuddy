@@ -6519,16 +6519,22 @@ it.each(["build","plan"] as const)("writes once to the original empty %s editor 
     status:"authenticated",subject:"gm",displayName:null,
   });
   const editor = new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:""});
-  const initialProps = {editor, title:"", surface, worldId:WORLD, localId:"draft", generation:0,
+  const input = document.createElement("input");
+  document.body.appendChild(input);
+  const initialProps = {editor, title:"", titleInput:{current:input}, surface, worldId:WORLD, localId:"draft", generation:0,
     editable:true,populated:false,documentId:null,revision:null,dirty:false};
   const hook = renderHook(useWorkingTarget, {initialProps});
   try {
     const prepare = (message="Start this page with a sentence about dusk.") =>
       prepareDraftTurn(hook.result.current,message,"user:gm",WORLD,surface);
     for (const question of ["What should I write on this page?", "Suggest an opening.",
+        "Write a short opening in chat based on this page", "Write a scene set in the adventure",
         "Write some ideas for this page", "Start this page with a storm?"]) {
       expect(prepare(question).apply).toBeUndefined();
     }
+    const focus = vi.spyOn(input, "focus").mockImplementation(() => undefined);
+    expect(prepare("Title this page Dusk").apply?.("Dusk")).toBe(false);
+    focus.mockRestore();
     const switched = prepare();
     hook.rerender({...initialProps,localId:"other"});
     expect(switched.apply?.("Never here")).toBe(false);
@@ -6548,5 +6554,5 @@ it.each(["build","plan"] as const)("writes once to the original empty %s editor 
     expect(editor.isEmpty).toBe(true);
     editor.commands.redo();
     expect(editor.getText()).toBe("Dusk fell.");
-  } finally {hook.unmount();editor.destroy();guest.mockRestore();auth.mockRestore();}
+  } finally {input.remove();hook.unmount();editor.destroy();guest.mockRestore();auth.mockRestore();}
 });
