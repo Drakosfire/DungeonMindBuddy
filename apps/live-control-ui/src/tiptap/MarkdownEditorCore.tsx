@@ -18,6 +18,8 @@ import { WebSourceLink } from "./extensions/WebSourceLink";
 import { MediaImageNode } from "./extensions/MediaImageNode";
 import { StarterIllustration } from "./extensions/StarterIllustration";
 
+export const blankPage = { type: "doc", content: [{ type: "paragraph" }] };
+
 export const DEFAULT_MARKDOWN_EDITOR_EXTENSIONS: AnyExtension[] = [
   StarterKit,
   PreparedTableNode,

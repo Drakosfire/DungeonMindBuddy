@@ -25,5 +25,4 @@ const starterMarkdown = [
   "> [!DECISION-CONSEQUENCE]\n> ### Decision\n> The party lights the lantern.\n>\n> ### Consequence\n> A hidden trail becomes visible.",
 ].join("\n\n");
 
-export const blankPage = { type: "doc", content: [{ type: "paragraph" }] };
 export const millExample = () => markdownToTiptapDoc(starterMarkdown).doc;

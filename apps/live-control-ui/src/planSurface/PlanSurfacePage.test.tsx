@@ -415,7 +415,13 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   fireEvent.change(await screen.findByLabelText("Plan title"), { target: { value: "Unsaved history draft" } });
   const draftSurface = screen.getByTestId("world-owned-plan-markdown-editor");
   const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
-  act(() => { draftEditor.commands.insertContent("Notes for the next game."); });
+  const opening = planImageHostCapture.props.readWorkingTarget.prepare("opening");
+  act(() => { expect(opening("Notes for the next game.")).toBe(true); });
+  expect(draftEditor.getText()).toBe("Notes for the next game.");
+  act(() => { draftEditor.commands.undo(); });
+  expect(draftEditor.isEmpty).toBe(true);
+  act(() => { draftEditor.commands.redo(); });
+  expect(draftEditor.getText()).toBe("Notes for the next game.");
   const readBlank = planImageHostCapture.props.readWorkingTarget;
   expect(readBlank()).toMatchObject({documentId:null,state:"populated"});
   act(() => window.history.back());
