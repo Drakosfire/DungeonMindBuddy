@@ -94,43 +94,53 @@ export async function readPdfCatalogPage(
     await response.json();
   if (page.next !== null && (!page.next || page.next === after ||
       page.next !== page.documents.at(-1)?.source_revision_id)) throw new Error("PDF catalog did not advance");
-  const documents = page.documents.map(({ created_at, ...receipt }) => {
-    const shortcut = shortcuts.get(receipt.source_revision_id);
-    if (shortcut?.locator.content_sha256 === receipt.content_sha256) return shortcut;
-    return {
-      name: `PDF · ${created_at.slice(0, 10)} · ${receipt.content_sha256.slice(0, 8)}`,
-      locator: { ...receipt, page: 1, left: 0, top: 0, right: 1, bottom: 1 },
-    };
-  });
+  const documents = page.documents.map(({ created_at, ...receipt }) =>
+    pdfDocument(receipt, created_at, shortcuts.get(receipt.source_revision_id)));
   return { documents, next: page.next };
 }
 
-async function* pdfCatalog(worldId: string, signal: AbortSignal) {
+function pdfDocument(receipt: PdfReceipt, createdAt: string, shortcut?: RetainedPdf): RetainedPdf {
+  if (shortcut?.locator.content_sha256 === receipt.content_sha256) return shortcut;
+  return {
+    name: `PDF · ${createdAt.slice(0, 10)} · ${receipt.content_sha256.slice(0, 8)}`,
+    locator: { ...receipt, page: 1, left: 0, top: 0, right: 1, bottom: 1 },
+  };
+}
+
+export async function openRetainedPdf(worldId: string, target: RetainedPdf | string, signal?: AbortSignal) {
+  const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/open`;
+  const body = typeof target === "string" ? { document_revision_id: target } : target.locator;
+  const { response } = await authenticatedApiFetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("PDF unavailable");
+  let entry: RetainedPdf;
+  if (typeof target === "string") {
+    const digest = response.headers.get("X-Pdf-Sha256");
+    const createdAt = response.headers.get("X-Pdf-Created-At");
+    if (!digest || !/^[a-f0-9]{64}$/.test(digest) || !createdAt) throw new Error("Missing PDF metadata");
+    entry = pdfDocument({ source_revision_id: target, content_sha256: digest }, createdAt);
+  } else {
+    entry = target;
+  }
+  const file = new File([await response.blob()], entry.name, { type: "application/pdf" });
+  return { file, restored: entry.locator };
+}
+
+export async function listRetainedPdfDocuments(worldId: string, signal: AbortSignal): Promise<RetainedPdf[]> {
+  const documents = new Map<string, RetainedPdf>();
   const shortcuts = pdfShortcuts(worldId);
   const seen = new Set<string>();
   let after = "";
   while (!signal.aborted) {
     const page = await readPdfCatalogPage(worldId, signal, after, shortcuts);
-    if (signal.aborted) return;
-    yield page.documents;
-    if (!page.next) return;
+    if (signal.aborted) break;
+    for (const entry of page.documents) documents.set(entry.locator.source_revision_id, entry);
+    if (!page.next) break;
     if (seen.has(page.next)) throw new Error("PDF catalog repeated a page");
     seen.add(page.next);
     after = page.next;
-  }
-}
-
-export async function findRetainedPdf(worldId: string, id: string, signal: AbortSignal) {
-  for await (const documents of pdfCatalog(worldId, signal)) {
-    const matched = documents.find(entry => entry.locator.source_revision_id === id);
-    if (matched) return matched;
-  }
-}
-
-export async function listRetainedPdfDocuments(worldId: string, signal: AbortSignal): Promise<RetainedPdf[]> {
-  const documents = new Map<string, RetainedPdf>();
-  for await (const page of pdfCatalog(worldId, signal)) {
-    for (const entry of page) documents.set(entry.locator.source_revision_id, entry);
   }
   return [...documents.values()];
 }

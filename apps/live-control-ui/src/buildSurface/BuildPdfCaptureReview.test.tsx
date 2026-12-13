@@ -1,13 +1,13 @@
 import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {expect, it, vi} from "vitest";
 import {authenticatedApiFetch} from "../api/liveApi";
-import {pdfRegionKey, retainedPdfKey} from "../api/retainedPdfRegions";
+import {openRetainedPdf, pdfRegionKey, retainedPdfKey} from "../api/retainedPdfRegions";
 import {BuildPdfPreview, CropOcr} from "./BuildPdfPreview";
 
 vi.mock("../api/liveApi", () => ({authenticatedApiFetch: vi.fn()}));
 
 const region = {
-  source_revision_id: "srev:fixture", content_sha256: "fixture",
+  source_revision_id: "srev:fixture", content_sha256: "a".repeat(64),
   page: 5, left: 0, top: 0, right: 0.48, bottom: 0.44,
 };
 
@@ -175,4 +175,26 @@ it("removes an existing browser shortcut without touching the PDF service", () =
   } finally {
     localStorage.removeItem(key);
   }
+});
+
+it("opens a late catalog document in one request and binds its first page to the returned hash", async () => {
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear();
+  const headers = {"X-Pdf-Sha256": region.content_sha256, "X-Pdf-Created-At": "2026-12-12T00:00:00Z"};
+  fetch.mockResolvedValueOnce({response: new Response("pdf", {headers}), csrf: null, requestEpoch: 1});
+  const opened = await openRetainedPdf("world", region.source_revision_id);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledWith("/api/live/agent/worlds/world/build-pdf-sources/open",
+    expect.objectContaining({method: "POST", body: JSON.stringify({document_revision_id: region.source_revision_id})}));
+  expect(opened?.file.name).toBe("PDF · 2026-12-12 · aaaaaaaa");
+  expect(opened?.restored).toEqual({...region, page: 1, right: 1, bottom: 1});
+  fetch.mockResolvedValueOnce({response: new Response("pdf"), csrf: null, requestEpoch: 1});
+  await expect(openRetainedPdf("world", region.source_revision_id)).rejects.toThrow("Missing PDF metadata");
+});
+
+it("reports a withdrawn document without falling back to a catalog scan", async () => {
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear();
+  fetch.mockResolvedValueOnce({response: new Response(null, {status: 404}), csrf: null, requestEpoch: 1});
+  render(<BuildPdfPreview worldId="world" initialRetained={region.source_revision_id} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("This retained PDF could not be found.");
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

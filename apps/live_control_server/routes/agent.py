@@ -2851,6 +2851,13 @@ async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Requ
 
 
 def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *, hosted_read: bool = False):
+    pdf, region, _ = _read_build_pdf(world_id, body, request, hosted_read=hosted_read)
+    return pdf, region
+
+
+def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read: bool, allow_document=False):
+    from functools import lru_cache
+
     from dungeonmind.application.vnext.native_pdf_access import open_native_pdf_region
     from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
     from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
@@ -2866,13 +2873,31 @@ def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *,
     verified = _verified_world_id(world_id)
     try:
         binding = _source_world_binding(None, verified)
-        region = NativePdfRegionV1.model_validate(body)
+        revision = None
+        if allow_document and set(body) == {"document_revision_id"}:
+            revision_id = body["document_revision_id"]
+            if not isinstance(revision_id, str) or not revision_id.strip() or "\x00" in revision_id:
+                raise ValueError("Invalid PDF revision")
+            # The URL names a catalog document. Derive its first page from the
+            # same scoped record that native authorization verifies below.
+            load = lru_cache(maxsize=1)(_repository().get_native_pdf_source)
+            record = load(binding.native_world_id, revision_id)
+            if record is None or record[0].visibility.kind != "public":
+                raise HTTPException(status_code=404, detail={"code": "pdf_source_unavailable"})
+            revision = record[1]
+            region = NativePdfRegionV1(
+                source_revision_id=revision_id, content_sha256=revision.content_sha256,
+                page=1, left=0, top=0, right=1, bottom=1,
+            )
+        else:
+            region = NativePdfRegionV1.model_validate(body)
+            load = _repository().get_native_pdf_source
         pdf = open_native_pdf_region(
             region,
             authorized_space_id=binding.native_world_id,
             audience=frozenset(),
             declared_labels=frozenset(),
-            load=_repository().get_native_pdf_source,
+            load=load,
         )
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
@@ -2880,7 +2905,7 @@ def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *,
         raise HTTPException(status_code=422, detail={"code": "invalid_pdf_region"}) from exc
     if pdf is None:
         raise HTTPException(status_code=404, detail={"code": "pdf_source_unavailable"})
-    return pdf, region
+    return pdf, region, revision
 
 
 def _render_build_pdf_region(pdf, region, **kwargs):
@@ -3506,15 +3531,15 @@ def post_open_build_pdf_source(world_id: str, body: dict, request: Request, rend
     from fastapi.responses import Response
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
-    pdf, region = _authorized_build_pdf_region(world_id, body, request, hosted_read=True)
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    pdf, region, revision = _read_build_pdf(world_id, body, request, hosted_read=True, allow_document=not render)
+    if revision is not None:
+        headers["X-Pdf-Created-At"] = revision.created_at.isoformat()
+        headers["X-Pdf-Sha256"] = revision.content_sha256
     if render:
         pdf = _render_build_pdf_region(pdf, region)
     require_build_pdf_access(request, world_id)
-    return Response(
-        pdf,
-        media_type="image/png" if render else "application/pdf",
-        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    return Response(pdf, media_type="image/png" if render else "application/pdf", headers=headers)
 
 
 @router.post("/worlds/{world_id}/build-proposals")
