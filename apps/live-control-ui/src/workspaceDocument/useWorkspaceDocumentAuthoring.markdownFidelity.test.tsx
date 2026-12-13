@@ -1131,7 +1131,10 @@ describe("ordinary save preserves the mounted rich editor", () => {
     await waitFor(()=>expect(current.editor).not.toBeNull());
     await act(async()=>{await Promise.resolve();});
     const editor=current.editor!,element=editor.view.dom,key=current.documentKey;
+    const analyze = vi.spyOn(admission, 'analyzeMarkdownBody');
     for(const text of [' The bell rings.',' Workers approach.']){
+      const source = saved.markdown;
+      analyze.mockClear();
       act(()=>{editor.commands.setTextSelection(editor.state.doc.content.size-1);editor.commands.insertContent(text);});
       const position=editor.state.selection.from;
       await waitFor(()=>expect(current.dirty).toBe(true));
@@ -1141,6 +1144,7 @@ describe("ordinary save preserves the mounted rich editor", () => {
       expect(editor.isDestroyed).toBe(false);expect(editor.view.dom).toBe(element);
       expect(editor.state.selection.from).toBe(position);
       expect(saved.markdown).toContain(text.trim());
+      expect(analyze.mock.calls.filter(([body]) => body === source)).toHaveLength(1);
     }
     act(()=>{editor.commands.undo();});
     await waitFor(()=>expect(current.dirty).toBe(true));
