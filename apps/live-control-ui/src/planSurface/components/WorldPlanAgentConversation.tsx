@@ -4670,19 +4670,12 @@ export function WorldPlanAgentConversation({
     }));
   }
 
-  async function sendPendingAsk(stored: StoredPendingAsk, initialDispatch = false, composerSnapshotAtSubmit?: string, composerGenerationAtSubmit?: number, ownedToken?: symbol) {
+  async function sendPreparedAsk(stored: StoredPendingAsk, token: symbol, composerSnapshotAtSubmit?: string, composerGenerationAtSubmit?: number) {
     const envelope = stored.envelope;
     if (!envelope || !scopeMatches || verifiedWorldId !== envelope.origin.worldId
-      || documentId !== envelope.origin.documentId || (ownedToken ? !requestOwner.owns(ownedToken) : !!requestRef.current)) return;
-    if (!initialDispatch) {
-      setConversationNotice("This Ask is not reposted from browser recovery. Refresh World history to check whether it completed before taking another action.");
-      setHistoryRefreshNonce((current) => current + 1);
-      return;
-    }
+      || documentId !== envelope.origin.documentId || !requestOwner.owns(token)) return;
     const timing = replyTiming.current?.turnId === envelope.request.turn_id ? replyTiming.current : null;
     const originScopeKey = `${envelope.origin.worldId}\u001f${envelope.origin.documentId}`;
-    const token = ownedToken ?? requestOwner.begin(requestOwnerId.current, originScopeKey, requestFenceKey, "world-plan-agent-turn");
-    if (!token) return;
     const submittedPresentationFenceKey = askPresentationFenceKey;
     setError(null);
     setConversationNotice(null);
@@ -4802,14 +4795,15 @@ export function WorldPlanAgentConversation({
         setConversationNotice(notice);
       }
     } catch (reason) {
-      if (isCurrent() && composerSnapshotAtSubmit !== undefined && composerGenerationAtSubmit !== undefined
-        && latestRef.current.presentationFenceKey === submittedPresentationFenceKey
-        && historySnapshotRef.current?.pointer_revision === envelope.origin.pointerRevision
-        && historySnapshotRef.current?.active_conversation_id === envelope.origin.conversationId) {
-        restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
-      }
+      // A lost reply can already be committed. Only restore a proven unsent Ask.
       const definitivePreDispatchFailure = graphContextPreDispatchFailure(reason);
       if (definitivePreDispatchFailure) {
+        if (isCurrent() && composerSnapshotAtSubmit !== undefined && composerGenerationAtSubmit !== undefined
+          && latestRef.current.presentationFenceKey === submittedPresentationFenceKey
+          && historySnapshotRef.current?.pointer_revision === envelope.origin.pointerRevision
+          && historySnapshotRef.current?.active_conversation_id === envelope.origin.conversationId) {
+          restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
+        }
         const clearResult = await clearPendingAskIfUnchanged(stored, isCurrent);
         if (clearResult.kind === "cleared") dispatchPendingAskSettlement(stored, clearResult);
         if (isCurrent()) {
@@ -5076,7 +5070,8 @@ export function WorldPlanAgentConversation({
         if(!stillPreparing())return;
         if(correlationKey)guidance?.recordConversationDispatch(correlationKey,tourDispatch);
       }
-      await sendPendingAsk({ storageKey, serialized, envelope, error: null }, true, isRetry ? undefined : composerSnapshotAtSubmit, isRetry ? undefined : composerGenerationAtSubmit, preparationToken);
+      await sendPreparedAsk({ storageKey, serialized, envelope, error: null }, preparationToken,
+        isRetry ? undefined : composerSnapshotAtSubmit, isRetry ? undefined : composerGenerationAtSubmit);
     } catch (reason) {
       if (requestOwner.owns(preparationToken) && (recoveryStored || isRetry || latestRef.current.fenceKey === startingFenceKey)) {
         if (!isRetry && latestRef.current.presentationFenceKey === submittedPresentationFenceKey) restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
