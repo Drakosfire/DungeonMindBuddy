@@ -6,6 +6,15 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### First-save allocation permissions
+
+After APP 0244 and role provisioning, verify the intended host, App database,
+migration head, recovery evidence and table owner. As that owner apply
+[the allocation grant](../../deploy/production/grant-first-save-allocation.sql)
+with psql error stopping enabled. Verify the runtime can select and insert,
+and cannot update, delete or truncate. Retry a signed-in first save and reload
+the page. Running the migration as owner cannot prove runtime access.
+
 ### Build image move review permissions
 
 After provisioning the App role and schema, verify the target host, App database,

@@ -332,8 +332,13 @@ Build replaces the locked body and duplicate destination dialog on retry
 with an editable draft and one verified editor snapshot. Fourteen focused cases
 and TypeScript passed, including lost response, reload, newer typing,
 composer isolation, switching drafts, a changed destination and fresh
-import after failed activation. Signed-in
-verification pending.
+import after failed activation.
+[#6877](https://github.com/Drakosfire/DungeonMindBuddy/pull/6877) deployed
+in [49044198922](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49044198922).
+Switching between two local drafts restored each message. The first hosted
+Save retained the page on HTTP 500. Runtime lacked read and insert on the
+new allocation table. Apply the scoped grant and retry the original draft
+before Adventure adoption.
 
 ## Evidence and closeout
 
