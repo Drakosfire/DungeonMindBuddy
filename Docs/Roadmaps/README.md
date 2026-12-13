@@ -7,7 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
-| [Automatic conversation recovery](ROADMAP-conversation-recovery.md) | Reopened 2026-12-13. D5–D7 deployed. D8–D9 require verified shutdown, signed-in deployment proof and resolution of the Prep draft regression. |
+| [Automatic conversation recovery](ROADMAP-conversation-recovery.md) | Reopened 2026-12-13. D9 verified mid-turn deployment, forced losses, Prep draft fix and cleanup. D8 awaits installation and verification of the 120-second host timeout. |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
 | [Conversation experience](ROADMAP-conversation-experience.md) | Earlier cross-surface recovery accepted. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
