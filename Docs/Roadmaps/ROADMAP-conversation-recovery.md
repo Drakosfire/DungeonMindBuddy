@@ -1,6 +1,6 @@
 # Automatic conversation recovery
 
-**In progress · 2026-12-13 · D3 conversation scope** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**In progress · 2026-12-13 · D4 release qualification** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
@@ -64,7 +64,7 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 - Coalesce checks, back off with a finite retry budget, pause when hidden or offline and resume on visibility, connectivity or relevant tab changes. After the budget, show honest uncertainty and allow unrelated work. Never infer cancellation from elapsed time.
 - Remove routine **Check reply** and redundant refreshes as each path moves over. Prove both arrival orders, remount, cross-tab completion and reconnect without manual checks. One Send, one answer, no duplicate effect. Verified terminal history must clear the matching blocker immediately.
 
-### D3 · Limit blocking to the affected operation
+### D3 · Limit blocking to the affected operation · [#6953](https://github.com/Drakosfire/DungeonMindBuddy/pull/6953) · `6cff17e664e`
 
 **Implementation.** Replace the single World slot with one record per account, World and client turn. Match the active conversation, or the exact empty pointer revision before first acceptance. After assignment, use the originating turn instance in history. Read outstanding v1 records in place and remove only matching bytes. Never retain working text. The short World lock serializes storage changes. A separate turn lock signals when a sending tab finishes or disappears. A suspended tab cannot prevent status observation past two minutes.
 
@@ -76,7 +76,17 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 - Replace the [global recovery gate](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts) with operation-specific availability. Preserve same-conversation ordering and current pointer checks. Allow drafting, navigation and unrelated authorized conversations. Show where an outstanding question belongs.
 - Restore interrupted text without overwriting newer input. Never silently replay a write or apply an old editor proposal. Test blank, dirty and saved work, first save, switched Worlds, conversations and tabs, changed editor generations and a lost Graph commit response. Verify one node and one edge under the original operation.
 
-### D4 · Remove remaining duplication and qualify — after D3
+### D4 · Remove remaining duplication and qualify
+
+**Shared observation.** [One scheduler](../../apps/live-control-ui/src/agentInteraction/recoverySchedule.ts) replaces the unconditional three-second interval, independent history timeout loop and separate World status backoff. A healthy stream needs no recovery timer. Interrupted saved work shares a history refresh across pending operations. Automatic checks pause offline, when hidden or after twelve attempts without verified progress. A higher server revision renews the observation budget without increasing the polling rate, so worker loss after a lease renewal is covered. Focus, visibility and reconnection resume them. The manual history check and its focus transfer are removed.
+
+**Boundaries.** Saved Build work, Prep edits and Run turns retain their distinct request records and exact basis checks. Their retry authority depends on document revision, authored references or admitted session edition and audience. A World discussion can settle by exact message correlation. A Graph command must still prove the original operation. Neither observation route posts a message or edits a page.
+
+**Terminal cleanup.** Twelve older cases failed with the previous timers as well. The checks now exercise automatic retention after disconnect and the actual retry copy. Verified successful replies remove the matching copy under the existing lock. Wrong content, scene, edition, conversation or overwritten bytes cannot authorize removal. Failed turns retain their original text.
+
+**Remount comparison.** With the same two running reads, two history reads and one Send as the baseline, a fresh question could be submitted 21 ms after the saved answer was observed. After 3.5 s no pending record, banner or extra request appeared. This mounted measurement includes entering the next question. The original still required a manual check at 3.5 s.
+
+**Controls.** 108 focused frontend cases and both TypeScript projects passed. 55 targeted backend cases passed on an isolated database, including ordinary governed discussion, anchored and first-save actions, Graph delivery and exact session edition checks. The owned database was removed. D1 covers process loss and claim fencing separately.
 
 - Reconcile the [remaining history loops](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L4188), notices and request stores. Remove competing decisions and tests requiring manual polling. Keep distinct Graph, editor and Run authority checks. Explain any retained special case.
 - In signed-in Build and Adventure Prep, refresh during retrieval and writing, reopen after commit, switch surfaces and check a second tab. Verify one original answer, exact citations, a usable composer and no stale edit. Exercise Play with its session and audience constraints. Use isolated failure injection for worker loss and commit races. Reuse [saved-turn tests](../../tests/test_saved_turn_recovery.py).

@@ -1268,7 +1268,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument());
   });
 
-  it.each(["composer", "dock close"])("offers a history-only check when interrupted Play polling pauses, with focus on %s", async expectedFocus => {
+  it("resumes interrupted Play history automatically on focus and reconnect", async () => {
     let disconnect!: (reason: Error) => void;
     vi.mocked(postWorldPlayAgentTurn).mockReturnValue(new Promise((_, fail) => { disconnect = fail; }));
     render(<Harness initial="play" />);
@@ -1287,12 +1287,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.getByText("Buddy hasn't found a saved reply yet.")).toHaveAttribute("role", "status");
       expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
       const readCount = vi.mocked(getWorldAgentConversationHistory).mock.calls.length;
-      if (expectedFocus === "dock close") (input as HTMLTextAreaElement).disabled = true;
-      await act(async () => { fireEvent.click(screen.getByRole("button", {name:"Check saved history again"})); });
+      expect(screen.queryByRole("button",{name:"Check saved history again"})).toBeNull();
+      await act(async()=>{input.focus();fireEvent(window,new Event("focus"));});
       expect(screen.getByText("Buddy is checking saved history for this reply.")).toBeVisible();
       expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.length).toBeGreaterThan(readCount);
-      const focusTarget = expectedFocus === "composer" ? input : screen.getByRole("button", {name:"Close conversation"});
-      expect(focusTarget).toHaveFocus();
+      expect(input).toHaveFocus();
 
       const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
       try {
@@ -1300,7 +1299,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         expect(screen.getByText("You're offline. Buddy will check saved history when you reconnect.")).toHaveAttribute("role", "status");
         expect(screen.queryByRole("button", {name:"Check saved history again"})).not.toBeInTheDocument();
         online.mockReturnValue(true);
-        fireEvent(window, new Event("online"));
+        await act(async()=>{fireEvent(window, new Event("online"));});
         expect(screen.getByText("Buddy is checking saved history for this reply.")).toBeVisible();
       } finally {
         online.mockRestore();
@@ -4272,8 +4271,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Who operates the radio?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
-    await screen.findByText(/Connection lost after submit/);
-    const storedKey = canonicalPendingKey(WORLD,submitted.turn_id);
+    await screen.findByText("Buddy is checking saved history for this reply.");
+    const storedKey = `${legacyPendingKey(WORLD)}:retained:${submitted.turn_id}`;
+    await waitFor(()=>expect(localStorage.getItem(storedKey)).not.toBeNull());
+    const bytes = localStorage.getItem(storedKey);
     const replacement = JSON.stringify({ replacement: 'newer request bytes must survive' });
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Keep my next question" } });
     if (scenario === "removed" || scenario === "removed_wrong_hash") localStorage.removeItem(storedKey);
@@ -4288,8 +4289,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
           object_revision: null, work_revision_id: null, revision_n: null } },
     }] };
     const proposalReads = vi.mocked(listBuildProposals).mock.calls.length;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh shared history fixture" }));
-    await screen.findByText("Frank and Sara operate the Rocky Talkie.");
+    await screen.findByText("Frank and Sara operate the Rocky Talkie.",{}, {timeout:4000});
     if (scenario === "correct" || scenario === "removed" || scenario === "same_id") {
       await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
       await waitFor(() => expect(vi.mocked(listBuildProposals).mock.calls.length).toBeGreaterThan(proposalReads));
@@ -4298,10 +4298,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.queryByRole("button", { name: "Retry", exact: true })).not.toBeInTheDocument();
     } else {
       expect(vi.mocked(listBuildProposals).mock.calls.length).toBe(proposalReads);
-      expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+      if (scenario !== "replaced") expect(localStorage.getItem(storedKey)).toBe(scenario==="removed_wrong_hash"?null:bytes);
+      if (scenario !== "replaced") expect(screen.getByText("Buddy is checking saved history for this reply.")).toBeVisible();
+      await waitFor(()=>expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
     }
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Keep my next question");
-    if (scenario === "replaced") expect(localStorage.getItem(storedKey)).toBe(replacement);
+    if (scenario === "replaced") {
+      await waitFor(()=>expect(screen.queryByText("Buddy is checking saved history for this reply.")).toBeNull());
+      expect(localStorage.getItem(storedKey)).toBe(replacement);
+    }
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -4834,7 +4839,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['exact', 'exact-removed', 'other-edition', 'other-scene', 'failed', 'interrupted'] as const)("reconciles an uncertain Play turn after switching to Plan only for its exact basis: %s", async mode => {
+  it.each(['exact', 'exact-removed', 'replaced-after-remount', 'other-edition', 'other-scene', 'failed', 'interrupted'] as const)("reconciles an uncertain Play turn after switching to Plan only for its exact basis: %s", async mode => {
     let phase: "initial" | "pending" | "completed" = "initial";
     let playTurnId = "";
     let submitted: WorldPlayAgentTurnRequestV1 | null = null;
@@ -4872,9 +4877,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(composer).toBeEnabled());
     fireEvent.change(composer, { target: { value: "What happens next?" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    await waitFor(() => expect(localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).not.toBeNull());
+    await screen.findByText("Buddy is checking saved history for this reply.");
+    const retained=`${legacyPendingKey(WORLD)}:retained:${playTurnId}`;
+    await waitFor(() => expect(localStorage.getItem(retained)).not.toBeNull());
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
-    const pendingBytes = localStorage.getItem(canonicalPendingKey(WORLD,playTurnId));
+    const pendingBytes = localStorage.getItem(retained);
     view.unmount();
     render(<Harness initial="plan" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
@@ -4882,24 +4889,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(document.querySelector(`[data-turn-id="${playTurnId}"]`)).toHaveClass(
       "world-plan-agent-conversation__turn--running",
     ));
-    expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1}));
-    expect(localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).toBe(pendingBytes);
+    // Only the second turn is running. Historical details for the first may arrive independently.
+    expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1,beforeSequence:3}));
+    expect(localStorage.getItem(retained)).toBe(pendingBytes);
+    if (mode === "replaced-after-remount") localStorage.setItem(retained,"replacement");
     if (mode === "exact-removed") {
       fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Keep the next Plan question" } });
-      localStorage.removeItem(canonicalPendingKey(WORLD,playTurnId));
+      localStorage.removeItem(retained);
     }
     phase = "completed";
+    fireEvent(window,new Event("focus"));
     if (mode === 'failed' || mode === 'interrupted') {
       await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled(), { timeout: 7000 });
       expect(screen.queryByText("Recovered Play answer")).not.toBeInTheDocument();
-      await waitFor(() => expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]), { timeout: 7000 });
+      await waitFor(()=>expect(screen.queryByText("Buddy is checking saved history for this reply.")).toBeNull(),{timeout:7000});
       expect(window.localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).toBeNull();
       expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${playTurnId}`)).toBe(pendingBytes);
     } else if (mode === 'exact' || mode === 'exact-removed') {
       await waitFor(() => expect(screen.getByText("Recovered Play answer")).toBeInTheDocument(), { timeout: 7000 });
       await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
       expect(screen.queryByText(/Connection lost after submit/)).not.toBeInTheDocument();
-      expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${playTurnId}`)).toBeNull();
+      await waitFor(()=>expect(localStorage.getItem(retained)).toBeNull());
       if (mode === "exact-removed") {
         await waitFor(() => expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
         expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Keep the next Plan question");
@@ -4907,7 +4917,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     } else {
       await waitFor(() => expect(screen.getByText("Recovered Play answer")).toBeInTheDocument(), { timeout: 7000 });
       expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled();
-      expect(window.localStorage.getItem(canonicalPendingKey(WORLD,playTurnId))).toBe(pendingBytes);
+      if (mode === "replaced-after-remount") {
+        await waitFor(()=>expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
+          expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true})));
+        await waitFor(()=>expect(screen.queryByText("Buddy is checking saved history for this reply.")).toBeNull());
+        expect(localStorage.getItem(retained)).toBe("replacement");
+        fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:"An unrelated question"}});
+        await waitFor(()=>expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+      } else expect(window.localStorage.getItem(retained)).toBe(pendingBytes);
     }
     expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
       expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true}));

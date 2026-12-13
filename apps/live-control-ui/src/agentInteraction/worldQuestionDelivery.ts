@@ -219,7 +219,7 @@ export async function recoverWorldQuestion(account: string, world: string, signa
       || typeof state.graph_write !== 'boolean' || !Number.isSafeInteger(state.revision) || Number(state.revision) < 1)
     throw new Error('The observed operation does not match this World question.');
   if (state.status === 'accepted' || state.status === 'running')
-    return {status:'pending',request,conversationId:state.conversation_id} as const;
+    return {status:'pending',request,revision:Number(state.revision),conversationId:state.conversation_id} as const;
   if (!state.graph_write && (state.status === 'expired' || state.status === 'abandoned'))
     return {status:'failed',request} as const;
   if (state.status !== 'completed' && !(state.graph_write ? state.status === 'effect_uncertain'
@@ -240,8 +240,8 @@ export async function recoverWorldQuestion(account: string, world: string, signa
   if ((turn.provenance.direct_graph_write === true) !== state.graph_write)
     throw new Error('Operation owner changed during recovery.');
   if (turn.status === 'running' || turn.status === 'accepted') {
-    if (!state.graph_write) return {status:'pending',request,conversationId:turn.conversation_id} as const;
-    if (turn.revision !== state.revision) return {status:'pending',request,conversationId:turn.conversation_id} as const;
+    if (!state.graph_write) return {status:'pending',request,revision:Number(state.revision),conversationId:turn.conversation_id} as const;
+    if (turn.revision !== state.revision) return {status:'pending',request,revision:Number(state.revision),conversationId:turn.conversation_id} as const;
   }
   if (turn.provenance.direct_graph_write === true) {
     // Local commands have no provider execution. The stored instance binds

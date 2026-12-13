@@ -232,7 +232,8 @@ it('bounds uncertain reads, pauses offline and resumes without resending',async(
     await act(async()=>{window.dispatchEvent(new Event('online'));});
     for (let i=0;i<15;i++) await act(()=>vi.advanceTimersByTimeAsync(16000));
     expect(hook.result.current.paused).toBe(true);
-    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(14);
+    // One initial read plus twelve checks including the reconnect.
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(13);
     expect(refresh).not.toHaveBeenCalled();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(1);
@@ -344,4 +345,28 @@ it.each([false,true])('refreshes once for a healthy peer without a status read (
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
   expect(hook.result.current.blocking).toBe(false);
   hook.unmount();
+});
+
+it('observes expiry after the worker renews and then disappears',async()=>{
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow();
+  vi.useFakeTimers();
+  const start=Date.now();
+  vi.mocked(getWorldTurnOutcome).mockImplementation(async()=>({
+    world_id:world,client_turn_id:request.turn_id,turn_id:id,conversation_id:conversation,graph_write:false,
+    surface_id:'build',surface_instance_id:request.surface.instance_id,
+    revision: Date.now()-start>=60000 ? 4 : 2, status:Date.now()-start>=180000?'expired':'running',
+  }));
+  const refresh=vi.fn(),corr=vi.fn();
+  const hook=renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
+  try {
+    await act(()=>vi.advanceTimersByTimeAsync(0));
+    await act(()=>vi.advanceTimersByTimeAsync(175000));
+    expect(hook.result.current.blocking).toBe(true);
+    await act(()=>vi.advanceTimersByTimeAsync(21000));
+    expect(hook.result.current.pending).toMatchObject({status:'failed',request});
+    expect(hook.result.current.blocking).toBe(false);
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    expect(localStorage.length).toBe(0);
+  } finally {hook.unmount();vi.useRealTimers();}
 });

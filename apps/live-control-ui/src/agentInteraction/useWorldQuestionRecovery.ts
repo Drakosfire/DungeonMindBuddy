@@ -1,3 +1,4 @@
+import {observeRecovery, observable} from './recoverySchedule';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
 import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, retryWorldGraphCommand,
@@ -6,9 +7,6 @@ import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, ret
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
 type Pending = Exclude<Outcome, null | {status:'completed'}>;
 type Check = Promise<Outcome | undefined>;
-const limit = 12;
-const observable = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
-
 export function useWorldQuestionRecovery(account: string | null, world: string | null,
   refresh: () => void, page: ActiveConversationMessages | null,
   correlation: (world:string, turn:string) => Promise<string|null>, scope?:QuestionScope|null) {
@@ -16,7 +14,6 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   const [paused,setPaused] = useState(false);
   const current = useRef<{controller:AbortController; read?:Check} | null>(null);
   const watching = useRef<string|null>(null);
-  const attempts = useRef(0);
   const lifetime = useRef(0);
   const stop = useCallback(() => {
     current.current?.controller.abort();
@@ -90,11 +87,9 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     return task.read;
   }, [account,world,refresh,scope]);
 
-  const [tick,wake] = useState(0);
   const start = useCallback(() => {
-    attempts.current = 0;
     setPaused(false);
-    return check().finally(() => wake(n => n+1));
+    return check();
   }, [check]);
 
   useEffect(() => {
@@ -123,29 +118,11 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   const waiting = pending === 'error' || (pending && typeof pending !== 'string'
     && (pending.status === 'pending' || pending.status === 'unseen'));
   useEffect(() => {
-    if (!waiting) return;
-    let timer: number | undefined;
-    const resume = () => {
-      window.clearTimeout(timer);
-      if (observable()) void start();
-      else setPaused(true);
-    };
-    if (!observable() || attempts.current >= limit) setPaused(true);
-    else timer = window.setTimeout(() => {
-      if (!observable()) return setPaused(true);
-      attempts.current++;
-      void check().finally(() => wake(n => n+1));
-    }, Math.min(750 * 2 ** attempts.current, 15000));
-    window.addEventListener('online',resume);
-    window.addEventListener('offline',resume);
-    document.addEventListener('visibilitychange',resume);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('online',resume);
-      window.removeEventListener('offline',resume);
-      document.removeEventListener('visibilitychange',resume);
-    };
-  }, [waiting,tick,check,start]);
+    if (waiting) return observeRecovery(async () => {
+      const result = await check();
+      return result?.status === 'pending' ? result.revision : undefined;
+    }, setPaused);
+  }, [waiting,check]);
 
   // A verified matching message can settle delivery, never grant edit or
   // retry authority. Graph commands still require their full receipt.
