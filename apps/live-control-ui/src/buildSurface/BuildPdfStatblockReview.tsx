@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import { PdfPages } from "./BuildPdfPreview";
 import { BuildSourceWorkspace } from "./BuildSourceWorkspace";
 import { publishPdfStatblock } from "./publishPdfStatblock";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 import type { SavedMechanicsVersionList } from "../statblocks/revision/savedMechanicsRevisionTypes";
 import { authenticatedApiFetch, getThreatDraft, listSavedMechanicsVersions, listWorldThreatDrafts, type WorldThreatDraftSummary } from "../api/liveApi";
@@ -28,8 +28,9 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   const reviewPath = `${sourcePath}/statblock-reviews/${encodeURIComponent(reviewId)}`;
   const [review, setReview] = useState<Review>();
   const [editor, setEditor] = useState<StatblockEditorState<EditableStatblockOutput>>();
+  const dirty = useMemo(() => Boolean(editor && getLocalFingerprint(editor) !== editor.baselineFingerprint), [editor]);
   const dirtyRef = useRef(false);
-  dirtyRef.current = Boolean(editor && getLocalFingerprint(editor) !== editor.baselineFingerprint);
+  dirtyRef.current = dirty;
   useEffect(() => registerWorldChangeGuard(() => !dirtyRef.current), []);
   const [navigationHost, setNavigationHost] = useState<HTMLDivElement | null>(null);
   const [sourceHidden, setSourceHidden] = useState(false);
@@ -93,7 +94,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
 
   async function appendMechanics() {
     const base = savedParents.find(locator => locator.revision_id === parentId);
-    if (!base || !review || !editor || pending || getLocalFingerprint(editor) !== editor.baselineFingerprint) return;
+    if (!base || !review || !editor || pending || dirty) return;
     setPending(true);
     setError("");
     const key = `buddy:pdf-mechanics-append:${worldId}:${reviewId}:${review.revision}:${draftId}:${parentId}`;
@@ -167,7 +168,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   async function createDraft() {
     if (!review || !editor || pending || createInFlight) return;
     const name = review.definition.identity.name.trim();
-    if (!name || getLocalFingerprint(editor) !== editor.baselineFingerprint) return;
+    if (!name || dirty) return;
     setPending(true);
     setCreateInFlight(true);
     setError("");
@@ -208,7 +209,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   }
 
   async function acceptMechanics(publish = false) {
-    if (!review || !editor || pending || getLocalFingerprint(editor) !== editor.baselineFingerprint) return;
+    if (!review || !editor || pending || dirty) return;
     setPending(true);
     setError("");
     try {
@@ -363,7 +364,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
     setValidation("");
     setIssues([]);
     try {
-      const unchanged = getLocalFingerprint(editor) === editor.baselineFingerprint;
+      const unchanged = !dirty;
       const { response } = unchanged
         ? await authenticatedApiFetch(`${reviewPath}/validate?expected_revision=${review.revision}`, { method: "POST" })
         : await authenticatedApiFetch(sourcePath + "/statblock:validate", {
@@ -449,7 +450,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   }, [editor, review, published, pending]);
 
   const publishBlockers = editor && review ? [
-    ...(getLocalFingerprint(editor) !== editor.baselineFingerprint ? ["Save your edits."] : []),
+    ...(dirty ? ["Save your edits."] : []),
     ...issues.filter(issue => issue.severity === "error"),
   ] : [];
 
@@ -500,7 +501,6 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
       <header className="pdf-statblock-review__toolbar">
         <h1>PDF statblock review</h1>
         <button type="button" disabled={pending} onClick={() => {
-          const dirty = editor && getLocalFingerprint(editor) !== editor.baselineFingerprint;
           if (!dirty || window.confirm("Leave without saving your statblock edits?")) {
             window.location.assign(returnToBuild.href);
           }
@@ -740,7 +740,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
           {auth.status !== "authenticated" && developerTools && <section aria-label="Developer tools">
             <button type="button" disabled={!mechanicsResolved} onClick={() => void validate()}>Validate mechanics</button>
             {validation && <span role="status">{validation}</span>}
-            <button type="button" disabled={!mechanicsResolved || createInFlight || getLocalFingerprint(editor) !== editor.baselineFingerprint}
+            <button type="button" disabled={!mechanicsResolved || createInFlight || dirty}
               onClick={() => void createDraft()}>Create creature draft from review</button>
             {!acceptOpen && <button type="button" disabled={!mechanicsResolved} onClick={() => void openAcceptance()}>Choose creature draft</button>}
             {acceptOpen && <>
@@ -759,11 +759,11 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
                     </option>)}
                   </select>
                 </label>
-                <button type="button" disabled={!mechanicsResolved || !parentId || getLocalFingerprint(editor) !== editor.baselineFingerprint}
+                <button type="button" disabled={!mechanicsResolved || !parentId || dirty}
                   onClick={() => void appendMechanics()}>Append mechanics revision</button>
               </> : null}
               {(!selectedDraft?.saved_revision_id || hasInitialAttempt) &&
-                <button type="button" disabled={!mechanicsResolved || !selectedDraft || getLocalFingerprint(editor) !== editor.baselineFingerprint}
+                <button type="button" disabled={!mechanicsResolved || !selectedDraft || dirty}
                 onClick={() => void acceptMechanics()}>{selectedDraft?.saved_revision_id ? "Recover initial acceptance" : "Accept mechanics"}</button>}
               {acceptedLink && <a href={acceptedLink}>Open accepted statblock</a>}
             </>}
