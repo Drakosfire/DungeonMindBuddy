@@ -1,4 +1,4 @@
-import {prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
+import {asksWorldOnly, prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
 import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -4256,25 +4256,39 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
-  it.each(["build","plan"] as const)("sends a World question from unsaved %s without editor work", async initial => {
+  it("keeps document questions and mixed edits on the saved path", () => {
+    for (const text of ["What does this page say about session one?", "Where is the selected passage?",
+      "Who lives in the city? Add a section to my draft.", "What happened here last session?"]) {
+      expect(asksWorldOnly(text)).toBe(false);
+    }
+  });
+
+  it.each([["build",false],["plan",false],["build",true],["plan",true]] as const)(
+    "sends a World question from %s (saved %s) without editor work", async (initial, saved) => {
     vi.mocked(postWorldQuestion).mockImplementationOnce(() => new Promise(() => {}));
-    render(<Harness initial={initial} admitted={false} blank />);
+    const bridge = retryBridge();
+    const plan = {capture:vi.fn(), sealAuthoring:vi.fn(), freezeComposedAuthoring:vi.fn(),
+      apply:vi.fn(), restoreSelection:vi.fn()};
+    render(<Harness initial={initial} admitted={saved} blank={!saved} buildBridge={bridge} editBridge={plan} />);
+    const question = saved ? "What do we know about Mirathorn? Cite the session evidence." : "Who lives in Mirathorn?";
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     const box = await screen.findByLabelText("Message DungeonBuddy");
     await screen.findByText("Original Plan answer");
     vi.clearAllMocks();
-    fireEvent.change(box, {target:{value:"Who lives in Mirathorn?"}});
+    fireEvent.change(box, {target:{value:question}});
     await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     if (initial === "build") fireEvent.keyDown(box, {key:"Enter"});
     else fireEvent.click(screen.getByRole("button",{name:"Send message"}));
     await waitFor(() => expect(postWorldQuestion).toHaveBeenCalledTimes(1));
     const request = vi.mocked(postWorldQuestion).mock.calls[0]![0];
-    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:"new_unsaved",
-      owner_scope:{world_id:WORLD},message:"Who lives in Mirathorn?",graph_request:{mode:"world",world_id:WORLD}});
+    expect(request).toMatchObject({surface:{surface_id:initial},primary_work:null,client_work_state:saved ? "none" : "new_unsaved",
+      owner_scope:{world_id:WORLD},message:question,graph_request:{mode:"world",world_id:WORLD}});
     expect(request.surface.instance_id).toBe(request.turn_id);
     expect(request.surface.instance_id.length).toBeLessThanOrEqual(128);
     expect(request.conversation_baseline.expected_active_conversation_id).toBe(history().conversation_id);
-    for (const fn of [getWorldAgentConversationHistory,getWorkspaceDocumentSnapshot,getCommittedPageSnapshot,
+    expect(request).not.toHaveProperty("working_text");
+    for (const fn of [bridge.capture,bridge.captureContext,plan.capture,plan.sealAuthoring,plan.freezeComposedAuthoring,
+      getWorldAgentConversationHistory,getWorkspaceDocumentSnapshot,getCommittedPageSnapshot,
       getWorldOwnedPlanCommittedRevision,postWorldBuildAgentTurn,postWorldPlanAgentTurn,
       createWorkspaceDocument,postWorldPlanDocumentEditProposal]) expect(fn).not.toHaveBeenCalled();
   });

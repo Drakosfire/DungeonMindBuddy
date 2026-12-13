@@ -2,7 +2,7 @@
 // grant permissions here. The operation owner rechecks the live target at use.
 type Surface =
   | { kind: "world"; authorized: boolean }
-  | { kind: "build" | "play"; workWorld: string | undefined; preparing: boolean }
+  | { kind: "build" | "play"; workWorld: string | undefined }
   | { kind: "plan"; scopeMatches: boolean; saving: boolean; reviewing: boolean;
       staleQuestion: boolean; action: "question" | "write" | "continue"; editTargetReady: boolean };
 
@@ -32,7 +32,7 @@ export function conversationAvailability(state: {
   const workReady = surface.kind === "world" ? surface.authorized : surface.kind === "plan" ? surface.scopeMatches : surface.workWorld === state.world;
   const context = !state.verifiedWorld || state.verifiedWorld !== state.world ? "world"
     : !workReady ? "work" : null;
-  const busy = state.running || ("preparing" in surface && surface.preparing);
+  const busy = state.running;
   const intentBusy = busy || !!context || !!(plan?.saving || plan?.reviewing);
   const occupied = context ?? (busy ? "running" : state.recovering ? "recovery"
     : state.switching ? "switching" : intentBusy ? "work" : null);

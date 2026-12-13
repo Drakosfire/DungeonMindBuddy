@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A7 verified, A8 next** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A7 verified, A8 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -483,6 +483,15 @@ operation, newer edits, late World changes and one recovered reply. Reused
 A2b’s live failed-create retry and service allocation checks. No additional
 recovery path or migration was needed. A8 owns final measurements and cleanup.
 
+### A8 Final reconciliation
+
+[A7](https://github.com/Drakosfire/DungeonMindBuddy/pull/6909) landed in
+`00e05824313`. The remaining ordinary-question cost came from sending an
+open document through the saved operation path. Clear unpinned World
+questions now skip that preparation. Retired the separate Build and Play
+busy flag in availability. Next compare signed-in timing and reconcile
+remaining checks, test inventory and cleanup.
+
 ## Evidence and closeout
 
 For each row, update this file in the delivery PR or its immediate evidence
@@ -519,6 +528,7 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A6a | [Build tools](#a6a-build-tools) verified. | A6b |
 | 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) verified. | A7 |
 | 2026-12-12 | A7 | [Continuity](#a7-continuity) verified. | A8 |
+| 2026-12-12 | A8 | [Final reconciliation](#a8-final-reconciliation) in verification. | Measurements and cleanup |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

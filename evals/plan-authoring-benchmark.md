@@ -16,7 +16,10 @@ assertion, replay reuses it, and the unavailable-source control makes no
 claim. Deny unauthorized requests before retrieval. No editor, authoring or
 save permission follows from discussion. On an unsaved page, ask by Enter
 and Send, open a citation and reload. Check a follow-up in the same history.
-Switch from saved Build to empty and verify the earlier source is absent.
+Repeat an unpinned session-evidence question on saved Build and Adventure.
+Assert one World dispatch with no work, no editor capture, no revision
+read and no history fetch during submission. Keep pinned questions on the
+saved path. Switch from saved Build to empty and verify the earlier source is absent.
 Ask how a selected draft passage conflicts with a named World fact. Attribute
 the passage to the draft and cite only the saved fact. Inspect the writer
 request and verify no excerpt reaches retrieval or a subsequent ordinary turn.
