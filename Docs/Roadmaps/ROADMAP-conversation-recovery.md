@@ -1,12 +1,12 @@
 # Automatic conversation recovery
 
-**In progress · 2026-12-13 · D4 release qualification** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**Closed · 2026-12-13 · D1–D4 deployed and verified** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
-## Why this needs a targeted redesign
+## Why recovery changed
 
-At `4f44157921d`, a temporary variant of the [delayed-answer test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) simulated a dropped response, remount and two running reads. After 3.5 seconds, history displayed the saved answer while the pending notice and local record remained. A manual check cleared both without resending. The existing test clicks that button. D1 should retain the reproduction as a baseline and D2 should make it pass without the click.
+At `4f44157921d`, a temporary variant of the [delayed-answer test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) simulated a dropped response, remount and two running reads. After 3.5 seconds, history displayed the saved answer while the pending notice and local record remained. A manual check cleared both without resending. D1 reproduced this failure. D2 replaced the manual step with automatic settlement.
 
 Two failures can look identical. The reproduction proves stale browser state. Separately, the [outcome projection](../../src/application_state/agent_conversation/saved_outcome.py#L199) reports stored status while the [live reply check](../../src/application_state/agent_conversation/repository.py#L1241) considers claim expiry for running turns. An abandoned worker is a risk, not a confirmed diagnosis of the reported production incident. Polling the same status faster cannot settle both cases.
 
@@ -34,9 +34,9 @@ flowchart TD
   Owner -->|Offline or unknown| Offline[Keep drafts and reconnect automatically]
 ~~~
 
-## Serial delivery
+## Delivery record
 
-Each slice starts from main after its predecessor merges. Include focused tests, remove the superseded behavior and update this page in each PR. Record the PR, revision, evidence, deletions and remaining gaps. Recheck [PR #3816](https://github.com/Drakosfire/DungeonMindBuddy/pull/3816) before changing the same controls.
+The four PRs landed serially after independent review. [PR #3816](https://github.com/Drakosfire/DungeonMindBuddy/pull/3816) separately proposes hiding saved-work options based on the last displayed turn. That row alone cannot establish whether a worker owns the request. This release leaves those exceptional controls with their existing owner.
 
 ### D1 · Establish authoritative status · [#6948](https://github.com/Drakosfire/DungeonMindBuddy/pull/6948) · `30fd042672d`
 
@@ -44,25 +44,17 @@ Each slice starts from main after its predecessor merges. Include focused tests,
 
 **Server contract.** Use `view=status` on the authorized turn outcome read. A successful observation carries identity, revision, surface, Graph ownership and status. No transcript, evidence or retry projection is needed. Lock contention is inconclusive. An absent row is unseen. Neither permits resubmission. A terminal answer still requires exact history or receipt validation.
 
-An unclaimed World discussion gets 60 seconds from database insertion to first claim, matching the default claim window. The same database predicate fences a late first claim, reports abandonment and releases the live-reply guard. An expired running claim cannot renew or commit under the old lease. Observing expiry leaves the durable record untouched for owner-controlled recovery. A Graph operation with uncertain effects stays with its original operation owner. Permanent deletion retires only fenced, unclaimed discussions inside its deletion transaction. No browser polling changes ship in D1.
+An unclaimed World discussion gets 60 seconds from database insertion to first claim, matching the default claim window. The same database predicate fences a late first claim, reports abandonment and releases the live-reply guard. An expired running claim cannot renew or commit under the old lease. Observing expiry leaves the durable record untouched for owner-controlled recovery. A Graph operation with uncertain effects stays with its original operation owner. Permanent deletion retires only fenced, unclaimed discussions inside its deletion transaction. The browser changes followed in D2.
 
 **Focused evidence.** [Outcome and Graph tests](../../tests/test_saved_turn_recovery.py) cover access loss, pointer changes, lock contention, uncertain effects and exact receipts. [World discussion cases](../../tests/test_plan_jev_harness.py) inject loss before claim and before writer dispatch on both surfaces. They check late-worker exclusion, active deletion refusal, direct deletion and Trash followed by deletion after abandonment. The [claim race](../../tests/application_state/test_agent_conversation_postgres.py) covers renewal waiting through expiry and late completion after reclaim.
-
-- Extend the [existing outcome read](../../apps/live_control_server/routes/conversation_library.py#L116) with a cheap status projection. Check current access, World, request identity and conversation binding. Use the database clock and existing claim rules. Avoid reconstructing full evidence and retry history for a live check.
-- Distinguish accepted but unclaimed work, a live claim, expired ownership, terminal results and uncertain effects. Define how abandoned accepted work becomes safely interrupted. Fence late workers before releasing an operation. Keep reads side-effect free. Resolve ambiguous writes through the existing operation owner.
-- Test acceptance before claim, renewal racing expiry, worker loss and restart, late completion, pointer changes and access revocation. Neither a missing row nor a browser timeout proves failure or permits a resend.
 
 ### D2 · Reconcile automatically · [#6950](https://github.com/Drakosfire/DungeonMindBuddy/pull/6950) · `abae7840597`
 
 **Before release.** In signed-in Elderwyld Build, the ordinary founding question rendered first prose at 12,024.5 ms and a saved answer at 14,393 ms. One active-message refresh took 150.7 ms. Reloading the follow-up after 2.875 s left the old banner visible even when the conversation library displayed the completed answer. Manual Check reply showed that answer within 486 ms. No first-render mark survived that reload.
 
-**Observer.** The existing composer notice stays above the message box in Build and Prep, hidden by default, wrapping at narrow widths without taking focus. Routine manual checks are removed. A matching saved message can retire delivery using the exact World key, conversation, originating surface, instance and message. Graph actions still need a saved receipt. A lost stream or remount checks lightweight status, with at most twelve automatic follow-up reads per active window, starting after 750 ms and capped at 15 s between attempts. Offline or hidden pages pause. Connectivity, visibility and relevant storage changes resume observation. Only a deliberate Graph retry can re-enter the command owner.
+**Observer.** The existing composer notice stays above the message box in Build and Prep, hidden by default, wrapping at narrow widths without taking focus. Routine manual checks are removed. A matching saved message can retire delivery using the exact World key, conversation, originating surface, instance and message. Graph actions still need a saved receipt. A lost stream or remount checks lightweight status, with at most twelve consecutive checks without progress, starting after 750 ms and capped at 15 s between attempts. Offline or hidden pages pause. Connectivity, visibility and relevant storage changes resume observation. Only a deliberate Graph retry can re-enter the command owner.
 
-**Focused checks.** The [remount case](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) now settles from history with two running observations and one Send. Immediate and delayed receipts, [bounded offline recovery and late account responses](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts) and the [hosted selector](../../apps/live-control-ui/src/api/liveApi.conversationLibraryAuth.test.ts) are covered. D3 owns availability while uncertain. D4 owns the integrated browser comparison.
-
-- Replace the [one-shot check](../../apps/live-control-ui/src/agentInteraction/useWorldQuestionRecovery.ts) with a shared observer. Prefer the stream and verified history. Check exact status only when uncertain. Fetch a full receipt once if still needed. Ignore stale responses after a newer result or account change.
-- Coalesce checks, back off with a finite retry budget, pause when hidden or offline and resume on visibility, connectivity or relevant tab changes. After the budget, show honest uncertainty and allow unrelated work. Never infer cancellation from elapsed time.
-- Remove routine **Check reply** and redundant refreshes as each path moves over. Prove both arrival orders, remount, cross-tab completion and reconnect without manual checks. One Send, one answer, no duplicate effect. Verified terminal history must clear the matching blocker immediately.
+**Focused checks.** The [remount case](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) now settles from history with two running observations and one Send. Immediate and delayed receipts, [bounded offline recovery and late account responses](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts) and the [hosted selector](../../apps/live-control-ui/src/api/liveApi.conversationLibraryAuth.test.ts) are covered.
 
 ### D3 · Limit blocking to the affected operation · [#6953](https://github.com/Drakosfire/DungeonMindBuddy/pull/6953) · `6cff17e664e`
 
@@ -70,13 +62,9 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 
 **Availability.** An uncertain question blocks Send in its own conversation. The GM can draft and switch conversations. An abandoned or interrupted question releases Send, leaves the text visible and restores it into an untouched composer. A verified Graph retry stays with the original conversation. Unreadable copies remain recoverable without blocking another Send.
 
-**Evidence.** Focused delivery and mounted tests cover separate outstanding questions, first assignment, peer departure, recovery from the previous format on both surfaces, switching away from a Graph retry and returning, both saved links and preservation of newer input. Editor controls cover stale targets, empty insertion, selection and undo. D4 owns production qualification.
+**Evidence.** Focused delivery and mounted tests cover separate outstanding questions, first assignment, peer departure, recovery from the previous format on both surfaces, switching away from a Graph retry and returning, both saved links and preservation of newer input. Editor controls cover stale targets, empty insertion, selection and undo.
 
-- Replace the [account and World slot](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.ts#L81) with request-specific tracking tied to the originating conversation. Support a first turn before a conversation ID exists. Reconcile outstanding records during cutover. Preserve exact-byte removal, cross-tab exclusion and omission of private working text.
-- Replace the [global recovery gate](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts) with operation-specific availability. Preserve same-conversation ordering and current pointer checks. Allow drafting, navigation and unrelated authorized conversations. Show where an outstanding question belongs.
-- Restore interrupted text without overwriting newer input. Never silently replay a write or apply an old editor proposal. Test blank, dirty and saved work, first save, switched Worlds, conversations and tabs, changed editor generations and a lost Graph commit response. Verify one node and one edge under the original operation.
-
-### D4 · Remove remaining duplication and qualify
+### D4 · Remove remaining duplication and qualify · [#6955](https://github.com/Drakosfire/DungeonMindBuddy/pull/6955) · `ccdb6a7ce99`
 
 **Shared observation.** [One scheduler](../../apps/live-control-ui/src/agentInteraction/recoverySchedule.ts) replaces the unconditional three-second interval, independent history timeout loop and separate World status backoff. A healthy stream needs no recovery timer. Interrupted saved work shares a history refresh across pending operations. Automatic checks pause offline, when hidden or after twelve attempts without verified progress. A higher server revision renews the observation budget without increasing the polling rate, so worker loss after a lease renewal is covered. Focus, visibility and reconnection resume them. The manual history check and its focus transfer are removed.
 
@@ -86,9 +74,38 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 
 **Remount comparison.** With the same two running reads, two history reads and one Send as the baseline, a fresh question could be submitted 21 ms after the saved answer was observed. After 3.5 s no pending record, banner or extra request appeared. This mounted measurement includes entering the next question. The original still required a manual check at 3.5 s.
 
-**Controls.** 108 focused frontend cases and both TypeScript projects passed. 55 targeted backend cases passed on an isolated database, including ordinary governed discussion, anchored and first-save actions, Graph delivery and exact session edition checks. The owned database was removed. D1 covers process loss and claim fencing separately.
+**Controls.** 108 focused frontend cases and both TypeScript projects passed. 55 targeted backend cases passed on an isolated database, including ordinary governed discussion, anchored and first-save actions, Graph delivery and exact session edition checks. The owned database was removed. Some mounted cases emitted React test timing warnings. All assertions passed.
 
-- Reconcile the [remaining history loops](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L4188), notices and request stores. Remove competing decisions and tests requiring manual polling. Keep distinct Graph, editor and Run authority checks. Explain any retained special case.
-- In signed-in Build and Adventure Prep, refresh during retrieval and writing, reopen after commit, switch surfaces and check a second tab. Verify one original answer, exact citations, a usable composer and no stale edit. Exercise Play with its session and audience constraints. Use isolated failure injection for worker loss and commit races. Reuse [saved-turn tests](../../tests/test_saved_turn_recovery.py).
-- Compare ordinary and interrupted sends before and after. Record time to first prose, time from verified completion to usable composer, status and history reads, writer dispatches and committed effects. Require zero extra recovery polls on uninterrupted sends, zero automatic resends and zero duplicate effects. Verify bounded checks under outage.
-- Deploy and verify the release. Remove owned test chats and fixtures, record cleanup and link the release evidence here. Close only when the matrix passes without manual reconciliation.
+**Graph commitment.** Four [native Graph checks](../../tests/test_native_graph_explorer.py#L1760) passed with disposable data. The test deliberately discarded the successful commit response. Re-entering with the original operation returned the exact receipt, one new node and one relationship. A further replay left the Graph unchanged. A stale connection left no orphan. Mounted Build and Prep controls verified both links and held retry authority in the original conversation. No production Graph edits were needed. D1 covers process loss and claim fencing separately.
+
+## Production qualification · 2026-12-13
+
+[Published image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49141344610) · [Deployment and readiness](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49141598685/attempts/3) · `ccdb6a7ce99`. Two runners timed out connecting before staging. The third activated the same pinned image. Public readiness and signed-out authentication passed.
+
+### Browser measurements
+
+Signed-in Elderwyld, one ordinary founding-airship question per row. Browser marks are milliseconds from Send to DOM render before paint. Each run showed one answer and one active-message refresh.
+
+| Surface | First prose | Validated | Saved | Refresh | Validation to saved |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Build before | 12,024.5 | 14,238 | 14,393 | 150.7 | 155 |
+| Build after | 15,376 | 18,086.5 | 18,326.2 | 235.4 | 239.7 |
+| Prep after | 12,122 | 14,751.5 | 14,944.8 | 189.7 | 193.3 |
+
+The Build sample was 3.35 s slower to first prose. Context readiness also moved from 9.41 s to 12.10 s. Single live samples do not isolate the cause. The controls showed zero recovery status calls on healthy sends. The browser report does not expose every transport read or a precise composer-unlock mark across reload. The matched remount test above measures Send availability directly.
+
+### Interrupted conversations
+
+- **Build.** Repeated the original follow-up about the buried temple and crystal. Reloaded 3.36 s after Send. While the answer was pending, typed another idea. By 24.3 s from Send the cited answer was present once, the notice was gone and Send was enabled with the new draft intact. No manual check.
+- **Adventure Prep.** Sent from a blank Plan. A second Build tab received the same answer. Reloaded the next turn 9.24 s into delivery while only part of the second paragraph was visible. By 16 s the finished answer appeared once with three citations and a usable composer. The page stayed blank.
+- **Cross-surface.** Returned to Build in the Prep conversation. Reloaded during visible Graph traversal at 4.25 s. Typed a new idea while recovering, switched to the other test chat and verified Send was available. Returned to the saved answer. After another reload both surfaces showed exactly three questions and three answers. The opened evidence matched the founding and council passages in *The City of Mirathorn*. The citation control identified the full document.
+- **Play.** Start Play was disabled on the blank Plan and enabled on a saved test Plan. Returned to the blank Plan without starting or mutating a shared Run. Focused Run controls exercised the original edition, changed scene, wrong edition, interrupted turns and authorized history. Four [player refusal checks](../../tests/test_agent_build_surface_context.py#L131) also passed for transcript, trace and recovery access. No live worker was killed.
+- **Layout.** At 1,366 and 390 CSS pixels the input and Send were distinct and legible. The narrow recovery notice fit above the focused draft without covering it. On a long narrow transcript the composer could sit below the viewport until focused. Reset the browser viewport after the check.
+
+### Trace limits and follow-up
+
+Each released turn had one final provider response and one validated reply in the trace. No automatic resend or duplicate answer was observed. The separate governance question took 71.5 s to validation, with 94,306 input tokens in the final provider call. Inspect this separately from delivery recovery. Retrieval policy, Live Activity and cross-document editing are unchanged.
+
+Reported provider input/output tokens across stages were 38,062/8,368 and 35,044/7,829 before release. After release Build used 38,024/8,591 and 34,728/7,831. Prep used 38,091/8,525 and 36,256/8,438. The cross-surface governance turn used 126,981/7,391. Costs were unavailable.
+
+**Cleanup.** Permanently deleted the three Elderwyld test conversations from this run (D1 Build 0959, D4 Build 1040 and D4 Prep 1043), covering seven turns. Buddy reported three deleted, zero failed and zero skipped. After reloading the signed-in workspace, none of the three appeared in Recent or Trash. No other conversations, pages, Runs or Graph records were selected.
