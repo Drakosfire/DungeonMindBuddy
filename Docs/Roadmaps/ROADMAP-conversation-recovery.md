@@ -1,6 +1,6 @@
 # Automatic conversation recovery
 
-**Deployed · 2026-12-13 · Test conversation cleanup pending** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**Closed · 2026-12-13 · D1–D4 deployed and verified** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
@@ -108,4 +108,4 @@ Each released turn had one final provider response and one validated reply in th
 
 Reported provider input/output tokens across stages were 38,062/8,368 and 35,044/7,829 before release. After release Build used 38,024/8,591 and 34,728/7,831. Prep used 38,091/8,525 and 36,256/8,438. The cross-surface governance turn used 126,981/7,391. Costs were unavailable.
 
-**Cleanup.** The three owned Elderwyld conversations are selected for permanent deletion. The browser requires action-time confirmation. Codex will delete and verify the selection once approved. No pages, Runs or Graph records are in the selection.
+**Cleanup.** Permanently deleted the three Elderwyld test conversations from this run (D1 Build 0959, D4 Build 1040 and D4 Prep 1043), covering seven turns. Buddy reported three deleted, zero failed and zero skipped. After reloading the signed-in workspace, none of the three appeared in Recent or Trash. No other conversations, pages, Runs or Graph records were selected.
