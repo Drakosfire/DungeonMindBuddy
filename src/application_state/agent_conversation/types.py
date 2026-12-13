@@ -902,6 +902,7 @@ from .play_authored_sources import PlayAuthoredSourceContextV1
 
 class WorkingText(StrictModel):
     """Untrusted excerpt supplied for one discussion. No source or edit authority."""
+    requested_change: Literal["title", "opening"] | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str = Field(max_length=512)
     text: str = Field(max_length=8000)
     selection: str = Field(max_length=4000)

@@ -1,4 +1,4 @@
-import {discussionExcerpt, useWorkingTarget} from "./workingTarget";
+import {prepareDraftTurn, discussionExcerpt, useWorkingTarget} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
 import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -6511,4 +6511,49 @@ it.each(["build","plan"] as const)("invalidates stale %s editor registrations an
     hook.unmount();
     expect(last()).toBeNull();
   } finally { guest.mockRestore(); auth.mockRestore(); }
+});
+
+it.each(["build","plan"] as const)("writes once to the original empty %s editor with undo", surface => {
+  const guest = vi.spyOn(guestSession, "guestBuildActive").mockReturnValue(false);
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status:"authenticated",subject:"gm",displayName:null,
+  });
+  const editor = new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:""});
+  const input = document.createElement("input");
+  document.body.appendChild(input);
+  const initialProps = {editor, title:"", titleInput:{current:input}, surface, worldId:WORLD, localId:"draft", generation:0,
+    editable:true,populated:false,documentId:null,revision:null,dirty:false};
+  const hook = renderHook(useWorkingTarget, {initialProps});
+  try {
+    const prepare = (message="Start this page with a sentence about dusk.") =>
+      prepareDraftTurn(hook.result.current,message,"user:gm",WORLD,surface);
+    for (const question of ["What should I write on this page?", "Suggest an opening.",
+        "Write a short opening in chat based on this page", "Write a scene set in the adventure",
+        "Write some ideas for this page", "Start this page with a storm?"]) {
+      expect(prepare(question).apply).toBeUndefined();
+    }
+    const focus = vi.spyOn(input, "focus").mockImplementation(() => undefined);
+    expect(prepare("Title this page Dusk").apply?.("Dusk")).toBe(false);
+    focus.mockRestore();
+    const switched = prepare("Start this page with a scene set in Harrow Gate.");
+    expect(switched.apply).toBeDefined();
+    hook.rerender({...initialProps,localId:"other"});
+    expect(switched.apply?.("Never here")).toBe(false);
+    const stale = prepare();
+    editor.commands.insertContent("Mine");
+    expect(stale.apply?.("Never here")).toBe(false);
+    expect(editor.getText()).toBe("Mine");
+    editor.commands.undo();
+    expect(prepare().apply?.("# Unsafe heading")).toBe(false);
+    const turn = prepare();
+    expect(turn.content?.requested_change).toBe("opening");
+    expect(turn.apply?.("Dusk fell.")).toBe(true);
+    expect(turn.apply?.("Dusk fell.")).toBe(false);
+    expect(editor.getText()).toBe("Dusk fell.");
+    expect(prepare().apply).toBeUndefined();
+    editor.commands.undo();
+    expect(editor.isEmpty).toBe(true);
+    editor.commands.redo();
+    expect(editor.getText()).toBe("Dusk fell.");
+  } finally {input.remove();hook.unmount();editor.destroy();guest.mockRestore();auth.mockRestore();}
 });

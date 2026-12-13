@@ -201,7 +201,8 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
   Show the scope in **Show context**. A World question needs no source picker
   or save prompt. For populated drafts, explain how to include an excerpt
   by mentioning this draft or the selected text. Keep page-specific actions
-  scoped to an eligible target.
+  scoped to an eligible target. After a requested local insertion, identify
+  Undo in the editor. If the target changed, keep the answer in chat.
 
 - In Adventure, keep Send beside the message field. Put evidence requests on
   a separate wrapping row so each action has its own click target. Enter activates
