@@ -279,7 +279,6 @@ export function createManagedNativeGraphApi(
   const snapshotPins = new WeakMap<NativeGraph, {
     readonly pin: InspectionPin;
     readonly nodeIds: ReadonlySet<string>;
-    readonly serializedGraph: string;
   }>();
 
   function invalidManagedGraph(message: string): NativeGraphDemoApiError {
@@ -301,11 +300,12 @@ export function createManagedNativeGraphApi(
       campaign_id: null,
       revision_id: graph.revision_id,
     });
-    const serializedGraph = JSON.stringify(graph);
     if (reuse && lastSnapshot) {
       const previous = snapshotPins.get(lastSnapshot);
       if (previous && sameInspectionPin(previous.pin, pin)
-        && previous.serializedGraph === serializedGraph) {
+        // A validated 204 returns the same frozen object. Independent full
+        // replies can differ in presentation or permissions at the same pin.
+        && (lastSnapshot === graph || JSON.stringify(lastSnapshot) === JSON.stringify(graph))) {
         return lastSnapshot;
       }
     }
@@ -313,7 +313,6 @@ export function createManagedNativeGraphApi(
     snapshotPins.set(graph, {
       pin,
       nodeIds: new Set(graph.nodes.map((node) => node.id)),
-      serializedGraph,
     });
     lastSnapshot = graph;
     return graph;
@@ -542,7 +541,12 @@ export function createManagedNativeGraphApi(
       const startedGeneration = generation;
       const graph = await baseApi.readGraph(signal);
       const snapshot = registerSnapshot(graph, startedGeneration, true);
-      if (options.projectionReuse) options.projectionReuse.entry = projectionEntries.get(graph);
+      if (options.projectionReuse) {
+        const entry = projectionEntries.get(graph);
+        options.projectionReuse.entry = entry && snapshot !== graph
+          ? { validator: entry.validator, envelope: { ...entry.envelope, graph: snapshot } }
+          : entry;
+      }
       markGraphStartup("snapshot validated");
       return snapshot;
     },

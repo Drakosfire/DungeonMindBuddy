@@ -61,6 +61,52 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("does not serialize cold, revalidated or new revision snapshots", async () => {
+    const validator = "c".repeat(64);
+    const headers = { "X-Buddy-Graph-Projection": validator };
+    const full = response(envelope());
+    full.headers.set("X-Buddy-Graph-Projection", validator);
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(full)
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers }))
+      .mockResolvedValueOnce(response(graphEnvelope("revision-2")));
+    const projectionReuse = {};
+    const first = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    const stringify = vi.spyOn(JSON, "stringify");
+    try {
+      const graph = await first.api.readGraph();
+      const refreshed = await first.api.readGraph();
+      first.invalidate();
+      const second = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+      const reopened = await second.api.readGraph();
+      const updated = await second.api.readGraph();
+      const copies = stringify.mock.calls.filter(([value]) => value === graph || value === updated);
+      expect(copies).toHaveLength(0);
+      expect(refreshed).toBe(graph);
+      expect(reopened).toBe(graph);
+      expect(updated.revision_id).toBe("revision-2");
+      expect(fetcher).toHaveBeenCalledTimes(4);
+    } finally {
+      stringify.mockRestore();
+    }
+  });
+
+  it("retains the frozen snapshot when an equivalent full reply supplies the validator", async () => {
+    const headers = { "X-Buddy-Graph-Projection": "d".repeat(64) };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(response(envelope()))
+      .mockResolvedValueOnce(Response.json(envelope(), { headers }))
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers }));
+    const projectionReuse = {};
+    const client = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    const graph = await client.api.readGraph();
+    expect(await client.api.readGraph()).toBe(graph);
+    client.invalidate();
+    const next = createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse });
+    expect(await next.api.readGraph()).toBe(graph);
+  });
+
   it("rejects a bodyless response with a different validator or World", async () => {
     const validator = "a".repeat(64);
     const full = response(envelope());
