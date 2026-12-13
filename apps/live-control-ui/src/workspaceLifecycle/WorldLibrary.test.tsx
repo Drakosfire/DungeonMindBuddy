@@ -325,7 +325,7 @@ it("keeps the folder and cursor after deleting a Page at the pagination boundary
   expect(inventory).toHaveBeenLastCalledWith({worldId:"w",status:"active"}, {documentId:"a",updatedAt:"t"}, expect.any(AbortSignal));
 });
 
-it("keeps other Worlds open across consecutive deletions and focuses the next entry", async () => {
+it("keeps other Worlds open across consecutive deletions and focuses neighboring entries", async () => {
   const drafts = vi.mocked(api.listWorldThreatDrafts);
   drafts.mockImplementation(async worldId => ["Owl", "Finch"].map(name => ({
     world_id: worldId, name: worldId + name, saved_revision_id: "s", draft_id: name, version: 4,
@@ -337,11 +337,11 @@ it("keeps other Worlds open across consecutive deletions and focuses the next en
   expect(screen.getByRole("link", {name:/wFinch/})).toHaveFocus();
   await click("Alpine");
   fireEvent.click(screen.getAllByRole("button", {name:"Statblocks"})[1]);
-  await click("Delete aOwl");
+  await click("Delete aFinch");
   await click("Delete permanently");
-  expect(screen.getByRole("link", {name:/aFinch/})).toHaveFocus();
+  expect(screen.getByRole("link", {name:/aOwl/})).toHaveFocus();
   expect(screen.getByRole("link", {name:/wFinch/})).toBeVisible();
-  expect(screen.queryByRole("link", {name:/Owl/})).toBeNull();
+  expect(screen.queryByRole("link", {name:/wOwl|aFinch/})).toBeNull();
   expect(drafts).toHaveBeenCalledTimes(2);
 });
 
