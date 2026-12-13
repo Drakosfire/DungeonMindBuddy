@@ -36,6 +36,7 @@ Tag a location in Document context. Save, reopen the tag and check the
 object’s related documents. A suggestion in chat creates no tag.
 
 Ask for three scenes in this Adventure with a fight only if talks fail.
+Use ordinary language. Leave formatting instructions to Buddy.
 After reload, verify two independent destinations from one decision. Undo
 before saving must remove the entire fork. A fresh question about the last
 session should cite the recap and exclude both hypothetical outcomes.

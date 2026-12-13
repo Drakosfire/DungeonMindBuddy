@@ -382,13 +382,18 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert "only the replacement words" in json.loads(req.content)["instructions"]
                     segment = dict(kind="proposal", label="invented_idea", text="dusk")
                 if evidence == "branch":
-                    assert "two alternative outcomes" in json.loads(req.content)["instructions"]
+                    instructions = json.loads(req.content)["instructions"]
+                    assert "two alternative outcomes" in instructions
+                    assert instructions.count("\n\n## If ") == 2
+                    assert "only the replacement words" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="## Talks\n\nNegotiate.\n\n## If peace\n\nRest.\n\n## If talks fail\n\nFight.")
                 if evidence == "section":
                     assert "Markdown ## heading" in json.loads(req.content)["instructions"]
                     segment = dict(kind="proposal", label="invented_idea", text="## Dusk\n\nLights fade.")
                 if evidence == "opening":
-                    assert "only the requested text" in json.loads(req.content)["instructions"]
+                    instructions = json.loads(req.content)["instructions"]
+                    assert "only the requested text" in instructions
+                    assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[segment],
                                         limitations=[], requested_detail_gaps=[]))

@@ -268,7 +268,7 @@ a moved selection. Preserve explicit reference and playable operations on
 their existing verified paths.
 
 “Draft three scenes in this adventure with combat only if talks fail”
-targets a blank Adventure body. The writer supplies prose. Adventure
+targets a blank Adventure body. The writer receives only the selected operation’s format and supplies prose. Adventure
 assigns identities and connects the opening to two optional scenes in one
 undoable transaction. A conditional encounter here is a scene with a cue.
 Preparing a combat roster remains a separate operation. Start Play still

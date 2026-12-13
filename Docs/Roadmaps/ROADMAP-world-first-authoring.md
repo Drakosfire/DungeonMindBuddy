@@ -440,7 +440,19 @@ used 8,119 input and 1,217 output tokens ($0.000262 partial list cost).
 A blank Adventure now accepts one explicit three-scene fork. Reused the
 existing outline route and round-trip checks, removing the need to stage
 plain notes and convert them separately. Eight UI checks, sixteen service
-checks and type checking passed. Next verify the edition and recap live.
+checks and type checking passed. [#6904](https://github.com/Drakosfire/DungeonMindBuddy/pull/6904)
+served `b3d5763ac90` in 49053798302. The recap answer distinguished a
+planned visit from the session endpoint. The first fork stayed in chat as
+one paragraph. Explicit heading instructions saved a valid fork in Plan
+`2eec1c3b-7ea1-5c69-b91a-7fb871dcf42d`. The repair removes competing
+format instructions from every edit and gives the writer the selected
+shape. Retest a natural request, the edition and fresh recap lookup.
+
+| Live turn | Input / output | Partial list cost |
+| --- | ---: | ---: |
+| Recap | 28,160 / 4,670 | $0.001049 |
+| Unstructured response | 15,551 / 2,455 | $0.000556 |
+| Explicit shape | 8,903 / 1,387 | $0.000282 |
 
 ## Evidence and closeout
 
