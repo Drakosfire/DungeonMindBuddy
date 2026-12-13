@@ -1489,28 +1489,12 @@ export const DEFAULT_PLANNING_MANIFEST_PATH =
   (import.meta.env.VITE_LIVE_PLANNING_MANIFEST_PATH as string | undefined)?.trim() ||
   "evals/c2_live_prep/benchmarks/c2s23_planning_corpus_manifest.json";
 
-function htmlInsteadOfJsonHint(): string {
-  return (
-    "The API returned an HTML page instead of JSON. Usually the L3 server is not running, " +
-    "or the UI is not proxying /api to it. Terminal 1 (repo root): " +
-    "export DUNGEONMIND_LIVE_SESSION_DIR=evals/c2_live_prep/live/session_22 && " +
-    "uv run uvicorn apps.live_control_server.main:app --reload. " +
-    "Terminal 2: cd apps/live-control-ui && npm run dev (use dev, not preview)."
-  );
-}
-
 async function parseJsonBody<T>(response: Response): Promise<T> {
   const text = await response.text();
-  const trimmed = text.trimStart();
-  if (trimmed.startsWith("<!") || trimmed.toLowerCase().startsWith("<html")) {
-    throw new Error(htmlInsteadOfJsonHint());
-  }
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new Error(
-      `API response is not valid JSON (HTTP ${response.status}). ${htmlInsteadOfJsonHint()}`,
-    );
+    throw new Error(`Buddy returned an unreadable response (HTTP ${response.status}).`);
   }
 }
 
@@ -3698,6 +3682,7 @@ export function listWorldPlanInventoryPage(
 }
 
 export async function createWorldOwnedPlan(request: {
+  first_save_id?: string;
   schema_version: "dmb_workspace_document_create_v2";
   scope_mode: "world";
   world_id: string;

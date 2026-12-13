@@ -159,6 +159,7 @@ const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "l
 const AgentTraceInspector = deferredComponent(() => import("../../agentInteraction/trace/AgentTraceInspector").then(module => ({ default: module.AgentTraceInspector })), "execution details");
 
 export interface WorldPlanAgentConversationProps {
+  localPlanDraftKey?: string;
   readWorkingTarget?: import("../../agentInteraction/workingTarget").ReadWorkingTarget;
   /** The persistent App host stays mounted while Plan and Play routes change. */
   visible?: boolean;
@@ -2813,6 +2814,7 @@ function isScopedPlanThread(
 
 export function WorldPlanAgentConversation({
   visible = true,
+  localPlanDraftKey,
   readWorkingTarget,
   playMode = null,
   buildMode = null,
@@ -3032,7 +3034,7 @@ export function WorldPlanAgentConversation({
   const sharedPlanDraftId = parentPlanId && !usingRetainedRunDraft ? parentPlanId : null;
   const composerDraftKey = isBuild
     ? `build:${buildMode?.savedSource?.documentId ?? buildMode?.localDraftKey ?? "unavailable"}`
-    : isReadOnly && !sharedPlanDraftId ? runDraftKey : `plan:${sharedPlanDraftId ?? documentId ?? "unsaved"}`;
+    : isReadOnly && !sharedPlanDraftId ? runDraftKey : `plan:${sharedPlanDraftId ?? documentId ?? localPlanDraftKey ?? "unsaved"}`;
   const composerMessage = composerDrafts[composerDraftKey] ?? "";
   const [interruptedDraft, setInterruptedDraft] = useState<{key: string; text: string} | null>(null);
   const [appearanceProposal, setAppearanceProposal] = useState<AppearanceAccent | null>(null);

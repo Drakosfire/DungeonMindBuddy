@@ -1381,6 +1381,15 @@ it("reopens a Build extraction whose saved run ID contains a colon", async () =>
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("keeps server HTML and local setup commands out of failed authoring responses", async () => {
+  const api = await setup();
+  hostedOrigin();
+  vi.spyOn(globalThis,"fetch").mockResolvedValue(new Response("Internal Server Error",{status:500}));
+  await expect(api.createWorldOwnedPlan({
+    schema_version:"dmb_workspace_document_create_v2", scope_mode:"world", world_id:"managed", title:"Plan",
+  })).rejects.toMatchObject({message:"Buddy returned an unreadable response (HTTP 500).",status:500});
+});
+
 it("uses the hosted session for World Plan inventory and creation", async () => {
   const api = await setup();
   hostedOrigin();

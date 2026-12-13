@@ -462,7 +462,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
       title: "Other tab draft", markdown: "Other tab notes.",
     }));
     const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue({
-      ...first, document_id: "newly-promoted-draft", title: "Unsaved history draft",
+      ...first, revision:1, content_status:"draft", document_id: "newly-promoted-draft", title: "Unsaved history draft",
     });
     const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop after verifying promotion input"));
     fireEvent.click(screen.getByRole("button", { name: "Save Plan", exact: true }));
@@ -2260,7 +2260,7 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
     world_id: worldId,
     records: [],
   });
-  vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue(record);
+  vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue({...record, revision:1, content_status:"draft"});
   vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockResolvedValue({
     schema_version: "dmb_tiptap_markdown_write_prepare_v2",
     scope_mode: "world",
@@ -2324,6 +2324,7 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${record.document_id}`));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
   expect(liveApi.createWorldOwnedPlan).toHaveBeenCalledWith({
+    first_save_id: expect.stringMatching(/^[a-f0-9-]{36}$/),
     schema_version: "dmb_workspace_document_create_v2",
     scope_mode: "world",
     world_id: worldId,
@@ -2421,7 +2422,7 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
   );
   await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("B plan"));
 
-  resolveCreate(worldPlanRecord("created-in-a", worldA, 1));
+  resolveCreate({...worldPlanRecord("created-in-a", worldA, 1), title:"A plan", content_status:"draft"});
   await waitFor(() => {
     const recoveredA = JSON.parse(readSelectedPlanDraft(keyA) ?? "null");
     expect(recoveredA.document_id).toBe("created-in-a");
@@ -2621,7 +2622,7 @@ it("persists the prepared revision before commit and retries against that exact 
   expect(commit.mock.calls.map(([request]) => request.expected_revision)).toEqual([2, 3]);
 });
 
-it("blocks a duplicate create after an unknown create outcome until recovery refresh", async () => {
+it.each(["conflict","delayed"])("retains the Plan allocation across reload after a lost response (%s)", async outcome => {
   localStorage.setItem(`dmb:world-plan-local-draft:v2:${worldId}`, JSON.stringify({
     schema_version: "dmb_plan_promotion_recovery_v2",
     scope_mode: "world",
@@ -2631,7 +2632,7 @@ it("blocks a duplicate create after an unknown create outcome until recovery ref
     markdown: "# Plan\n",
     revision: null,
   }));
-  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockRejectedValue(new Error("network lost"));
+  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockRejectedValue(new TypeError("network lost"));
   vi.spyOn(liveApi, "getManagedWorldPlanContext").mockResolvedValue(managedContext(worldId));
   vi.spyOn(liveApi, "listWorldContainers").mockResolvedValue({
     schema_version: "dmb_world_container_registry_v1",
@@ -2643,14 +2644,14 @@ it("blocks a duplicate create after an unknown create outcome until recovery ref
       created_at: "2026-01-01T00:00:00Z",
     }],
   });
-  const inventory = vi.spyOn(liveApi, "listWorldOwnedPlans").mockResolvedValue({
+  vi.spyOn(liveApi, "listWorldOwnedPlans").mockResolvedValue({
     schema_version: "dmb_workspace_document_registry_v2",
     scope_mode: "world",
     world_id: worldId,
     records: [],
   });
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
-  render(
+  const page = render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}`}>
       <VerifiedPlanPage />
     </SelectedWorldProvider>,
@@ -2658,11 +2659,35 @@ it("blocks a duplicate create after an unknown create outcome until recovery ref
   await screen.findByTestId("world-owned-plan");
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
-  await screen.findByText(/creation response was uncertain/);
-  expect(screen.getByRole("button", { name: "Save Plan" })).toBeDisabled();
-  fireEvent.click(screen.getByRole("button", { name: "Refresh Saved Plans" }));
-  await waitFor(() => expect(inventory).toHaveBeenCalledTimes(2));
-  expect(create).toHaveBeenCalledTimes(1);
+  await screen.findByText(/network lost/);
+  expect(create).toHaveBeenCalledTimes(2);
+  const first = create.mock.calls[0][0];
+  expect(first.first_save_id).toMatch(/^[a-f0-9-]{36}$/);
+  expect(create.mock.calls[1][0]).toEqual(first);
+  page.unmount();
+  let resolve!: (record:WorldOwnedPlanRecordV2)=>void;
+  const delayed = new Promise<WorldOwnedPlanRecordV2>(done=>{resolve=done;});
+  const prepare = vi.spyOn(liveApi,"prepareTiptapMarkdownWrite").mockRejectedValue(new Error("stop after prepare"));
+  if (outcome === "delayed") create.mockReturnValue(delayed);
+  else create.mockRejectedValue(new liveApi.LiveApiError("Already changed",409));
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await screen.findByTestId("world-owned-plan");
+  fireEvent.click(await screen.findByRole("button", {name:"Save Plan"}));
+  await waitFor(()=>expect(create).toHaveBeenCalledTimes(3));
+  if (outcome === "delayed") {
+    fireEvent.change(screen.getByLabelText("Plan title"), {target:{value:"Newer title"}});
+    await act(async()=>{resolve({...worldPlanRecord("bound",worldId), content_status:"draft"});await delayed;});
+    expect(screen.getByLabelText("Plan title")).toHaveValue("Newer title");
+    expect(prepare).not.toHaveBeenCalled();
+    expect(new URLSearchParams(location.search).get("documentId")).toBe("bound");
+    fireEvent.click(screen.getByRole("button",{name:"Save Plan"}));
+    await waitFor(()=>expect(prepare).toHaveBeenCalledWith(expect.objectContaining({title:"Newer title",document_id:"bound"})));
+  } else {
+    await screen.findByText(/Already changed/);
+    expect(prepare).not.toHaveBeenCalled();
+  }
+  expect(create).toHaveBeenCalledTimes(3);
+  expect(create.mock.calls[2][0]).toEqual(first);
 });
 
 it("quarantines lost-create text until explicit Plan binding, then saves and reopens without another create", async () => {
@@ -2677,6 +2702,8 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
     title: "Plan",
     markdown: "# Plan\n",
     revision: null,
+    create_uncertain: true,
+    uncertain_create_draft: {title:"Plan", markdown:"# Plan\n", edit_generation:0, bound_document_id:null},
   }));
   const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockRejectedValue(new Error("response lost after server create"));
   vi.spyOn(liveApi, "getManagedWorldPlanContext").mockResolvedValue(managedContext(worldId));
@@ -2750,9 +2777,7 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
-  await screen.findByText(/creation response was uncertain/);
+  await screen.findByText(/Plan creation may have succeeded/);
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft.markdown).toBe("# Plan\n");
 
   fireEvent.click(screen.getByRole("button", { name: "Refresh Saved Plans" }));
@@ -2797,7 +2822,7 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
   } satisfies Awaited<ReturnType<typeof liveApi.commitWorldOwnedPlanMarkdownWrite>>;
   resolveFirstCommit(firstReceipt);
   await screen.findByText("Saved to this World.");
-  expect(create).toHaveBeenCalledTimes(1);
+  expect(create).not.toHaveBeenCalled();
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: documentId,
     markdown: "# Plan\n",
@@ -2815,7 +2840,7 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
   );
   await screen.findByTestId("world-owned-plan");
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-editor").textContent).toContain("Plan"));
-  expect(create).toHaveBeenCalledTimes(1);
+  expect(create).not.toHaveBeenCalled();
 });
 
 it("preserves a quarantined draft when opening an unrelated existing Plan", async () => {
@@ -2830,6 +2855,8 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
     title: "Recovered draft",
     markdown: "# Keep these notes\n",
     revision: null,
+    create_uncertain: true,
+    uncertain_create_draft: {title:"Recovered draft", markdown:"# Keep these notes\n", edit_generation:0, bound_document_id:null},
   }));
   const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockRejectedValue(new Error("response lost"));
   vi.spyOn(liveApi, "getManagedWorldPlanContext").mockResolvedValue(managedContext(worldId));
@@ -2890,9 +2917,7 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
-  await screen.findByText(/creation response was uncertain/);
+  await screen.findByText(/Plan creation may have succeeded/);
   const pendingRecovery = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   pendingRecovery.uncertain_create_draft.bound_document_id = "recovery-plan-a";
   localStorage.setItem(key, JSON.stringify(pendingRecovery));
@@ -2905,7 +2930,7 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
   });
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await screen.findByText("Saved to this World.");
-  expect(create).toHaveBeenCalledTimes(1);
+  expect(create).not.toHaveBeenCalled();
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft).toMatchObject({
     markdown: "# Keep these notes\n",
     bound_document_id: "recovery-plan-a",

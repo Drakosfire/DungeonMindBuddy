@@ -97,7 +97,7 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   };
-  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue(savedRecord);
+  const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue({...savedRecord,revision:1,content_status:"draft"});
   vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockResolvedValue({
     schema_version: "dmb_tiptap_markdown_write_prepare_v2",
     scope_mode: "world",
