@@ -112,6 +112,11 @@ def project_work_records(basis, provenance, idempotency_key, *, markdown, sessio
         frame['current_page_draft']={'state':'same_as_committed' if same else 'unsaved_working_draft',
             'primary_authoring_context':True,
             **({'body_path':['committed_plan_blocks']} if same else {'markdown':capture.draft_markdown})}
+        from .plan_authoring import PlanAuthoringComposedSnapshotV1
+        if isinstance(capture, PlanAuthoringComposedSnapshotV1):
+            if capture.selection_witness_text:
+                frame["current_page_draft"]["selected_text"] = capture.selection_witness_text
+            return frame
         frame['focused_edit_target']={'kind':capture.target_kind,
             **({'location':placement_label} if placement_label is not None else {}),
             **({'selected_text':capture.selected_text} if capture.target_kind=='replace_selection' else {}),
@@ -128,8 +133,6 @@ def resolve_writer_placement(original, catalog, choice, *, original_wire, catalo
             or canonical_bytes(choice.placement_catalog) != canonical_bytes(catalog_wire)):
         raise ValueError('Plan writer placement proof differs from the retained decision event')
     if choice.requested_work != 'write_current_page':
-        if isinstance(catalog, ComposedPlanPlacementCatalogV1):
-            return None, None
         return original, None
     if catalog is None or original is None or choice.placement_selector is None:
         raise ValueError('Plan writer has no resolved offered page location')
@@ -178,7 +181,7 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
     original, catalog = action.authoring_capture, action.placement_catalog
     if not choices and anchored_discussion(execution) is not None:
         requested_work = "discuss"
-        capture = None if isinstance(catalog, ComposedPlanPlacementCatalogV1) else original
+        capture = original
         label = None
     elif len(choices) == 1:
         requested_work = choices[0].requested_work

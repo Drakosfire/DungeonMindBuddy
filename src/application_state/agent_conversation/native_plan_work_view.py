@@ -45,10 +45,10 @@ def semantic_frame(host, execution):
                 for row in blocks if row['selection_id'] is not None]))
     if 'current_page_draft' in host:
         draft = host['current_page_draft']
-        if set(draft) - {'state', 'primary_authoring_context', 'body_path', 'markdown'}:
+        if set(draft) - {'state', 'primary_authoring_context', 'body_path', 'markdown', 'selected_text'}:
             raise ValueError('Unclassified current Plan draft fields')
         view['current_page_draft'] = {key: deepcopy(draft[key])
-            for key in ('state', 'primary_authoring_context', 'markdown') if key in draft}
+            for key in ('state', 'primary_authoring_context', 'markdown', 'selected_text') if key in draft}
         if 'body_path' in draft:
             if draft['body_path'] != ['committed_plan_blocks']:
                 raise ValueError('Unknown saved Plan body reuse')

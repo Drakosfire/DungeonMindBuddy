@@ -2259,7 +2259,7 @@ def test_under_heading_selection_survives_actual_dispatch_reservation_and_retain
     assert not fresh_again and again.action_id == action.action_id
 
 
-@pytest.mark.parametrize("outcome", ["selected", "ambiguous", "relation_conflict", "stale_layout", "foreign",
+@pytest.mark.parametrize("outcome", ["discuss_draft", "selected", "ambiguous", "relation_conflict", "stale_layout", "foreign",
     "ordinary_caret", "mid_paragraph_caret", "conflicting_caret"])
 def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tmp_path, outcome):
     from dataclasses import replace
@@ -2306,6 +2306,17 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
         draft_page_presentation=layout.model_dump(mode="json", by_alias=True),
         draft_page_presentation_sha256=layout.fingerprint(),
     )
+    if outcome == "discuss_draft":
+        from tests.application_state.test_plan_contextual_targets import composed_snapshot
+
+        draft = composed_plan([LEFT], [RIGHT], (ENDING[0], "A willow shades the gate."))
+        selected = composed_snapshot(selected=True, source=draft)
+        raw["message"] = "Discuss this draft and the selected paragraph in chat."
+        raw["plan_authoring_capture"].update(selected.model_dump(mode="json", by_alias=True, include={
+            "draft_markdown", "draft_sha256", "editor_json", "editor_sha256", "draft_page_presentation",
+            "draft_page_presentation_sha256", "selection_json", "selection_sha256", "from_", "to",
+            "selected_paragraph", "selection_witness_text",
+        }))
     caret_case = outcome in {"ordinary_caret", "mid_paragraph_caret", "conflicting_caret"}
     if caret_case:
         raw["message"] = ("Add what the players see and hear at the boardwalk. "
@@ -2340,10 +2351,14 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
                 assert not self.calls
-                assert set(questions) == {"requested_work"}
+                assert set(questions) == {"requested_work", "source_use"}
                 assert questions["requested_work"]["criteria"] == opening_action_menu("plan")
-                assert set(body["state"]) == {"surface", "user_utterance", "page_title"}
-                choices = {"requested_work": "write_current_page"}
+                if outcome == "discuss_draft":
+                    assert body["state"]["selected_text"] == RIGHT[1]
+                    choices = {"requested_work": "discuss", "source_use": "conversation_only"}
+                else:
+                    assert set(body["state"]) == {"surface", "user_utterance", "page_title"}
+                    choices = {"requested_work": "write_current_page", "source_use": "conversation_only"}
             elif "existing_scope" in questions:
                 choices = dict(
                     location_relation=("unstated_insertion_location" if caret_case
@@ -2384,6 +2399,11 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
             body = json.loads(request.content)
             self.adapter = wire.adapter
             assert capture.draft_page_presentation_sha256 not in request.content.decode()
+            if outcome == "discuss_draft":
+                prose = body["input"][0]["content"]
+                assert "A willow shades the gate." in prose
+                assert f"selected text: {RIGHT[1]}" in prose
+                assert "Focused edit target" not in prose and "offer_slot_placement" not in prose
             if outcome in {"ambiguous", "relation_conflict", "mid_paragraph_caret", "conflicting_caret"}:
                 response = {"question": body["text"]["format"]["schema"]["properties"]["question"]["enum"][0]}
             else:
@@ -2411,6 +2431,13 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
 
     intent = next(event for event in turn.graph_context_execution.events
                   if type(event) is NativePlanAuthorScopeObservedV1)
+    if outcome == "discuss_draft":
+        assert intent.scope_observation.requested_work == "discuss"
+        assert len(decisions.calls) == len(writer.calls) == 1
+        assert response.plan_proposal is None
+        assert PlanActionDialogueService().get_by_key(capture.world_id, capture.idempotency_key) is None
+        assert snapshot_plan(capture.document_id).markdown == markdown
+        return
     assert intent.scope_observation.requested_work == "write_current_page"
     [selection] = [event for event in turn.graph_context_execution.events
                    if type(event) is NativePlanOpeningSelectedV3]

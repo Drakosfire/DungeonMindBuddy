@@ -59,7 +59,7 @@ R2 must address both eager World startup and premature saved Prep closure. Seven
 
 The opening now distinguishes evidence needs from the destination of the answer in one existing call. It no longer assumes an open Plan contains campaign history. Removed the separate discussion projection that dropped an admitted working draft. Reused the existing conversation and saved-basis checks without authorizing placement. Original wire descriptions remain available for retained decision verification.
 
-[Decision results](../../evals/right-action-intent.md#saved-prep-evidence-and-destination) cover the 15 questions, eight registered Plan actions, ten contrasts and ten unseen requests. Six authoring controls, eight native Plan checks and five opening checks passed. The original R1 fixtures also reproduced the missing-draft failure and outdated source decision assumptions. R2b still needs to defer eager World preparation. E2 must prove end-to-end coverage, final citations and latency. Opening votes alone cannot establish those results.
+[Decision results](../../evals/right-action-intent.md#saved-prep-evidence-and-destination) cover the 15 questions, eight registered Plan actions, ten contrasts and ten unseen requests. Six authoring controls, eight native Plan checks, five opening checks and three two-column controls passed. The two-column discussion retained the selection and unsaved draft without an insertion target or proposal. The original R1 fixtures also reproduced the missing-draft failure and outdated source decision assumptions. R2b still needs to defer eager World preparation. E2 must prove end-to-end coverage, final citations and latency. Opening votes alone cannot establish those results.
 
 ### Before and after
 
