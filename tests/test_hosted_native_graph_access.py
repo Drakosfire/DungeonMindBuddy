@@ -2402,7 +2402,7 @@ def test_hosted_pdf_document_open_rechecks_owner_before_returning_bytes(hosted, 
         assert hosted_read and allow_document
         calls.append(world_id)
         hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
-        return b"private", None, None
+        return b"private", None, None, None
 
     monkeypatch.setattr(agent, "_read_build_pdf", transfer)
     path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed") + "/open"

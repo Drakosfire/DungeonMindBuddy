@@ -2771,6 +2771,19 @@ def withdraw_build_source(world_id: str, body: BuildSourceWithdrawal, request: R
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+def _recheck_pdf_binding(world_id, binding):
+    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+        NativeWorldSourceAdmissionError, _source_world_binding,
+    )
+
+    try:
+        current = _source_world_binding(None, world_id)
+    except NativeWorldSourceAdmissionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
+    if current != binding:
+        raise HTTPException(status_code=409, detail="The World changed. Open the PDF again.")
+
+
 @router.get("/worlds/{world_id}/build-pdf-sources")
 def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
     from fastapi.responses import JSONResponse
@@ -2782,15 +2795,15 @@ def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
     require_build_pdf_access(request, world_id)
-    verified = _verified_world_id(world_id)
     try:
-        binding = _source_world_binding(None, verified)
+        binding = _source_world_binding(None, world_id)
         revisions = _repository().list_public_native_pdf_revisions(
             binding.native_world_id, after_revision_id=after,
         )
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
     require_build_pdf_access(request, world_id)
+    _recheck_pdf_binding(world_id, binding)
     return JSONResponse({
         "documents": [{
             "source_revision_id": revision.source_revision_id,
@@ -2856,7 +2869,8 @@ def _retain_uploaded_pdf(request: Request, world_id: str, verified: str, admissi
 
 
 def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *, hosted_read: bool = False):
-    pdf, region, _ = _read_build_pdf(world_id, body, request, hosted_read=hosted_read)
+    pdf, region, _, binding = _read_build_pdf(world_id, body, request, hosted_read=hosted_read)
+    _recheck_pdf_binding(world_id, binding)
     return pdf, region
 
 
@@ -2875,9 +2889,8 @@ def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read:
         require_build_pdf_access(request, world_id)
     else:
         enforce_native_graph_gm(request)
-    verified = _verified_world_id(world_id)
     try:
-        binding = _source_world_binding(None, verified)
+        binding = _source_world_binding(None, world_id)
         revision = None
         if allow_document and set(body) in ({"document_revision_id"}, {"document_revision_id", "shortcut"}):
             revision_id = body["document_revision_id"]
@@ -2917,7 +2930,7 @@ def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read:
         raise HTTPException(status_code=422, detail={"code": "invalid_pdf_region"}) from exc
     if pdf is None:
         raise HTTPException(status_code=404, detail={"code": "pdf_source_unavailable"})
-    return pdf, region, revision
+    return pdf, region, revision, binding
 
 
 def _render_build_pdf_region(pdf, region, **kwargs):
@@ -3544,13 +3557,14 @@ def post_open_build_pdf_source(world_id: str, body: dict, request: Request, rend
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
     headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
-    pdf, region, revision = _read_build_pdf(world_id, body, request, hosted_read=True, allow_document=not render)
+    pdf, region, revision, binding = _read_build_pdf(world_id, body, request, hosted_read=True, allow_document=not render)
     if revision is not None:
         headers["X-Pdf-Created-At"] = revision.created_at.isoformat()
         headers["X-Pdf-Sha256"] = revision.content_sha256
     if render:
         pdf = _render_build_pdf_region(pdf, region)
     require_build_pdf_access(request, world_id)
+    _recheck_pdf_binding(world_id, binding)
     return Response(pdf, media_type="image/png" if render else "application/pdf", headers=headers)
 
 

@@ -149,6 +149,18 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert rendered.content == b"fixture PNG"
         assert calls == [(body, 1)]
 
+        # A new binding version can still point at the same native space.
+        for endpoint, payload in ((path, None), (path + "/open", document), (render_path, locator)):
+            bindings = iter(SimpleNamespace(native_world_id="space:world-a", binding_version=n) for n in (1, 2))
+            with monkeypatch.context() as changed:
+                changed.setattr(native_world_source_admission, "_source_world_binding", lambda *_: next(bindings))
+                result = (client.get(endpoint, headers=auth) if payload is None else
+                          client.post(endpoint, json=payload, headers=auth))
+            assert result.status_code == 409
+            assert "documents" not in result.json()
+            assert "x-pdf-sha256" not in result.headers
+            assert body not in result.content and b"fixture PNG" not in result.content
+
         def read_crop(crop):
             assert crop == b"fixture PNG"
             return {"text": "Armor Class 16"}

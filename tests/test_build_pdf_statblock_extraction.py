@@ -410,20 +410,24 @@ def test_validate_pdf_region_uses_open_authority_without_returning_pdf(monkeypat
     from fastapi import HTTPException
     from apps.live_control_server.routes import agent
 
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+
+    binding = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda _, world: binding)
     request = object()
     locator = {"revision": "exact"}
     seen = []
 
     def authorize(world, body, incoming, **kwargs):
-        assert incoming is request
+        assert incoming is request and kwargs["hosted_read"]
         seen.append((world, body))
         if world != "allowed":
             raise HTTPException(status_code=403)
         if body != locator:
             raise HTTPException(status_code=404)
-        return b"%PDF-verified fixture", object()
+        return b"%PDF-verified fixture", object(), None, binding
 
-    monkeypatch.setattr(agent, "_authorized_build_pdf_region", authorize)
+    monkeypatch.setattr(agent, "_read_build_pdf", authorize)
     monkeypatch.setattr("apps.live_control_server.services.hosted_native_graph_access.require_build_pdf_access", lambda *_: None)
     validated = agent.post_validate_build_pdf_region("allowed", locator, request)
     reopened = agent.post_open_build_pdf_source("allowed", locator, request)
