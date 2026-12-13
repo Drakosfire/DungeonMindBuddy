@@ -6,7 +6,8 @@ automatic adoption or native source/publication authority is provided here.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Literal
 from uuid import UUID, uuid4
@@ -15,8 +16,7 @@ import psycopg
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
-from application_state.cli import assert_at_head, assert_connection_at_head
-from application_state.config import load_runtime_dsn
+from application_state.cli import assert_connection_at_head
 from application_state.content import repository as repo
 from application_state.content import service as content
 from application_state.content import page_presentation as presentation
@@ -75,10 +75,13 @@ class PageSnapshot(PageState):
     working_copy_revision: int | None
 
 
-def _dsn() -> str:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    return dsn
+@contextmanager
+def page_read_snapshot() -> Iterator[psycopg.Connection]:
+    """Read Page metadata, body and revisions from one checked snapshot."""
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
+        yield conn
 
 
 def _state(conn, document_id: str, world_id: str, *, lock: bool = False) -> PageState:
@@ -107,8 +110,7 @@ def _page_state(conn, page: AuthoredPageObject) -> PageState:
 
 
 def get_page(document_id: str, *, world_id: str) -> PageState:
-    with unit_of_work(_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with page_read_snapshot() as conn:
         return _state(conn, document_id, world_id)
 
 
@@ -136,7 +138,7 @@ def create_page(
             "connected-page reservation requires its allocated document ID"
         )
     try:
-        with unit_of_work(_dsn()) as conn:
+        with checked_unit_of_work() as conn:
             if authorize_allocation is not None:
                 authorize_allocation(conn, world_id)
             if first_save and repo.first_save_allocation(
@@ -229,8 +231,7 @@ def list_pages(
         raise ApplicationStateValidationError(
             "exact World and valid page status are required"
         )
-    with unit_of_work(_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with page_read_snapshot() as conn:
         rows = repo.list_work_objects(
             conn, kind="worldbuilding_source", world_id=world_id, status=status
         )
@@ -253,8 +254,7 @@ def _editor_snapshot(conn, state: PageState) -> PageSnapshot:
 
 
 def snapshot_page(document_id: str, *, world_id: str) -> PageSnapshot:
-    with unit_of_work(_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with page_read_snapshot() as conn:
         return _editor_snapshot(conn, _state(conn, document_id, world_id))
 
 
@@ -296,7 +296,7 @@ def save_draft(
     expected_revision: int,
     expected_working_copy_revision: int | None,
 ) -> PageState:
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         state = _state(conn, document_id, world_id, lock=True)
         if (
             presentation.read(
@@ -335,7 +335,7 @@ def commit_page(
     markdown_import: bool = False,
 ) -> tuple[PageState, WorkRevision]:
     _basis_values(expected_revision, expected_working_copy_revision)
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         state = _state(conn, document_id, world_id, lock=True)
         current_revision = (
             repo.get_work_revision(conn, state.page.current_revision_id)
@@ -444,7 +444,7 @@ def update_page(
     recap_session: int | None = None,
     recap_campaign_id: str | None = None,
 ) -> PageState:
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         is_recap_update = recap_session is not None or recap_campaign_id is not None
         if is_recap_update:
             # Match the native source writer's World-before-page lock order.
@@ -526,8 +526,7 @@ def read_revision(
         raise ApplicationStateValidationError(
             "positive saved page revision is required"
         )
-    with unit_of_work(_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with page_read_snapshot() as conn:
         state = _state(conn, document_id, world_id)
         revision = repo.get_work_revision_by_n(
             conn, state.page.work_object_id, revision_n
@@ -574,9 +573,7 @@ def _find_page(conn, document_id: str) -> PageState | None:
 
 def find_page(document_id: str) -> PageState | None:
     """Exact opaque-ID dispatch for the workspace API, never Playable admission."""
-    with unit_of_work(load_runtime_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        assert_connection_at_head(conn)
+    with page_read_snapshot() as conn:
         return _find_page(conn, document_id)
 
 
@@ -595,9 +592,7 @@ def page_inventory(
         raise ApplicationStateValidationError("invalid page status")
     if page_ids is not None and not page_ids:
         return []
-    with unit_of_work(load_runtime_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        assert_connection_at_head(conn)
+    with page_read_snapshot() as conn:
         clauses, params = [], []
         if page_ids is not None:
             clauses.append("w.work_object_id = ANY(%s)")
@@ -678,9 +673,7 @@ def saved_page_in_transaction(conn, document_id: UUID, *, world_id: str) -> Save
 
 def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
     """Read saved bytes and current CAS basis coherently, ignoring draft content."""
-    with unit_of_work(load_runtime_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        assert_connection_at_head(conn)
+    with page_read_snapshot() as conn:
         saved = _committed_snapshot(conn, _state(conn, document_id, world_id))
         return CommittedPageSnapshot(
             **dict(saved),
@@ -728,9 +721,7 @@ def workspace_page_snapshot(
     document_id: str, *, committed: bool = False
 ) -> PageSnapshot | SavedPageContent | None:
     """Opaque-ID workspace dispatch and body projection in one observation."""
-    with unit_of_work(load_runtime_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        assert_connection_at_head(conn)
+    with page_read_snapshot() as conn:
         state = _find_page(conn, document_id)
         if state is None:
             return None
