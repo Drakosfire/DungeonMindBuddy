@@ -4,6 +4,7 @@ import { Blob as NodeBlob } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as presentation from "./nativeGraphPresentation";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
 import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -225,6 +226,7 @@ describe("NativeGraphDemo", () => {
   });
 
   it("searches all 1404 objects and focuses/expands a late object without integrity warnings", async () => {
+    const present = vi.spyOn(presentation, "nativeGraphPresentation");
     const corpus = corpusGraph();
     const api = makeApi({ readGraph: vi.fn().mockResolvedValue(corpus), inspectNode: vi.fn().mockResolvedValue(entityDetail(corpus.revision_id, false)) });
     renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Corpus", stateScopeId: "managed:world-17" });
@@ -236,6 +238,7 @@ describe("NativeGraphDemo", () => {
     fireEvent.click(screen.getByRole("button", { name: "Find an object · 1404 loaded" }));
     expect(within(screen.getByRole("list", {name: "Matching graph objects"})).getAllByRole("button")).toHaveLength(20);
     fireEvent.click(screen.getByRole("button", {name: "Next objects"}));
+    expect(present).toHaveBeenCalledTimes(corpus.nodes.length);
     expect(screen.getByText("Page 2 of 71")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Explore Object 0020 (entity:20)"})).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search loaded objects"), {target: {value: "entity:1000"}});
@@ -773,6 +776,9 @@ describe("NativeGraphDemo", () => {
     await screen.findByRole("button", { name: /Mara, npc/i });
     await user.click(graphAction("Connect"));
 
+    for (const label of ["From", "To"]) {
+      expect(within(screen.getByLabelText(label)).getByRole("option", { name: "Mara · npc" })).toBeInTheDocument();
+    }
     const relationship = screen.getByLabelText("Relationship");
     expect(relationship.tagName).toBe("SELECT");
     expect(within(relationship).getByRole("option", { name: "located_in" })).toBeInTheDocument();
