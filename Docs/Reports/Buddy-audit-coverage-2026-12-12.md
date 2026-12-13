@@ -318,3 +318,26 @@ for revocation and public read guards. In
 `src/application_state/migrations/versions/20261120_0171_guest_releases.py`
 72–102 and 146–169, restrictive references prevent a simple World cascade.
 The public read guard and byte digest check remain necessary.
+
+### Guest copy guard
+
+At 562b550e60c6 reviewed `src/application_state/world_catalog/purge.py`
+1–end. The existing guard refused guest releases and receipts but missed
+a remaining pointer with no release. The managed World lock already
+serializes ordinary pointer writers. See `src/application_state/guest_release.py`
+30–43 and 374–436 for the lock and publication transaction.
+
+The accompanying change keeps the existing single conflict query and
+returns protected counts internally for an exclusively owned World.
+All release states count. Revoked releases are a subset. Asset counts
+are per release copy. A cleared pointer still counts. Foreign native
+references or other grants take precedence and return no counts.
+No image bytes, manifests or receipt contents enter this result.
+The counts explain a refusal and never authorize a write.
+
+Disposable PostgreSQL checks in `tests/test_guest_release_storage.py`
+532–end cover a published copy, a second candidate, two copied assets,
+one receipt and a pointer. Revocation changed only the revoked subset.
+A detached pointer blocked separately. Foreign release and receipt
+aliases each blocked independently. The guarded inventory has no live
+route yet. Production deletion remains off.

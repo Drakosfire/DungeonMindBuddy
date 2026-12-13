@@ -30,6 +30,18 @@ class PurgeBinding:
     binding_version: int
 
 
+class GuestReleaseConflict(ApplicationStateConflictError):
+    """Protected counts for the owned World only. No manifest or receipt contents."""
+
+    def __init__(self, releases: int, revoked: int, assets: int, receipts: int, pointers: int):
+        super().__init__("Guest release records prevent permanent deletion.")
+        self.releases = releases
+        self.revoked = revoked
+        self.assets = assets
+        self.receipts = receipts
+        self.pointers = pointers
+
+
 @contextmanager
 def locked_purge_binding(*, actor_subject: str, world_id: str) -> Iterator[tuple[psycopg.Connection, PurgeBinding]]:
     """Hold the owner's exclusive catalog claim through a single authority call.
@@ -83,15 +95,30 @@ def _lock_binding(conn, actor: str, world: str) -> PurgeBinding:
     if not row or not row[0].strip() or row[0].strip() != row[0]:
         raise ApplicationStateConflictError("An active native World binding is required.")
     space, version = row
-    if conn.execute(
-        """SELECT 1 FROM workspace.world_access_grant WHERE world_id=%s
-           UNION ALL SELECT 1 FROM workspace.world_native_binding
-             WHERE world_id<>%s AND btrim(native_world_id,%s)=%s
-           UNION ALL SELECT 1 FROM workspace.guest_release
-             WHERE world_id=%s OR btrim(native_world_id,%s)=%s
-           UNION ALL SELECT 1 FROM workspace.guest_release_publication_receipt
-             WHERE world_id=%s OR btrim(native_world_id,%s)=%s LIMIT 1""",
-        (world, world, _TRIM, space, world, _TRIM, space, world, _TRIM, space),
-    ).fetchone():
+    # Guest writers lock the managed World first. Inspect all retained releases,
+    # including invalidated candidates and revoked copies with a cleared pointer.
+    # Count each relation independently so assets never multiply receipt counts.
+    shared, releases, revoked, assets, receipts, pointers = conn.execute(
+        """WITH retained AS (
+               SELECT release_id, state FROM workspace.guest_release WHERE world_id=%(world)s
+           )
+           SELECT EXISTS (
+               SELECT 1 FROM workspace.world_access_grant WHERE world_id=%(world)s
+               UNION ALL SELECT 1 FROM workspace.world_native_binding
+                 WHERE world_id<>%(world)s AND btrim(native_world_id,%(trim)s)=%(space)s
+               UNION ALL SELECT 1 FROM workspace.guest_release
+                 WHERE world_id<>%(world)s AND btrim(native_world_id,%(trim)s)=%(space)s
+               UNION ALL SELECT 1 FROM workspace.guest_release_publication_receipt
+                 WHERE world_id<>%(world)s AND btrim(native_world_id,%(trim)s)=%(space)s
+           ), count(*), count(*) FILTER (WHERE state='revoked'),
+           (SELECT count(*) FROM workspace.guest_release_asset JOIN retained USING (release_id)),
+           (SELECT count(*) FROM workspace.guest_release_publication_receipt WHERE world_id=%(world)s),
+           (SELECT count(*) FROM workspace.guest_release_pointer WHERE world_id=%(world)s)
+           FROM retained""",
+        {"world": world, "trim": _TRIM, "space": space},
+    ).fetchone()
+    if shared:
         raise ApplicationStateConflictError("World binding or publication is shared.")
+    if releases or receipts or pointers:
+        raise GuestReleaseConflict(releases, revoked, assets, receipts, pointers)
     return PurgeBinding(actor, world, space, owner[0], version)
