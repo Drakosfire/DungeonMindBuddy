@@ -422,3 +422,12 @@ timing probe passed. Both historical downgrade tests also failed using
 main's tests and migrations at the unconditional 0244 downgrade refusal,
 before reaching the 0169 target. Preserve that protection and isolate
 historical migration tests in a separate test change.
+
+### Admission migration tests at b9fd239ed7f7
+
+Reviewed lines 45–62 of test_hosted_world_creation_postgres.py and
+database_fixture.py lines 93–107. Both historical downgrade cases started
+from head and failed before exercising admission. Reuse the serial empty
+database phase to run against 0170 and its predecessor. Restore the prepared
+database on exit. No production migration changed. All 25 focused hosted
+creation PostgreSQL and HTTP checks passed, including both downgrade cases.

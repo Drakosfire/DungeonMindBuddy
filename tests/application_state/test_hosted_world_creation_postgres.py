@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from alembic import command
 from sqlalchemy.exc import DBAPIError
 from application_state import cli
+from tests.application_state.conftest import empty_app_state
 from application_state.world_catalog import service as catalog
 from application_state.world_catalog.service import create_world
 
@@ -42,21 +43,29 @@ def test_creation_policy_starts_disabled_and_requires_complete_positive_limits(a
         assert conn.execute("SELECT enabled FROM workspace.hosted_world_creation_policy").fetchone() == (True,)
 
 
-def test_empty_admission_migration_can_downgrade_and_upgrade(application_state_dsn):
+@pytest.fixture
+def admission_dsn(application_state_dsn, application_state_database):
+    # Later forward-only migrations must never be downgraded for this check.
+    with empty_app_state(application_state_database) as dsn:
+        command.upgrade(cli.alembic_config(), "20261120_0170")
+        yield dsn
+
+
+def test_empty_admission_migration_can_downgrade_and_upgrade(admission_dsn):
     command.downgrade(cli.alembic_config(), "20261119_0169")
-    with psycopg.connect(application_state_dsn) as conn:
+    with psycopg.connect(admission_dsn) as conn:
         assert conn.execute("SELECT to_regclass('workspace.hosted_world_admission')").fetchone() == (None,)
-    command.upgrade(cli.alembic_config(), "head")
-    with psycopg.connect(application_state_dsn) as conn:
+    command.upgrade(cli.alembic_config(), "20261120_0170")
+    with psycopg.connect(admission_dsn) as conn:
         assert conn.execute("SELECT enabled FROM workspace.hosted_world_creation_policy").fetchone() == (False,)
 
 
-def test_downgrade_refuses_to_discard_disabled_but_configured_policy(application_state_dsn):
-    with psycopg.connect(application_state_dsn) as conn:
+def test_downgrade_refuses_to_discard_disabled_but_configured_policy(admission_dsn):
+    with psycopg.connect(admission_dsn) as conn:
         conn.execute("UPDATE workspace.hosted_world_creation_policy SET owner_world_limit=3")
     with pytest.raises(DBAPIError, match="Cannot discard hosted World admission or creation history"):
         command.downgrade(cli.alembic_config(), "20261119_0169")
-    with psycopg.connect(application_state_dsn) as conn:
+    with psycopg.connect(admission_dsn) as conn:
         assert conn.execute("SELECT enabled, owner_world_limit FROM workspace.hosted_world_creation_policy").fetchone() == (False, 3)
 
 
