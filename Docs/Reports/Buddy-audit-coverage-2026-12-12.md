@@ -449,3 +449,14 @@ constructed fell from 258/259 to 0/1. Name matching still scans local names.
 In disposable local Buddy, Home created Glass Orchard and reopened it with
 uppercase and extra whitespace, leaving one switcher entry. Glass-Orchard
 showed the conflict and kept that entry. POST results were 200, 200, 409.
+
+### Registry filesystem remnants at be7e423f243a
+
+Reviewed world_container_registry.py 1–13, 130–170 and 203–214,
+test_world_access_control.py root fixture and call sites 22–325, and
+test_world_graph_binding.py 156–181. The name-only first match had no
+tracked callers and ignored ownership. Remove it and the unused filesystem
+argument on the catalog permission wrapper. Keep explicit World IDs,
+resource matching and denial mapping. Hosted authorization has a separate
+signature and policy. 31 focused registry, grant and binding checks passed.
+No user-visible latency claim for removing unused code.
