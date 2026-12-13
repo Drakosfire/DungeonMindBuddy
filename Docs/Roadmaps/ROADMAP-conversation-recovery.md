@@ -26,6 +26,14 @@ Land serially from main. Each slice depends on its predecessor. Remove supersede
 | D8 · Open | Drain the retiring worker during planned cutover. Stop assigning it new work, bound the wait and hand unfinished work to the same recovery mechanism. Update the deployment runbook. | Exercise real replacement with an active turn and new arrivals. Prove readiness, bounded drain, forced termination fallback and safe recovery on the replacement. |
 | D9 · Open | Qualify the shipped path and remove any remaining bypasses. | Publish the evidence below, verify production signed in, clean up only owned test conversations and verify every recorded ID is absent. |
 
+### D5a · Server projection
+
+The Build regression reproduced an expired status alongside running history. [Delivery SQL](../../src/application_state/agent_conversation/repository.py) now supplies the lease and opening decision for message previews, full history, saved outcomes and the live reply guard. Display an expired or abandoned turn as interrupted. An unresolved Graph operation retains its original root. The operation status read keeps the reason. Only the execution owner can grant a retry.
+
+History checks apparent interruptions in one short lock read against the exact revisions. A concurrent commit or renewal makes the observation inconclusive. Healthy message pages still take one connection and never load execution bodies. The ledger remains unchanged.
+
+26 focused tests passed locally, including the [Build and Prep parity cases](../../tests/test_plan_jev_harness.py), renewal, contention, stale completion, Graph ownership and page bounds. D5 remains open for browser readiness, diagnostics and fresh signed-in verification. D6 owns safe continuation.
+
 ## Closure gates
 
 - Reproduce the timing above with disposable data. Start a real turn before a planned deployment, record old and new worker identities and cutover times, and recover the original answer once without another Send. Verify in signed-in Build and Adventure after reload and in a fresh tab.

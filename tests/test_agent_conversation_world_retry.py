@@ -114,6 +114,29 @@ def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application
         assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
 
 
+def test_chat_graph_write_aged_opening_preserves_uncertain_owner(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import library, repository
+    from application_state.unit_of_work import checked_unit_of_work
+
+    service = AgentConversationService()
+    world = "graph-uncertain"
+    conversation = _new_conversation(service, world)
+    key = uuid4()
+    accepted = service.accept_turn(_submission(
+        world, conversation.conversation_id, key,
+        provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ))
+    monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
+    with checked_unit_of_work() as conn:
+        assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
+        assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
+    message, = library.read_active_messages(world)["messages"]
+    assert message["status"] == "interrupted"
+    assert message["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert "graph_write_receipt" not in message
+    assert service.inspect_turn(world_id=world, turn_id=accepted.turn_id).status == "accepted"
+
+
 def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
     from application_state.agent_conversation.library import read_active_messages
 

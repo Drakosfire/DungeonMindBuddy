@@ -473,6 +473,26 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    def check_delivery_reads(info, expected):
+        from application_state.agent_conversation import library
+        from application_state.agent_conversation.types import world_turn_key
+
+        cid = info["conversation_id"]
+        rows = [
+            library.read_active_messages(world)["messages"][-1],
+            library.read_messages(world, cid)["messages"][-1],
+            library.read_turns(world, cid)["turns"][-1],
+            library.read_saved_turns(world, cid)["turns"][-1],
+            library.read_saved_outcome(world, world_turn_key(world, request.turn_id)),
+        ]
+        assert {row["turn_id"] for row in rows} == {str(info["turn_id"])}
+        assert [row["status"] for row in rows] == [expected] * len(rows)
+        pointer, conversation, turns, interrupted = service.read_active_turn_page(
+            world, limit=50, before_sequence=None)
+        history_page = agent._project_conversation_history(
+            service, world, pointer, conversation, turns, 50, True, interrupted)
+        assert history_page.turns[-1].lifecycle_status == expected
+
     if evidence == "abandon":
         from application_state.agent_conversation import library, repository
         from application_state.agent_conversation.types import ConversationDeleteCommand, ConversationTrashCommand
@@ -488,6 +508,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         restarted = AgentConversationService()
         pending = library.read_turn_status(world, request.turn_id)
         assert pending["status"] == "accepted"
+        check_delivery_reads(pending, "accepted")
         conversation = pending["conversation_id"]
 
         def command(cls):
@@ -500,6 +521,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             restarted.delete_conversation(command(ConversationDeleteCommand))
         monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
         assert library.read_turn_status(world, request.turn_id)["status"] == "abandoned"
+        check_delivery_reads(pending, "interrupted")
         with pytest.raises(ApplicationStateConflictError, match="claim expired"):
             restarted.claim_turn(world, conversation, pending["turn_id"], expected_revision=pending["revision"])
         if surface == "plan":
@@ -519,6 +541,16 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             from application_state.agent_conversation import library
             expired = library.read_turn_status(world, request.turn_id, expected_conversation_id=lost.conversation_id)
             assert expired["status"] == "expired" and expired["turn_id"] == lost.turn_id
+            import psycopg
+            from application_state.errors import ApplicationStateConflictError
+
+            with psycopg.connect(application_state_dsn) as worker:
+                worker.execute("SELECT 1 FROM agent.turn WHERE turn_id=%s FOR UPDATE", (lost.turn_id,))
+                with pytest.raises(ApplicationStateConflictError, match="changing"):
+                    library.read_active_messages(world)
+                with pytest.raises(ApplicationStateConflictError, match="changing"):
+                    library.read_turn_status(world, request.turn_id)
+            check_delivery_reads(expired, "interrupted")
             assert AgentConversationService().inspect_turn(world_id=world, turn_id=lost.turn_id).status == "running"
         finally:
             reply_sink.reset(token)

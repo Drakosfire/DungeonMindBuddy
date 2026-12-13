@@ -1195,6 +1195,58 @@ def _world_opening_expired():
                 AND graph_context_execution #>> '{{policy,action,surface_id}}' = 'world'"""
 
 
+def delivery_status_sql():
+    """Effective delivery of t, independent of its durable retry/claim state."""
+    return f"""CASE
+        WHEN t.status='running' AND (t.claim_expires_at > clock_timestamp()) IS NOT TRUE
+            THEN 'expired'
+        WHEN t.status='accepted' AND t.accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) <= clock_timestamp()
+            AND EXISTS (SELECT 1 FROM agent.turn_graph_write w WHERE w.turn_id=t.turn_id)
+            THEN 'effect_uncertain'
+        WHEN t.status='accepted' AND ({_world_opening_expired()}) THEN 'abandoned'
+        ELSE t.status::text END"""
+
+
+def interrupted_history_ids(conn, world_id, turns):
+    """Resolve only pending envelopes. Never change the turn used for authorizing retries."""
+    envelopes = (getattr(turn, "envelope", turn) for turn in turns)
+    pending = {meta.turn_id: meta.revision for meta in envelopes if meta.status in ("accepted", "running")}
+    if not pending:
+        return set()
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(f"""SELECT turn_id,revision,{delivery_status_sql()} AS delivery_status
+                         FROM agent.turn t WHERE world_id=%s AND turn_id=ANY(%s)""",
+                    (world_id, list(pending)))
+        rows = cur.fetchall()
+    if {row["turn_id"]: row["revision"] for row in rows} != pending:
+        raise ApplicationStateConflictError("Turn changed during history read.")
+    return confirm_history_interruptions(world_id, rows)
+
+
+def confirm_history_interruptions(world_id, rows):
+    """A read-only history snapshot cannot lock a worker. Confirm apparent loss
+    against the exact version in a short current read before reporting interruption.
+    Normal reads, including healthy active replies, need no second connection.
+    """
+    candidates = {r['turn_id']: r['revision'] for r in rows
+                  if r['delivery_status'] in ('abandoned', 'expired', 'effect_uncertain')}
+    if not candidates:
+        return set()
+    from application_state.unit_of_work import checked_unit_of_work
+    try:
+        with checked_unit_of_work() as current:
+            confirmed = current.execute(f"""
+                SELECT turn_id,revision FROM agent.turn t
+                WHERE world_id=%s AND turn_id=ANY(%s)
+                  AND ({delivery_status_sql()}) IN ('abandoned','expired','effect_uncertain')
+                FOR SHARE OF t NOWAIT""", (world_id, list(candidates))).fetchall()
+    except psycopg.errors.LockNotAvailable as exc:
+        raise ApplicationStateConflictError("Turn is changing. Check again.") from exc
+    if dict(confirmed) != candidates:
+        raise ApplicationStateConflictError("Turn changed during history read.")
+    return set(candidates)
+
+
 def turn_delivery_status(conn, world_id: str, key: UUID):
     """Serialize with in-flight renewal/completion before reporting lease loss.
 
@@ -1206,15 +1258,7 @@ def turn_delivery_status(conn, world_id: str, key: UUID):
             f"""
             SELECT t.turn_id, t.conversation_id, t.revision, t.surface_id, t.surface_instance_id,
                    i.client_turn_id, g.root_turn_id IS NOT NULL AS graph_write,
-                   CASE
-                     WHEN t.status='accepted' AND g.root_turn_id IS NOT NULL
-                       AND t.accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) <= clock_timestamp()
-                       THEN 'effect_uncertain'
-                     WHEN t.status='accepted' AND ({_world_opening_expired()}) THEN 'abandoned'
-                     WHEN t.status='running' AND NOT coalesce(t.claim_expires_at > clock_timestamp(), false)
-                       THEN 'expired'
-                     ELSE t.status::text
-                   END AS status
+                   {delivery_status_sql()} AS status
               FROM agent.turn t
               LEFT JOIN agent.turn_client_identity i ON i.turn_id=t.turn_id
               LEFT JOIN agent.turn_graph_write g ON g.turn_id=t.turn_id
@@ -1243,10 +1287,10 @@ def conversation_has_live_reply(
 ) -> bool:
     return conn.execute(
         f"""SELECT EXISTS(
-            SELECT 1 FROM agent.turn
+            SELECT 1 FROM agent.turn t
             WHERE world_id=%s AND conversation_id=%s
-              AND ((status='accepted' AND ({_world_opening_expired()}) IS NOT TRUE)
-                OR (status='running' AND claim_expires_at>clock_timestamp()))
+              AND status IN ('accepted','running')
+              AND ({delivery_status_sql()}) IN ('accepted','running','effect_uncertain')
         )""",
         (world_id, conversation_id),
     ).fetchone()[0]

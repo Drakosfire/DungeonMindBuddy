@@ -3871,7 +3871,7 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
             order.append('auth')
         def history_page(world, **kwargs):
             order.append('history')
-            return state.pointer, SimpleNamespace(conversation_id=completed.conversation_id), [saved_turn]
+            return state.pointer, SimpleNamespace(conversation_id=completed.conversation_id), [saved_turn], set()
         saved_turn = completed
         fake=SimpleNamespace(read_active_turn_page=history_page,
             conversation_draft_turn_ids=lambda *args:{completed.turn_id},

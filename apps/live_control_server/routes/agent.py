@@ -1482,9 +1482,9 @@ def get_world_conversation_history(
             status_code=exc.status_code,
             detail={"code": "conversation_unavailable", "message": str(exc)},
         ) from exc
-    pointer, conversation, turns = snapshot
+    pointer, conversation, turns, interrupted = snapshot
     with measure("history_projection"):
-        response = _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation)
+        response = _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, interrupted)
     if timing is not None:
         timing.rows = len(response.turns)
         timing.mark("handler_return")
@@ -1507,7 +1507,7 @@ def _read_conversation_history_snapshot(service, verified_world_id, limit, befor
     )
 
 
-def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation):
+def _project_conversation_history(service, verified_world_id, pointer, conversation, turns, limit, include_turn_correlation, interrupted):
     if conversation is None:
         absent_model = (
             AgentConversationHistoryResponseV3
@@ -1604,7 +1604,7 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             "plan_proposal": project_plan_authoring_proposal(turn, service=service),
             "turn_id": turn.turn_id,
             "sequence": turn.sequence,
-            "lifecycle_status": turn.status,
+            "lifecycle_status": "interrupted" if turn.turn_id in interrupted else turn.status,
             "user_text": turn.user_text,
             "assistant_text": turn.assistant_text,
             "graph_write_receipt": getattr(turn, "graph_write_receipt", None),

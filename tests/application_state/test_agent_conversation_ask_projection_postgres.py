@@ -1221,7 +1221,7 @@ def test_active_history_discards_page_if_pointer_rotates_during_read(application
     service = AgentConversationService()
     basis = _basis()
     world = basis.world_id
-    pointer, active, turns = _read_conversation_history_snapshot(service, world, 1, None)
+    pointer, active, turns, interrupted = _read_conversation_history_snapshot(service, world, 1, None)
     assert pointer.revision == 0 and active is None and turns == []
 
     first = _new_conversation(service, world)
@@ -1241,7 +1241,7 @@ def test_active_history_discards_page_if_pointer_rotates_during_read(application
         return page
 
     monkeypatch.setattr(repo, "list_turn_page", rotate_after_first_read)
-    pointer, active, turns = _read_conversation_history_snapshot(service, world, 1, 2)
+    pointer, active, turns, interrupted = _read_conversation_history_snapshot(service, world, 1, 2)
     assert seen == [first.conversation_id, active.conversation_id]
     assert pointer.revision == 2 and pointer.active_conversation_id == active.conversation_id
     assert active.conversation_id != first.conversation_id and turns == []
