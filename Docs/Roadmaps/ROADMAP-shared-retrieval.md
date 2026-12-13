@@ -1,14 +1,97 @@
-# Replace retrieval orchestration and prove the result
+# Shared retrieval across Build and Adventure
 
-**Status: Complete.** The single-owner rollout, demolition and integrated
+## World-first retrieval and execution
+
+**Proposed · implementation paused.** A GM asking the same World question in
+Build or Adventure should get equally precise evidence at comparable cost,
+whether the editor is empty, dirty or saved. Explicit page and scene requests
+keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
+and the [World-first contract](ROADMAP-world-first-authoring.md#ordinary-world-question).
+
+### Why reopen this work
+
+The registered benchmark attaches a saved Build page. Ordinary World questions
+can omit that page even when it is open. At `aef11d60a97` the same 15 questions
+ran once on each Build route against Elderwyld Graph
+`rev:131d7f948ea7d8b88dec0b7a27fbc912`, source epoch 1441. Both reached the
+writer boundary 15/15 times and missed the same Q06 escape evidence.
+
+| Observed before changes | Saved Build | World-only Build |
+| --- | ---: | ---: |
+| Required evidence | 71/72 | 71/72 |
+| Median server time to first Jev dispatch | 248 ms | 1,485 ms |
+| Median request to writer-ready | 5.22 s | 17.77 s |
+| Median accumulated execution append spans | 0.58 s | 8.51 s |
+| Jev calls across 15 questions | 59 | 81 |
+| Reopened citation options | 3,913 | 5,400 |
+| Whole documents among native body options | 0/430 | 7/636 |
+| Whole related pages supplied separately | 15 | 0 |
+
+These are two routes on one revision. They neither date a regression nor
+measure final answer quality. On Q02 both received the same apothecary text.
+Saved Build received related-page Markdown. World-only offered all 33 lines
+as one citation. A native-only counter would miss the other source of excess
+context. Q08 took 9.33 s versus 62.63 s despite equal coverage. Append spans
+overlap other phases and include application work. Measure actual writes
+before attributing the difference to the database.
+
+### Serial delivery
+
+Each row is a reviewable PR based on the preceding merged change. Start R1
+from current main. Record the PR, exact revision, evidence, deletions and
+remaining misses here as each lands. Keep previous release receipts below.
+
+| Slice | Outcome and removal | Acceptance before advancing |
+| --- | --- | --- |
+| R1 · Prove the four routes | Extend the existing writer-off harness to validate World receipts and their Build or Prep origin. Replace local request rewrites and scoring against enclosing reads. | Run the matrix below before product changes. Record action controls, packet bytes and cost breakdowns. Reject wrong origins, stale fixtures and changed passage bounds. |
+| R2 · One opening | Route eligible World and document discussion through the existing scheduler. Remove eager preparation and duplicate opening decisions where the trace proves they are unnecessary. | Test direct answers, research, clarification and deliberate actions. No inferred edit target, repeated discovery or editor work for a plain World question. |
+| R3 · One acquisition and evidence path | Share batch closure, passage selection and citation binding. Delete route-specific whole-read forwarding and redundant acquisition loops. | Reopen exact passages and Graph support. Test partial reads, missing evidence, mixed sources, stale access and resume. Compare both routes on the same broad sources. |
+| E1 · Proportional persistence | Use R1 measurements to remove duplicate decoding, reconstruction and writes on the active attempt. Keep required durable boundaries. | Compare event counts, bytes, reads, commits and time on short and long attempts. Prove interruption, competing claims, revocation and retry safety. |
+| E2 · Integrated qualification | Remove remaining superseded entry points and tests. Publish the paired results and explain retained differences. | Repeat the complete matrix and action gates, deploy and verify real Sends, citations and recovery in signed-in Build and Adventure. Clean up owned fixtures and chats. |
+
+### Before and after
+
+- Run the [registered cohort](ROADMAP-graph-retrieval-cleanup.md#fresh-snapshot-qualification-result)
+  on **Build World-only, Build with a page, Adventure Prep World-only and
+  Adventure Prep with a plan**. That is 60 cases per revision. For each arm
+  start with one fresh question and verify the actual request, admitted work,
+  origin, writer boundary and citation reopen before continuing. Keep failures
+  in the denominator. Verify any reused capture against the same pins.
+- Use the [ordinary benchmark](../../evals/README.md#ordinary-retrieval-benchmarks)
+  with disposable state, identical questions, authority, per-arm work pins,
+  budgets and model configuration. Keep gold local. Record revisions, Jev calls, tokens,
+  available costs and setup separately. Preserve the same source window.
+- Report each question and arm separately. Target **15/15 packets**, **at
+  least 71/72 required items**, all offered citations reopening exactly,
+  zero recap violations and zero unjustified whole-document options. Inspect
+  every lost or gained item, even when totals match. Pursue 72/72 without
+  changing the rubric. A 71 does not close the earlier 72-item release gate.
+- Report median, p95 and worst times to first Jev dispatch and writer-ready.
+  Target medians **≤500 ms** for dispatch when needed and **≤6.54 s** to
+  writer-ready per arm. Report execution writes and time per question. Count skipped calls separately. Compare time to first
+  visible prose in the browser. Explain every miss and keep unmet gates open.
+- Run the [action and workflow benchmarks](../../evals/README.md#actions-and-workflow-coverage)
+  before and after. Compare decisions, destinations and effects case by case.
+  Require no new failures or unintended writes. Include the Mirathorn control
+  in the design. Exercise blank, dirty and saved work, first save, deliberate
+  Graph writes, and Adventure Run with scene and audience restrictions.
+  Verify real final citations separately from the writer-off scores.
+
+Revisit Live Activity after E2 using the measured delays. Preserve current
+streaming, truthful traversal and citation responsiveness throughout. Editing
+a discovered source from another workspace is a separate follow-up.
+
+## Original release
+
+**Complete.** The single-owner rollout, demolition and integrated
 qualification closed on the deployed revision. The cohort passed 15/15
 packets and 72/72 required evidence items. Signed-in Build, Prep and Run
 verified anchored and source-required Sends, and cleanup was verified.
 [Production closeout](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof)
 
-Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The shared path is live on `1ab882dd906`. The exact integrated revision passed 15/15 verified packets, 72/72 required items, 3,629 exact citation reopens, and the recap cap at a 5.016 s writer-ready median. Ordinary Sends passed in Build and Adventure Prep and Run. [Production proof](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof) · [Delivery gates](#remaining-delivery-order) · [Donor index](RETRIEVAL-donor-index.md)
+Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The shared path is live on `1ab882dd906`. The exact integrated revision passed 15/15 verified packets, 72/72 required items, 3,629 exact citation reopens, and the recap cap at a 5.016 s writer-ready median. Ordinary Sends passed in Build and Adventure Prep and Run. [Production proof](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof) · [Original delivery gates](#delivery-order) · [Donor index](RETRIEVAL-donor-index.md)
 
-For work after qualification, follow the [Graph retrieval cleanup roadmap](ROADMAP-graph-retrieval-cleanup.md).
+The [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) records the subsequent release on a different fixture. Its evidence gate remains separate.
 
 The user-facing surfaces are Build and Adventure. Exercise both Prep and Run within Adventure. Older evidence and internal code may call these contexts Plan and Play. The contexts supply their own saved page or scene and permissions to the shared execution path.
 
