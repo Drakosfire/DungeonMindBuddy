@@ -2901,6 +2901,12 @@ export function postWorldQuestion(
   return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
 }
 
+export function continueWorldTurn(request: import("./buildConstructionStream").StreamedWorldTurn,
+  continuation: {conversation_id:string; turn_id:string; revision:number}) {
+  const original = {...request, continuation};
+  return postWorldConversationTurn(original, undefined, () => undefined, () => undefined);
+}
+
 export function getWorldTurnOutcome(world: string, turn: string, conversation: string | null,
   options?: {statusOnly?: boolean; signal?: AbortSignal}): Promise<unknown> {
   const query = new URLSearchParams({client_turn_id: turn});

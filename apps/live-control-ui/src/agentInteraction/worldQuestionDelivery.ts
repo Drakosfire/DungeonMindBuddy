@@ -1,5 +1,6 @@
 import {isConversationGraphWriteReceipt} from '../api/conversationLibraryApi';
 import {matchesTerminalReply} from '../api/buildConstructionStream';
+import {observeTurnDelivery} from './turnDelivery';
 import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
 import type {WorldQuestionRequest, SurfaceNativeWorkContextV1} from '../api/types';
 import {isRulesAnswerContext, rulesAnswerDigestsBound} from '../rulesLookup/rulesAnswerProtocol';
@@ -172,7 +173,7 @@ async function sendStoredQuestion(account: string, request: WorldQuestionRequest
 }
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 
-/** A lost acknowledgement is resolved by a read, never by a second POST. */
+/** Keep only the submitted identity and message. The server retains working text. */
 export function storedQuestion(account:string, world:string, scope?:QuestionScope) {
   const prefix = questionPrefix(account,world);
   const keys = [worldQuestionSlot(account,world)];
@@ -211,17 +212,13 @@ export async function recoverWorldQuestion(account: string, world: string, signa
   if (stored?.status !== 'stored') return stored;
   const {request, bytes, key} = stored;
   const conversation = request.conversation_baseline.expected_active_conversation_id;
-  const state = await getWorldTurnOutcome(world, request.turn_id, conversation, {statusOnly:true,signal});
-  if (record(state) && state.status === 'unseen') return {status:'unseen',request} as const;
-  if (!record(state) || state.world_id !== world || state.client_turn_id !== request.turn_id
-      || !sameConversation(request,state.conversation_id) || !uuid(state.turn_id)
-      || state.surface_id !== request.surface.surface_id || state.surface_instance_id !== request.surface.instance_id
-      || typeof state.graph_write !== 'boolean' || !Number.isSafeInteger(state.revision) || Number(state.revision) < 1)
-    throw new Error('The observed operation does not match this World question.');
+  const state = await observeTurnDelivery(request, conversation, () => localStorage.getItem(key) === bytes, signal);
+  if (!state) return {status:'unseen',request} as const;
   if (state.status === 'accepted' || state.status === 'running')
     return {status:'pending',request,revision:Number(state.revision),conversationId:state.conversation_id} as const;
-  if (!state.graph_write && (state.status === 'expired' || state.status === 'abandoned'))
-    return {status:'failed',request} as const;
+  if (!state.graph_write && state.status === 'abandoned') return {status:'failed',request} as const;
+  if (!state.graph_write && state.status === 'expired')
+    return {status:'unconfirmed',request} as const;
   if (state.status !== 'completed' && !(state.graph_write ? state.status === 'effect_uncertain'
       : state.status === 'failed' || state.status === 'interrupted')) throw new Error('Unknown delivery state.');
   signal?.throwIfAborted();

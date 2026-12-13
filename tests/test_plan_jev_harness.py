@@ -458,6 +458,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
+                                         **({"working_text": None} if continuation else {}),
                                          "conversation_baseline": baseline, "continuation": continuation},
                                      headers=headers)
 
@@ -528,6 +529,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                          (pending["turn_id"],))
         reference = dict(conversation_id=str(pending["conversation_id"]), turn_id=str(pending["turn_id"]),
                          revision=pending["revision"])
+        assert "continuation" not in library.read_turn_status(world, request.turn_id)
         refused = asyncio.run(post(continuation=reference))
         assert refused.status_code == 409 and refused.json()["detail"]["code"] == "turn_continuation_unavailable"
         assert not decisions.calls and not wire.calls
@@ -618,6 +620,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         for wrong in (dict(revision=lost.revision + 1), dict(turn_id=str(uuid4())), dict(conversation_id=str(uuid4()))):
             assert asyncio.run(post(continuation=continuation | wrong)).status_code == 409
         assert not wire.calls
+    if continuation:
+        assert library.read_turn_status(world, request.turn_id)["continuation"] is True
     first = asyncio.run(post(stream=True, continuation=continuation))
     if evidence == "resume_opening":
         monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", opening_seconds)
