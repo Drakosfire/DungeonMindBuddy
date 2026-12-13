@@ -23,6 +23,8 @@ implementation_successor:
 
 ## Status
 
+The [action and retrieval decision](DECISION-action-and-retrieval.md) governs when an ordinary turn may acquire new evidence for compilation.
+
 This decision elaborates the existing Surface Interaction authority for Agent Interaction.
 
 It does **not** change ownership:

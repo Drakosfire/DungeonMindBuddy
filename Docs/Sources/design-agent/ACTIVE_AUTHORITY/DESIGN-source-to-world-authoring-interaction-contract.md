@@ -91,6 +91,12 @@ by an explicit mention/link assertion or a truthful projection rule.
 - DungeonMind remains the authority for source identity and provenance.
 - Evidence grounding does not imply occurrence or mention binding. That
   binding awaits a distinct DungeonMind write contract.
+- A saved Build Graph tag automatically lists its document under **Related
+  context** on the linked object. Graph checks object admission and World
+  access, then looks for authored references in active, current saved pages.
+  The document reader opens at the first matching occurrence. Saving a tag
+  removal withdraws that context immediately on the next read. This projection
+  uses no extraction, review, semantic relationship, or canon assertion.
 
 ## Explicit operations and identity choice
 
@@ -166,6 +172,26 @@ unresolvable operation references fail closed before confirmation. There is no
 object-first publication, placeholder relationship, second repair publication,
 or prospective durable-ID algorithm in Buddy or WorldKeeper.
 
+## Manual saves in managed Graph
+
+Save authorizes the exact World and directed change shown in the form. Buddy
+prepares and confirms that operation internally using its stable operation ID.
+Add object, Connect, and Create and connect use this rule. Canceling before
+Save sends no write. An interrupted save keeps its original operation and
+recovers the receipt before showing success. Older prepared reviews require
+a deliberate action to resume because opening the page grants no authority
+to publish them.
+
+## Explicit create and connect commands in chat
+
+A signed-in World owner can ask Build chat to “Create a location named the
+Lantern Vault and connect it to Mirathorn as located in.” The current message
+authorizes the named object and one directed edge in the active World. Buddy
+uses the shared Graph writer and reports success after verifying the commit.
+When names are ambiguous, use an unambiguous existing name in a new command.
+Quoted examples and hypotheticals remain conversation. A retry keeps the
+original operation identity.
+
 ## Prepare, confirm, and result
 
 1. Buddy selects product source context and constructs one complete
@@ -174,7 +200,7 @@ or prospective durable-ID algorithm in Buddy or WorldKeeper.
    accept a separate raw source-context argument or admit a source.
 2. WorldKeeper interprets semantic dependencies and returns a
    `PreparedWorldChange` without durable mutation.
-3. Buddy presents that exact prepared change and collects explicit confirmation.
+3. In managed Graph, the deliberate Save supplies authorization for the exact form intent. Other flows present the prepared change and collect explicit confirmation.
 4. WorldKeeper coordinates confirmation of that exact preparation.
 5. DungeonMind performs authority checks, durable-ID allocation, substitution,
    and atomic publication.
