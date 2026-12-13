@@ -141,7 +141,8 @@ def verify_initial_input(view, request, work, parent):
         NativePlayRetrievalDecisionInputV1, NativeRetrievalDecisionInputV2,
     )
     if request.world_question:
-        valid_basis = type(parent) is NativeRetrievalDecisionInputV2 and work is None
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
+        valid_basis = type(parent) in (NativeRetrievalDecisionInputV2, NativePlanBatchDecisionInputV3) and work is None
     elif request.surface.surface_id == "play":
         valid_basis = (isinstance(parent, NativePlayRetrievalDecisionInputV1)
                        and work is not None and work.play_context_receipt is not None)
@@ -225,8 +226,8 @@ class PlanJevDispatch:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2, NativeBuildRetrievalDecisionInputV4
             codec = (NativeBuildRetrievalDecisionInputV4
                 if receipt.work_context.surface_id == "build" else NativeRetrievalDecisionInputV2)
-            from application_state.agent_conversation.native_corpus import initial_source_discovery_enabled
-            if initial_source_discovery_enabled(adapter.fence.turn.graph_context_execution):
+            from application_state.agent_conversation.native_retrieval import readonly_batch_enabled
+            if readonly_batch_enabled(adapter.fence.turn.graph_context_execution):
                 from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
                 codec = NativePlanBatchDecisionInputV3
                 fields['graph_relevance_version'] = 'v1'

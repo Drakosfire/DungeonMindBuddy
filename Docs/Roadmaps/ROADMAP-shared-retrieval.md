@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**R1 merged · R2 in progress.** A GM asking the same World question in
+**R1 and R2 merged · R3 in progress.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -66,6 +66,10 @@ The opening now distinguishes evidence needs from the destination of the answer 
 [R2a](https://github.com/Drakosfire/DungeonMindBuddy/pull/6932) landed at `ee395415291`. Saved Prep Q01, Q09 and Q15 reached the writer with 17/18 witnesses and 882/882 exact reopens. Q09 missed continued prison distribution. Check this in R3.
 
 Unbound Build and Prep now start with the existing retrieval decision over question and dialogue. No catalogue or Graph traversal precedes it. A research choice uses the same recorded source preparation as Run, with World authority and origin preserved. Direct replies and drafting skip those reads entirely. The trail comes from the committed discovery. Tests exercise denial, recovery after lost delivery, citation replay, follow-up history, unavailable evidence and draft placement. The isolated writer-off Jev 1.14.0 opening selected research for 15/15 cohort questions and honored both explicit no-search controls. The ordinary World-only Prep sample Q01, Q09 and Q15 recovered 18/18 witnesses and reopened 1,212/1,212 options exactly. Median dispatch was 300.5 ms. Median writer readiness was still 17.72 s across 20 Jev calls in three turns. The sample qualifies the opening only. Full route precision and execution cost remain open through E2.
+
+### R3a · Close verified reads
+
+[R2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6933) landed at `e629f8447f7`. World discussion now uses the existing Prep read plan after its own source settlement. Removed the restriction that forced another decision after a successful final Graph batch. Kept the source-free opening, the Run ballot and Plan authoring authority separate. The two-origin HTTP controls expect one opening and one selection for terminal Graph reads, and a further decision for reads marked for review. Interrupted writers must retain the same evidence. R3b owns passage selection and related-page context.
 
 ### Before and after
 

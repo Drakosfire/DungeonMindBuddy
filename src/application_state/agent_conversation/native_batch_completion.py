@@ -145,7 +145,7 @@ def _settled_scheduler_navigation(selection, handles, after):
 def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan, scheduler=False):
     """Check grants and observations for the caller's already validated closure policy."""
     from .native_corpus import (
-        initial_source_discovery_enabled, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
+        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
         NativeDirectSourceAuthorizedV1, native_direct_source_handle, native_body_handle,
         native_full_document_handle, selected_batch_covering_reads,
     )
@@ -157,9 +157,9 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     from .native_execution import uses_build_source_observation
 
     pending_build = uses_build_source_observation(execution)
-    from .native_retrieval import native_selection_types, play_read_batch_enabled, prospective_selection_types
+    from .native_retrieval import native_selection_types, play_read_batch_enabled, prospective_selection_types, readonly_batch_enabled
 
-    if not (scheduler or pending_build or initial_source_discovery_enabled(execution)
+    if not (scheduler or pending_build or readonly_batch_enabled(execution, before_sequence=before_sequence)
             or play_read_batch_enabled(execution, before_sequence=before_sequence)):
         return None
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
