@@ -1,6 +1,6 @@
 # Automatic conversation recovery
 
-**In progress · 2026-12-13 · D2 automatic reconciliation** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**In progress · 2026-12-13 · D3 conversation scope** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
@@ -52,7 +52,7 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 - Distinguish accepted but unclaimed work, a live claim, expired ownership, terminal results and uncertain effects. Define how abandoned accepted work becomes safely interrupted. Fence late workers before releasing an operation. Keep reads side-effect free. Resolve ambiguous writes through the existing operation owner.
 - Test acceptance before claim, renewal racing expiry, worker loss and restart, late completion, pointer changes and access revocation. Neither a missing row nor a browser timeout proves failure or permits a resend.
 
-### D2 · Reconcile automatically
+### D2 · Reconcile automatically · [#6950](https://github.com/Drakosfire/DungeonMindBuddy/pull/6950) · `abae7840597`
 
 **Before release.** In signed-in Elderwyld Build, the ordinary founding question rendered first prose at 12,024.5 ms and a saved answer at 14,393 ms. One active-message refresh took 150.7 ms. Reloading the follow-up after 2.875 s left the old banner visible even when the conversation library displayed the completed answer. Manual Check reply showed that answer within 486 ms. No first-render mark survived that reload.
 
@@ -64,7 +64,13 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 - Coalesce checks, back off with a finite retry budget, pause when hidden or offline and resume on visibility, connectivity or relevant tab changes. After the budget, show honest uncertainty and allow unrelated work. Never infer cancellation from elapsed time.
 - Remove routine **Check reply** and redundant refreshes as each path moves over. Prove both arrival orders, remount, cross-tab completion and reconnect without manual checks. One Send, one answer, no duplicate effect. Verified terminal history must clear the matching blocker immediately.
 
-### D3 · Limit blocking to the affected operation — after D2
+### D3 · Limit blocking to the affected operation
+
+**Implementation.** Replace the single World slot with one record per account, World and client turn. Match the active conversation, or the exact empty pointer revision before first acceptance. After assignment, use the originating turn instance in history. Read outstanding v1 records in place and remove only matching bytes. Never retain working text. The short World lock serializes storage changes. A separate turn lock signals when a sending tab finishes or disappears. A suspended tab cannot prevent status observation past two minutes.
+
+**Availability.** An uncertain question blocks Send in its own conversation. The GM can draft and switch conversations. An abandoned or interrupted question releases Send, leaves the text visible and restores it into an untouched composer. A verified Graph retry stays with the original conversation. Unreadable copies remain recoverable without blocking another Send.
+
+**Evidence.** Focused delivery and mounted tests cover separate outstanding questions, first assignment, peer departure, recovery from the previous format on both surfaces, switching away from a Graph retry and returning, both saved links and preservation of newer input. Editor controls cover stale targets, empty insertion, selection and undo. D4 owns production qualification.
 
 - Replace the [account and World slot](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.ts#L81) with request-specific tracking tied to the originating conversation. Support a first turn before a conversation ID exists. Reconcile outstanding records during cutover. Preserve exact-byte removal, cross-tab exclusion and omission of private working text.
 - Replace the [global recovery gate](../../apps/live-control-ui/src/agentInteraction/conversationAvailability.ts) with operation-specific availability. Preserve same-conversation ordering and current pointer checks. Allow drafting, navigation and unrelated authorized conversations. Show where an outstanding question belongs.

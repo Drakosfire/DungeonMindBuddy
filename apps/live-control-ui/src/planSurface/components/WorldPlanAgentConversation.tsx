@@ -3333,7 +3333,27 @@ export function WorldPlanAgentConversation({
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
   const authoringWorkspace = !guestBuildActive() && (isBuild || !isReadOnly);
-  const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory, messagePage, worldTurnIdempotencyKey);
+  const questionScope = useMemo(() => history && history.world_id === verifiedWorldId
+    && history.active_conversation_id === history.conversation_id ? {
+      conversation:history.conversation_id, revision:history.pointer_revision,
+      hasInstance:(turn:string) => {
+        const page = messagesRef.current?.source;
+        return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
+          && page.messages.some(row => row.provenance.surface_instance_id === turn);
+      },
+    } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId]);
+  const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory, messagePage, worldTurnIdempotencyKey, questionScope);
+  const interruptedQuestion = typeof questionRecovery.pending === "object" && questionRecovery.pending?.status === "failed"
+    ? questionRecovery.pending.request : null;
+  useEffect(() => {
+    if (!interruptedQuestion || !visible || interruptedQuestion.owner_scope.world_id !== verifiedWorldId
+        || !questionScope || composerEditGenerationRef.current !== 0) return;
+    const original = interruptedQuestion.conversation_baseline;
+    if (original.expected_active_conversation_id ? original.expected_active_conversation_id !== questionScope.conversation
+        : questionScope.conversation ? !questionScope.hasInstance(interruptedQuestion.turn_id)
+        : original.expected_pointer_revision !== questionScope.revision) return;
+    restoreSubmittedDraft(interruptedQuestion.message,0);
+  }, [interruptedQuestion]);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -6013,7 +6033,9 @@ export function WorldPlanAgentConversation({
       timing.idempotencyKey = await timing.correlation;
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
+      questionRecovery.clearInterruption();
       const result = await deliverWorldQuestion(account, {
+        hasInstance:questionScope?.hasInstance,
         ...(workingText && {working_text: workingText}),
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
@@ -7699,7 +7721,8 @@ export function WorldPlanAgentConversation({
     },
     switching: conversationSwitching || newConversationSending,
     running: activityBusy || surfacePreparing,
-    recovering: Boolean((authoringWorkspace && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
+    recoveringQuestion: authoringWorkspace && questionRecovery.blocking,
+    recovering: Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
   const workspaceAvailability = availabilityFor(worldOnly);
@@ -9160,7 +9183,7 @@ export function WorldPlanAgentConversation({
             : "Return to the original conversation to retry its Graph change."
           : questionRecovery.pending.status === "pending" || questionRecovery.pending.status === "unseen"
             ? questionRecovery.paused ? "Your reply is still unconfirmed." : "Recovering your reply…"
-          : "Your last question was interrupted. It was not sent again."}</span>
+          : `Interrupted in this conversation. Buddy didn’t resend “${questionRecovery.pending.request.message}”`}</span>
         {canRetryGraph && <button type="button" onClick={() => {
           if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void questionRecovery.retryGraph();
         }}>Retry Graph change</button>}

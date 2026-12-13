@@ -13,6 +13,7 @@ const reasons = {
   switching: "Waiting for the active conversation.",
   question: "Select the current saved card again before asking.",
   edit: "Choose an available edit target before proposing changes.",
+  reply: "Buddy is checking the last reply in this conversation.",
   recovery: "Resolve the saved request in Conversation options before sending another.",
   historyError: "Conversation history could not be checked.",
   history: "Checking saved conversation history.",
@@ -24,6 +25,7 @@ export function conversationAvailability(state: {
   surface: Surface;
   switching: boolean;
   running: boolean;
+  recoveringQuestion?: boolean;
   recovering: boolean;
   history: "loading" | "failed" | "ready";
 }) {
@@ -34,7 +36,7 @@ export function conversationAvailability(state: {
     : !workReady ? "work" : null;
   const busy = state.running;
   const intentBusy = busy || !!context || !!(plan?.saving || plan?.reviewing);
-  const occupied = context ?? (busy ? "running" : state.recovering ? "recovery"
+  const occupied = context ?? (busy ? "running" : state.recoveringQuestion ? "reply" : state.recovering ? "recovery"
     : state.switching ? "switching" : intentBusy ? "work" : null);
   const history = state.history === "ready" ? null
     : state.history === "failed" ? "historyError" : "history";

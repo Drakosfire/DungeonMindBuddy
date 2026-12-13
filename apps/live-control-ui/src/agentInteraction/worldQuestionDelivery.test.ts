@@ -4,7 +4,7 @@ import sharedPlan from '../test/surface-native-http.json';
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
-import {retryWorldGraphCommand, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
+import {storedQuestion, retryWorldGraphCommand, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
 vi.mock('../api/liveApi', () => ({getWorldTurnOutcome: vi.fn(), postWorldQuestion: vi.fn()}));
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -262,9 +262,18 @@ it('leaves a peer live stream alone and ignores a late dismissal failure after s
   const hook=renderHook((user:string)=>useWorldQuestionRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
   await act(async()=>{});
   const bytes=JSON.stringify(request);
+  let release!:()=>void;
+  const live=new Promise<void>(resolve=>{release=resolve;});
+  const normal=navigator;
+  vi.stubGlobal('navigator',{locks:{request:()=>live}});
   localStorage.setItem(key,bytes);
   await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,newValue:bytes}));});
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  vi.stubGlobal('navigator',normal);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:'unseen'});
+  await act(async()=>{release();});
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  expect(postWorldQuestion).not.toHaveBeenCalled();
   localStorage.setItem(key,'broken');
   await act(async()=>{await hook.result.current.check();});
   expect(hook.result.current.pending).toMatchObject({status:'unreadable'});
@@ -275,5 +284,64 @@ it('leaves a peer live stream alone and ignores a late dismissal failure after s
   await act(async()=>{reject();await dismissed;});
   expect(hook.result.current.pending).toBeNull();
   expect(refresh).not.toHaveBeenCalled();
+  hook.unmount();
+});
+
+it('keeps separate conversations ordered and releases only the abandoned question',async()=>{
+  const other='33333333-3333-4333-8333-333333333333';
+  const second={...request,turn_id:'second',conversation_baseline:{expected_active_conversation_id:other,expected_pointer_revision:2}};
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('lost');
+  await expect(deliverWorldQuestion('gm',second,vi.fn())).rejects.toThrow('lost');
+  await expect(deliverWorldQuestion('gm',{...second,turn_id:'third'},vi.fn())).rejects.toThrow('previous');
+  expect(postWorldQuestion).toHaveBeenCalledTimes(2);
+  expect(localStorage.length).toBe(2);
+  observe(request,id,'abandoned');
+  const refresh=vi.fn(), corr=vi.fn();
+  const first={conversation,revision:3};
+  const hook=renderHook((scope:typeof first)=>useWorldQuestionRecovery('gm',world,refresh,null,corr,scope),{initialProps:first});
+  await act(async()=>{});
+  expect(hook.result.current.blocking).toBe(false);
+  expect(hook.result.current.pending).toMatchObject({status:'failed',request});
+  expect(storedQuestion('gm',world,first)).toBeNull();
+  expect(localStorage.length).toBe(1);
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:'unseen'});
+  await act(async()=>{hook.rerender({conversation:other,revision:4});});
+  expect(hook.result.current.blocking).toBe(true);
+  expect(hook.result.current.pending).toMatchObject({status:'unseen',request:second});
+  expect(postWorldQuestion).toHaveBeenCalledTimes(2);
+  hook.unmount();
+});
+
+it('recognizes a first turn by its original empty pointer or its assigned history instance',async()=>{
+  const first={...request,conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:3}};
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',first,vi.fn())).rejects.toThrow('lost');
+  expect(storedQuestion('gm',world,{conversation:null,revision:3})).toMatchObject({request:first});
+  expect(storedQuestion('gm',world,{conversation:null,revision:5})).toBeNull();
+  expect(storedQuestion('gm',world,{conversation,revision:4,hasInstance:()=>false})).toBeNull();
+  const hasInstance=(turn:string)=>turn===first.turn_id;
+  expect(storedQuestion('gm',world,{conversation,revision:6,hasInstance})).toMatchObject({request:first});
+  await expect(deliverWorldQuestion('gm',{...request,turn_id:'next',hasInstance},vi.fn())).rejects.toThrow('previous');
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+});
+
+it.each([false,true])('refreshes once for a healthy peer without a status read (suspended %s)',async suspended=>{
+  const key='dmb:world-question:v2:gm:managed:turn';
+  const refresh=vi.fn(),corr=vi.fn();
+  const hook=renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
+  await act(async()=>{});
+  let release!:()=>void;
+  const live=new Promise<void>(resolve=>{release=resolve;});
+  vi.stubGlobal('navigator',{locks:{request:()=>live}});
+  const bytes=JSON.stringify(request);
+  if (!suspended) localStorage.setItem(key,bytes);
+  await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,newValue:bytes}));});
+  localStorage.removeItem(key);
+  await act(async()=>{release();});
+  await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,oldValue:bytes}));});
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  expect(hook.result.current.blocking).toBe(false);
   hook.unmount();
 });
