@@ -1,4 +1,6 @@
 """Shared producer labels for Core-admitted sources; never source or fact authority."""
+from uuid import UUID
+
 
 def source_display_metadata(items, world_id):
     """Producer display metadata only, after Core has authorized membership."""
@@ -11,7 +13,13 @@ def source_display_metadata(items, world_id):
     recap_namespace = "dungeonbuddy.app-recap-source.v1"
     page_namespace = "dungeonbuddy.workspace-document-registry"
     recaps = [item for item in items if item.origin and item.origin.namespace == recap_namespace]
-    page_items = [item for item in items if item.origin and item.origin.namespace == page_namespace]
+    page_ids = set()
+    for item in items:
+        if item.origin and item.origin.namespace == page_namespace:
+            try:
+                page_ids.add(UUID(item.origin.object_id))
+            except ValueError:
+                continue  # Opaque origins cannot match a Page.
     revisions, page_records = {}, {}
     if recaps:
         try:
@@ -24,11 +32,11 @@ def source_display_metadata(items, world_id):
             }
         except (ApplicationStateError, DatabaseError):
             pass  # Native source reads remain independent; label coverage is explicit below.
-    if page_items:
+    if page_ids:
         try:
             page_records = {
                 str(state.page.work_object_id): state.page
-                for state in pages.page_inventory(world_id=world_id, status=None)
+                for state in pages.page_inventory(world_id=world_id, status=None, page_ids=page_ids)
             }
         except (ApplicationStateError, DatabaseError):
             pass
