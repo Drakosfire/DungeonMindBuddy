@@ -267,3 +267,54 @@ Reviewed ranges at this revision, with server paths under `apps/live_control_ser
 * `src/application_state/migrations/versions/20261016_0027_media_catalog.py` 14–42 defines asset and storage identities. Hosted ownership uses the exact `hosted_world:<world_id>` key. Local principal ownership alone cannot identify a World.
 * `services/media_storage.py` 39–end binds a public CDN object to the asset UUID and verifies provenance. For deletion, reconcile uploading and unknown outcomes before releasing the local identity. Retain the receipt until external cleanup can be verified. The default Save path re-enters with a new HTTP client after already reading the original. Remove the repeated read without moving upload authorization or losing receipt recovery.
 * `services/guest_release_preparation.py` 151–179 sanitizes originals into distinct release asset IDs. Trace guest release retention separately. Removing the original row cannot prove removal of these copies or of the CDN object.
+
+## f18a5944734d
+
+Inventory against 767fe504f92 has 9,931 paths, 2,733,636 nonbinary lines,
+116 binary candidates and 13 removed paths. Changes from #6889 are outside
+this review.
+
+### Image Save
+
+[#6890](https://github.com/Drakosfire/DungeonMindBuddy/pull/6890) removes
+the recursive default-client call identified above. The staged original is
+read and verified once. PostgreSQL returns the stored receipt directly from
+the fenced update. The existing transaction still commits before the caller
+receives the result. A ready asset returns without opening an HTTP client.
+
+On disposable PostgreSQL, nine saves per revision with a 788,087-byte PNG
+and simulated provider responses took a median 30.35 → 17.51 ms. Statements
+touching media fell from nine to six. Original byte reads fell from two to
+one. Remote latency is excluded. Nineteen storage and catalog checks passed.
+The isolated Image Studio browser used a synthetic session, the real media
+router and a simulated CDN. Details → Save image issued GET, POST, GET.
+The library still showed Saved after reload and the row was ready.
+
+Reviewed `apps/live_control_server/services/media_storage.py` 75–end,
+`apps/live_control_server/routes/media_images.py` 506–end,
+`src/application_state/media.py` 249–262 and 316–340, and
+`tests/integration/test_media_storage_postgres.py` 1–116 and 177–222.
+Keep fresh access checks around provider calls, exact receipt matching,
+and reconciliation after a lost acknowledgement.
+
+### Revoked guest copies still occupy storage
+
+Replayed `tests/test_guest_release_storage.py` 62–104 on an isolated APP
+database. After revoke, the public manifest and asset reads and the owner
+restore all failed as intended. Joining the release to its pointer by World
+and to its asset and publication receipt by release ID returned one revoked
+release with all nine synthetic bytes, one receipt and a version-two pointer
+whose release ID was null. The published listing was empty.
+
+World preview must start from all release rows for the exact World. Count
+assets by release ID and check pointers and receipts by World even when
+no current release is selected. The manifest and copies are content.
+A receipt still contains owner, native World and revision identities.
+Account for each explicitly before removing the World. Never infer physical
+cleanup from revocation or an empty public list.
+
+Reviewed `src/application_state/guest_release.py` 438–454 and 479–end
+for revocation and public read guards. In
+`src/application_state/migrations/versions/20261120_0171_guest_releases.py`
+72–102 and 146–169, restrictive references prevent a simple World cascade.
+The public read guard and byte digest check remain necessary.
