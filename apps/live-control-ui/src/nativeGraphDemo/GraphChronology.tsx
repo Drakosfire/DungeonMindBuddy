@@ -3,7 +3,7 @@ import { nativeGraphPresentation } from "./nativeGraphPresentation";
 import { buildGraphChronology } from "./graphChronologyModel";
 import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
 
-export function useGraphChronology(graph: NativeGraph | null, read: NativeGraphDemoApi["readChronology"], enabled = true) {
+export function useGraphChronology(graph: NativeGraph | null, read: NativeGraphDemoApi["readChronology"], enabled = true, refresh = 0) {
   const [result, setResult] = useState<{
     graph: NativeGraph;
     read: NativeGraphDemoApi["readChronology"];
@@ -28,7 +28,7 @@ export function useGraphChronology(graph: NativeGraph | null, read: NativeGraphD
       if (!abort.signal.aborted) setResult({ graph, read, events: null });
     });
     return () => abort.abort();
-  }, [graph, read, ready, enabled]);
+  }, [graph, read, ready, enabled, refresh]);
 
   return current;
 }

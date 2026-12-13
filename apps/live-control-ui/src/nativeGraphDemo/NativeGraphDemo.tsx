@@ -501,6 +501,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const graphRef = useRef<NativeGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [chronologyRefresh, setChronologyRefresh] = useState(0);
   const [draft, setDraft] = useState<DemoFormDraft>(EMPTY_DRAFT);
   const draftRef = useRef(draft);
   const [draftReadyWorldId, setDraftReadyWorldId] = useState<string | null>(null);
@@ -1058,6 +1059,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       const nextGraph = await api.readGraph(controller.signal);
       if (!ownsMount(owner) || pendingRef.current) return;
       if (!installReadGraph(nextGraph, graphRequest, owner)) return;
+      setChronologyRefresh(value => value + 1);
       if (nextGraph.world_id !== layout.worldId) {
         const pending = restoreWorldState(nextGraph);
         setPendingStatus(pending ? "checking" : "none");
@@ -1666,7 +1668,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     && focusedTimeline?.nodeId === viewFocusId;
   const showTimeline = timelineVisible && !!focusedEventIds && !!viewFocusId;
   const needsChronology = chronologyOpen || canvasLayout !== "graph" || showTimeline;
-  const chronologyData = useGraphChronology(graph, readChronology, needsChronology);
+  const chronologyData = useGraphChronology(graph, readChronology, needsChronology, chronologyRefresh);
   const chronologyLayout = useMemo(() => canvasLayout !== "graph" && chronologyData?.events
     ? layoutGraphChronology(chronologyData.events, canvasLayout, chronologyData.graph)
     : undefined, [canvasLayout, chronologyData]);

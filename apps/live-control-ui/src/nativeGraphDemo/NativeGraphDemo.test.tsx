@@ -908,10 +908,12 @@ describe("NativeGraphDemo", () => {
     expect(readChronology.mock.calls[0][1].aborted).toBe(true);
     await choose("Line");
     expect(await layouts.findByRole("alert")).toHaveTextContent("Chronology unavailable");
-    await choose("Graph");
-    await choose("Spiral");
+    await user.click(graphAction("Refresh"));
+    await waitFor(() => expect(readChronology).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(layouts.queryByRole("status")).toBeNull());
     expect(layouts.queryByRole("alert")).toBeNull();
+    await user.click(graphAction("Refresh"));
+    await waitFor(() => expect(readChronology).toHaveBeenCalledTimes(3));
     await choose("Graph");
     await user.click(screen.getByRole("button", { name: "Chronology" }));
     expect(screen.getByRole("complementary", { name: "Chronology" })).toBeInTheDocument();
