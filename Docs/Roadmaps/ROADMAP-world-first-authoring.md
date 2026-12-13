@@ -383,8 +383,21 @@ Dispatch took 55.5 ms, validation 17,381.6 ms. First render was unobserved.
 
 An explicit instruction can fill an empty title or body through the original
 editor. Removed the discussion-only restriction on these two local operations.
-Eight service and fourteen UI cases plus TypeScript passed. Verify title and
-body undo, redo, recovery and superseded replies in the browser.
+Eight service and fourteen UI cases plus TypeScript passed. [PR 6889](https://github.com/Drakosfire/DungeonMindBuddy/pull/6889)
+shipped in [49048972007](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49048972007).
+Build accepted a title and first paragraph. Both supported undo and redo and
+survived local reload. Adventure title undo and redo passed without creation.
+Adventure returned the first sentence in chat but the empty document had
+no text position. Reproduced with a mounted Plan. Inserting at zero broke
+undo, so both surfaces now share the editor’s empty paragraph. Eighteen
+focused tests and TypeScript passed. Recheck the Adventure opening live.
+
+| First live sample | Input / output | Partial list cost | Validated |
+| --- | ---: | ---: | ---: |
+| Build title | 18,395 / 3,060 | $0.000662 | 12,108 ms |
+| Build opening | 7,167 / 1,234 | $0.000238 | 7,654 ms |
+| Adventure title | 7,097 / 1,172 | $0.000234 | 6,182 ms |
+| Adventure opening before repair | 7,351 / 1,249 | $0.000243 | 6,890 ms |
 
 ## Evidence and closeout
 

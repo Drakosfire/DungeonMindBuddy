@@ -11,7 +11,7 @@ import { createBuildComposeBridge, type BuildComposeBridge, type BuildComposeEdi
 import { BUILD_STUDIO_ACTION, belongsToBuildScope, buildDraftScope, buildUnsavedStarterPrefix, type BuildStarterDraft, type BuildStudioAction, buildStarterTransferKey, deleteBuildDraft, isVolatileBuildDraft, readBuildDraft, readStoredBuildStarter, requestBuildStudioAction, retainBuildDraft } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type { JSONContent } from "@tiptap/core";
-import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
+import { blankPage, MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { graphTagFromFragment } from "../documentReference/documentReference";
@@ -36,7 +36,7 @@ import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
 import "./buildAutosave.css";
 import { useBuildMarkdownCanvasSlots } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SURFACE_LABEL } from "./buildSurfaceConfig";
-import { blankPage, millExample } from "./buildStarterContent";
+import { millExample } from "./buildStarterContent";
 import {
   BuildSourceReader,
   type BuildSourceNavigationTarget,

@@ -73,7 +73,7 @@ import type { WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldOwnedP
 import { DurableSaveStatus, type DurableSaveState } from "../components/DurableSaveStatus";
 import { DocumentImageStudio } from "../media/DocumentImageStudio";
 import { createDocumentMediaBridge, type DocumentMediaState } from "../media/documentMediaBridge";
-import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
+import { blankPage, MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
 import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitationContext";
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
@@ -725,6 +725,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }, [markdownState, editorIdentity]);
   const editorContent = useMemo(() => {
     if (presentation) return hydratePresentation(markdownState.markdown, presentation);
+    // The editor needs a valid text position even before the first keystroke or after Undo.
+    if (!composing && !importedMarkdown.doc.content?.length) return blankPage;
     if (!composing) return importedMarkdown.doc;
     // The pre-layout history must already carry identities so Undo of the
     // first row can retain them if that row's Save actually committed.

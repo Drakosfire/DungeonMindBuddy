@@ -249,6 +249,7 @@ write into the draft produces an undoable local change without routine review.
 “Title this page …” and “Start this page with …” capture one local
 destination. Only a fresh verified creative proposal can fill it. Leave
 retrieval warnings in chat. Reject changed targets, generations and content.
+Start both editors with one empty paragraph so Undo can return to a valid cursor.
 Reuse the title field’s native undo history and the existing Markdown
 admission and editor transaction for plain paragraphs. A recovered turn is
 read-only. A document save follows the owning surface's persistence policy.
