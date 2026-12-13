@@ -4336,39 +4336,67 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(request.surface.instance_id.length).toBeLessThanOrEqual(128);
     expect(request.conversation_baseline.expected_active_conversation_id).toBe(history().conversation_id);
     expect(request).not.toHaveProperty("working_text");
-    for (const fn of [bridge.capture,bridge.captureContext,plan.capture,plan.sealAuthoring,plan.freezeComposedAuthoring,
+    for (const fn of [getWorldTurnOutcome,bridge.capture,bridge.captureContext,plan.capture,plan.sealAuthoring,plan.freezeComposedAuthoring,
       getWorldAgentConversationHistory,getWorkspaceDocumentSnapshot,getCommittedPageSnapshot,
       getWorldOwnedPlanCommittedRevision,postWorldBuildAgentTurn,postWorldPlanAgentTurn,
       createWorkspaceDocument,postWorldPlanDocumentEditProposal]) expect(fn).not.toHaveBeenCalled();
   });
 
-  it.each([true,false])("recovers a committed World answer without resending or repopulating the composer (delayed %s)", async delayed => {
+  it.each(["immediate","poll","unseen","peer","remount","stalled"])("recovers a committed World answer automatically (%s)", async mode => {
     const row = turn("plan", 2, "A courier lives there.");
     vi.mocked(postWorldQuestion).mockImplementationOnce(async (req, _frames, _reply, observer) => {
       observer?.onDispatch?.();
       const provenance = {...row.provenance,surface_instance_id:req.surface.instance_id,primary_work:row.provenance.selected_object};
-      const saved = {...row,turn_id:"22222222-2222-4222-8222-222222222222",user_text:req.message,provenance};
+      const saved = {...row,turn_id:"22222222-2222-4222-8222-222222222222",user_text:req.message,provenance,
+        idempotency_key:await expectedHistoryCorrelationKey(WORLD,req.turn_id)};
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([saved]));
-      if (delayed) vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
-        ...saved,schema:"dmb_saved_turn_v1",status:"running",world_id:WORLD,conversation_id:history().conversation_id,
-        client_turn_id:req.turn_id,client_thread_id:req.client_thread_id,assistant_text:null}});
-      vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+      const status = {surface_id:"plan",surface_instance_id:req.turn_id,world_id:WORLD,conversation_id:history().conversation_id,
+        turn_id:saved.turn_id,client_turn_id:req.turn_id,graph_write:false,revision:1};
+      if (mode === "peer") {
+        localStorage.removeItem("dmb:world-question:v1:local:"+WORLD);
+        throw new Error("peer recovered first");
+      }
+      if (mode === "unseen") vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"unseen"});
+      else if (mode !== "immediate") vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({...status,status:"running"});
+      if (mode === "stalled") {
+        vi.mocked(getWorldTurnOutcome).mockImplementationOnce((_w,_t,_c,opts)=>new Promise((_resolve,reject)=>{
+          opts?.signal?.addEventListener('abort',()=>reject(new Error('aborted')));
+        }));
+        throw new Error("lost connection");
+      }
+      if (mode === "remount") vi.mocked(getWorldTurnOutcome).mockResolvedValue({...status,status:"running"});
+      else vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({...status,status:"completed"}).mockResolvedValueOnce({status:"found",saved_turn:{
         ...saved,schema:"dmb_saved_turn_v1",status:"completed",world_id:WORLD,conversation_id:history().conversation_id,
         client_turn_id:req.turn_id,client_thread_id:req.client_thread_id}});
       throw new Error("lost connection");
     });
-    render(<Harness blank />);
+    const mounted = render(<Harness blank />);
     fireEvent.click(await screen.findByRole("button",{name:"Open"}));
     await screen.findByText("Original Plan answer");
     const box = screen.getByLabelText("Message DungeonBuddy");
     fireEvent.change(box,{target:{value:"Who lives here?"}});
     await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     fireEvent.submit(box.closest("form")!);
-    if (delayed) fireEvent.click(await screen.findByRole("button",{name:"Check reply"}));
-    expect(await screen.findByText(row.assistant_text)).toBeVisible();
-    expect(box).toHaveValue("");
+    if (mode === "unseen") {
+      await screen.findByText("Recovering your reply…");
+      expect(box).toHaveValue("");
+      fireEvent.change(box,{target:{value:"New idea"}});
+    }
+    if (mode === "remount" || mode === "stalled") {
+      await screen.findByText("Recovering your reply…");
+      mounted.unmount();
+      render(<Harness blank />);
+      fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    }
+    expect(await screen.findByText(row.assistant_text,{}, {timeout:2500})).toBeVisible();
+    await waitFor(() => expect(screen.queryByText("Recovering your reply…")).toBeNull());
+    expect(screen.queryByRole("button",{name:"Check reply"})).toBeNull();
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue(mode === "unseen" ? "New idea" : "");
+    expect(screen.queryByText(/couldn’t send your question/)).toBeNull();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
-    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(delayed ? 2 : 1);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(mode === "peer" ? 0 : mode === "poll" || mode === "unseen" ? 3 : 2);
+    if (mode === "stalled") expect(vi.mocked(getWorldTurnOutcome).mock.lastCall?.[3]?.signal?.aborted).toBe(true);
+    expect(Object.keys(localStorage).filter(k=>k.startsWith("dmb:world-question:"))).toHaveLength(0);
   });
 
   it("preserves a new message when a different tab owns the World question slot", async () => {
@@ -4384,14 +4412,16 @@ describe("one App-level World conversation host across Plan and Play", () => {
         campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
       graph_selection:null,message:previous.user_text};
     localStorage.setItem("dmb:world-question:v1:local:" + WORLD, JSON.stringify(other));
-    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"found",saved_turn:{
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"completed",turn_id:"22222222-2222-4222-8222-222222222222",
+      world_id:WORLD,conversation_id:history().conversation_id,client_turn_id:"old",surface_id:"plan",surface_instance_id:"plan-instance",
+      revision:1,graph_write:false}).mockResolvedValueOnce({status:"found",saved_turn:{
       ...previous,turn_id:"22222222-2222-4222-8222-222222222222",schema:"dmb_saved_turn_v1",status:"completed",
       world_id:WORLD,conversation_id:history().conversation_id,client_turn_id:"old",client_thread_id:"other",
       provenance:{...previous.provenance,primary_work:previous.provenance.selected_object}}});
     fireEvent.change(box,{target:{value:"My new question"}});
     await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     fireEvent.submit(box.closest("form")!);
-    await waitFor(() => expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(getWorldTurnOutcome).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     expect(postWorldQuestion).not.toHaveBeenCalled();
     expect(box).toHaveValue("My new question");
@@ -4423,7 +4453,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
         primary_work:prior.provenance.selected_object, direct_graph_write:true as const, graph_write_root_turn_id:root};
       const row = {...prior,turn_id:root,provenance,user_text:message,graph_write_receipt:receipt};
       if (vi.mocked(postWorldQuestion).mock.calls.length === 1) {
-        vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"found",saved_turn:{
+        vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
+          {status:"effect_uncertain",surface_id:initial,surface_instance_id:req.turn_id,world_id:WORLD,conversation_id:history().conversation_id,
+            turn_id:root,client_turn_id:req.turn_id,graph_write:true,revision:1} : {status:"found",saved_turn:{
           schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
           client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
         throw new Error("lost Graph receipt");
@@ -4448,13 +4480,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.getByText(/Unverified Graph change:/)).toHaveTextContent(message);
     const other = "33333333-3333-4333-8333-333333333333";
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:other,active_conversation_id:other});
-    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    fireEvent(window,new StorageEvent("storage",{key:"dmb:world-question:v1:local:"+WORLD}));
     await screen.findByText(/Return to the original conversation/);
     await waitFor(() => expect(screen.queryByText("Original Plan answer")).not.toBeInTheDocument());
     expect(screen.queryByRole("button",{name:"Retry Graph change"})).not.toBeInTheDocument();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
-    fireEvent.click(screen.getByRole("button",{name:"Check reply"}));
+    fireEvent(window,new StorageEvent("storage",{key:"dmb:world-question:v1:local:"+WORLD}));
     fireEvent.click(await screen.findByRole("button",{name:"Retry Graph change"}));
     expect(await screen.findByRole("link",{name:"Open saved node"})).toHaveAttribute("href","/graph?world="+WORLD+"&node=person%3Awitness");
     expect(screen.getByRole("link",{name:"Open saved relationship"})).toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Atower");

@@ -3333,7 +3333,7 @@ export function WorldPlanAgentConversation({
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
   const authoringWorkspace = !guestBuildActive() && (isBuild || !isReadOnly);
-  const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory);
+  const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory, messagePage, worldTurnIdempotencyKey);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -6000,6 +6000,7 @@ export function WorldPlanAgentConversation({
     const originalGeneration = composerEditGenerationRef.current;
     const observer = observeReplyTransport(timing);
     let delivered = false;
+    let dispatched = false;
     try {
       setConversationNotice(null);
       const draft = prepareDraftTurn(readWorkingTarget, message, account, worldId, surface, basis);
@@ -6029,6 +6030,7 @@ export function WorldPlanAgentConversation({
         if (event.kind === "context_ready") timing.mark("context-ready");
         else paint.append(event);
       }, {...observer, onDispatch: () => {
+        dispatched = true;
         observer?.onDispatch();
         if (current() && originalGeneration === composerEditGenerationRef.current)
           setComposerMessage(previous => previous === composerMessage ? "" : previous);
@@ -6050,8 +6052,13 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       const outcome = await questionRecovery.check();
       if (!current() || outcome?.status === "completed") return;
-      if (outcome?.status === "graph") refreshWorldHistory();
-      if ((outcome === null || outcome?.status === "unseen" || outcome?.status === "failed")
+      // A peer can verify and retire the exact request before this tab loses
+      // its stream. Missing local storage does not mean the POST failed.
+      if (dispatched && outcome === null) {
+        refreshWorldHistory();
+        return;
+      }
+      if ((outcome === null || (outcome?.status === "failed" && outcome.request.turn_id === turn))
           && originalGeneration === composerEditGenerationRef.current)
         setComposerMessage(previous => previous || composerMessage);
       if (outcome === null) setError("Buddy couldn’t send your question. Your message was kept.");
@@ -9146,17 +9153,18 @@ export function WorldPlanAgentConversation({
         <button type="button" onClick={() => setAppearanceProposal(null)}>Dismiss</button>
       </section>}
       {authoringWorkspace && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
-        <span role="alert">{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
+        <span role="status">{questionRecovery.pending === "error" ? (questionRecovery.paused
+          ? "Your question is on this device. Buddy couldn’t verify the reply." : "Reconnecting to your conversation…")
           : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
           : graphRetry ? canRetryGraph ? `Unverified Graph change: ${graphRetry.request.message}`
             : "Return to the original conversation to retry its Graph change."
-          : questionRecovery.pending.status === "pending" ? "Buddy is still answering your last question."
-          : "Your last question has no completed reply. It was not sent again."}</span>
-        <button type="button" onClick={() => void questionRecovery.check().then(result => { if (result === null || result?.status === "graph") refreshWorldHistory(); })}>Check reply</button>
+          : questionRecovery.pending.status === "pending" || questionRecovery.pending.status === "unseen"
+            ? questionRecovery.paused ? "Your reply is still unconfirmed." : "Recovering your reply…"
+          : "Your last question was interrupted. It was not sent again."}</span>
         {canRetryGraph && <button type="button" onClick={() => {
           if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void questionRecovery.retryGraph();
         }}>Retry Graph change</button>}
-        {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending" && questionRecovery.pending.status !== "graph"
+        {questionRecovery.pending !== "error" && (questionRecovery.pending.status === "failed" || questionRecovery.pending.status === "unreadable")
           && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
       <form onSubmit={submitWorkspace}>
