@@ -453,13 +453,14 @@ function usePickerCatalog<T>(
   worldId: string | null, needed: boolean, load: (world: string, signal: AbortSignal, prior?: T) => Promise<T>,
   refresh: object | null = null, complete?: (value: T) => boolean,
 ) {
-  const [result, setResult] = useState<{ worldId: string; value?: T; error?: boolean; refresh: object | null }>();
+  const [result, setResult] = useState<{ worldId: string; value?: T; error?: boolean; failedLoad?: typeof load; refresh: object | null }>();
   const current = result && result.worldId === worldId ? result : undefined;
   // Direct deletion must verify both the draft version and publication again.
   const pending = Boolean(current?.value && complete && !complete(current.value));
   const ready = Boolean(current && !pending && (!refresh || current.refresh === refresh));
   useEffect(() => {
-    if (result && result.worldId !== worldId) {
+    // A failed continuation must not block a fresh Recent lookup.
+    if (result && (result.worldId !== worldId || (result.failedLoad && (result.failedLoad !== load || !needed)))) {
       setResult(undefined);
       return;
     }
@@ -467,7 +468,7 @@ function usePickerCatalog<T>(
     const request = new AbortController();
     load(worldId, request.signal, result?.value).then(
       value => { if (!request.signal.aborted) setResult({ worldId, value, refresh }); },
-      () => { if (!request.signal.aborted) setResult({ worldId, error: true, refresh }); },
+      () => { if (!request.signal.aborted) setResult({ worldId, error: true, failedLoad: complete ? load : undefined, refresh }); },
     );
     return () => request.abort();
   }, [worldId, needed, refresh, ready, load, result]);

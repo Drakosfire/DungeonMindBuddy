@@ -591,3 +591,5 @@ Under apps/live-control-ui/src reviewed api/retainedPdfRegions.ts 1–149, works
 ### Build Recent PDF pagination at dcf606897ee
 
 Under apps/live-control-ui/src reviewed api/retainedPdfRegions.ts 131–146, buildSurface/BuildDocumentSelector.tsx 76–106, 122–145, 202–260, 395–419 and 425–479 plus BuildDocumentSelector.test.tsx 160–188, 234–255 and 336–371. Recent previously fetched every PDF page. Retain the current World’s loaded revisions, cursor and loop detection in the existing picker state. Stop at the last required match. Search and the full category resume from the cursor. In a three-page fixture Recent now reads two pages instead of three and expansion needs one remaining request. A missing revision correctly exhausts the catalog. World changes restart at the first page even with a shared revision ID. 83 focused tests and tsc -b passed, then all three cases passed again with stronger World assertions.
+
+Review follow-up: a failed continuation now allows a fresh authorized read when returning to Recent or reopening. The 503 regression brings the focused total to 84 passing cases. TypeScript build passed.

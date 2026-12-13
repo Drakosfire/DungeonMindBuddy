@@ -158,7 +158,7 @@ describe("BuildDocumentSelector", () => {
   });
 
 
-  it.each(["PDFs", "search", "missing"])("limits Recent PDF reads and resumes for %s", async mode => {
+  it.each(["PDFs", "search", "missing", "retry"])("limits Recent PDF reads and resumes for %s", async mode => {
     const key = "buddy:build:recent:picker";
     const ids = ["first", "second", ...(mode === "missing" ? ["missing"] : [])];
     localStorage.setItem(key, JSON.stringify(ids.map(id => "/build?world=picker&pdf=" + id)));
@@ -168,6 +168,7 @@ describe("BuildDocumentSelector", () => {
       if (!String(url).includes("build-pdf-sources")) return Response.json([]);
       const cursor = new URL(String(url), window.location.href).searchParams.get("after")!;
       after.push(cursor);
+      if (mode === "retry" && cursor === "second") return new Response(null, { status: 503 });
       if (String(url).includes("/worlds/other/")) return Response.json({
         next: null, documents: [{ source_revision_id: "third", content_sha256: "other", created_at: "2026-11-12" }],
       });
@@ -185,6 +186,13 @@ describe("BuildDocumentSelector", () => {
       expect(dialog.queryByText(/^PDF · .*third/)).toBeNull();
       if (mode === "search") fireEvent.change(dialog.getByRole("searchbox"), { target: { value: "third" } });
       else fireEvent.click(dialog.getByRole("button", { name: "PDFs" }));
+      if (mode === "retry") {
+        await dialog.findByText("PDF documents unavailable");
+        fireEvent.click(dialog.getByRole("button", { name: "Recent" }));
+        expect(await dialog.findByRole("button", { name: /^PDF · .*second/ })).toBeVisible();
+        expect(after).toEqual(["", "first", "second", "", "first"]);
+        return;
+      }
       expect(await dialog.findByRole("button", { name: /^PDF · .*third/ })).toBeVisible();
       expect(after).toEqual(["", "first", "second"]);
       if (mode === "search") fireEvent.click(dialog.getByRole("button", { name: "PDFs" }));
