@@ -1,6 +1,6 @@
 import { startLocalBuildDraft } from "./buildDocumentNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
-import { BuildPdfPreview } from "./BuildPdfPreview";
+import { BuildPdfPreview } from "./deferredPdf";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BUILD_STUDIO_ACTION, type BuildStarterDraft, type BuildStudioAction } from "./buildStudioActions";

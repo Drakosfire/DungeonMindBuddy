@@ -55,14 +55,20 @@ describe("deferred renderer ownership", () => {
       const load = vi.fn<() => Promise<{ default: typeof Counter }>>()
         .mockRejectedValueOnce(new TypeError("Failed to fetch dynamically imported module"))
         .mockResolvedValueOnce({ default: Counter });
-      const Deferred = deferredComponent(load, "Build", { reloadAfterLoadFailure: true });
+      const Deferred = deferredComponent(load, "Build", {
+        reloadAfterLoadFailure: true,
+        fallbackActions: props => <button>Close {props.label}</button>,
+      });
       render(<Deferred label="recovered" />);
+      expect(screen.getByRole("button", { name: "Close recovered" })).toBeVisible();
       const reload = await screen.findByRole("button", { name: "Reload page" });
       expect(reload).toBeVisible();
+      expect(screen.getByRole("button", { name: "Close recovered" })).toBeVisible();
       expect(load).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Retry Build" }));
       await screen.findByRole("button", { name: "recovered 0" });
       expect(screen.queryByRole("button", { name: "Reload page" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Close recovered" })).toBeNull();
       expect(load).toHaveBeenCalledTimes(2);
     } finally { errorLog.mockRestore(); }
   });

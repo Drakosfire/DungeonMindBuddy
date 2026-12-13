@@ -6,6 +6,7 @@ export class ComponentLoadBoundary extends Component<{
   label: string;
   retry: () => void;
   reloadAfterLoadFailure?: boolean;
+  fallbackActions?: ReactNode;
   children: ReactNode;
 }, { failed: boolean; loadFailure: boolean }> {
   state = { failed: false, loadFailure: false };
@@ -14,6 +15,7 @@ export class ComponentLoadBoundary extends Component<{
   }
   render() {
     if (this.state.failed) return <section role="alert">
+      {this.props.fallbackActions}
       <p>Could not load {this.props.label}.</p>
       <button type="button" onClick={this.props.retry}>Retry {this.props.label}</button>
       {this.props.reloadAfterLoadFailure && this.state.loadFailure && <>
@@ -27,7 +29,11 @@ export class ComponentLoadBoundary extends Component<{
 
 /** Declare at module scope. Only an explicit failed-load retry replaces the child type. */
 export function deferredComponent<T extends ComponentType<any>>(
-  load: () => Promise<{ default: T }>, label: string, options?: { reloadAfterLoadFailure: boolean; loadingFallback?: (props: ComponentProps<T>) => ReactNode },
+  load: () => Promise<{ default: T }>, label: string, options?: {
+    reloadAfterLoadFailure: boolean;
+    loadingFallback?: (props: ComponentProps<T>) => ReactNode;
+    fallbackActions?: (props: ComponentProps<T>) => ReactNode;
+  },
 ): ComponentType<ComponentProps<T>> & { preload: () => void } {
   function createAttempt() {
     let pending: Promise<{ default: T }> | undefined;
@@ -56,11 +62,12 @@ export function deferredComponent<T extends ComponentType<any>>(
   });
   function DeferredComponent(props: ComponentProps<T>) {
     const [{ key, active, Child }, setChild] = useState(() => selectChild(0));
-    return <ComponentLoadBoundary key={key} label={label} reloadAfterLoadFailure={options?.reloadAfterLoadFailure} retry={() => {
+    const actions = options?.fallbackActions?.(props);
+    return <ComponentLoadBoundary key={key} fallbackActions={actions} label={label} reloadAfterLoadFailure={options?.reloadAfterLoadFailure} retry={() => {
       if (current === active) current = createAttempt();
       setChild(selectChild(key + 1));
     }}>
-      <Suspense fallback={options?.loadingFallback?.(props) ?? <p role="status">Loading {label}…</p>}>
+      <Suspense fallback={<>{actions}{options?.loadingFallback?.(props) ?? <p role="status">Loading {label}…</p>}</>}>
         {createElement(Child as ComponentType<ComponentProps<T>>, props)}
       </Suspense>
     </ComponentLoadBoundary>;
