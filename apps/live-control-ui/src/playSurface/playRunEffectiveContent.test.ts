@@ -76,11 +76,27 @@ describe("effective session content admission", () => {
     await expect(admitEffectivePlayRunContent(admitted, { ...content, edition_revision: 0 })).rejects.toThrow(/identity/);
     await expect(admitEffectivePlayRunContent(admitted, { ...content, committed_at: "2026-02-30T00:00:00Z" })).rejects.toThrow();
   });
+  it("refreshes edition metadata on identical text and rebuilds when reverting edits", async () => {
+    const { admitted, content } = fixture();
+    const edited = await admitEffectivePlayRunContent(admitted, content);
+    const same = await admitEffectivePlayRunContent(edited, { ...content, edition_revision: 2 });
+    expect(same.beats).toBe(edited.beats);
+    expect(same.effectiveContent?.edition_revision).toBe(2);
+    const reverted = await admitEffectivePlayRunContent(same, {
+      ...content, edition_revision: 3, markdown, content_sha256: sha(markdown),
+    });
+    expect(reverted.importedDoc).toEqual(admitted.importedDoc);
+    expect(reverted.beats).toEqual(admitted.beats);
+  });
+
   it("admits an unmodified pin as revision zero and rejects extra fields", async () => {
     const { admitted, content } = fixture();
     const pinned = { ...content, source: "pinned", edition_revision: 0, edition_revision_id: null,
       markdown, content_sha256: sha(markdown) };
-    expect((await admitEffectivePlayRunContent(admitted, pinned)).effectiveContent?.source).toBe("pinned");
+    const original = await admitEffectivePlayRunContent(admitted, pinned);
+    expect(original.effectiveContent?.source).toBe("pinned");
+    expect(original.importedDoc).toBe(admitted.importedDoc);
+    expect(original.beats).toBe(admitted.beats);
     await expect(admitEffectivePlayRunContent(admitted, { ...pinned, ignored: true })).rejects.toThrow();
   });
 });
