@@ -326,7 +326,7 @@ it('recognizes a first turn by its original empty pointer or its assigned histor
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
 });
 
-it('refreshes once for a healthy peer completion without a status read',async()=>{
+it.each([false,true])('refreshes once for a healthy peer without a status read (suspended %s)',async suspended=>{
   const key='dmb:world-question:v2:gm:managed:turn';
   const refresh=vi.fn(),corr=vi.fn();
   const hook=renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
@@ -335,7 +335,7 @@ it('refreshes once for a healthy peer completion without a status read',async()=
   const live=new Promise<void>(resolve=>{release=resolve;});
   vi.stubGlobal('navigator',{locks:{request:()=>live}});
   const bytes=JSON.stringify(request);
-  localStorage.setItem(key,bytes);
+  if (!suspended) localStorage.setItem(key,bytes);
   await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,newValue:bytes}));});
   localStorage.removeItem(key);
   await act(async()=>{release();});

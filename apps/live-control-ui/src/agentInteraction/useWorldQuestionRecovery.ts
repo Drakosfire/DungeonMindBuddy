@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
 import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, retryWorldGraphCommand,
-  storedQuestion, observesQuestion, type QuestionScope} from './worldQuestionDelivery';
+  storedQuestion, matchesPeerQuestion, observesQuestion, type QuestionScope} from './worldQuestionDelivery';
 
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
 type Pending = Exclude<Outcome, null | {status:'completed'}>;
@@ -104,8 +104,10 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     const onStorage = (event:StorageEvent) => {
       if (!observesQuestion(account,world,event.key) || scope === null) return;
       if (event.newValue !== null) {
-        const item = storedQuestion(account,world,scope);
-        if (item?.key === event.key) void start();
+        if (!event.key || !matchesPeerQuestion(account,world,event.key,event.newValue,scope)) return;
+        // A suspended tab can receive both events after the peer finished.
+        if (localStorage.getItem(event.key) === null) refresh();
+        else void start();
         return;
       }
       if (event.key && event.oldValue !== null && event.key !== watching.current) return;

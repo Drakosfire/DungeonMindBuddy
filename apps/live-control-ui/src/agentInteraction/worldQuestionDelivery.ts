@@ -195,6 +195,13 @@ export function storedQuestion(account:string, world:string, scope?:QuestionScop
   return unreadable;
 }
 
+export function matchesPeerQuestion(account:string,world:string,key:string,bytes:string,scope?:QuestionScope) {
+  let request: unknown;
+  try { request = JSON.parse(bytes); } catch { return false; }
+  return isQuestion(request,world) && (!scope || belongs(request,scope))
+    && (key === questionKey(account,request) || key === worldQuestionSlot(account,world));
+}
+
 export function observesQuestion(account:string,world:string,key:string|null) {
   return !key || key === worldQuestionSlot(account,world) || key.startsWith(questionPrefix(account,world));
 }
