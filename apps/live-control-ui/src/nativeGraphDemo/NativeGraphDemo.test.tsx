@@ -584,7 +584,6 @@ describe("NativeGraphDemo", () => {
     await user.click(mara);
     expect(await screen.findByText(/Loading this object from the loaded World revision/)).toBeInTheDocument();
     expect(api.inspectNode).toHaveBeenCalledWith(graph, "entity:mara", expect.any(AbortSignal));
-    await user.click(revealControl());
     await user.click(screen.getByRole("button", { name: /Tomas, npc/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Tomas detail unavailable");
 
@@ -889,6 +888,34 @@ describe("NativeGraphDemo", () => {
 
     oldLookup.resolve({ status: "prepared", operation_id: operationA, review: { summary: "Old scope review" } });
     await waitFor(() => expect(JSON.parse(sessionStorage.getItem(keyFor("managed:world-a")) ?? "null").pending.operation_id).toBe(operationA));
+  });
+
+  it("requests chronology only on demand and shares a successful layout read with the sidebar", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<never>();
+    const readChronology = vi.fn().mockReturnValueOnce(pending.promise)
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ assertions: [], completeness: { status: "complete" } });
+    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:layout", api: makeApi({ readChronology }) });
+    const layouts = within(await screen.findByRole("group", { name: "Graph layout" }));
+    const choose = (name: string) => user.click(layouts.getByRole("button", { name }));
+    expect(readChronology).not.toHaveBeenCalled();
+    await choose("Line");
+    expect(layouts.getByRole("status")).toHaveTextContent("Loading chronology");
+    await choose("Spiral");
+    expect(readChronology).toHaveBeenCalledTimes(1);
+    await choose("Graph");
+    expect(readChronology.mock.calls[0][1].aborted).toBe(true);
+    await choose("Line");
+    expect(await layouts.findByRole("alert")).toHaveTextContent("Chronology unavailable");
+    await choose("Graph");
+    await choose("Spiral");
+    await waitFor(() => expect(layouts.queryByRole("status")).toBeNull());
+    expect(layouts.queryByRole("alert")).toBeNull();
+    await choose("Graph");
+    await user.click(screen.getByRole("button", { name: "Chronology" }));
+    expect(screen.getByRole("complementary", { name: "Chronology" })).toBeInTheDocument();
+    expect(readChronology).toHaveBeenCalledTimes(3);
   });
 
   it("scopes sidebar chronology to the selected node and follows selection changes", async () => {

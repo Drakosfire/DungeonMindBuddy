@@ -496,34 +496,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const [graph, setGraph] = useState<NativeGraph | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<"graph" | ChronologyLayout>("graph");
   const readChronology = api.readChronology;
-  const chronologyData = useGraphChronology(embedded && (!readOnly || canvasLayout !== "graph") ? graph : null, readChronology);
-  const chronologyLayout = useMemo(() => canvasLayout !== "graph" && chronologyData?.events
-    ? layoutGraphChronology(chronologyData.events, canvasLayout, chronologyData.graph)
-    : undefined, [canvasLayout, chronologyData]);
   const graphNodes = graph?.nodes;
   const nodesById = useMemo(() => new Map(graphNodes?.map((node) => [node.id, node])), [graphNodes]);
-  const chronologyLabels = useMemo(() => {
-    if (!chronologyLayout) return [];
-    const labels = chronologyLayout.markers.map(({ campaign, session, point }) => ({
-      key: `${campaign}:${session}`,
-      point,
-      text: `${nodesById.get(campaign)?.name ?? campaign} · Session ${session}`,
-    }));
-    if (chronologyLayout.unplacedMarker) {
-      labels.push({ key: "unplaced", point: chronologyLayout.unplacedMarker, text: "Unplaced" });
-    }
-    return labels;
-  }, [chronologyLayout, nodesById]);
-  const chronologyLabelBounds = useMemo(() => {
-    if (!chronologyLabels.length) return undefined;
-    return chronologyLabels.reduce((bounds, { point: { x, y }, text }) => ({
-      left: Math.min(bounds.left, x - 4),
-      top: Math.min(bounds.top, y - 32),
-      // Allow one em per character so fit also leaves room for wider glyphs.
-      right: Math.max(bounds.right, x + text.length * 28),
-      bottom: Math.max(bounds.bottom, y + 8),
-    }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
-  }, [chronologyLabels]);
   const graphRef = useRef<NativeGraph | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -1690,6 +1664,34 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const selectedNode = selectedNodeId ? nodesById.get(selectedNodeId) ?? null : null;
   const timelineVisible = focusedTimeline?.worldId === graph?.world_id
     && focusedTimeline?.nodeId === viewFocusId;
+  const showTimeline = timelineVisible && !!focusedEventIds && !!viewFocusId;
+  const needsChronology = chronologyOpen || canvasLayout !== "graph" || showTimeline;
+  const chronologyData = useGraphChronology(graph, readChronology, needsChronology);
+  const chronologyLayout = useMemo(() => canvasLayout !== "graph" && chronologyData?.events
+    ? layoutGraphChronology(chronologyData.events, canvasLayout, chronologyData.graph)
+    : undefined, [canvasLayout, chronologyData]);
+  const chronologyLabels = useMemo(() => {
+    if (!chronologyLayout) return [];
+    const labels = chronologyLayout.markers.map(({ campaign, session, point }) => ({
+      key: `${campaign}:${session}`,
+      point,
+      text: `${nodesById.get(campaign)?.name ?? campaign} · Session ${session}`,
+    }));
+    if (chronologyLayout.unplacedMarker) {
+      labels.push({ key: "unplaced", point: chronologyLayout.unplacedMarker, text: "Unplaced" });
+    }
+    return labels;
+  }, [chronologyLayout, nodesById]);
+  const chronologyLabelBounds = useMemo(() => {
+    if (!chronologyLabels.length) return undefined;
+    return chronologyLabels.reduce((bounds, { point: { x, y }, text }) => ({
+      left: Math.min(bounds.left, x - 4),
+      top: Math.min(bounds.top, y - 32),
+      // Allow one em per character so fit also leaves room for wider glyphs.
+      right: Math.max(bounds.right, x + text.length * 28),
+      bottom: Math.max(bounds.bottom, y + 8),
+    }), { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity });
+  }, [chronologyLabels]);
   const selectedStripEvent = selectedNodeId && focusedEventIds?.has(selectedNodeId)
     ? selectedNodeId : undefined;
   const stripConnections = useMemo(() => {
@@ -1983,7 +1985,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const chronologyPanel = chronologyOpen && api.readChronology ? (
     <div className="native-demo-inspector-timeline">
       <h2>{embedded && selectedNode ? `Chronology · ${compactNodeLabel(selectedNode)}` : `World chronology · ${worldTitle?.trim() || "Selected World"}`}</h2>
-      <GraphChronology relatedTo={embedded ? selectedNode?.id : undefined} graph={graph} read={api.readChronology} shared={embedded && (!readOnly || canvasLayout !== "graph") ? { result: chronologyData } : undefined} strip
+      <GraphChronology relatedTo={embedded ? selectedNode?.id : undefined} graph={graph} read={api.readChronology} shared={{ result: chronologyData }} strip
         onExplore={nodeId => {
           if (pendingRef.current) return;
           if (embedded) {
@@ -2128,10 +2130,13 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                     <div role="group" aria-label="Graph layout">
                       {(["graph", "line", "spiral"] as const).map(mode =>
                         <SurfaceContextAction key={mode} aria-pressed={canvasLayout === mode}
-                          disabled={mode !== "graph" && !readOnly && !chronologyData?.events}
                           onClick={() => setCanvasLayout(mode)}>
                           {mode === "graph" ? "Graph" : mode === "line" ? "Line" : "Spiral"}
                         </SurfaceContextAction>)}
+                      {canvasLayout !== "graph" && !chronologyOpen && !showTimeline && (
+                        !chronologyData ? <span role="status">Loading chronology…</span>
+                          : !chronologyData.events && <span role="alert">Chronology unavailable. Refresh the graph and try again.</span>
+                      )}
                     </div>
                   ) : undefined,
                   layoutMarkerBounds: chronologyLabelBounds,
@@ -2183,9 +2188,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                 </nav>}
                 {chronologyOpen ? chronologyPanel : activePanel === "create" ? createPanel
                   : activePanel === "connect" ? connectPanel : activePanel === "info" ? infoPanel : <>
-                    {timelineVisible && focusedEventIds && viewFocusId && api.readChronology &&
+                    {showTimeline && api.readChronology &&
                       <div className="native-demo-inspector-timeline">
-                        <GraphChronology graph={graph} read={api.readChronology} relatedTo={viewFocusId} strip
+                        <GraphChronology graph={graph} read={api.readChronology} relatedTo={viewFocusId} shared={{ result: chronologyData }} strip
                           selectedEvent={selectedStripEvent} connectedIds={stripConnections}
                           onExplore={nodeId => {
                             if (pendingRef.current) return;
