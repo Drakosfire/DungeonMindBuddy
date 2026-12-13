@@ -8,7 +8,7 @@ A GM sends a question about a Build page, switches to Play while Buddy answers, 
 
 A contributor adding a World surface implements context capture and any specialized result views. Sending, progress, recovery, history, conversation selection and dock placement have one implementation. A contributor changing disconnect behavior edits one lifecycle owner and exercises the same acceptance cases across Build, Plan and Play.
 
-Scope covers the signed-in World dock, its HTTP boundary and its saved-turn projection. Index retains its complete-only Ask and hosted guest permissions stay with the existing access policy. The Jev and Hermes runtimes, retrieval decisions, writer prompts, document editors and review authorities keep their domain responsibilities. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
+Scope covers the signed-in World dock, its HTTP boundary and its saved-turn projection. Index retains its complete-only Ask and hosted guest permissions stay with the existing access policy. The dock stays independent of the [selected Pi runtime](DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Preserve the original surface separately from the resolved edit destination. Buddy checks target authority for both direct instructions and reviewed edits. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
 
 ## Ownership and boundaries
 

@@ -8,7 +8,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | Roadmap | Status and remaining gate |
 | --- | --- |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
-| [Conversation experience](ROADMAP-conversation-experience.md) | Earlier cross-surface recovery accepted. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
+| [Conversation experience](ROADMAP-conversation-experience.md) | Pi selected. Deliver conversation continuity and direct edits to an identified source from another page or surface. Signed-in Play prose streaming remains a separate gate. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
 | [First-World onboarding](ROADMAP-first-world-onboarding.md) | The desktop path was demonstrated. Broader new-user qualification and teaching materials remain. |
 | [Document window](ROADMAP-document-window.md) | Reading, search, media, editing and recovery shipped. Final uncoached desktop and narrow rehearsal and entry-point disposition remain. |

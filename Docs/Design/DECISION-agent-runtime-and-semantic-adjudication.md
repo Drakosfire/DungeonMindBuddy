@@ -1,11 +1,11 @@
 ---
 document_id: dmb-decision-agent-runtime-semantic-adjudication
-title: AgentRuntime and Semantic Adjudication — Harness Boundary and Future Decision Layer
+title: AgentRuntime and Semantic Adjudication — Pi and the decision layer
 document_class: design_decision
 status: active_direction
-version: 1.0
+version: 2.0
 created_at: "2026-09-22"
-updated_at: "2026-09-25"
+updated_at: "2026-12-13"
 workstream: AGENT-INTERACTION
 architecture_authorities:
   - "ARCHITECTURE-surface-interaction-layer.md"
@@ -15,40 +15,24 @@ companion_decisions:
   - "DECISION-agent-context-compilation.md"
 runtime_contract:
   - "../../apps/live_control_server/services/agent_runtime.py"
-research_candidates:
+selected_components:
   - "Pi / pi-agent-core"
   - "Jev / TypeSafe AI"
 ---
 
-# AgentRuntime and Semantic Adjudication — Harness Boundary and Future Decision Layer
+# AgentRuntime and Semantic Adjudication — Pi and the decision layer
 
 ## Status
 
-This document captures current **design direction**, not an implementation
-dispatch.
+**Selected, pending implementation · 2026-12-13.** Adopt Pi Agent Core for
+Buddy conversation execution. Keep Jev for structured decisions and GenerationEngine
+for inference. The [conversation roadmap](../Roadmaps/ROADMAP-conversation-experience.md#pi-and-cross-document-editing)
+owns rollout and removal of superseded paths. Framework selection is closed.
 
-Two ideas are being preserved together because they reduce how much architecture
-must live inside a generative Agent:
-
-1. keep the Agent harness replaceable behind DungeonBuddy's existing
-   `AgentRuntime`; and
-2. explore a future narrow semantic-decision layer for judgments that do not
-   need open-ended generation.
-
-Current constraints are explicit:
-
-- DungeonBuddy cannot sign up for or access Jev / TypeSafe AI today;
-- Jev is therefore a research candidate only and creates **no dependency,
-  credential, provider, model, or availability requirement**;
-- Pi/`pi-agent-core` is a preferred next harness experiment, not a production
-  selection;
-- Hermes remains the current production runtime adapter;
-- the existing PydanticAI adapter remains a challenger/experiment;
-- WorldKeeper is now accepted as the thin semantic World-change coordinator
-  for the source-to-World migration boundary; see
-  `DESIGN-source-to-world-authoring-interaction-contract.md`.
-
----
+Today the [turn service](../../apps/live_control_server/services/agent_turn_service.py)
+dispatches directly to specific Jev harnesses for ordinary governed turns. Hermes
+still has fallback, Graph query and consulted Adventure edit callers. The old
+single-runtime diagram understated the work needed to change that boundary.
 
 ## 1. Runtime decision
 
@@ -65,15 +49,12 @@ DungeonBuddy AgentRuntime
         ├── Buddy surface context
         └── runtime adapter
                   │
-                  ├── HermesAgentRuntimeAdapter        current
-                  ├── PydanticAIAgentRuntimeAdapter    challenger / experiment
-                  └── PiAgentRuntimeAdapter            preferred next experiment
-                            │
-                            └── pi-agent-core
+                  └── Pi Agent Core worker
+                            ├── inference via GenerationEngine
+                            └── tools via Buddy's authorized handlers
 ```
 
-The architectural object is **DungeonBuddy AgentRuntime**, not Hermes, Pi, or
-PydanticAI.
+The diagram shows the target state. Keep Pi types inside the adapter.
 
 A runtime adapter may own harness-specific translation and model/tool-loop
 mechanics. It must not become the owner of:
@@ -119,11 +100,8 @@ Who turns a semantic World-change intent into a governed transaction?
     DungeonMind owns durable publication/outcome/recovery
 ```
 
-GenerationEngine does not become an Agent runtime merely because an Agent
-eventually uses provider inference. A future runtime adapter may delegate
-individual inference calls through GenerationEngine if GenerationEngine exposes
-the required execution seam, but the Agent loop, tool policy, context assembly,
-and product semantics remain Buddy-owned.
+Pi schedules the loop. GenerationEngine executes individual inference calls.
+Buddy owns context assembly, tool policy, stopping conditions and product semantics.
 
 DungeonMind remains the authority for identity, assertions, evidence,
 revisions/head, scopes/visibility, admission/retrieval, and governed durable
@@ -133,29 +111,34 @@ publication. Conversation state and harness memory are never World truth.
 
 ## 3. Pi direction
 
-The next harness investigation should test a thin
-`PiAgentRuntimeAdapter` against the existing Buddy-owned execution port.
+Use [Pi Agent Core](https://github.com/earendil-works/pi/tree/v1.10.0/packages/agent)
+in a server-side TypeScript worker. Pin the package and compatible Node runtime
+in the production image. Start from 1.10.0. Reuse a warm process with isolated
+per-invocation state. Exchange bounded, validated messages with the Python host.
+Carry cancellation, tool calls, ordered progress, terminal output and failure
+explicitly. No direct database access, provider credentials or editor access in Pi.
 
-The experiment should answer whether Pi gives DungeonBuddy a smaller,
-composable loop while preserving the contracts already earned by A0–A7:
+Pi drives the model/tool loop. Project Buddy's typed conversation through
+`transformContext` and `convertToLlm`. Route model requests through the host
+transport and retain Jev's structured decision contract. The host validates
+the exact provider request, budgets and dispatch authorization before sending.
+Use local aliases in model input. Keep operation IDs, revisions and receipts
+host-side. Tool handlers independently recheck authority. A Pi hook or proposed
+tool call cannot grant permission. End the loop on a committed terminal result
+or unresolved effect. Disable independent retries and automatic continuations.
 
-- ContextAssembler output remains Buddy-owned;
-- SurfaceContext remains Buddy-owned;
-- tool schemas and product capability policy remain Buddy-owned;
-- runtime traces map into the existing Buddy trace model;
-- World scope/revision/admissibility remain authoritative inputs;
-- runtime selection remains visible and truthful;
-- changing harness does not require a second Agent product architecture.
+Extend the [runtime port](../../apps/live_control_server/services/agent_runtime.py)
+for the events and callbacks the governed routes actually need. Retire concrete
+harness checks as each route moves. A wrapper calling the entire old loop from
+one Pi tool would leave two execution owners. Delete the displaced loop.
 
-Do not build “DungeonBuddy on Pi.” Build a Pi adapter that can be removed
-without redesigning DungeonBuddy.
-
-The first useful proof should remain read-only and small. A Plan Ask turn is a
-natural comparison witness because Plan is the current real Agent consumer.
-Play Ask should not be resurrected from the closed A8 implementation merely to
-prove Pi.
-
----
+Buddy owns the turn ledger, objective, evidence and effect receipts. Rebuild
+worker input from its frozen state on authorized continuation. Keep
+[recovery](../Roadmaps/ROADMAP-conversation-recovery.md) in one place.
+[Pi Durable](https://github.com/earendil-works/pi/tree/v1.10.0/packages/durable)
+retries interrupted model requests by default, which conflicts with Buddy's
+handling of ambiguous dispatch. Exclude its scheduler and session storage,
+the coding agent and a second provider stack.
 
 ## 4. Semantic adjudication is a different job from generation
 
@@ -174,14 +157,10 @@ Is another retrieval round actually needed?
 Those decisions can be valuable without giving the deciding model authority to
 mutate product state.
 
-The current research candidate for this role is Jev / TypeSafe AI. Because it
-is unavailable to the project today, DungeonBuddy records only the desired
-**role and invariants**, not Jev-specific APIs or runtime assumptions.
-
-A future implementation may use Jev, another model/service, or no learned
-adjudicator at all.
-
----
+Jev already performs structured decisions on governed conversation paths.
+Its selections are proposals. Buddy enforces permissions, validates evidence
+and binds any mutation to the exact authorized target. The remaining sections
+describe possible additional uses, outside the Pi rollout.
 
 ## 5. Retrieval adjudication
 
@@ -372,8 +351,7 @@ and WorldKeeper become stronger precisely because their jobs are narrower.
 
 No semantic adjudicator should enter an authority path first.
 
-When access becomes possible, start in shadow mode against real DungeonBuddy
-traffic or recorded dogfood.
+For new semantic tasks, start in shadow mode against approved traffic or recorded dogfood.
 
 ### Retrieval shadow metrics
 
@@ -402,23 +380,10 @@ adjudicator may influence ranking, escalation, or proposal generation.
 
 ---
 
-## 10. Explicit non-goals
+## 10. Scope limits
 
-This decision does **not**:
-
-- add Jev or TypeSafe AI as a dependency;
-- claim Jev access exists;
-- add Pi as a dependency;
-- select Pi as the production harness;
-- remove Hermes;
-- promote the PydanticAI challenger;
-- move the Agent into GenerationEngine;
-- change DungeonMind authority;
-- redefine or broaden the accepted WorldKeeper authority;
-- authorize automatic identity merges;
-- authorize Agent publication without the governed confirmation path;
-- revive the closed A8 Play-Agent implementation;
-- define a new implementation sequence.
-
-It preserves the design target so later experiments can be judged against a
-stable boundary rather than re-litigating ownership.
+Pi adoption leaves DungeonMind and WorldKeeper authority unchanged. Keep
+existing publication, identity and review rules. A request to edit an authorized
+source page can save that page through its document owner. It grants no direct
+Graph mutation, identity merge or change to a played edition. The runtime
+decision does not expand the scope of GenerationEngine or revive retired routes.
