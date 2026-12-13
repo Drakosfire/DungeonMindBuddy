@@ -35,11 +35,12 @@ def host(case, *, query_context=None, source_context=None, expected_claim_error=
     fence = existing if existing is not None else _ClaimFence(case.service, case.turn)
     adapter = SimpleNamespace(
         fence=fence,
+        _is_build_turn=lambda: False,
         service=case.service,
         world_id=case.turn.world_id,
         bootstrap=None,
         request=SimpleNamespace(
-            message=case.turn.user_text, surface=SimpleNamespace(surface_id="plan")
+            message=case.turn.user_text, world_question=False, surface=SimpleNamespace(surface_id="plan")
         ),
         native_query=case.turn.graph_context_receipt.native_query,
         native_query_context=query_context,
