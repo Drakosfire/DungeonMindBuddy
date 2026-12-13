@@ -1466,7 +1466,7 @@ async def hosted_owner_creation(request: Request) -> dict:
     return {"owner_creation": True}
 
 
-def revalidate_hosted_owner_collection(request: Request) -> dict:
+def revalidate_hosted_owner_collection(request: Request) -> WorldContainersListResponse:
     """Read current owner-filtered metadata after collection request admission."""
     subject = _hosted_subject(request)
     try:
@@ -1482,7 +1482,7 @@ def revalidate_hosted_owner_collection(request: Request) -> dict:
         ]
     except Exception:
         raise _unavailable() from None
-    return WorldContainersListResponse(records=permitted, creation_available=available).model_dump(mode="json")
+    return WorldContainersListResponse(records=permitted, creation_available=available)
 
 
 async def resolve_hosted_worldbuilding_review_context(request: Request) -> str:

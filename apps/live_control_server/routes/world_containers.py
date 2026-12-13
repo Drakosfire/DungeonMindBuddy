@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
 
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
@@ -28,7 +26,7 @@ router = APIRouter(prefix="/api/live", tags=["world-containers"])
 
 
 @router.get("/world-containers", response_model=WorldContainersListResponse)
-def get_world_containers(request: Request = None) -> WorldContainersListResponse | dict[str, Any]:
+def get_world_containers(request: Request = None) -> WorldContainersListResponse:
     from apps.live_control_server.services import hosted_auth
     from apps.live_control_server.services.hosted_native_graph_access import revalidate_hosted_owner_collection
 

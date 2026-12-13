@@ -867,3 +867,11 @@ Keep the 48 unprocessed PNGs from ff9dcefe756 as source material. Pillow decoded
 .dockerignore 18–19 excludes repository campaign data. The four routes in apps/live_control_server/routes/live.py 375–422 still serve evals/c2_live_prep/mireward-prep/assets/prep.js 328–333, 454–462, 1427, 1597, 1760 and 1879. No current World entry consumer found. Keep those handlers pending evaluation review.
 
 Reviewed scripts/build_corpus_index.py 1–197 and 327–end and tests/test_build_corpus_index.py 1–end. Bound directory listing by displayed depth while retaining deep counts and merge duplicated Longmont scans into one function. Local CPython 3.13, 31 single builds per version, median 9.68 to 6.68 ms with os.scandir audit events falling from 806 to 709 per build. Fixed-clock JSON and Markdown byte comparisons, --check and three focused tests passed. Offline tooling only.
+
+### World library opening at 5f41a435a0c
+
+Reviewed workspaceLifecycle/WorldLibrary.tsx 66–121 and 167–181, worldLibrary.ts 1–end, WorkspaceTrashControl.tsx 40–62, api/liveApi.ts 3637–3639. Keep folders on demand. The initial request lists Worlds. Server routes/world_containers.py 30–45, services/hosted_native_graph_access.py 157–176 and 1469–1485 and world_container_registry.py 48–92 retain current ownership checks and a public projection.
+
+In src/application_state/world_catalog/service.py 95–165, 354, 387, 412 and 440 and types.py 132–165, validate raw database mappings once then require current storage metadata. Preserve revalidation of mutable write inputs. Pass the typed public list directly to FastAPI. No database query changes. For 200 synthetic unbound owned Worlds with in-memory cursor rows, median per call across 21 batches of ten covering row decoding through response validation and JSON encoding fell from 1.34 to 0.69 ms. SHA-256 of the output matched. Network and SQL excluded.
+
+Six focused checks passed covering PostgreSQL adoption and replay, corrupt grants, rejected writes, sanitized owner HTTP lists, same-name isolation and ownership transfer before the route read. Hosted library verification follows release of the intervening authoring changes.
