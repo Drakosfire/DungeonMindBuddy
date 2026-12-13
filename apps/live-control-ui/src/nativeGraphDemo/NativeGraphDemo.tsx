@@ -1433,19 +1433,21 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     return { ...canvasSnapshot, relationships };
   }, [embedded, mode, canvasSnapshot]);
   const focusedEventIds = useMemo(() => {
-    if (!embedded || mode !== "managed" || !graph || !api.readChronology || !viewFocusId
+    if (!embedded || mode !== "managed" || !canvasSnapshot || !api.readChronology || !viewFocusId
       || neighborhoodDepth !== 1) return null;
-    const focus = graph.nodes.find(node => node.id === viewFocusId);
-    if (!focus || nativeGraphPresentation(focus).displayKind === "event") return null;
+    const focus = canvasSnapshot.objects.find(node => node.id === viewFocusId);
+    if (!focus || focus.kind === "event") return null;
     const neighbors = new Set<string>();
-    for (const edge of graph.edges) {
-      if (edge.source_id === viewFocusId) neighbors.add(edge.target_id);
-      if (edge.target_id === viewFocusId) neighbors.add(edge.source_id);
+    for (const edge of canvasSnapshot.relationships) {
+      if (edge.fromObjectId === viewFocusId) neighbors.add(edge.toObjectId);
+      if (edge.toObjectId === viewFocusId) neighbors.add(edge.fromObjectId);
     }
-    const events = new Set(graph.nodes.filter(node => neighbors.has(node.id)
-      && nativeGraphPresentation(node).displayKind === "event").map(node => node.id));
+    const events = new Set<string>();
+    for (const node of canvasSnapshot.objects) {
+      if (node.kind === "event" && neighbors.has(node.id)) events.add(node.id);
+    }
     return events.size ? events : null;
-  }, [api.readChronology, embedded, graph, mode, neighborhoodDepth, viewFocusId]);
+  }, [api.readChronology, embedded, canvasSnapshot, mode, neighborhoodDepth, viewFocusId]);
   const focusedSnapshot = useMemo(() => {
     if (!canvasSnapshot || !focusedEventIds) return canvasSnapshot;
     return {
@@ -1702,13 +1704,15 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     ? selectedNodeId : undefined;
   const stripConnections = useMemo(() => {
     const connected = new Set<string>();
-    if (!focusedEventIds || !selectedNodeId || !graph) return connected;
+    if (!focusedEventIds || !selectedNodeId || !graph || (!showTimeline && !selectedStripEvent)) return connected;
+    // The strip only checks Event IDs. Focus already identified every adjacent Event.
+    if (selectedNodeId === viewFocusId) return focusedEventIds;
     for (const edge of graph.edges) {
       if (edge.source_id === selectedNodeId) connected.add(edge.target_id);
       if (edge.target_id === selectedNodeId) connected.add(edge.source_id);
     }
     return connected;
-  }, [focusedEventIds, graph, selectedNodeId]);
+  }, [focusedEventIds, graph, selectedNodeId, selectedStripEvent, showTimeline, viewFocusId]);
   const stripHighlightRules = selectedStripEvent && typeof globalThis.CSS?.escape === "function"
     ? [...stripConnections].map(id =>
       `#loaded-native-graph-canvas [data-node-id=${CSS.escape(id)}] .world-graph-canvas__node-circle`,
@@ -1732,10 +1736,10 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     };
   }, [nodesById]);
   const selectedConnections = useMemo(
-    () => selectedNodeId
+    () => mode !== "managed" && selectedNodeId
       ? graphEdges?.filter((edge) => edge.source_id === selectedNodeId || edge.target_id === selectedNodeId) ?? []
       : [],
-    [graphEdges, selectedNodeId],
+    [graphEdges, mode, selectedNodeId],
   );
 
   if (loading && !graph) {
