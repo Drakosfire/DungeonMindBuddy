@@ -324,6 +324,7 @@
       "apps/live-control-ui/src/planSurface/components/PlayAnswerEvidence.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PreparedRequestInspector.test.tsx",
       "apps/live-control-ui/src/planSurface/components/RetrievalFreshnessPanel.test.tsx",
+      "apps/live-control-ui/src/planSurface/components/CitationLatency.test.tsx",
       "apps/live-control-ui/src/planSurface/components/SavedCitationAnswer.test.tsx",
       "apps/live-control-ui/src/planSurface/components/SourceCitation.test.tsx",
       "apps/live-control-ui/src/planSurface/components/SavedStatblockPdfEvidence.test.tsx",

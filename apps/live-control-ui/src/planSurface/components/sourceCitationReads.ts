@@ -136,7 +136,7 @@ export function relatedPageChoice(segment:Extract<import('../../api/types').Worl
 
 export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV3,"native_source_citations"> & Pick<SurfaceEvidenceCompletionV5,"native_body_citations"> & Pick<SurfaceEvidenceCompletionV6,"native_clause_citations"> & Pick<SurfaceEvidenceCompletionV7,"native_assertion_citations">>,worldId:string,turnId:string,segmentIndex:number):CitationChoice[] {
   const sections=(completion.native_source_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex ? [] : [{
-    key:`section:${index}`,number:index+1,title:`${citation.source_name} · ${citation.section_title}`,
+    key:`section:${index}`,retainText:true,number:index+1,title:`${citation.source_name} · ${citation.section_title}`,
     label:`${citation.source_name} · ${citation.section_title}`,kind:'section' as const,load:async()=>{
       const result=await getAgentNativeSourceSection(worldId,turnId,index);
       if(!exact(result,['schema','world_id','turn_id','citation_index','citation','content'])
@@ -147,7 +147,7 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
     },
   }]);
   return [...sections,...(completion.native_body_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
-    key:`body:${index}`,number:sections.length+index+1,resolveTitle:true,title:`Source · ${citation.section_title}`,
+    key:`body:${index}`,retainText:true,number:sections.length+index+1,resolveTitle:true,title:`Source · ${citation.section_title}`,
       label:`Read source · ${citation.section_title}`,kind:'section' as const,
       savedReferenceMarkdown:savedTextReference('excerpt',turnId,index),load:async()=>{
       const result=await getAgentNativeBodyExcerpt(worldId,turnId,index);
@@ -160,7 +160,7 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
       return result.display_label===null ? result.content : {content:result.content,title:`${result.display_label} · ${citation.section_title}`};
     },
   }]),...(completion.native_clause_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
-    key:`statement:${index}`,number:sections.length+index+1,title:`Source statement · ${citation.campaign_id}`,
+    key:`statement:${index}`,retainText:true,number:sections.length+index+1,title:`Source statement · ${citation.campaign_id}`,
     label:`Read source statement · ${citation.campaign_id}`,kind:'section' as const,load:async()=>{
       const result=await getAgentNativeSourceClause(worldId,turnId,index);
       if(!exact(result,['schema','world_id','turn_id','citation_index','citation','content'])
@@ -171,7 +171,7 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
       return result.content;
     },
   }]),...(completion.native_assertion_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
-    key:`assertion:${index}`,number:sections.length+index+1,title:'Reviewed Graph · supporting source',label:'Read Graph assertion source',kind:'section' as const,
+    key:`assertion:${index}`,retainText:!('region' in citation),number:sections.length+index+1,title:'Reviewed Graph · supporting source',label:'Read Graph assertion source',kind:'section' as const,
     savedReferenceMarkdown:'region' in citation && parseAssertionPdfCitationId(`pdf_${turnId}_${index}`)
       ? `[PDF page ${citation.region.page}](#dmb-ref:citation:${assertionPdfCitationId(turnId,index)})` : undefined,
     load:async()=>{

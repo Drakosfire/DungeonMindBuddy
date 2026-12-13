@@ -623,3 +623,20 @@ queries and resumed turns. Do not issue a second discovery query or wait for
 animation playback. Reduced motion keeps the static trail. The stream tests
 cover empty discovery and the World discussion test compares emitted edges
 with the admitted query on both surfaces.
+
+### Citation response time
+
+In an active signed-in conversation, prepare only the first eligible marker
+(number 1) of the newest answer after 100 ms. Elsewhere in the same chat,
+100 ms of pointer or keyboard intent can prepare that marker. Use the ordinary
+authorized, pinned reader for text sections, body excerpts, clauses and
+non-PDF Graph assertions. Share pending work with clicks and retain verified
+text in the mounted disclosure for up to one minute. Failures remain retryable.
+A mutation, changed answer, account or conversation, hidden tab or unmount
+discards the cache. Do not rewarm history on every autosave. Guest access,
+PDF rendering and mutable page reads stay outside this optimization.
+
+Measure from activation to readable content. Separate first open, reload,
+switch and repeat. A click that beats preparation joins the existing request
+and still waits for verification. Keep authorization and exact byte checks
+in the reader. See CitationLatency.test.tsx for request counts and invalidation.

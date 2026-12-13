@@ -10,14 +10,17 @@ export type PlanCitationTarget = {
 };
 export const PlanCitationTargetContext = createContext<PlanCitationTarget | null>(null);
 
-export type CitationChoice={key:string;number:number;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string}|{pngBase64:string;title:string}>};
-type Props={identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
+export type CitationChoice={key:string;number:number;retainText?:boolean;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string;mapRegionHref?:string}|{pngBase64:string;title:string}>};
+type Props={evidenceScope?:string;warmFirst?:boolean;identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
 /** One disclosure owner; transport adapters must verify the exact cited bytes. */
 export function SourceCitationEvidence(props:Props) {
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion,getReadWaveVersion);
-  return <CitationEvidenceInner key={JSON.stringify([props.identity,wave])} {...props} wave={wave}/>;
+  // An unrelated write invalidates retained bytes, but must not trigger
+  // another speculative request on every autosave.
+  const warmed=useRef<string | undefined>(undefined);
+  return <CitationEvidenceInner warmed={warmed} key={JSON.stringify([props.identity,props.evidenceScope,wave])} {...props} wave={wave}/>;
 }
-function CitationEvidenceInner({identity,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number}) {
+function CitationEvidenceInner({identity,warmed,evidenceScope,warmFirst,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number;warmed:{current:string | undefined}}) {
   const panel=useId(),epoch=useRef(0);
   const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string;mapRegionHref?:string}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
@@ -26,8 +29,55 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
   const savedReferenceId = opened?.status === "ready"
     ? /#dmb-ref:citation:([a-z0-9_-]+)\)$/.exec(opened.choice.savedReferenceMarkdown ?? "")?.[1] : undefined;
   const reads=useRef(new Map<string,Promise<Awaited<ReturnType<CitationChoice['load']>>>>());
+  const expiry=useRef(new Set<number>());
   const [titles,setTitles]=useState<Record<string,string>>({});
-  useLayoutEffect(()=>{epoch.current++;reads.current=new Map();setTitles({});setOpened(null);setCopyStatus(null);setAttachStatus(null);return()=>{epoch.current++;};},[identity]);
+  // Identity, account, conversation and read wave key this component. Only
+  // verified, pinned text stays in memory, never PDFs or mutable page reads.
+  useLayoutEffect(()=>{
+    const clear=()=>{
+      epoch.current++;
+      reads.current.clear();
+      expiry.current.forEach(id=>window.clearTimeout(id));
+      expiry.current.clear();
+    };
+    const hide=()=>{if(document.hidden){clear();setOpened(null);setTitles({});}};
+    if(!evidenceScope)return clear;
+    document.addEventListener('visibilitychange',hide);
+    return()=>{document.removeEventListener('visibilitychange',hide);clear();};
+  },[]);
+  function readChoice(choice:CitationChoice) {
+    const cache=reads.current;
+    const existing=cache.get(choice.key);
+    if(existing)return existing;
+    const pending=Promise.resolve().then(choice.load);
+    if((prefetchTitles && choice.resolveTitle) || (evidenceScope && choice.retainText)) {
+      cache.set(choice.key,pending);
+      const forget=()=>{if(cache.get(choice.key)===pending)cache.delete(choice.key);};
+      void pending.then(()=>{
+        if(cache.get(choice.key)!==pending)return;
+        const id=window.setTimeout(()=>{expiry.current.delete(id);forget();},60_000);
+        expiry.current.add(id);
+      },forget);
+    }
+    return pending;
+  }
+  function prepare(choice:CitationChoice) {
+    if(!document.hidden && getReadWaveVersion()===wave && !reads.current.has(choice.key))void readChoice(choice);
+  }
+  function intent(choice:CitationChoice) {
+    return evidenceScope && choice.retainText && opened?.choice.key!==choice.key ? ()=>prepare(choice) : undefined;
+  }
+  const first=statements.find(s=>s.choices.length)?.choices[0];
+  useEffect(()=>{
+    if(!warmFirst || !evidenceScope || first?.number!==1 || !first.retainText)return;
+    if(warmed.current===identity)return;
+    const timer=window.setTimeout(()=>{
+      if(document.hidden || getReadWaveVersion()!==wave)return;
+      warmed.current=identity;
+      prepare(first);
+    },100);
+    return()=>window.clearTimeout(timer);
+  },[warmFirst,evidenceScope,first?.key,wave]);
   useEffect(()=>{
     if(!prefetchTitles)return;
     let cancelled=false;
@@ -35,8 +85,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
     async function resolve() {
       for(const choice of pending) {
         if(cancelled || getReadWaveVersion()!==wave)return;
-        const read=reads.current.get(choice.key) ?? Promise.resolve().then(choice.load);
-        reads.current.set(choice.key,read);
+        const read=readChoice(choice);
         try {
           const result=await read;
           if(!cancelled && getReadWaveVersion()===wave) {
@@ -45,7 +94,6 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
             setTitles(current=>({...current,[choice.key]:title}));
           }
         } catch {
-          if(reads.current.get(choice.key)===read) reads.current.delete(choice.key);
           if(!cancelled && getReadWaveVersion()===wave) setTitles(current=>({...current,[choice.key]:'Source name unavailable'}));
         }
       }
@@ -57,7 +105,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
   async function open(choice:CitationChoice) {
     if(opened?.choice.key===choice.key){close();return;}
     const current=++epoch.current;setCopyStatus(null);setAttachStatus(null);setOpened({choice,status:'loading'});
-    try {const result=await (reads.current.get(choice.key) ?? choice.load());if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'ready',...(typeof result==='string' ? {content:result} : result)});}
+    try {const result=await readChoice(choice);if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'ready',...(typeof result==='string' ? {content:result} : result)});}
     catch {if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'unavailable'});}
   }
   const choices=statements.flatMap(s=>s.choices);
@@ -65,13 +113,13 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
     if (inspectOnMount && choices[0]) void open(choices[0]);
   }, [identity, inspectOnMount, wave]);
   const markers=(items:CitationChoice[])=>items.map(c=><SourceCitation key={c.key} number={String(c.number)} title={c.title}
-    label={c.label} expanded={opened?.choice.key===c.key} controls={opened?.choice.key===c.key ? panel : undefined} onOpen={()=>{void open(c);}}/>);
+    label={c.label} expanded={opened?.choice.key===c.key} controls={opened?.choice.key===c.key ? panel : undefined} onIntent={intent(c)} onOpen={()=>{void open(c);}}/>);
   const aligned=displaySegments?.join("\n")===answer;
   return <div className="source-citation-evidence">
     {inspectOnMount ? null : answer!==undefined ? <>
       <WorldPlanAgentAnswer conversationReply answer={answer} allowedInternalLinks={allowedInternalLinks} displaySegments={displaySegments} inlineCitations={aligned ? choices.map(c=>({
         segmentIndex:c.segmentIndex!,label:String(c.number),title:c.title,ariaLabel:c.label,
-        expanded:opened?.choice.key===c.key,controls:opened?.choice.key===c.key ? panel : undefined,onOpen:()=>{void open(c);},
+        expanded:opened?.choice.key===c.key,controls:opened?.choice.key===c.key ? panel : undefined,onIntent:intent(c),onOpen:()=>{void open(c);},
       })) : []}/>
       {!aligned&&choices.length>0 ? <span aria-label="Sources for this reply">{markers(choices)}</span> : null}
     </> : inlineProse ? <p>{statements.map(({text, choices}, i) =>
@@ -80,7 +128,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
       ? <WorldPlanAgentAnswer key={i} answer={text} displaySegments={[text]} inlineCitations={choices.map(c=>({
           segmentIndex:0,label:String(c.number),title:c.title,ariaLabel:c.label,
           expanded:opened?.choice.key===c.key,controls:opened?.choice.key===c.key ? panel : undefined,
-          onOpen:()=>{void open(c);},
+          onIntent:intent(c),onOpen:()=>{void open(c);},
         }))}/>
        : <span key={i}>{choices.map(c=>c.buttonText
         ? <button key={c.key} type="button" aria-expanded={opened?.choice.key===c.key}
@@ -88,7 +136,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
           onClick={()=>{void open(c);}}>{titles[c.key] ? `${c.number}. ${titles[c.key]}${c.titleSuffix ?? ''}` : c.buttonText}</button>
         : <SourceCitation key={c.key} number={String(c.number)} title={c.title}
           label={c.label} expanded={opened?.choice.key===c.key}
-          controls={opened?.choice.key===c.key ? panel : undefined} onOpen={()=>{void open(c);}}/>)}</span>)}
+          controls={opened?.choice.key===c.key ? panel : undefined} onIntent={intent(c)} onOpen={()=>{void open(c);}}/>)}</span>)}
     {opened ? <section id={panel} className="source-citation-evidence__panel" aria-label={`Opened source ${opened.choice.kind}`} aria-live="polite">
       <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" autoFocus={inspectOnMount} onClick={close}>Close {opened.choice.kind}</button></header>
       {opened.status==='ready' && opened.choice.savedReferenceMarkdown ? <button type="button" onClick={async()=>{
