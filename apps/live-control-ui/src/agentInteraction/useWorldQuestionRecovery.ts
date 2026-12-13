@@ -1,7 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
 import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, retryWorldGraphCommand,
-  storedQuestion, worldQuestionSlot} from './worldQuestionDelivery';
+  storedQuestion, observesQuestion, type QuestionScope} from './worldQuestionDelivery';
 
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
 type Pending = Exclude<Outcome, null | {status:'completed'}>;
@@ -11,7 +11,7 @@ const observable = () => document.visibilityState !== 'hidden' && navigator.onLi
 
 export function useWorldQuestionRecovery(account: string | null, world: string | null,
   refresh: () => void, page: ActiveConversationMessages | null,
-  correlation: (world:string, turn:string) => Promise<string|null>) {
+  correlation: (world:string, turn:string) => Promise<string|null>, scope?:QuestionScope|null) {
   const [pending, setPending] = useState<Pending | 'checking' | 'error' | null>(null);
   const [paused,setPaused] = useState(false);
   const current = useRef<{controller:AbortController; read?:Check} | null>(null);
@@ -25,22 +25,42 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   // All observations are reads. Neither an offline browser nor an exhausted
   // budget determines whether a worker committed.
   const check = useCallback((): Check => {
-    if (!account || !world) return Promise.resolve(null);
+    if (!account || !world || scope === null) return Promise.resolve(null);
     if (current.current) return current.current.read ?? Promise.resolve(undefined);
     const controller = new AbortController();
     const task = {controller, read:undefined as Check|undefined};
     current.current = task;
-    const deadline = window.setTimeout(() => controller.abort(), 10000);
+    let deadline: number | undefined;
     task.read = Promise.resolve().then(async () => {
       try {
         if (current.current !== task) return;
-        const retained = storedQuestion(account,world);
+        const retained = storedQuestion(account,world,scope ?? undefined);
         if (retained) setPending(previous => previous ?? 'checking');
         if (!observable() && retained) {
           setPaused(true);
           throw new Error('Recovery paused');
         }
-        const result = await recoverWorldQuestion(account,world,controller.signal);
+        if (retained?.status === 'stored' && navigator.locks) {
+          // A suspended peer must not hold this conversation forever.
+          // After the stream window the server can answer independently.
+          const wait = new AbortController();
+          const timeout = window.setTimeout(()=>wait.abort(),120000);
+          try {
+            await navigator.locks.request(retained.key,{signal:AbortSignal.any([controller.signal,wait.signal])},()=>undefined);
+          } catch (error) {
+            if (!wait.signal.aborted) throw error;
+          } finally { window.clearTimeout(timeout); }
+          if (current.current !== task) return;
+          if (localStorage.getItem(retained.key) !== retained.bytes) {
+            setPending(null);
+            refresh();
+            return null;
+          }
+        }
+        deadline = window.setTimeout(() => controller.abort(), 10000);
+        const result = await recoverWorldQuestion(account,world,controller.signal,retained);
+        if (current.current !== task) return;
+        if (result?.status === 'failed') await forgetWorldQuestion(account,result.request);
         if (current.current !== task) return;
         if (result?.status === 'completed') {
           setPending(null);
@@ -58,7 +78,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
       }
     });
     return task.read;
-  }, [account,world,refresh]);
+  }, [account,world,refresh,scope]);
 
   const [tick,wake] = useState(0);
   const start = useCallback(() => {
@@ -70,19 +90,20 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   useEffect(() => {
     setPending(null);
     if (!account || !world) return;
-    const key = worldQuestionSlot(account,world);
     const onStorage = (event:StorageEvent) => {
-      if (event.key !== key && event.key !== null) return;
-      // The dispatching tab owns its live stream. Only reconcile removal,
-      // never poll merely because a peer just started an ordinary Send.
-      if (event.newValue !== null) return;
+      if (!observesQuestion(account,world,event.key) || scope === null) return;
+      if (event.newValue !== null) {
+        const item = storedQuestion(account,world,scope);
+        if (item?.key === event.key) void start();
+        return;
+      }
       stop();
       void start().then(result => { if (result === null) refresh(); });
     };
     window.addEventListener('storage',onStorage);
     void start();
     return () => { lifetime.current++; stop(); window.removeEventListener('storage',onStorage); };
-  }, [account,world,start,stop,refresh]);
+  }, [account,world,start,stop,refresh,scope]);
 
   const waiting = pending === 'error' || (pending && typeof pending !== 'string'
     && (pending.status === 'pending' || pending.status === 'unseen'));
@@ -118,7 +139,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
         || page?.world_id !== world || !page.conversation_id) return;
     let stale = false;
     void (async () => {
-      const item = storedQuestion(account,world);
+      const item = storedQuestion(account,world,scope ?? undefined);
       if (item?.status !== 'stored') return;
       const req = item.request;
       const expected = req.conversation_baseline.expected_active_conversation_id;
@@ -135,17 +156,20 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
       }
     })().catch(() => { /* The exact outcome read remains authoritative. */ });
     return () => { stale = true; };
-  }, [waiting,pending === 'checking',page,account,world,correlation,stop]);
+  }, [waiting,pending === 'checking',page,account,world,correlation,stop,scope]);
+
+  const clearInterruption = () => setPending(value =>
+    value && typeof value !== 'string' && value.status === 'failed' ? null : value);
 
   async function dismiss() {
     if (!account || !world || !pending || typeof pending === 'string'
         || (pending.status !== 'failed' && pending.status !== 'unreadable')) return;
-    const scope = lifetime.current;
+    if (pending.status === 'failed') return clearInterruption();
+    const epoch = lifetime.current;
     try {
-      if (pending.status === 'unreadable') await retainUnreadableQuestion(account, world, pending.bytes);
-      else if (pending.request.owner_scope.world_id === world) await forgetWorldQuestion(account, pending.request);
-      if (scope === lifetime.current && await start() === null && scope === lifetime.current) refresh();
-    } catch { if (scope === lifetime.current) setPending('error'); }
+      await retainUnreadableQuestion(world,pending.key,pending.bytes);
+      if (epoch === lifetime.current && await start() === null && epoch === lifetime.current) refresh();
+    } catch { if (epoch === lifetime.current) setPending('error'); }
   }
   async function retryGraph() {
     if (!account || !world || !pending || typeof pending === 'string' || pending.status !== 'graph'
@@ -159,5 +183,6 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     current.current = null;
     if (await start() === null) refresh();
   }
-  return {pending, check:start, paused, dismiss, retryGraph};
+  const blocking = !!pending && (typeof pending === "string" || !["failed","unreadable"].includes(pending.status));
+  return {pending, blocking, clearInterruption, check:start, paused, dismiss, retryGraph};
 }

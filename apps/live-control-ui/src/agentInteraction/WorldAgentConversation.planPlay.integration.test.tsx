@@ -4353,7 +4353,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const status = {surface_id:"plan",surface_instance_id:req.turn_id,world_id:WORLD,conversation_id:history().conversation_id,
         turn_id:saved.turn_id,client_turn_id:req.turn_id,graph_write:false,revision:1};
       if (mode === "peer") {
-        localStorage.removeItem("dmb:world-question:v1:local:"+WORLD);
+        localStorage.removeItem("dmb:world-question:v2:local:"+WORLD+":"+req.turn_id);
         throw new Error("peer recovered first");
       }
       if (mode === "unseen") vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"unseen"});
@@ -4397,6 +4397,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(mode === "peer" ? 0 : mode === "poll" || mode === "unseen" ? 3 : 2);
     if (mode === "stalled") expect(vi.mocked(getWorldTurnOutcome).mock.lastCall?.[3]?.signal?.aborted).toBe(true);
     expect(Object.keys(localStorage).filter(k=>k.startsWith("dmb:world-question:"))).toHaveLength(0);
+  });
+
+  it.each(["build","plan"] as const)("restores an abandoned %s question without a resend or a dismissal",async initial=>{
+    const previous=turn("plan",2,"Interrupted");
+    const other = {schema:"dmb_agent_turn_request_v1",client_thread_id:"other",turn_id:"old",
+      conversation_baseline:{expected_active_conversation_id:history().conversation_id,expected_pointer_revision:1},
+      surface:{surface_id:"plan",instance_id:"plan-instance"},owner_scope:{kind:"world",world_id:WORLD},
+      primary_work:null,client_work_state:"new_unsaved",graph_request:{mode:"world",world_id:WORLD,
+        campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
+      graph_selection:null,message:previous.user_text};
+    localStorage.setItem("dmb:world-question:v1:local:" + WORLD, JSON.stringify(other));
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"abandoned",turn_id:"22222222-2222-4222-8222-222222222222",
+      world_id:WORLD,conversation_id:history().conversation_id,client_turn_id:"old",surface_id:"plan",surface_instance_id:"plan-instance",
+      revision:1,graph_write:false});
+    render(<Harness initial={initial} blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText(/Interrupted in this conversation/);
+    await waitFor(()=>expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue(previous.user_text));
+    expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled();
+    expect(localStorage.getItem("dmb:world-question:v1:local:"+WORLD)).toBeNull();
+    expect(postWorldQuestion).not.toHaveBeenCalled();
   });
 
   it("preserves a new message when a different tab owns the World question slot", async () => {
@@ -4481,9 +4502,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const other = "33333333-3333-4333-8333-333333333333";
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:other,active_conversation_id:other});
     fireEvent(window,new StorageEvent("storage",{key:"dmb:world-question:v1:local:"+WORLD}));
-    await screen.findByText(/Return to the original conversation/);
+    await waitFor(() => expect(screen.queryByText(/Unverified Graph change:/)).toBeNull());
     await waitFor(() => expect(screen.queryByText("Original Plan answer")).not.toBeInTheDocument());
     expect(screen.queryByRole("button",{name:"Retry Graph change"})).not.toBeInTheDocument();
+    const input=screen.getByLabelText("Message DungeonBuddy");
+    fireEvent.change(input,{target:{value:"A different conversation"}});
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+    fireEvent.change(input,{target:{value:""}});
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([prior]));
     fireEvent(window,new StorageEvent("storage",{key:"dmb:world-question:v1:local:"+WORLD}));

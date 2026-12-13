@@ -78,7 +78,7 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
 
 // Retain the message and recovery keys, excluding the private draft excerpt, per signed-in World until delivery or readback.
 // This slot never grants a retry, an editor target or a document identity.
-export function worldQuestionSlot(account: string, world: string) {
+function worldQuestionSlot(account: string, world: string) {
   if (!text(account) || !text(world)) throw new Error('A signed-in World is required.');
   return 'dmb:world-question:v1:' + encodeURIComponent(account) + ':' + encodeURIComponent(world);
 }
@@ -103,26 +103,62 @@ function isQuestion(value: unknown, world: string): value is WorldQuestionReques
     && graph.focus.session_id === null && graph.focus.campaign_id === null;
 }
 
-export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest,
+export type QuestionScope = {
+  conversation: string | null;
+  revision: number;
+  hasInstance?: (turn:string) => boolean;
+};
+
+function questionPrefix(account:string, world:string) {
+  return 'dmb:world-question:v2:' + encodeURIComponent(account) + ':' + encodeURIComponent(world) + ':';
+}
+
+function questionKey(account:string, request:WorldQuestionRequest) {
+  return questionPrefix(account,request.owner_scope.world_id) + encodeURIComponent(request.turn_id);
+}
+
+function matchingKey(account:string, request:WorldQuestionRequest) {
+  const key = questionKey(account,request);
+  return localStorage.getItem(key) === null ? worldQuestionSlot(account,request.owner_scope.world_id) : key;
+}
+
+function belongs(request:WorldQuestionRequest, scope:QuestionScope) {
+  const baseline = request.conversation_baseline;
+  if (baseline.expected_active_conversation_id) return baseline.expected_active_conversation_id === scope.conversation;
+  // Before first acceptance there is no ID. After assignment, only the
+  // original instance in this conversation can identify a returning turn.
+  return scope.conversation === null ? baseline.expected_pointer_revision === scope.revision
+    : scope.hasInstance?.(request.turn_id) === true;
+}
+
+export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest & Pick<QuestionScope,'hasInstance'>,
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
-  const key = worldQuestionSlot(account, world);
-  const {working_text, ...recovery} = request;
+  const key = questionKey(account,request);
+  const {working_text, hasInstance, ...recovery} = request;
   const bytes = JSON.stringify(recovery);
   const original: unknown = JSON.parse(bytes);
   if (!isQuestion(original, world)) throw new Error('Invalid World question.');
-  await withPendingTurnSlot(world, () => {
-    if (localStorage.getItem(key) !== null) throw new Error('Check the previous question before sending another.');
-    saveConversationRequest(localStorage, key, bytes);
+  const baseline = request.conversation_baseline;
+  // Only the sending tab holds this turn lock. Closing that tab releases
+  // observers without a heartbeat or a status poll during healthy delivery.
+  return navigator.locks.request(key, {}, async () => {
+    await withPendingTurnSlot(world, () => {
+      const prior = storedQuestion(account,world,{conversation:baseline.expected_active_conversation_id,
+        revision:baseline.expected_pointer_revision,hasInstance});
+      if (prior?.status === 'stored' || localStorage.getItem(key) !== null)
+        throw new Error('The previous question in this conversation is still pending.');
+      saveConversationRequest(localStorage, key, bytes);
+    });
+    return sendStoredQuestion(account, original, null, working_text, ...observers);
   });
-  return sendStoredQuestion(account, original, null, working_text, ...observers);
 }
 
 async function sendStoredQuestion(account: string, request: WorldQuestionRequest,
   retry: {conversationId: string; root: string} | null, workingText: WorldQuestionRequest["working_text"],
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
-  const key = worldQuestionSlot(account, world);
+  const key = matchingKey(account,request);
   const bytes = JSON.stringify(request);
   if (localStorage.getItem(key) !== bytes) throw new Error('The saved request changed.');
   const reply = await postWorldQuestion(workingText ? {...request, working_text: workingText} : request, ...observers);
@@ -137,21 +173,36 @@ async function sendStoredQuestion(account: string, request: WorldQuestionRequest
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 
 /** A lost acknowledgement is resolved by a read, never by a second POST. */
-export function storedQuestion(account: string, world: string) {
-  const key = worldQuestionSlot(account, world);
-  const bytes = localStorage.getItem(key);
-  if (bytes === null) return null;
-  let request: unknown;
-  try { request = JSON.parse(bytes); } catch { /* Preserve the unreadable copy below. */ }
-  if (!isQuestion(request, world)) return {status:'unreadable', bytes} as const;
-  return {status:'stored', request, bytes} as const;
+export function storedQuestion(account:string, world:string, scope?:QuestionScope) {
+  const prefix = questionPrefix(account,world);
+  const keys = [worldQuestionSlot(account,world)];
+  for (let i=0;i<localStorage.length;i++) {
+    const key=localStorage.key(i);
+    if (key?.startsWith(prefix) && !key.slice(prefix.length).includes(':')) keys.push(key);
+  }
+  let unreadable: {status:'unreadable'; key:string; bytes:string} | null = null;
+  for (const key of keys) {
+    const bytes = localStorage.getItem(key);
+    if (bytes === null) continue;
+    let request: unknown;
+    try { request = JSON.parse(bytes); } catch { /* Preserve the unreadable copy below. */ }
+    if (!isQuestion(request, world) || (key.startsWith(prefix) && key !== questionKey(account,request))) {
+      unreadable = {status:'unreadable',key,bytes};
+      continue;
+    }
+    if (!scope || belongs(request,scope)) return {status:'stored', request, bytes, key} as const;
+  }
+  return unreadable;
 }
 
-export async function recoverWorldQuestion(account: string, world: string, signal?: AbortSignal) {
-  const stored = storedQuestion(account, world);
+export function observesQuestion(account:string,world:string,key:string|null) {
+  return !key || key === worldQuestionSlot(account,world) || key.startsWith(questionPrefix(account,world));
+}
+
+export async function recoverWorldQuestion(account: string, world: string, signal?: AbortSignal,
+  stored = storedQuestion(account,world)) {
   if (stored?.status !== 'stored') return stored;
-  const {request, bytes} = stored;
-  const key = worldQuestionSlot(account,world);
+  const {request, bytes, key} = stored;
   const conversation = request.conversation_baseline.expected_active_conversation_id;
   const state = await getWorldTurnOutcome(world, request.turn_id, conversation, {statusOnly:true,signal});
   if (record(state) && state.status === 'unseen') return {status:'unseen',request} as const;
@@ -215,12 +266,11 @@ export async function retryWorldGraphCommand(account: string,
 export function forgetWorldQuestion(account: string, request: WorldQuestionRequest) {
   const world = request.owner_scope.world_id;
   return withPendingTurnSlot(world, () =>
-    removeConversationRequest(localStorage, worldQuestionSlot(account, world), JSON.stringify(request)));
+    removeConversationRequest(localStorage, matchingKey(account, request), JSON.stringify(request)));
 }
 
 
-export function retainUnreadableQuestion(account: string, world: string, bytes: string) {
-  const key = worldQuestionSlot(account, world);
+export function retainUnreadableQuestion(world: string, key:string, bytes: string) {
   return withPendingTurnSlot(world, () => {
     if (localStorage.getItem(key) !== bytes) return false;
     saveConversationRequest(localStorage, key + ':retained:' + crypto.randomUUID(), bytes);
