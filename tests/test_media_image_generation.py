@@ -141,8 +141,7 @@ async def test_owned_library_save_and_reopen_have_no_generation(setup, monkeypat
         owners.append(owner)
         assert asset_id == aid
         return row
-    monkeypatch.setattr(media_images.media, 'get_asset', get)
-    monkeypatch.setattr(media_images.media, 'read_staged_bytes', lambda *args: b'original')
+    monkeypatch.setattr(media_images.media, 'read_original', lambda *args: (get(*args), b'original'))
     monkeypatch.setattr(media_images.media, 'list_assets', lambda owner, **kwargs: owners.append(owner) or [row])
     save = AsyncMock(return_value=row)
     monkeypatch.setattr(media_images.media_storage, 'save_asset', save)
@@ -186,6 +185,7 @@ async def test_image_metadata_does_not_read_original_bytes(setup, monkeypatch):
         raise AssertionError("Metadata must not load original bytes")
 
     monkeypatch.setattr(media_images.media, "read_staged_bytes", no_bytes)
+    monkeypatch.setattr(media_images.media, "read_original", no_bytes)
     app, _ = setup
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 1234)),
@@ -495,17 +495,12 @@ async def test_original_image_returns_owner_authorized_binary(setup, monkeypatch
     digest = sha256(content).hexdigest()
     seen = []
 
-    def metadata(asset_id, owner):
+    def read_original(asset_id, owner):
         assert asset_id == asset and owner
         seen.append(owner)
-        return {"mime_type": "image/png", "content_sha256": digest}
+        return {"mime_type": "image/png", "content_sha256": digest}, content
 
-    def read_original(asset_id, owner):
-        assert asset_id == asset and owner == seen[-1]
-        return content
-
-    monkeypatch.setattr(media_images.media, "get_asset", metadata)
-    monkeypatch.setattr(media_images.media, "read_staged_bytes", read_original)
+    monkeypatch.setattr(media_images.media, "read_original", read_original)
     app, _ = setup
     path = f"/api/live/media/images/{asset}/original"
     async with httpx.AsyncClient(
@@ -524,7 +519,7 @@ async def test_original_image_returns_owner_authorized_binary(setup, monkeypatch
 
         def refuse(*_):
             raise ApplicationStateNotFoundError("Private source")
-        monkeypatch.setattr(media_images.media, "get_asset", refuse)
+        monkeypatch.setattr(media_images.media, "read_original", refuse)
         response = await http.get(path, headers=headers)
         assert response.status_code == 404
         assert "Private source" not in response.text
