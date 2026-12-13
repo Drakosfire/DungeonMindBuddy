@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import stat
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -120,11 +121,17 @@ def _resolved_store(root: Path) -> Path:
         raise _storage_unavailable() from None
 
 
-def _draft_file(store_root: Path, cleaned: str) -> Path:
+def _draft_file(store_root: Path, cleaned: str, *, reading: bool = False) -> Path:
     # Canonical UUIDs are single path components. Resolve only actual links.
     path = store_root / f"{cleaned}.json"
     try:
-        if path.is_symlink():
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        mode = 0  # A new draft has no file yet.
+    except OSError:
+        raise _storage_unavailable() from None
+    try:
+        if stat.S_ISLNK(mode):
             path = path.resolve()
     except OSError:
         raise _storage_unavailable() from None
@@ -133,6 +140,8 @@ def _draft_file(store_root: Path, cleaned: str) -> Path:
             "corrupt threat draft index",
             status_code=500,
         )
+    if reading and not (path.is_file() if stat.S_ISLNK(mode) else stat.S_ISREG(mode)):
+        raise ThreatDraftStoreError("threat draft not found", status_code=404)
     return path
 
 
@@ -184,10 +193,8 @@ def _load_draft_unlocked(root: Path, draft_id: str) -> ThreatDraft:
 
 def _read_draft_file(store_root: Path, draft_id: str) -> ThreatDraft:
     cleaned = _validated_draft_id(draft_id)
-    path = _draft_file(store_root, cleaned)
     try:
-        if not path.is_file():
-            raise ThreatDraftStoreError("threat draft not found", status_code=404)
+        path = _draft_file(store_root, cleaned, reading=True)
         payload = load_json(path)
     except ThreatDraftStoreError:
         raise

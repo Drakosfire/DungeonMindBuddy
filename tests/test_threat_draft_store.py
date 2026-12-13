@@ -1635,6 +1635,15 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
     from apps.live_control_server.services import threat_draft_store as store
 
     drafts = [create_threat_draft(tmp_path, _world_create_request()) for _ in range(3)]
+    checked = []
+    original_stat = Path.stat
+    names = {f"{draft.draft_id}.json" for draft in drafts}
+
+    def observe_stat(path, *args, **kwargs):
+        if path.name in names:
+            checked.append(path.name)
+        return original_stat(path, *args, **kwargs)
+
     resolved = []
     original = Path.resolve
 
@@ -1644,9 +1653,11 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "resolve", observe)
+        patch.setattr(Path, "stat", observe_stat)
         page, total = list_threat_drafts(tmp_path, world_id="world_1", limit=1)
     assert len(page) == 1 and total == 3
     assert resolved == [store.threat_drafts_root(tmp_path)]
+    assert sorted(checked) == sorted(names)
 
     path = _draft_path(tmp_path, drafts[0].draft_id)
     outside = tmp_path / "outside.json"
@@ -1654,3 +1665,30 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
     path.symlink_to(outside)
     with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
         list_threat_drafts(tmp_path, world_id="world_1")
+
+
+def test_list_accepts_internal_link_and_rejects_non_file_target(tmp_path, monkeypatch):
+    draft = create_threat_draft(tmp_path, _world_create_request())
+    path = _draft_path(tmp_path, draft.draft_id)
+    target = path.with_name("internal.json")
+    path.rename(target)
+    path.symlink_to(target)
+    page, total = list_threat_drafts(tmp_path)
+    assert total == 1 and page[0].draft_id == draft.draft_id
+    original = Path.is_file
+
+    def unavailable(candidate):
+        if candidate == target:
+            raise OSError("storage failure")
+        return original(candidate)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "is_file", unavailable)
+        with pytest.raises(ThreatDraftStoreError, match="storage unavailable") as error:
+            list_threat_drafts(tmp_path)
+        assert error.value.status_code == 500
+
+    target.rename(path.with_name("original.json"))
+    target.mkdir()
+    with pytest.raises(ThreatDraftStoreError, match="index integrity failure"):
+        list_threat_drafts(tmp_path)
