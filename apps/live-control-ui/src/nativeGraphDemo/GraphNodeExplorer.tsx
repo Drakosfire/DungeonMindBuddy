@@ -3,7 +3,7 @@ import { GraphNodeViewer } from "../graphLens/GraphNodeViewer";
 import { useRef, useEffect, type Ref } from "react";
 import { type NativeGraphEntity } from "../api/nativeGraphInspection";
 import { projectNativeObject } from "../graphLens/nativeObjectProjection";
-import { compactNodeLabel } from "./graphNodeExplorerModel";
+import { compactNodeLabel, type NodeLabels } from "./graphNodeExplorerModel";
 
 import type { NativeGraphNode, NativeGraphEdge } from "./nativeGraphDemoApi";
 import { nativeGraphPresentation } from "./nativeGraphPresentation";
@@ -12,11 +12,12 @@ import { taggedDocumentHref } from "../documentReference/documentReference";
 
 /** Single owner of graph explorer chrome, identity, loading and evidence presentation. */
 export function NativeGraphNodeExplorer({ node, revision, detail, labels, entityOnly = false, sourceReads = false, partial = false, navigationDisabled = false, onExplore, onFocus, onClose, onExitFocus, onBack, previousLabel, headingRef, mode = "managed", status = "ready", error, connections = [] }: {
-  node: NativeGraphNode; revision: string; detail: NativeGraphEntity | null; labels: ReadonlyMap<string, string>;
+  node: NativeGraphNode; revision: string; detail: NativeGraphEntity | null; labels: NodeLabels;
   entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; onExplore: (entityId: string) => void;
   onFocus: () => void; onClose: () => void; onExitFocus?: () => void; onBack?: () => void; previousLabel?: string;
   headingRef?: Ref<HTMLHeadingElement>; mode?: "managed" | "playground"; status?: "idle" | "loading" | "ready" | "unavailable" | "error"; error?: string | null; connections?: readonly NativeGraphEdge[];
 }) {
+  const nodeLabel = labels.get(node.id) ?? compactNodeLabel(node);
   const presentation = nativeGraphPresentation(node);
   const menuRef = useRef<HTMLDetailsElement>(null);
   const menuTriggerRef = useRef<HTMLElement>(null);
@@ -24,7 +25,7 @@ export function NativeGraphNodeExplorer({ node, revision, detail, labels, entity
   const model = mode === "managed" && status === "ready" && detail?.entity.found
     ? projectNativeObject({ kind: "admitted-native", entityId: node.id, pin: detail.scope }, detail, labels).dossier : null;
   const isPartial = partial || (detail?.entity.completeness.status !== undefined && detail.entity.completeness.status !== "complete");
-  return <GraphNodeViewer label={compactNodeLabel(node)}
+  return <GraphNodeViewer label={nodeLabel}
     kind={presentation.displayKind === "character (role unspecified)" ? "character" : presentation.displayKind}
     partial={isPartial} headingRef={headingRef} controls={
       <nav aria-label="Node explorer controls">
@@ -65,7 +66,7 @@ export function NativeGraphNodeExplorer({ node, revision, detail, labels, entity
         {detail.depictions && <GraphDepictions
           key={JSON.stringify([detail.scope, node.id])}
           entityId={node.id} scope={detail.scope} initial={detail.depictions} />}
-        <NodeDossier nodeLabel={compactNodeLabel(node)} model={model} detail={detail} entityId={node.id} showStatblocks={!entityOnly && presentation.displayKind !== "event"} labels={labels} entityOnly={entityOnly} sourceReads={sourceReads} navigationDisabled={navigationDisabled} onExplore={onExplore} />
+        <NodeDossier nodeLabel={nodeLabel} model={model} detail={detail} entityId={node.id} showStatblocks={!entityOnly && presentation.displayKind !== "event"} labels={labels} entityOnly={entityOnly} sourceReads={sourceReads} navigationDisabled={navigationDisabled} onExplore={onExplore} />
       </>
         : <p role={status === "error" ? "alert" : "status"}>{error ?? "Select this object to inspect its loaded World revision."}</p>
       : <section className="native-demo-object-details__connections" aria-labelledby="native-demo-selected-connections-title">
@@ -74,7 +75,7 @@ export function NativeGraphNodeExplorer({ node, revision, detail, labels, entity
           const outgoing = edge.source_id === node.id;
           const otherId = outgoing ? edge.target_id : edge.source_id;
           const otherName = labels.get(otherId) ?? "Unknown object in this snapshot";
-          return <li key={edge.id}>{outgoing ? `${edge.predicate} → ${otherName}` : `${otherName} → ${edge.predicate} → ${compactNodeLabel(node)}`}</li>;
+          return <li key={edge.id}>{outgoing ? `${edge.predicate} → ${otherName}` : `${otherName} → ${edge.predicate} → ${nodeLabel}`}</li>;
         })}</ul> : <p>No listed connections for this object in this loaded snapshot.</p>}
         {partial ? <p role="status">This graph read is partial, so additional connections may not be listed.</p> : null}
         <details><summary>Snapshot revision</summary><code>{revision}</code></details>
