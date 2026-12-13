@@ -15,6 +15,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   const [pending, setPending] = useState<Pending | 'checking' | 'error' | null>(null);
   const [paused,setPaused] = useState(false);
   const current = useRef<{controller:AbortController; read?:Check} | null>(null);
+  const watching = useRef<string|null>(null);
   const attempts = useRef(0);
   const lifetime = useRef(0);
   const stop = useCallback(() => {
@@ -35,6 +36,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
       try {
         if (current.current !== task) return;
         const retained = storedQuestion(account,world,scope ?? undefined);
+        watching.current = retained?.key ?? null;
         if (retained) setPending(previous => previous ?? 'checking');
         if (!observable() && retained) {
           setPaused(true);
@@ -52,6 +54,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
           } finally { window.clearTimeout(timeout); }
           if (current.current !== task) return;
           if (localStorage.getItem(retained.key) !== retained.bytes) {
+            watching.current = null;
             setPending(null);
             refresh();
             return null;
@@ -60,6 +63,13 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
         deadline = window.setTimeout(() => controller.abort(), 10000);
         const result = await recoverWorldQuestion(account,world,controller.signal,retained);
         if (current.current !== task) return;
+        if (result?.status === 'failed' && scope?.conversation === null) {
+          // Acceptance created a conversation. Rebind on the new history
+          // pointer before releasing Send or retiring the first question.
+          setPending('checking');
+          refresh();
+          return result;
+        }
         if (result?.status === 'failed') await forgetWorldQuestion(account,result.request);
         if (current.current !== task) return;
         if (result?.status === 'completed') {
@@ -88,6 +98,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   }, [check]);
 
   useEffect(() => {
+    watching.current = null;
     setPending(null);
     if (!account || !world) return;
     const onStorage = (event:StorageEvent) => {
@@ -97,6 +108,8 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
         if (item?.key === event.key) void start();
         return;
       }
+      if (event.key && event.oldValue !== null && event.key !== watching.current) return;
+      watching.current = null;
       stop();
       void start().then(result => { if (result === null) refresh(); });
     };

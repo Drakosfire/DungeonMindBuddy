@@ -4395,8 +4395,40 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.queryByText(/couldn’t send your question/)).toBeNull();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(mode === "peer" ? 0 : mode === "poll" || mode === "unseen" ? 3 : 2);
-    if (mode === "stalled") expect(vi.mocked(getWorldTurnOutcome).mock.lastCall?.[3]?.signal?.aborted).toBe(true);
+    if (mode === "stalled") await waitFor(()=>expect(vi.mocked(getWorldTurnOutcome).mock.lastCall?.[3]?.signal?.aborted).toBe(true));
     expect(Object.keys(localStorage).filter(k=>k.startsWith("dmb:world-question:"))).toHaveLength(0);
+  });
+
+  it("binds an abandoned first question to its assigned light history before the next Send",async()=>{
+    const initial="plan";
+    const previous=turn("plan",2,"Interrupted");
+    const other = {schema:"dmb_agent_turn_request_v1",client_thread_id:"other",turn_id:"old",
+      conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0},
+      surface:{surface_id:"plan",instance_id:"old"},owner_scope:{kind:"world",world_id:WORLD},
+      primary_work:null,client_work_state:"new_unsaved",graph_request:{mode:"world",world_id:WORLD,
+        campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
+      graph_selection:null,message:previous.user_text};
+    localStorage.setItem("dmb:world-question:v1:local:" + WORLD, JSON.stringify(other));
+    vi.mocked(getWorldAgentConversationHistory)
+      .mockResolvedValueOnce({...history(),conversation_id:null,active_conversation_id:null,pointer_revision:0,conversation_state:"absent"})
+      .mockResolvedValue(history([{...previous,assistant_text:null,lifecycle_status:"accepted",
+        provenance:{...previous.provenance,surface_instance_id:"old",primary_work:previous.provenance.selected_object}}]));
+    vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:"abandoned",turn_id:"22222222-2222-4222-8222-222222222222",
+      world_id:WORLD,conversation_id:history().conversation_id,client_turn_id:"old",surface_id:"plan",surface_instance_id:"old",
+      revision:1,graph_write:false});
+    render(<Harness initial={initial} blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText(/Interrupted in this conversation/);
+    await waitFor(()=>expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue(previous.user_text));
+    expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled();
+    expect(localStorage.getItem("dmb:world-question:v1:local:"+WORLD)).toBeNull();
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+    vi.mocked(postWorldQuestion).mockReturnValueOnce(new Promise(()=>{}));
+    fireEvent.click(screen.getByRole("button",{name:"Send message"}));
+    await waitFor(()=>expect(postWorldQuestion).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postWorldQuestion).mock.calls[0]![0].conversation_baseline).toEqual({
+      expected_active_conversation_id:history().conversation_id,expected_pointer_revision:1});
+    vi.mocked(getWorldTurnOutcome).mockReset();
   });
 
   it.each(["build","plan"] as const)("restores an abandoned %s question without a resend or a dismissal",async initial=>{
@@ -4463,6 +4495,32 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldQuestion).not.toHaveBeenCalled();
   });
 
+  it("finds a first Graph command after reload using only the assigned conversation messages",async()=>{
+    const prior=turn("plan",2,"first");
+    const root="22222222-2222-4222-8222-222222222222";
+    const request={schema:"dmb_agent_turn_request_v1",client_thread_id:"first",turn_id:"first",
+      conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0},
+      surface:{surface_id:"plan",instance_id:"first"},owner_scope:{kind:"world",world_id:WORLD},
+      primary_work:null,client_work_state:"new_unsaved",graph_request:{mode:"world",world_id:WORLD,
+        campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
+      graph_selection:null,message:"Create a person named Witness."};
+    localStorage.setItem("dmb:world-question:v2:local:"+WORLD+":first",JSON.stringify(request));
+    const provenance={...prior.provenance,surface_instance_id:"first",primary_work:prior.provenance.selected_object,
+      direct_graph_write:true as const,graph_write_root_turn_id:root};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([{...prior,turn_id:root,
+      assistant_text:null,lifecycle_status:"failed",user_text:request.message,provenance}]));
+    vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
+      {status:"effect_uncertain",surface_id:"plan",surface_instance_id:"first",world_id:WORLD,conversation_id:history().conversation_id,
+        turn_id:root,client_turn_id:"first",graph_write:true,revision:1} : {status:"found",saved_turn:{
+      schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+      client_turn_id:"first",provenance,user_text:request.message,assistant_text:null}});
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    expect(await screen.findByRole("button",{name:"Retry Graph change"})).toBeEnabled();
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+    vi.mocked(getWorldTurnOutcome).mockReset();
+  });
+
   it.each(["build","plan"] as const)("links both saved Graph records after an interrupted %s command", async initial => {
     const message = "Create a person named Witness and connect it to Tower as located in.";
     const receipt = {node_id:"person:witness",assertion_id:"edge:tower"};
@@ -4481,6 +4539,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
           client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
         throw new Error("lost Graph receipt");
       }
+      fireEvent(window,new StorageEvent("storage",{key:"dmb:world-question:v2:local:"+WORLD+":unrelated",oldValue:"{}"}));
+      await Promise.resolve();
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([row]));
       return {
         schema:"dmb_agent_turn_response_v1",client_thread_id:req.client_thread_id,turn_id:req.turn_id,
@@ -4498,7 +4558,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByRole("button",{name:"Retry Graph change"});
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Open saved node")).not.toBeInTheDocument();
-    expect(screen.getByText(/Unverified Graph change:/)).toHaveTextContent(message);
+    expect(await screen.findByText(/Unverified Graph change:/)).toHaveTextContent(message);
     const other = "33333333-3333-4333-8333-333333333333";
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:other,active_conversation_id:other});
     fireEvent(window,new StorageEvent("storage",{key:"dmb:world-question:v1:local:"+WORLD}));

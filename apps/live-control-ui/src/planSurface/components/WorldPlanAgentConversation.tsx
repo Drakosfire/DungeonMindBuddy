@@ -3336,8 +3336,11 @@ export function WorldPlanAgentConversation({
   const questionScope = useMemo(() => history && history.world_id === verifiedWorldId
     && history.active_conversation_id === history.conversation_id ? {
       conversation:history.conversation_id, revision:history.pointer_revision,
-      hasInstance:(turn:string) => historySnapshotRef.current?.conversation_id === history.conversation_id
-        && historySnapshotRef.current.turns.some(row => row.provenance.surface_instance_id === turn),
+      hasInstance:(turn:string) => {
+        const page = messagesRef.current?.source;
+        return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
+          && page.messages.some(row => row.provenance.surface_instance_id === turn);
+      },
     } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId]);
   const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory, messagePage, worldTurnIdempotencyKey, questionScope);
   const interruptedQuestion = typeof questionRecovery.pending === "object" && questionRecovery.pending?.status === "failed"
