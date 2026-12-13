@@ -526,3 +526,20 @@ each of three foreground checks before and one per check after. Eleven local
 requests excluding background work measured 19.06 versus 19.24 ms median,
 nine statements each. No measurable latency win. 41 focused checks and
 the probe passed, including mixed grants, partial denial and owner transfer.
+
+### PDF ownership and upload at f7687ad13a1c
+
+Inventory refreshed for 9,931 paths. Reviewed hosted_native_graph_access.py
+562–585 and 1372–1379, routes/agent.py 2774–2851 and 3256–3273, and
+test_hosted_native_graph_access.py 2396–2472. Keep ownership checks before
+streaming, before retention and at read boundaries. Use the owner projection
+for PDF gates. Keep full validation at verified World resolution. Move
+admission, upload checks, binding resolution and hashing off the event loop.
+Reuse the principal returned by the access check for publication.
+
+Eleven mounted list requests against disposable PostgreSQL with 75 admitted
+Worlds, stubbed data root, binding and empty native repository went from 24
+to 12 cursor executions and four to one full metadata reads. Median 32.79
+to 30.98 ms excludes native and network costs. 37 focused checks passed,
+including transfer during upload, list and document reads, worker placement,
+review, publication and exact saved portrait reads.

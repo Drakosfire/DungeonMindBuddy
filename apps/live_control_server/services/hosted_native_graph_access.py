@@ -564,9 +564,9 @@ async def resolve_hosted_build_pdf_world(request: Request) -> str:
     world_id = getattr(request.state, "hosted_route_world_id", None)
     if not world_id:
         raise _denied()
-    world = _owned_world(subject, world_id)
-    request.state.hosted_build_pdf_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, subject, world_id)
+    request.state.hosted_build_pdf_world = world_id
+    return world_id
 
 
 def require_build_pdf_access(request: Request, world_id: str) -> NativeGraphPrincipal:
@@ -575,7 +575,7 @@ def require_build_pdf_access(request: Request, world_id: str) -> NativeGraphPrin
     if getattr(request.state, "hosted_build_pdf_world", None) != world_id:
         raise _denied()
     subject = _hosted_subject(request)
-    _owned_world(subject, world_id)
+    _require_world_owner(subject, world_id)
     return HostedOwnerGraphPrincipal(
         subject=f"hosted_dms:{subject}",
         dms_subject=subject,
@@ -1367,17 +1367,6 @@ def require_hosted_build_page_inventory(request: Request, world_id: str | None) 
         require_guest_build_world(request, world_id)
         return
     _owned_world(_hosted_subject(request), world_id)
-
-
-def build_pdf_publication_principal(request: Request, world_id: str) -> NativeGraphPrincipal:
-    if hosted_auth.deployment_environment() in hosted_auth.LOCAL_ENVIRONMENTS:
-        return enforce_native_graph_gm(request)
-    require_build_pdf_access(request, world_id)
-    subject = _hosted_subject(request)
-    return HostedOwnerGraphPrincipal(
-        subject=f"hosted_dms:{subject}", dms_subject=subject, role="gm",
-        auth_method="hosted_owner", managed_world_id=world_id,
-    )
 
 
 async def resolve_hosted_world_lookup(request: Request) -> str:
