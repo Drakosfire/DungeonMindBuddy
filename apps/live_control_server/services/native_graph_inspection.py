@@ -271,11 +271,14 @@ def inspect(
     request, principal, *, include_source_span=False, source_classification=None,
     _parsed_cache=None, _verification_cache=None,
 ):
+    selection = request.selection
+    # Share only verified revision parsing. Admission and source visibility are request-scoped.
+    if _parsed_cache is None and selection.kind in {"entity", "chronology"}:
+        _parsed_cache = _shared_parsed_cache
     bound, read, access, pin, _ = _pinned(
         request.scope, principal, parsed_cache=_parsed_cache,
         verification_cache=_verification_cache,
     )
-    selection = request.selection
     if selection.kind == "neighborhood":
         from graph_memory.retrieval.models import WorldGraphRetrievalBounds
         from apps.live_control_server.integrations.dungeonmind.vnext_neighborhood import (
