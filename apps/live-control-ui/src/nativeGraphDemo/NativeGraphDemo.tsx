@@ -242,7 +242,7 @@ function writeLayout(worldId: string, positions: Readonly<Record<string, { reado
  * native IDs are copied verbatim, the published revision comes from the server,
  * and browser state is limited to presentation layout and recoverable form drafts.
  */
-function toCanvasSnapshot(graph: NativeGraph): LocalWorldRecord["snapshot"] {
+function toCanvasSnapshot(graph: NativeGraph) {
   const worldId = graph.world_id as LocalWorldId;
   return {
   worldId,
@@ -266,7 +266,7 @@ function toCanvasSnapshot(graph: NativeGraph): LocalWorldRecord["snapshot"] {
     kind: edge.predicate,
     properties: {},
   })),
-  };
+  } satisfies LocalWorldRecord["snapshot"];
 }
 
 function toCanvasRecord(
@@ -374,7 +374,7 @@ interface NativeGraphDemoContextProps {
   readonly onRefresh: () => void;
   readonly onExport: () => void;
   readonly canRefresh: boolean;
-  readonly searchContent: ReactNode;
+  readonly searchContent: () => ReactNode;
   readonly neighborhoodContent: ReactNode;
   readonly onControlsHost: (host: HTMLDivElement | null) => void;
 }
@@ -442,7 +442,7 @@ function NativeGraphDemoContext({
         {hasPlacementIntent ? <SurfaceContextBadge className="native-demo-context__placement">Placement ready</SurfaceContextBadge> : null}
         <SurfaceContextPopover open={menu === "find"} onOpenChange={(open) => setMenu(open ? "find" : null)} title="Find an object"
           trigger={<SurfaceContextAction disabled={!graph} aria-haspopup="dialog" data-graph-menu="find" aria-label={`Find an object${graph ? ` · ${graph.nodes.length} loaded` : ""}`} aria-expanded={menu === "find"} onClick={() => setMenu(menu === "find" ? null : "find")}>Find</SurfaceContextAction>}>
-          <div onClick={(event) => { if ((event.target as HTMLElement).closest("[data-graph-search-result]")) dismissMenu(); }}>{searchContent}</div>
+          <div onClick={(event) => { if ((event.target as HTMLElement).closest("[data-graph-search-result]")) dismissMenu(); }}>{menu === "find" && searchContent()}</div>
         </SurfaceContextPopover>
         <div className="native-demo-context__canvas-controls" ref={onControlsHost} />
         {neighborhoodContent ? <SurfaceContextPopover open={menu === "focus"} onOpenChange={(open) => setMenu(open ? "focus" : null)} title="Focused neighborhood"
@@ -1473,23 +1473,27 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       cancelAnimationFrame(afterFrame);
     };
   }, [graph, overviewReady]);
-  const connectionOptions = useMemo(() => graph?.nodes.map((node) => {
-    const { displayName, displayKind } = nativeGraphPresentation(node);
-    return { id: node.id, label: `${displayName} · ${displayKind}` };
-  }) ?? [], [graph?.nodes]);
-  const searchNodes = graph?.nodes;
-  const objectSearchIndex = useMemo(() => searchNodes?.map((node) => {
-    const presentation = nativeGraphPresentation(node);
-    return {
-      node,
-      names: [node.name, presentation.displayName, ...presentation.recordedNames]
-        .map(name => name.trim().toLocaleLowerCase()),
-      text: `${node.name} ${node.kind} ${node.id} ${presentation.displayName} ${presentation.displayKind} ${presentation.recordedNames.join(" ")}`.toLocaleLowerCase(),
-    };
-  }) ?? [], [searchNodes]);
+  const showConnections = !embedded || (activePanel === "connect" && !chronologyOpen && !pendingOperation);
+  const connectionOptions = useMemo(() => showConnections && canvasSnapshot?.objects.map(({ id, name, kind }) =>
+    <option key={id} value={id}>{name} · {kind}</option>
+  ), [showConnections, canvasSnapshot]);
+
+  const hasQuery = Boolean(objectQuery.trim());
+  const objectSearchIndex = useMemo(() => {
+    if (!hasQuery || !canvasSnapshot) return [];
+    return canvasSnapshot.objects.map(node => {
+      const raw = nodesById.get(node.id)!;
+      const { recordedNames } = node.properties;
+      return {
+        node,
+        names: [raw.name, node.name, ...recordedNames].map(name => name.trim().toLocaleLowerCase()),
+        text: `${raw.name} ${raw.kind} ${node.id} ${node.name} ${node.kind} ${recordedNames.join(" ")}`.toLocaleLowerCase(),
+      };
+    });
+  }, [hasQuery, canvasSnapshot, nodesById]);
   const matchingObjects = useMemo(() => {
     const query = objectQuery.trim().toLocaleLowerCase();
-    if (!query) return searchNodes ?? [];
+    if (!query) return canvasSnapshot?.objects ?? [];
     const exact = [];
     const partial = [];
     for (const { node, names, text } of objectSearchIndex) {
@@ -1497,7 +1501,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       else if (text.includes(query)) partial.push(node);
     }
     return exact.concat(partial);
-  }, [objectQuery, objectSearchIndex, searchNodes]);
+  }, [objectQuery, objectSearchIndex, canvasSnapshot]);
   const searchPageSize = 20;
   const lastObjectPage = Math.max(0, Math.ceil(matchingObjects.length / searchPageSize) - 1);
   const currentObjectPage = Math.min(objectPage, lastObjectPage);
@@ -1615,15 +1619,15 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }, [graph, layout, mode, worldTitle]);
   const refreshFromContext = useCallback(() => { void refreshGraph(); }, [refreshGraph]);
 
-  const searchContent = <div className="native-demo-context__search">
+  const searchContent = () => <div className="native-demo-context__search">
               <label htmlFor={searchId}>Search loaded objects</label>
               <input autoFocus id={searchId} type="search" value={objectQuery} placeholder="Name, type or ID"
                 disabled={Boolean(pendingOperation)} onChange={(event) => { setObjectQuery(event.target.value); setObjectPage(0); }} />
               <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
               <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
-                <button type="button" data-graph-search-result disabled={Boolean(pendingOperation)} aria-label={`Explore ${nativeGraphPresentation(node).displayName} (${node.id})`}
+                <button type="button" data-graph-search-result disabled={Boolean(pendingOperation)} aria-label={`Explore ${node.name} (${node.id})`}
                   onClick={() => { handleCanvasSelectionChange(node.id as LocalObjectId); requestCameraFocus(node.id); }}>
-                  {nativeGraphPresentation(node).displayName} <small>{nativeGraphPresentation(node).displayKind} · {node.id}</small>
+                  {node.name} <small>{node.kind} · {node.id}</small>
                 </button>
               </li>)}</ul>
               {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
@@ -1870,7 +1874,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         <select id="native-demo-source" value={draft.sourceId} required disabled={Boolean(pendingOperation)}
           onChange={(event) => updateDraft({ sourceId: event.target.value })}>
           <option value="">Choose an object</option>
-          {connectionOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          {connectionOptions}
         </select>
         </> : null}
         {newObjectEnd !== "target" ? <>
@@ -1878,7 +1882,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         <select id="native-demo-target" value={draft.targetId} required disabled={Boolean(pendingOperation)}
           onChange={(event) => updateDraft({ targetId: event.target.value })}>
           <option value="">Choose an object</option>
-          {connectionOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          {connectionOptions}
         </select>
         </> : null}
         <label htmlFor={showPredicateOptions ? "native-demo-predicate-choice" : "native-demo-predicate"}>Relationship</label>
