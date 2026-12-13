@@ -4402,6 +4402,28 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(postWorldQuestion).mockReset();
   });
 
+  it("keeps unsent Build messages with each local draft while switching", async () => {
+    vi.mocked(listWorkspacePageInventory).mockResolvedValue({
+      schema_version: "dmb_workspace_document_registry_v1", records: [],
+      campaign_tags: [], next_before_updated_at: null, next_before_document_id: null,
+    });
+    const open = (id:string) => {
+      window.history.pushState({}, "", `/build?world=${WORLD}&localDraft=${id}`);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    };
+    open("first");
+    render(<RealBuildPageHarness />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+    const box = () => screen.getByLabelText("Message DungeonBuddy");
+    await screen.findByLabelText("Message DungeonBuddy");
+    fireEvent.change(box(),{target:{value:"First page note"}});
+    act(()=>open("second"));
+    await waitFor(()=>expect(box()).toHaveValue(""));
+    fireEvent.change(box(),{target:{value:"Different note"}});
+    act(()=>open("first"));
+    await waitFor(()=>expect(box()).toHaveValue("First page note"));
+  });
+
   it("clears saved Build context and keeps World chat available on return to empty", async () => {
     const source = buildSourceSnapshot();
     vi.mocked(listWorkspacePageInventory).mockResolvedValue({

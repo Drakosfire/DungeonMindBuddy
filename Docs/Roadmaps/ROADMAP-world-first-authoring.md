@@ -329,9 +329,10 @@ APP 0244 at `2973a58ef5b` in [49042933350](https://github.com/Drakosfire/Dungeon
 Restore rehearsal, readiness and retention passed. Temporary secret removed and checked.
 
 Build replaces the locked body and duplicate destination dialog on retry
-with an editable draft and one verified editor snapshot. Six focused cases
+with an editable draft and one verified editor snapshot. Fourteen focused cases
 and TypeScript passed, including lost response, reload, newer typing,
-composer transfer, switching drafts and a changed destination. Signed-in
+composer isolation, switching drafts, a changed destination and fresh
+import after failed activation. Signed-in
 verification pending.
 
 ## Evidence and closeout

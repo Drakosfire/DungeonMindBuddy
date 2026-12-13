@@ -219,7 +219,7 @@ A conflicting or deleted allocation requires recovery, never overwrite.
 Build stores the attempt and original title with the World draft before
 sending. Keep body editing available during Save. At activation, verify the
 same draft and attempt, open one untouched editor snapshot and hand over
-the latest body as dirty text. Move unsent chat text only into an empty
+the latest body as dirty text. Scope chat text to the local draft. Move it only into an empty
 destination. Retry from the draft directly, without the destination picker.
 
 Record the draft generation submitted for first save. Bind only the matching

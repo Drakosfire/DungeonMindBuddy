@@ -162,7 +162,7 @@ export interface WorldPlanAgentConversationProps {
   readWorkingTarget?: import("../../agentInteraction/workingTarget").ReadWorkingTarget;
   /** The persistent App host stays mounted while Plan and Play routes change. */
   visible?: boolean;
-  buildMode?: { savedSource: import("../../agentInteraction/WorldAgentConversation").SavedWorldBuildConversationContext | null; composeBridge?: import("../../buildSurface/buildComposeBridge").BuildComposeBridge | null } | null;
+  buildMode?: { localDraftKey?: string; savedSource: import("../../agentInteraction/WorldAgentConversation").SavedWorldBuildConversationContext | null; composeBridge?: import("../../buildSurface/buildComposeBridge").BuildComposeBridge | null } | null;
   playMode?: { admittedRun: import("../../agentInteraction/WorldAgentConversation").AdmittedWorldPlayConversationContext | null; sceneEditBridge?: import("../../playSurface/agentEdit/playSceneEditBridge").PlaySceneEditBridge | null } | null;
   presentationHosts?: PlanConversationPresentationHosts;
   sceneCitationTarget?: PlanCitationTarget;
@@ -3031,7 +3031,7 @@ export function WorldPlanAgentConversation({
   }, [admittedComposerRunId, parentPlanId, usingRetainedRunDraft, worldId]);
   const sharedPlanDraftId = parentPlanId && !usingRetainedRunDraft ? parentPlanId : null;
   const composerDraftKey = isBuild
-    ? `build:${buildMode?.savedSource?.documentId ?? "unavailable"}`
+    ? `build:${buildMode?.savedSource?.documentId ?? buildMode?.localDraftKey ?? "unavailable"}`
     : isReadOnly && !sharedPlanDraftId ? runDraftKey : `plan:${sharedPlanDraftId ?? documentId ?? "unsaved"}`;
   const composerMessage = composerDrafts[composerDraftKey] ?? "";
   const [interruptedDraft, setInterruptedDraft] = useState<{key: string; text: string} | null>(null);

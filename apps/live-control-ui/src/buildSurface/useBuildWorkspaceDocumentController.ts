@@ -827,7 +827,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           }
           const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
           sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(draft));
-          if (allocation) bindComposer("build:unavailable", "build:" + created.record.document_id);
+          if (allocation) bindComposer("build:" + draft.storageKey, "build:" + created.record.document_id);
         };
         try {
           if (!allocation) transfer();
@@ -921,6 +921,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           }
         } else {
           importCommittedRef.current = false;
+          // Only the persisted pending import above may reuse a document.
+          createControllerRef.current.supersedePendingCreateIntent();
           const created = await createControllerRef.current.create(
             buildWorldbuildingCreateIntent(title, campaign, worldId),
           );

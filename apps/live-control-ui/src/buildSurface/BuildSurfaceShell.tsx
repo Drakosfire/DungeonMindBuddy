@@ -184,8 +184,8 @@ function BuildPresentableSourceView({
   </div>;
 }
 
-function BuildConversationBinding({ source, hosts, composeBridge, readWorkingTarget }: { readWorkingTarget: ReadWorkingTarget; source: SavedWorldBuildConversationContext | null; hosts: PlanConversationPresentationHosts; composeBridge?: BuildComposeBridge }) {
-  usePublishWorldBuildConversation(source, hosts, composeBridge, readWorkingTarget);
+function BuildConversationBinding({ source, hosts, composeBridge, readWorkingTarget, localDraftKey }: { localDraftKey?: string; readWorkingTarget: ReadWorkingTarget; source: SavedWorldBuildConversationContext | null; hosts: PlanConversationPresentationHosts; composeBridge?: BuildComposeBridge }) {
+  usePublishWorldBuildConversation(source, hosts, composeBridge, readWorkingTarget, localDraftKey);
   const session=useOptionalMarkdownCanvasSession();
   return <BuildTourObservations source={source} session={session}/>;
 }
@@ -324,7 +324,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
         {discardError && <SurfaceContextStatus tone="error"><span role="alert">The browser couldn’t delete this draft. Your text is still here.</span></SurfaceContextStatus>}
       </>, actionsHost)}
       <DocumentConversationDock surface="build" contextLabel="Worldbuilding source" reader={reader}>
-        {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} source={null} hosts={hosts} />}
+        {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} localDraftKey={storageKey} source={null} hosts={hosts} />}
       </DocumentConversationDock>
     </div>
   );

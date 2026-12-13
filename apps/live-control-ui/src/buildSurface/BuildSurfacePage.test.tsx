@@ -1813,8 +1813,11 @@ describe("BuildSurfacePage", () => {
     const user = vi.spyOn(auth,"useHostedAuthStatus").mockReturnValue({status:"authenticated",subject:"first",displayName:null});
     const world = "elderwyld";
     const key = composerDraftStorageKey(world);
+    const { buildDraftKey, buildUnsavedStarterPrefix } = await import("./buildStudioActions");
+    const local = (id:string) => "build:" + buildUnsavedStarterPrefix + buildDraftKey("authenticated","first",world,id);
+    const other = local("other");
     sessionStorage.setItem(key, JSON.stringify({schema:"dmb_conversation_composer_drafts_v1",world_id:world,
-      drafts:{"build:unavailable":"Still typing","plan:unsaved":"Adventure"}}));
+      drafts:{[other]:"Separate note",[local("keeper")]:"Still typing","plan:unsaved":"Adventure"}}));
     vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
       world_id:world,name:world,source_root_relpath:"",created_at:""});
     window.history.replaceState({}, "", "/build?world="+world+"&localDraft=keeper");
@@ -1862,11 +1865,11 @@ describe("BuildSurfacePage", () => {
           expect(await screen.findByText(/draft or saved page changed/)).toBeVisible();
           expect(body).toHaveTextContent("The keeper waits.");
         }
-        expect(JSON.parse(sessionStorage.getItem(key)!).drafts["build:unavailable"]).toBe("Still typing");
+        expect(JSON.parse(sessionStorage.getItem(key)!).drafts[local("keeper")]).toBe("Still typing");
         return;
       }
       await waitFor(()=>expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("The keeper waits."));
-      expect(JSON.parse(sessionStorage.getItem(key)!).drafts).toEqual({["build:"+DOC_ID]:"Still typing","plan:unsaved":"Adventure"});
+      expect(JSON.parse(sessionStorage.getItem(key)!).drafts).toEqual({[other]:"Separate note",["build:"+DOC_ID]:"Still typing","plan:unsaved":"Adventure"});
     } finally { user.mockRestore(); }
   });
 
