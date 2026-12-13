@@ -32,4 +32,5 @@ it.each(["saved", "different"])("only renders the exact requested source revisio
   } else {
     await expect(result).rejects.toThrow("The exact document revision is unavailable.");
   }
+  expect(api.readNativeSource).toHaveBeenCalledWith(scope, expect.objectContaining({ include_sections: false }), expect.any(AbortSignal));
 });

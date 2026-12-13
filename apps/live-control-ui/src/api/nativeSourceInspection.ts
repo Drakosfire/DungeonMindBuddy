@@ -11,7 +11,7 @@ export type NativeSourceMetadata={
 export type NativeSourceCatalog={schema:'dmb_native_source_catalog_v1';scope:InspectionPin;
  catalogue:{space_id:string;revision_id:string;source_authority_epoch:number;
  sources:NativeSourceMetadata[];complete:boolean};navigation_complete:boolean};
-export type NativeSourceSelection={source_artifact_id:string;source_revision_id:string;evidence_ref_id:string;include_recap_passages?:boolean};
+export type NativeSourceSelection={source_artifact_id:string;source_revision_id:string;evidence_ref_id:string;include_recap_passages?:boolean;include_sections?:boolean};
 export type AuthoredRecapPassage={evidence_ref_id:string;section_id:string;byte_start:number;byte_end:number};
 export type NativeSourceSection={section_id:string;label:string;line_start:number;line_end:number;char_start:number;char_end:number};
 export type NativeSourceSections={selector_policy:'markdown_sections_v1';sections:NativeSourceSection[]};
