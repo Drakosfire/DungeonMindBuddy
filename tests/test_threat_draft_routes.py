@@ -124,6 +124,7 @@ def test_threat_draft_rejects_unbounded_fields(monkeypatch, tmp_path: Path) -> N
 
 
 def test_threat_draft_list_rejects_oversized_limit(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     monkeypatch.setattr(threat_drafts_routes, "repo_root", lambda: tmp_path)
     client = TestClient(create_app(), client=("127.0.0.1", 50000))
     response = client.get("/api/live/threat-drafts", params={"limit": 101})
@@ -347,6 +348,7 @@ pytestmark = pytest.mark.usefixtures("application_state_dsn")
 
 
 def test_world_picker_reads_once_beyond_first_page(monkeypatch, tmp_path):
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
     from apps.live_control_server.services import threat_draft_store as store
     from tests.test_threat_draft_store import _world_create_request
 
