@@ -669,3 +669,18 @@ same scoped reuse. Use the indexed passage endpoint for excerpts. Verify
 the title, revision, byte ranges and excerpt hashes against the pinned claim.
 Keep full related-page reads on demand. SourceCitedAnswer and SavedCitationAnswer
 tests check read counts, byte mismatch and excerpt boundaries.
+
+### Keeping live discovery in view
+
+In a long signed-in chat the trail started at y=896 while the transcript
+ended at y=895. The animation existed entirely below the fold. Follow
+the expanded live trail within the sending viewport as the lazy panel and
+graph appear. Move only enough to reveal it, keeping the top visible when
+the trail is taller than the viewport. Yield to a reader who scrolled away
+after Send and to the existing prose positioning when the reply arrives.
+Collapsed, interrupted and historical trails do not drive scrolling.
+
+The saved Adventure passage from Harrow Gate return revision 6 reopened in
+28 and 27 ms after #6920, down from 311 and 287 ms. First click after reload
+took 325 ms versus 344 ms. The verified excerpt contained just the sentence
+about the gate warden opening the sealed letter.
