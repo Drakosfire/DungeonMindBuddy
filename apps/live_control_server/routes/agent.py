@@ -2552,16 +2552,6 @@ def post_new_world_conversation(
     )
 
 
-@router.post("/turn/continue/{conversation_id}/{turn_id}/{revision}", response_model=None)
-def continue_agent_turn(body: AgentTurnRequest, request: Request, conversation_id: UUID, turn_id: UUID, revision: int):
-    from application_state.agent_conversation.service import TurnContinuation
-
-    if body.owner_scope is None or body.owner_scope.kind != "world" or revision < 1:
-        raise HTTPException(422, detail="Continuation requires a World and saved revision")
-    request.state.turn_continuation = TurnContinuation(conversation_id, turn_id, revision, body.turn_id)
-    return post_agent_turn(body, request)
-
-
 @router.post("/turn", response_model=None)
 def post_agent_turn(body: AgentTurnRequest, request: Request):
     timing = getattr(getattr(request, "state", None), "agent_turn_http_timing", None)
@@ -2634,11 +2624,16 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
             raise HTTPException(422, detail="Saved turn submission requires its captured World conversation baseline")
 
         service = _conversation_service(request)
-        continuation = getattr(request.state, "turn_continuation", None)
-        if continuation is not None:
+        if body.continuation is not None:
+            from application_state.agent_conversation.service import TurnContinuation
+
+            if body.owner_scope is None or body.owner_scope.kind != "world":
+                raise HTTPException(422, detail="Continuation requires a World")
             if principal.role != "gm" or getattr(request.state, "guest_conversation_world", None) is not None:
                 raise HTTPException(403, detail="Continuation requires a signed-in World owner")
-            service = service.for_continuation(continuation)
+            service = service.for_continuation(TurnContinuation(
+                body.continuation.conversation_id, body.continuation.turn_id, body.continuation.revision, body.turn_id,
+            ))
         result = execute_agent_turn(
             body,
             root=repo_root(),

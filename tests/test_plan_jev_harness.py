@@ -454,11 +454,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     expected_pointer_revision=pointer.revision)
 
     baseline = capture_pointer()
-    async def post(*, stream=False, suffix=""):
+    async def post(*, stream=False, continuation=None):
         headers = {"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"} if stream else {}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-            return await client.post("/api/live/agent/turn" + suffix, json={**request.model_dump(mode="json", by_alias=True),
-                                         "conversation_baseline": baseline},
+            return await client.post("/api/live/agent/turn", json={**request.model_dump(mode="json", by_alias=True),
+                                         "conversation_baseline": baseline, "continuation": continuation},
                                      headers=headers)
 
     async def recover(conversation):
@@ -555,13 +555,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             reply_sink.reset(token)
         assert len(queries) == 1 and not wire.calls
         history.reset_mock()
-    suffix = ""
+    continuation = None
     if reclaim:
-        suffix = f"/continue/{lost.conversation_id}/{lost.turn_id}/{lost.revision}"
-        assert asyncio.run(post(suffix=suffix + "0")).status_code == 409
-        assert asyncio.run(post(suffix=suffix.replace(str(lost.turn_id), str(uuid4())))).status_code == 409
+        continuation = dict(conversation_id=str(lost.conversation_id), turn_id=str(lost.turn_id), revision=lost.revision)
+        for wrong in (dict(revision=lost.revision + 1), dict(turn_id=str(uuid4())), dict(conversation_id=str(uuid4()))):
+            assert asyncio.run(post(continuation=continuation | wrong)).status_code == 409
         assert not wire.calls
-    first = asyncio.run(post(stream=True, suffix=suffix))
+    first = asyncio.run(post(stream=True, continuation=continuation))
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
     assert all(event["client_turn_id"] == request.turn_id and event["kind"] != "construction" for event in events)
@@ -591,7 +591,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
     assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source)
-    replay_stream = asyncio.run(post(stream=True, suffix=suffix))
+    replay_stream = asyncio.run(post(stream=True, continuation=continuation))
     replay_events = [json.loads(line[5:]) for line in replay_stream.text.splitlines() if line.startswith("data:")]
     assert not any(event["kind"] == "retrieval_trail" for event in replay_events)
     replay = replay_events[-1]["response"]

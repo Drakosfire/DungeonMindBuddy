@@ -2219,6 +2219,31 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 else:
                     raise AssertionError(recovery_mutation)
         calls_before_recovery=len(decisions.calls),len(writer.calls)
+        if failure == 'crash_expired':
+            body = dict(body, continuation=dict(conversation_id=str(prior.conversation_id),
+                                                turn_id=str(prior.turn_id), revision=prior.revision))
+            complete = AgentConversationService.recover_prepared_build_turn
+            observer = AgentConversationService()
+
+            def switch_before_completion(scoped, *args, **kwargs):
+                pointer = observer.get_world_pointer(world)
+                observer.new_conversation(ledger.ConversationCommand(
+                    world_id=world, command_id=uuid4(), expected_pointer_revision=pointer.revision,
+                    expected_active_conversation_id=prior.conversation_id,
+                ))
+                return complete(scoped, *args, **kwargs)
+
+            with monkeypatch.context() as patch:
+                patch.setattr(AgentConversationService, 'recover_prepared_build_turn', switch_before_completion)
+                blocked = client.post('/api/live/agent/turn', json=body)
+                assert blocked.status_code == 409, blocked.text[:250]
+                assert blocked.json()['detail']['code'] == 'build_prepared_recovery_invalid'
+                assert observer.inspect_turn(world_id=world, turn_id=prior.turn_id).status == 'running'
+            pointer = observer.get_world_pointer(world)
+            observer.reopen_conversation(ledger.ReopenCommand(
+                world_id=world, command_id=uuid4(), expected_pointer_revision=pointer.revision,
+                expected_active_conversation_id=pointer.active_conversation_id, conversation_id=prior.conversation_id,
+            ))
         response=client.post('/api/live/agent/turn',json=body)
         if recovery_mutation is not None:
             assert response.status_code==409,response.text

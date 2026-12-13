@@ -6130,6 +6130,8 @@ class AgentConversationService:
                 turn = _ordinary_mutation_turn(turn, result.conversation_id)
                 if turn is None or turn.conversation_id != result.conversation_id:
                     raise ApplicationStateNotFoundError("turn not found in verified World conversation")
+                if prepared_recovery and self.continuation is not None:
+                    self.continuation.verify(conn, turn)
                 _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
                 validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
                 if turn.status == "completed":
