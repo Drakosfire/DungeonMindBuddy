@@ -1,3 +1,4 @@
+import * as parser from "../markdown/parseMarkdownAst";
 import * as importer from "../markdown/markdownToTiptap";
 import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
@@ -31,6 +32,24 @@ it('skips block reconstruction for text edits beside an existing root image', ()
   } finally {
     parse.mockRestore();
   }
+});
+
+it('reuses the saved block count only to rule out insertions for the same source', () => {
+  const image = '![Art](dmb-media:11111111-1111-4111-8111-111111111111)';
+  const source = 'Mill.\n\n' + image;
+  const editor = markdownToTiptapDoc(source).doc;
+  const cache = { markdown: source };
+  const parse = vi.spyOn(parser, "parseMarkdownAst");
+  try {
+    for (const text of ['Mills.', 'Mills turn.', 'Mill.']) {
+      editor.content![0].content![0].text = text;
+      expect(preserveRootImageInsertion(source, editor, cache)).toBeNull();
+    }
+    expect(parse).toHaveBeenCalledTimes(1);
+    expect(preserveRootImageInsertion('Mill.', editor, cache)).toBe(source + '\n');
+    const extra = markdownToTiptapDoc(source + '\n\n' + image.replace('Art', 'Other')).doc;
+    expect(preserveRootImageInsertion(source, extra, cache)).toBe(source + '\n\n' + image.replace('Art', 'Other') + '\n');
+  } finally { parse.mockRestore(); }
 });
 
 it('keeps the exact saved bytes around a managed image insertion', () => {

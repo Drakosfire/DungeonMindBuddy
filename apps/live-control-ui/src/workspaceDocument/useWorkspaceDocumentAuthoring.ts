@@ -243,7 +243,7 @@ export function useWorkspaceDocumentAuthoring(
   const editorMutationGenerationRef = useRef(0);
   const localDirtyRef = useRef(false);
   const snapshotRef = useRef<WorkspaceDocumentSnapshot | null>(null);
-  const sourceDiagnostics = useRef<{ markdown: string; blocking: boolean } | null>(null);
+  const sourceDiagnostics = useRef<{ markdown: string; blocking: boolean; rootCount?: number } | null>(null);
   const sourceBlocksSave = useCallback((markdown: string) => {
     if (sourceDiagnostics.current?.markdown !== markdown) {
       sourceDiagnostics.current = { markdown, blocking: hasBlockingMarkdownImportDiagnostics(markdown) };
@@ -408,7 +408,7 @@ export function useWorkspaceDocumentAuthoring(
     const exportedMarkdown = preservingAuthoritativeExport || projectionPending
       ? (sourceHasBlockingImport && snap ? snap.markdown : current.exported_markdown)
       : (!projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source" && snap
-          ? preserveRootImageInsertion(snap.markdown, tiptapJson) : null)
+          ? preserveRootImageInsertion(snap.markdown, tiptapJson, sourceDiagnostics.current) : null)
         ?? projected?.markdown
         ?? preserveLeadingYamlFrontmatter(
         snap?.markdown ?? current.exported_markdown,
@@ -721,7 +721,7 @@ export function useWorkspaceDocumentAuthoring(
     // A null layout can still have a canonicalized projection. Keep the exact
     // saved bytes for an image-only insertion before using that plain projection.
     const exactImageMarkdown = !projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source"
-      ? preserveRootImageInsertion(snapshot.markdown, tiptapJson) : null;
+      ? preserveRootImageInsertion(snapshot.markdown, tiptapJson, sourceDiagnostics.current) : null;
     const markdown = exactImageMarkdown ?? projected?.markdown
       ?? preserveLeadingYamlFrontmatter(snapshot.markdown, editableBody);
     const profile = snapshot.layout_writer_profile ?? (buildPage && (localState.manual_save_required || projected?.presentation?.schema_version === "dmb_page_presentation_v2")

@@ -186,7 +186,14 @@ function hydrateBlocks(markdown: string, presentation: unknown, admitted?: Admit
 }
 
 /** Preserve the exact saved bytes when the editor adds one root managed image. */
-export function preserveRootImageInsertion(markdown: string, editor: JSONContent): string | null {
+export function preserveRootImageInsertion(
+  markdown: string,
+  editor: JSONContent,
+  saved?: { markdown: string; rootCount?: number } | null,
+): string | null {
+  // A count can rule out an insertion, never authorize one.
+  const cache = saved?.markdown === markdown ? saved : null;
+  if (cache?.rootCount !== undefined && editor.content?.length !== cache.rootCount + 1) return null;
   // Without layout wrappers flattening preserves root positions and node types.
   const candidates: number[] = [];
   const roots = editor.content ?? [];
@@ -198,13 +205,14 @@ export function preserveRootImageInsertion(markdown: string, editor: JSONContent
     }
   }
   if (!candidates.length) return null;
-  const edited = flattenPresentation(editor);
-  const blocks = edited.content ?? [];
   try {
     const split = splitLeadingYamlFrontmatter(markdown);
     const ast = parseMarkdownAst(split.markdown);
     // Admission reconstructs exactly one block per root child or fails.
-    if (blocks.length !== ast.children.length + 1) return null;
+    if (cache) cache.rootCount = ast.children.length;
+    if (roots.length !== ast.children.length + 1) return null;
+    const edited = flattenPresentation(editor);
+    const blocks = edited.content ?? [];
     const original = reconstructBlocks(markdown, split, ast);
     const source = {type: 'doc', content: original.map(block => block.node)};
     const originalBody = tiptapJsonToSemanticMarkdown(source);
