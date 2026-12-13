@@ -3,27 +3,34 @@ import { nativeGraphPresentation } from "./nativeGraphPresentation";
 import { buildGraphChronology } from "./graphChronologyModel";
 import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
 
-export function useGraphChronology(graph: NativeGraph | null, read: NativeGraphDemoApi["readChronology"]) {
+export function useGraphChronology(graph: NativeGraph | null, read: NativeGraphDemoApi["readChronology"], enabled = true, refresh = 0) {
   const [result, setResult] = useState<{
     graph: NativeGraph;
+    read: NativeGraphDemoApi["readChronology"];
     events: ReturnType<typeof buildGraphChronology> | null;
     partial?: boolean;
   }>();
+  const current = result?.graph === graph && result.read === read ? result : undefined;
+  const ready = !!current?.events;
   useEffect(() => {
-    if (!graph || !read) return;
+    if (ready) return;
+    setResult(undefined);
+    if (!enabled || !graph || !read) return;
     const abort = new AbortController();
-    void Promise.resolve().then(() => read(graph, abort.signal)).then(catalogue => {
+    void Promise.resolve().then(async () => {
+      if (abort.signal.aborted) return;
+      const catalogue = await read(graph, abort.signal);
       if (!abort.signal.aborted) setResult({
-        graph, events: buildGraphChronology(graph, catalogue),
+        graph, read, events: buildGraphChronology(graph, catalogue),
         partial: catalogue.completeness.status === "partial",
       });
     }).catch(() => {
-      if (!abort.signal.aborted) setResult({ graph, events: null });
+      if (!abort.signal.aborted) setResult({ graph, read, events: null });
     });
     return () => abort.abort();
-  }, [graph, read]);
+  }, [graph, read, ready, enabled, refresh]);
 
-  return result?.graph === graph ? result : undefined;
+  return current;
 }
 
 export function GraphChronology({ graph, read, relatedTo, onExplore, strip = false, selectedEvent, connectedIds, shared }: {

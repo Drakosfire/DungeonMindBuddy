@@ -132,9 +132,9 @@ async function graphMenuAction(name: string) {
   return screen.getByRole("button", { name, exact: true });
 }
 
-// Exercise the connected-only default and its reveal control for isolated
+// Exercise the playground’s connected-only default and its reveal control for isolated
 // fixture objects, without changing their graph or bypassing the real UI.
-async function revealIsolatedObject(user: ReturnType<typeof userEvent.setup>, name: string, hiddenCount = 1) {
+async function revealIsolatedObject(user: ReturnType<typeof userEvent.setup>, name: string, hiddenCount: number) {
   await user.click(await screen.findByRole("button", { name: "Graph view options" }));
   const reveal = await screen.findByRole("checkbox", { name: `Show objects without listed relationships (${hiddenCount} hidden)` });
   expect(reveal).not.toBeChecked();
@@ -1201,14 +1201,14 @@ describe("canonical local guest entry", () => {
     const user = userEvent.setup();
 
     render(<App />);
-    expect(await revealIsolatedObject(user, "Aster")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Aster, person" })).toBeInTheDocument();
     await user.click(await graphMenuAction("Refresh"));
     await waitFor(() => expect(fetchMock.mock.calls.filter(([path, init]) => String(path) === "/api/live/native-graph-explorer/graph"
       && JSON.parse(String(init?.body)).managed_world_id === "world-a")).toHaveLength(2));
 
     await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
     await user.click(await screen.findByRole("button", { name: "World B" }));
-    expect(await revealIsolatedObject(user, "Bramble")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Bramble, person" })).toBeInTheDocument();
     expect(screen.getByText("World · World B")).toBeInTheDocument();
 
     await act(async () => resolveSecondA(Response.json(managedGraphEnvelope("world-a", "Aster late"))));
@@ -1224,7 +1224,7 @@ describe("canonical local guest entry", () => {
     const user = userEvent.setup();
     const mounted = render(<StrictMode><App /></StrictMode>);
 
-    expect(await revealIsolatedObject(user, "Aster")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Aster, person" })).toBeInTheDocument();
     const clientsFor = (worldId: string) => managedClientHarness.created
       .filter((entry) => entry.worldId === worldId)
       .map((entry) => entry.client);
@@ -1246,7 +1246,7 @@ describe("canonical local guest entry", () => {
 
     await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
     await user.click(await screen.findByRole("button", { name: "World B" }));
-    expect(await revealIsolatedObject(user, "Bramble")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Bramble, person" })).toBeInTheDocument();
     expect(screen.getByText("World · World B")).toBeInTheDocument();
 
     const worldBClients = clientsFor("world-b");
@@ -1279,7 +1279,7 @@ describe("canonical local guest entry", () => {
     vi.stubGlobal("fetch", managedServerFetch());
     const user = userEvent.setup();
     render(<App />);
-    await revealIsolatedObject(user, "Aster");
+    await screen.findByRole("button", { name: "Aster, person" });
     expect(screen.queryByText("Existing browser-only Worlds and notes")).not.toBeInTheDocument();
     await user.click(await graphMenuAction("Add object"));
     expect(screen.getByLabelText("Name")).toHaveValue("Pre-existing local draft");
@@ -1294,7 +1294,7 @@ describe("canonical local guest entry", () => {
       vi.stubGlobal("fetch", fetchMock);
       render(<App />);
 
-      expect(await revealIsolatedObject(userEvent.setup(), "Aster")).toBeInTheDocument();
+      expect(await screen.findByRole("button", { name: "Aster, person" })).toBeInTheDocument();
       expect(screen.getByLabelText(/^Account:/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add object" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
@@ -1451,7 +1451,7 @@ describe("canonical local guest entry", () => {
           } });
           return Response.json({ schema: "dmb_native_graph_source_v1", scope: pin, source: { text: "Exact observatory excerpt" } });
         }
-        expect(request).toEqual({ scope: pin, selection: { kind: "entity", entity_id: "entity:world-a" } });
+        expect(request).toEqual({ scope: pin, selection: { kind: "entity", entity_id: "entity:world-a", include_tagged_documents: true, include_depictions: true } });
         return Response.json({ schema: "dmb_native_graph_entity_v1", scope: pin, entity: {
           found: true,
           assertions: [{ assertion_id: "assertion:description", subject_entity_id: "entity:world-a", predicate: "custom:description",
@@ -1469,7 +1469,7 @@ describe("canonical local guest entry", () => {
     const user = userEvent.setup();
     const mounted = render(<App />, { reactStrictMode: true });
     try {
-      const point = await revealIsolatedObject(user, "Aster");
+      const point = await screen.findByRole("button", { name: "Aster, person" });
       expect(fetchMock.mock.calls.some(([path]) => String(path) === "/api/live/native-graph-inspection/read")).toBe(false);
       await user.click(point);
       expect(await screen.findByText("custom:description: Keeps the observatory charts.")).toBeInTheDocument();
