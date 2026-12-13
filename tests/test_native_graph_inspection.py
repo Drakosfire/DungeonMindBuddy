@@ -2143,6 +2143,43 @@ def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspectio
     assert owners == [service.native.source_verification_caches.for_scope(space, None)] * 2
 
 
+def test_chronology_converts_only_admitted_event_rows(inspection, monkeypatch):
+    x = inspection
+    meta = replace(x.meta, temporal_scope=wk.TemporalScope(kind="unknown"))
+    operations = [
+        wk.CreateObject(label, (
+            wk.CreateFact(f"class:{label}", "dnd5e:classification", wk.TermRefFactValue(term), meta),
+        ))
+        for label, term in (("start", "dungeonbuddy:event"), ("end", "dungeonbuddy:event"),
+                            ("place", "dnd5e:location"))
+    ]
+    operations.append(wk.CreateRelationship(
+        "order", wk.ResultOf("start"), "dungeonbuddy.custom:precedes", wk.ResultOf("end"), meta,
+    ))
+    runtime = transport.runtime(
+        x.lane.repo, x.lane.domain, x.lane.profile,
+        now=datetime.now(UTC), operation_id="inspection-order",
+    )
+    result = runtime.commit_prepared_change(runtime.prepare_change(
+        wk.WorldChangeIntent(x.lane.bound["native_world_id"], "fixture", tuple(operations)),
+    ), confirmed_by="local_operator")
+    ids = {row.client_op_id: row.durable_assertion_id for row in result.assertion_results}
+    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    converted = []
+    contract = service.native.assertion_contract
+
+    def track(row):
+        converted.append(row.assertion_id)
+        return contract(row)
+
+    monkeypatch.setattr(service.native, "assertion_contract", track)
+    response = read(x, pin, {"kind": "chronology"})
+    assert response.status_code == 200, response.text
+    rows = response.json()["assertions"]
+    assert {row["assertion_id"] for row in rows} == {ids["class:start"], ids["class:end"], ids["order"]}
+    assert converted == [row["assertion_id"] for row in rows]
+
+
 def test_details_and_chronology_share_parse_but_recheck_sources(inspection, monkeypatch):
     x = inspection
     pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
