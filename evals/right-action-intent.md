@@ -565,3 +565,16 @@ Use the actual `NativePlanIntentInputV1.prepare()` with the fresh `v5` source qu
 At R2a Jev 1.14.0 selected discussion with external evidence for 15/15 registered questions. The older isolated decision selected external evidence for 7/15, compared with 8/15 in the R1 ordinary run. The eight Plan rows in [the surface cohort](right_action_intent/surface-cohort.json) retained their intended actions. Ten development contrasts covered no search, chat drafting, the current Plan, a different saved page, past events, hypothetical continuity and Rules. All ten selected their expected scopes and destinations. A separate ten fresh prompts also passed, including a witnessed bridge collapse, a proposed eclipse date, and a page-limited gate question. These are decision checks. The full writer-off run owns the evidence score.
 
 The implemented 33 decisions consumed 24,375 input and 3,372 output tokens. The ten fresh decisions consumed 7,273 and 1,022. Five metered exploratory arms totaled 119,961 and 16,864. Cached input was zero and cost unavailable. The first two exploratory arms recorded decisions and timing but missed token observations. No writer ran in these comparisons.
+
+### Optional saved pages
+
+An isolated writer-off Jev 1.14.0 test offered the same 13 saved Build page titles on the 15 World questions plus four explicit requests and one general title-topic question. It used the returned choice without gold input. The full mixed retrieval test remains separate.
+
+| Guidance | Page inclusions on 15 World questions | Explicit page hits | General title opened | Input / output tokens across 20 |
+| --- | ---: | ---: | ---: | ---: |
+| Previous | 15 | 4/4 | Yes | 40,719 / 9,501 |
+| Shared instruction | 9 | 4/4 | Yes | 41,759 / 9,504 |
+| Longer per page | 0 | 4/4 | No | 55,019 / 9,500 |
+| Selected shorter per page | 0 | 4/4 | No | 47,739 / 9,501 |
+
+Cost was unavailable. The explicit cases requested the founding paragraph, a saved draft, a connected page origin and a full page. The general question asked about Mirathorn. The shorter rule preserved the distinction with 7,280 fewer input tokens than the longer per-page rule.

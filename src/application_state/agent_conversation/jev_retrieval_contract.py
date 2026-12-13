@@ -331,6 +331,10 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                     "grammar and future creative instructions. This independent metadata vote does not authorize a read.")))
             continue
         guidance = "Apply relevance_guidance." if shared_relevance else "Apply relevance_guidance: " + _SHARED_RELEVANCE
+        if (type(request) is NativeBuildBatchDecisionInputV1
+                and _candidate.kind == "Saved authored Worldbuilding page"):
+            guidance = ("Include only for explicit requests for this saved page, its contents or its use "
+                        "as a connected page origin. Exclude for World facts even if the title matches.")
         if expanded_relevance and (_candidate.kind in navigation_kinds or _candidate.kind == "Exact source section"):
             guidance += (
                 " Include this passage or navigation step only if its description gives a "
