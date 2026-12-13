@@ -70,7 +70,8 @@ export function hasEmptyParagraphs(doc: JSONContent): boolean {
     && (blocks.length > 1 || blocks.some(node => node.type !== "paragraph" || !!node.content?.length));
 }
 
-export function hasPresentation(doc: JSONContent): boolean { return (doc.content ?? []).some(node => node.type === "pageRow" || node.type === "pageImageText"); }
+function isLayoutBlock(node: JSONContent): boolean { return node.type === "pageRow" || node.type === "pageImageText"; }
+export function hasPresentation(doc: JSONContent): boolean { return (doc.content ?? []).some(isLayoutBlock); }
 
 // Sort keys for comparisons/fingerprints; never normalize source text.
 export function presentationCanonicalJson(value: unknown): string {
@@ -186,13 +187,19 @@ function hydrateBlocks(markdown: string, presentation: unknown, admitted?: Admit
 
 /** Preserve the exact saved bytes when the editor adds one root managed image. */
 export function preserveRootImageInsertion(markdown: string, editor: JSONContent): string | null {
-  if (hasPresentation(editor)) return null;
+  // Without layout wrappers flattening preserves root positions and node types.
+  const candidates: number[] = [];
+  const roots = editor.content ?? [];
+  for (let index = 0; index < roots.length; index++) {
+    const block = roots[index];
+    if (isLayoutBlock(block)) return null;
+    if (block.type === "paragraph" && block.content?.length === 1 && block.content[0].type === "mediaImage") {
+      candidates.push(index);
+    }
+  }
+  if (!candidates.length) return null;
   const edited = flattenPresentation(editor);
   const blocks = edited.content ?? [];
-  const candidates = blocks.flatMap((block, index) =>
-    block.type === 'paragraph' && block.content?.length === 1 && block.content[0].type === 'mediaImage'
-      ? [index] : []);
-  if (!candidates.length) return null;
   try {
     const split = splitLeadingYamlFrontmatter(markdown);
     const ast = parseMarkdownAst(split.markdown);

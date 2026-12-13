@@ -1,3 +1,4 @@
+import * as presentation from "../tiptap/pageComposer/presentation";
 import * as admission from "../tiptap/markdown/markdownAdmission";
 import { StrictMode, useState } from "react";
 import type { Content } from "@tiptap/react";
@@ -1131,8 +1132,10 @@ describe("ordinary save preserves the mounted rich editor", () => {
     await waitFor(()=>expect(current.editor).not.toBeNull());
     await act(async()=>{await Promise.resolve();});
     const editor=current.editor!,element=editor.view.dom,key=current.documentKey;
+    const flatten = vi.spyOn(presentation, 'flattenPresentation');
     const analyze = vi.spyOn(admission, 'analyzeMarkdownBody');
     for(const text of [' The bell rings.',' Workers approach.']){
+      flatten.mockClear();
       const source = saved.markdown;
       analyze.mockClear();
       act(()=>{editor.commands.setTextSelection(editor.state.doc.content.size-1);editor.commands.insertContent(text);});
@@ -1144,6 +1147,7 @@ describe("ordinary save preserves the mounted rich editor", () => {
       expect(editor.isDestroyed).toBe(false);expect(editor.view.dom).toBe(element);
       expect(editor.state.selection.from).toBe(position);
       expect(saved.markdown).toContain(text.trim());
+      expect(flatten).toHaveBeenCalledTimes(2); // One for edit and one for save.
       expect(analyze.mock.calls.filter(([body]) => body === source)).toHaveLength(1);
     }
     act(()=>{editor.commands.undo();});

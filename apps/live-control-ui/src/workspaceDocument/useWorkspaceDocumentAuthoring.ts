@@ -697,7 +697,8 @@ export function useWorkspaceDocumentAuthoring(
     const retainedPlainBase = snapshot.layout_writer_profile !== undefined
       || (snapshot.page_presentation != null && (args.supportsPagePresentation || snapshot.page_presentation.items.every(item => item.kind === "block")));
     const tiptapJson = editor.getJSON();
-    const serializationDiagnostics = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson));
+    const flat = flattenPresentation(tiptapJson);
+    const serializationDiagnostics = semanticMarkdownSerializationDiagnostics(flat);
     if (serializationDiagnostics.length > 0) {
       dispatch({
         type: "SAVE_FAILED",
@@ -716,7 +717,7 @@ export function useWorkspaceDocumentAuthoring(
       dispatch({type: "SAVE_FAILED", message: error instanceof Error ? error.message : "Layout cannot be saved safely. Your draft was kept."});
       return;
     }
-    const editableBody = tiptapJsonToSemanticMarkdown(flattenPresentation(tiptapJson));
+    const editableBody = tiptapJsonToSemanticMarkdown(flat);
     // A null layout can still have a canonicalized projection. Keep the exact
     // saved bytes for an image-only insertion before using that plain projection.
     const exactImageMarkdown = !projected?.presentation && args.surface === "build" && args.kind === "worldbuilding_source"
