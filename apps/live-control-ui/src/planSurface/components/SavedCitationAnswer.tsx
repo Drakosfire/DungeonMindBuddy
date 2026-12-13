@@ -7,7 +7,7 @@ import {SourceCitationEvidence} from './SourceCitationEvidence';
 import {nativeChoices,nativeSavedChoices,relatedPageChoice} from './sourceCitationReads';
 
 /** Retained display metadata; executable work and admission stay in full history. */
-export function SavedCitationAnswer({preview,answer,worldId,turnId}:{preview:SavedCitationPreview;answer:string;worldId:string;turnId:string}) {
+export function SavedCitationAnswer({preview,answer,worldId,turnId,evidenceScope,warmFirst}:{evidenceScope?:string;warmFirst?:boolean;preview:SavedCitationPreview;answer:string;worldId:string;turnId:string}) {
   if(preview?.status!=='ready'||preview.answer_segments.map(s=>s.text).join('\n')!==answer)return <WorldPlanAgentAnswer conversationReply answer={answer}/>;
   let next=0;
   const displaySegments:string[]=[],targets:string[]=[];
@@ -23,6 +23,6 @@ export function SavedCitationAnswer({preview,answer,worldId,turnId}:{preview:Sav
     ...(isRelatedPageClaim(segment,worldId)?[relatedPageChoice(segment,worldId,turnId,index)]:[]),
     ...(preview.source_basis?nativeSavedChoices(preview,preview.source_basis,worldId,turnId,index):[]),
   ].map(choice=>({...choice,segmentIndex:index,number:++next}))};});
-  return <SourceCitationEvidence identity={canonical([worldId,turnId,preview])} statements={statements}
+  return <SourceCitationEvidence evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([worldId,turnId,preview])} statements={statements}
     answer={displaySegments.join("\n")} displaySegments={displaySegments} allowedInternalLinks={targets}/>;
 }

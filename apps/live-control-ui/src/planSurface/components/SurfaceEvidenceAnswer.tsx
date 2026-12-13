@@ -9,8 +9,8 @@ import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./W
 
 type Composition = {text:string;ranges:{domain:string;base_segment_index:number|null;text_start:number;text_end:number}[]};
 /** Same visible authority and exact passage selector in Plan, Play and Rules compositions. */
-export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,buildSourceBasis,nativeScope,citationsOnly=false,hasClarification=false}:{
-  hasClarification?:boolean;citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
+export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,buildSourceBasis,nativeScope,evidenceScope,warmFirst,citationsOnly=false,hasClarification=false}:{
+  evidenceScope?:string;warmFirst?:boolean;hasClarification?:boolean;citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
 }) {
   const [citationsOpen, setCitationsOpen] = useState(false);
   // Number visible citations across this answer, independent of transport indexes.
@@ -43,7 +43,7 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
       {graph ? <small>{s.kind==='native_assertion_claim'?'Reviewed World Graph':selected.length ? 'World Graph' : 'World Graph · source passage not opened'}</small> : null}
       {saved?<small>Saved authored page</small>:null}
       {s.kind === 'proposal' ? <small>Proposed idea</small> : null}
-      {choicesBySegment[index]!.length ? <SourceCitationEvidence identity={canonical([completion,worldId,turnId,index])}
+      {choicesBySegment[index]!.length ? <SourceCitationEvidence evidenceScope={evidenceScope} warmFirst={warmFirst} identity={canonical([completion,worldId,turnId,index])}
         statements={[{text:s.text,choices:choicesBySegment[index]!}]}/> : <WorldPlanAgentAnswer answer={s.text}/>}
       {!worldId || !turnId ? <>{selected.map((c,i)=><cite key={i}>{c.source_name}</cite>)}
         {'native_source_citations' in completion ? completion.native_source_citations.filter(c=>c.segment_index===index)

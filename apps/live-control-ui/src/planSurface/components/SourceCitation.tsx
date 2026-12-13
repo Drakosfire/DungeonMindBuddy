@@ -2,9 +2,9 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import './SourceCitation.css';
 
-/** Shared, keyboard-accessible citation marker. Details never trigger a read. */
-export function SourceCitation({number,title,label,onOpen,expanded,controls}:{
-  number:string;title:string;label?:string;onOpen:()=>void;expanded?:boolean;controls?:string;
+/** Shared, keyboard-accessible citation marker. An answer may prepare verified text on sustained intent. */
+export function SourceCitation({number,title,label,onOpen,onIntent,expanded,controls}:{
+  number:string;title:string;label?:string;onOpen:()=>void;onIntent?:()=>void;expanded?:boolean;controls?:string;
 }) {
   const tooltip=useId(),tooltipRef=useRef<HTMLSpanElement>(null);
   const [anchor,setAnchor]=useState<{left:number;top:number}|null>(null);
@@ -15,6 +15,13 @@ export function SourceCitation({number,title,label,onOpen,expanded,controls}:{
     window.addEventListener('resize',dismiss);
     window.addEventListener('scroll',dismiss,true);
     return()=>{window.removeEventListener('resize',dismiss);window.removeEventListener('scroll',dismiss,true);};
+  },[shown]);
+  const intent=useRef(onIntent);
+  useLayoutEffect(()=>{intent.current=onIntent;});
+  useEffect(()=>{
+    if(!shown || !intent.current)return;
+    const timer=window.setTimeout(()=>intent.current?.(),100);
+    return()=>window.clearTimeout(timer);
   },[shown]);
   useLayoutEffect(()=>{
     if(!anchor || !tooltipRef.current)return;
