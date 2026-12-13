@@ -3223,14 +3223,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.queryByText("This request needs recovery. You can check its saved status or retry the exact request.")).not.toBeInTheDocument();
     await act(async () => { reject(new Error("Connection lost after submit")); });
     openConversationOptions();
-    await screen.findByRole("region", { name: "Saved turn recovery" });
-    expect(screen.getByRole("button", { name: "Retry exact saved turn" })).toBeEnabled();
+    await screen.findByLabelText("Requests kept for later");
+    expect(screen.queryByRole("button", { name: "Retry exact saved turn" })).not.toBeInTheDocument();
     mounted.unmount();
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     openConversationOptions();
-    await screen.findByRole("region", { name: "Saved turn recovery" });
-    expect(screen.getByRole("button", { name: "Retry exact saved turn" })).toBeEnabled();
+    await screen.findByLabelText("Requests kept for later");
+    expect(screen.queryByRole("button", { name: "Retry exact saved turn" })).not.toBeInTheDocument();
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -3244,22 +3244,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input, { target: { value: "Construct the households table" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
-    const key = canonicalPendingKey(WORLD,vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![0].turn_id);
+    const turnId = vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![0].turn_id;
+    const key = canonicalPendingKey(WORLD, turnId);
+    const retained = `${legacyPendingKey(WORLD)}:retained:${turnId}`;
     const envelope = localStorage.getItem(key);
     expect(envelope).not.toBeNull();
     fireEvent.change(input, { target: { value: "My next thought" } });
     await act(async () => { reject(new LiveApiError("Local session changed during this reply. Check the saved request.", 401, { code: "local_graph_session_changed" })); });
-    expect(localStorage.getItem(key)).toBe(envelope);
+    expect(localStorage.getItem(retained)).toBe(envelope);
     expect(input).toHaveValue("My next thought");
     openConversationOptions();
-    await screen.findByRole("region", { name: "Saved turn recovery" });
+    await screen.findByLabelText("Requests kept for later");
     mounted.unmount();
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     openConversationOptions();
-    await screen.findByRole("region", { name: "Saved turn recovery" });
+    await screen.findByLabelText("Requests kept for later");
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("My next thought");
-    expect(localStorage.getItem(key)).toBe(envelope);
+    expect(localStorage.getItem(retained)).toBe(envelope);
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 

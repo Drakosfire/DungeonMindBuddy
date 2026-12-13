@@ -1,5 +1,5 @@
 import {act, renderHook} from '@testing-library/react';
-import {useWorldQuestionRecovery} from './useWorldQuestionRecovery';
+import {useConversationRecovery} from './useConversationRecovery';
 import sharedPlan from '../test/surface-native-http.json';
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
@@ -219,14 +219,16 @@ it.each(['abandoned','expired'])('distinguishes %s ownership without a repost or
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
 });
 
-it('bounds uncertain reads, pauses offline and resumes without resending',async()=>{
+it.each([true,false])('bounds uncertain reads and keeps separate saved work moving (%s)',async savedWork=>{
   vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
   await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow();
   const refresh = vi.fn();
   const corr = vi.fn();
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'unseen'});
   vi.useFakeTimers();
-  const hook = renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
+  const busy = {current:null};
+  const hook = renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr,undefined,
+    {key:'same conversation',busy,savedWork}));
   try {
     await act(()=>vi.advanceTimersByTimeAsync(0));
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
@@ -240,7 +242,8 @@ it('bounds uncertain reads, pauses offline and resumes without resending',async(
     expect(hook.result.current.paused).toBe(true);
     // One initial read plus twelve checks including the reconnect.
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(13);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(savedWork ? 12 : 0);
+    expect(hook.result.current.historyPaused).toBe(savedWork);
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(1);
   } finally {hook.unmount(); vi.useRealTimers();}
@@ -252,7 +255,7 @@ it('ignores a late response after account change and coalesces overlapping check
   let finish!: (response:unknown)=>void;
   vi.mocked(getWorldTurnOutcome).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
   const refresh=vi.fn(), corr=vi.fn();
-  const hook=renderHook((user:string)=>useWorldQuestionRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
+  const hook=renderHook((user:string)=>useConversationRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
   await act(async()=>{void hook.result.current.check();void hook.result.current.check();});
   expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
   await act(async()=>{hook.rerender('other');});
@@ -266,7 +269,7 @@ it('ignores a late response after account change and coalesces overlapping check
 it('leaves a peer live stream alone and ignores a late dismissal failure after sign out',async()=>{
   const key='dmb:world-question:v1:gm:managed';
   const refresh=vi.fn(), corr=vi.fn();
-  const hook=renderHook((user:string)=>useWorldQuestionRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
+  const hook=renderHook((user:string)=>useConversationRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
   await act(async()=>{});
   const bytes=JSON.stringify(request);
   let release!:()=>void;
@@ -306,7 +309,7 @@ it('keeps separate conversations ordered and releases only the abandoned questio
   observe(request,id,'abandoned');
   const refresh=vi.fn(), corr=vi.fn();
   const first={conversation,revision:3};
-  const hook=renderHook((scope:typeof first)=>useWorldQuestionRecovery('gm',world,refresh,null,corr,scope),{initialProps:first});
+  const hook=renderHook((scope:typeof first)=>useConversationRecovery('gm',world,refresh,null,corr,scope),{initialProps:first});
   await act(async()=>{});
   expect(hook.result.current.blocking).toBe(false);
   expect(hook.result.current.pending).toMatchObject({status:'failed',request});
@@ -336,7 +339,10 @@ it('recognizes a first turn by its original empty pointer or its assigned histor
 it.each([false,true])('refreshes once for a healthy peer without a status read (suspended %s)',async suspended=>{
   const key='dmb:world-question:v2:gm:managed:turn';
   const refresh=vi.fn(),corr=vi.fn();
-  const hook=renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
+  vi.useFakeTimers();
+  const busy = {current:null};
+  const hook=renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr,undefined,
+    {key:'peer running',busy}));
   await act(async()=>{});
   let release!:()=>void;
   const live=new Promise<void>(resolve=>{release=resolve;});
@@ -344,13 +350,17 @@ it.each([false,true])('refreshes once for a healthy peer without a status read (
   const bytes=JSON.stringify(request);
   if (!suspended) localStorage.setItem(key,bytes);
   await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,newValue:bytes}));});
+  if (!suspended) {
+    await act(()=>vi.advanceTimersByTimeAsync(5000));
+    expect(refresh).not.toHaveBeenCalled();
+  }
   localStorage.removeItem(key);
   await act(async()=>{release();});
   await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,oldValue:bytes}));});
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
   expect(hook.result.current.blocking).toBe(false);
-  hook.unmount();
+  hook.unmount(); vi.useRealTimers();
 });
 
 it('observes expiry after the worker renews and then disappears',async()=>{
@@ -364,7 +374,7 @@ it('observes expiry after the worker renews and then disappears',async()=>{
     revision: Date.now()-start>=60000 ? 4 : 2, status:Date.now()-start>=180000?'expired':'running',
   }));
   const refresh=vi.fn(),corr=vi.fn();
-  const hook=renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
+  const hook=renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr));
   try {
     await act(()=>vi.advanceTimersByTimeAsync(0));
     await act(()=>vi.advanceTimersByTimeAsync(175000));
@@ -375,4 +385,25 @@ it('observes expiry after the worker renews and then disappears',async()=>{
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(0);
   } finally {hook.unmount();vi.useRealTimers();}
+});
+
+
+it('observes history on one clock and skips overlapping reads', async () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn(), corr = vi.fn();
+  const busy: {current:number|null} = {current:1};
+  const hook = renderHook(({key}:{key:string|null}) =>
+    useConversationRecovery(null,null,refresh,null,corr,undefined,{key,busy}),
+    {initialProps:{key:'original'} as {key:string|null}});
+  try {
+    await act(()=>vi.advanceTimersByTimeAsync(750));
+    expect(refresh).not.toHaveBeenCalled();
+    busy.current = null;
+    await act(()=>vi.advanceTimersByTimeAsync(1500));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    hook.rerender({key:null});
+    await act(()=>vi.advanceTimersByTimeAsync(60000));
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  } finally {hook.unmount(); vi.useRealTimers();}
 });

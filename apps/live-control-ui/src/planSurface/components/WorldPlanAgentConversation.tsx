@@ -1,10 +1,9 @@
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
-import {observeRecovery} from "../../agentInteraction/recoverySchedule";
 import {conversationAccount} from "../../agentInteraction/workingTarget";
 import {asksWorldOnly, prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
-import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
+import {useConversationRecovery} from "../../agentInteraction/useConversationRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
 import { PlanCitationTargetContext, type PlanCitationTarget } from "./SourceCitationEvidence";
 import { isEvidenceSubmit, isSceneRulingSubmit, sceneRulingRequest, sceneSourcePassageRequest } from "../../rulesLookup/sceneRulingRequest";
@@ -3346,18 +3345,6 @@ export function WorldPlanAgentConversation({
           && page.messages.some(row => row.provenance.surface_instance_id === turn);
       },
     } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId]);
-  const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory, messagePage, worldTurnIdempotencyKey, questionScope);
-  const interruptedQuestion = typeof questionRecovery.pending === "object" && questionRecovery.pending?.status === "failed"
-    ? questionRecovery.pending.request : null;
-  useEffect(() => {
-    if (!interruptedQuestion || !visible || interruptedQuestion.owner_scope.world_id !== verifiedWorldId
-        || !questionScope || composerEditGenerationRef.current !== 0) return;
-    const original = interruptedQuestion.conversation_baseline;
-    if (original.expected_active_conversation_id ? original.expected_active_conversation_id !== questionScope.conversation
-        : questionScope.conversation ? !questionScope.hasInstance(interruptedQuestion.turn_id)
-        : original.expected_pointer_revision !== questionScope.revision) return;
-    restoreSubmittedDraft(interruptedQuestion.message,0);
-  }, [interruptedQuestion]);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -3390,7 +3377,6 @@ export function WorldPlanAgentConversation({
   const readOnlyCheckKey = checkingReadOnly.length
     ? JSON.stringify([verifiedWorldId, history?.conversation_id, checkingReadOnly.map(item => item.stored.request.turn_id)])
     : null;
-  const [pausedReadOnlyCheck, setPausedReadOnlyCheck] = useState<{key: string; offline: boolean} | null>(null);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string, includeRejected = false, keys?: readonly string[]) {
     try {
@@ -3919,7 +3905,7 @@ export function WorldPlanAgentConversation({
   }, [verifiedWorldId, sharedConversation?.setPendingTurn]);
 
   const unresolvedPlanAskKey = pendingAsks.filter((item) => item.envelope
-    && !isPendingAskFailureConfirmed(item)).map((item) => item.serialized).join("\u001f");
+    && !isPendingAskFailureConfirmed(item)).map(item => item.envelope!.request.turn_id).join("\u001f");
   const historyRequested = Boolean(isBuild && buildMode?.savedSource) || agent.paneState.isOpen || sending || newConversationSending
     || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn)
     || pendingAsks.some(item => item.envelope && !isPendingAskFailureConfirmed(item))
@@ -4221,26 +4207,28 @@ export function WorldPlanAgentConversation({
   }, [historyRequested, worldOnly, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
     sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
 
-  // Saved work and Run replies need the original document or edition basis.
-  // Use one history read for all of them, only after the stream stops.
-  // A fresh tab may have no local request. Observe the server's page until
-  // the live claim settles, without racing an active sender or World observer.
-  const checkingHistory = !questionRecovery.blocking && messagePage?.world_id === verifiedWorldId
+  const checkingHistory = messagePage?.world_id === verifiedWorldId
     && messagePage?.messages.find(row => ["checking", "accepted", "running"].includes(row.status));
-  const observationKey = checkingHistory && [checkingHistory.turn_id, checkingHistory.revision].join("/");
   const savedTurnId = sharedConversation?.pendingTurn?.turnId;
   const pendingAsk = scopeMatches && documentId ? unresolvedPlanAskKey : null;
+  const historyObservation = visible && verifiedWorldId && verifiedWorldId === worldId && !sending
+    && (checkingHistory || savedTurnId || readOnlyCheckKey || pendingAsk)
+    ? JSON.stringify([verifiedWorldId, checkingHistory && checkingHistory.turn_id, checkingHistory && checkingHistory.revision,
+        savedTurnId, readOnlyCheckKey, pendingAsk]) : null;
+  const recovery = useConversationRecovery(account, authoringWorkspace ? verifiedWorldId : null,
+    refreshWorldHistory, messagePage, worldTurnIdempotencyKey, questionScope,
+    {key: historyObservation, busy: historyReadBusy, savedWork: !!(readOnlyCheckKey || pendingAsk || savedTurnId)});
+  const interruptedQuestion = typeof recovery.pending === "object" && recovery.pending?.status === "failed"
+    ? recovery.pending.request : null;
   useEffect(() => {
-    if (!visible || verifiedWorldId !== worldId || !verifiedWorldId || sending
-        || (!observationKey && !savedTurnId && !readOnlyCheckKey && !pendingAsk)) return;
-    setPausedReadOnlyCheck(null);
-    return observeRecovery(() => {
-      if (historyReadBusy.current === null) refreshWorldHistory();
-    }, paused => {
-      if (readOnlyCheckKey) setPausedReadOnlyCheck(paused
-        ? {key:readOnlyCheckKey,offline:navigator.onLine === false} : null);
-    });
-  }, [visible,verifiedWorldId,worldId,sending,observationKey,savedTurnId,readOnlyCheckKey,pendingAsk,refreshWorldHistory]);
+    if (!interruptedQuestion || !visible || interruptedQuestion.owner_scope.world_id !== verifiedWorldId
+        || !questionScope || composerEditGenerationRef.current !== 0) return;
+    const original = interruptedQuestion.conversation_baseline;
+    if (original.expected_active_conversation_id ? original.expected_active_conversation_id !== questionScope.conversation
+        : questionScope.conversation ? !questionScope.hasInstance(interruptedQuestion.turn_id)
+        : original.expected_pointer_revision !== questionScope.revision) return;
+    restoreSubmittedDraft(interruptedQuestion.message,0);
+  }, [interruptedQuestion]);
 
   useLayoutEffect(() => {
     const pending = proposalRequestRef.current;
@@ -4804,7 +4792,7 @@ export function WorldPlanAgentConversation({
           setError(definitivePreDispatchFailure);
         }
       } else if (isCurrent()) {
-        retrievalInterrupted = !(reason instanceof LiveApiError);
+        retrievalInterrupted = true;
         const graphNotice = localOperatorCredentialFailure(reason, "restore authorization so Buddy can check this turn without resending it")
           ?? `The outcome of this Ask is uncertain. Buddy is checking saved history automatically; this message will not be resent. ${reason instanceof Error ? reason.message : ""}`;
         if (timing) timing.failure = graphNotice;
@@ -5570,8 +5558,8 @@ export function WorldPlanAgentConversation({
         : buildTargetUnavailable ? reason.message : graphFailure
           ? `The World Graph could not be resolved for this message. ${reason.message} Check World history or explicitly retry the exact saved request; Graph context will remain required.`
         : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Check World history or explicitly retry the saved request with its original IDs.`;
-      retrievalInterrupted = !replyDelivered && !(reason instanceof LiveApiError);
-      const checking = originConversationId !== null && retrievalInterrupted;
+      retrievalInterrupted = !replyDelivered;
+      const checking = originConversationId !== null && retrievalInterrupted && !buildTargetUnavailable;
       if (checking) {
         const recovery = {stored, conversationId: originConversationId};
         setObservedReadOnlyRecoveries(current => [
@@ -6014,7 +6002,7 @@ export function WorldPlanAgentConversation({
       timing.idempotencyKey = await timing.correlation;
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
-      questionRecovery.clearInterruption();
+      recovery.clearInterruption();
       const result = await deliverWorldQuestion(account, {
         hasInstance:questionScope?.hasInstance,
         ...(workingText && {working_text: workingText}),
@@ -6053,7 +6041,7 @@ export function WorldPlanAgentConversation({
       refreshWorldHistory();
     } catch {
       if (!current()) return;
-      const outcome = await questionRecovery.check();
+      const outcome = await recovery.check();
       if (!current() || outcome?.status === "completed") return;
       // A peer can verify and retire the exact request before this tab loses
       // its stream. Missing local storage does not mean the POST failed.
@@ -7683,8 +7671,8 @@ export function WorldPlanAgentConversation({
     ? composerIntentCorrection.intent
     : "discuss";
   const pendingPlayRecoveryHydrating = Boolean(verifiedWorldId && pendingPlayLoadedWorldId !== verifiedWorldId);
-  const graphRetry = questionRecovery.pending && typeof questionRecovery.pending !== "string"
-    && questionRecovery.pending.status === "graph" ? questionRecovery.pending : null;
+  const graphRetry = recovery.pending && typeof recovery.pending !== "string"
+    && recovery.pending.status === "graph" ? recovery.pending : null;
   const canRetryGraph = graphRetry && history?.conversation_id === graphRetry.conversationId
     && history.active_conversation_id === graphRetry.conversationId && !historyLoading && !historyError
     && !conversationSwitching && !newConversationSending;
@@ -7704,7 +7692,7 @@ export function WorldPlanAgentConversation({
     },
     switching: conversationSwitching || newConversationSending,
     running: activityBusy || surfacePreparing,
-    recoveringQuestion: authoringWorkspace && questionRecovery.blocking,
+    recoveringQuestion: authoringWorkspace && recovery.blocking,
     recovering: Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
@@ -9129,9 +9117,9 @@ export function WorldPlanAgentConversation({
         </button> : null}
 
       {!activityBusy && readOnlyCheckKey
-        ? readOnlyCheckKey === pausedReadOnlyCheck?.key
+        ? recovery.historyPaused
           ? <div className="world-plan-agent-conversation__recovery-notice">
-            <p role="status">{pausedReadOnlyCheck.offline
+            <p role="status">{navigator.onLine === false
               ? "You're offline. Buddy will check saved history when you reconnect."
               : checkingReadOnly.length === 1 ? "Buddy hasn't found a saved reply yet."
                 : "Buddy hasn't found all earlier replies yet."}</p>
@@ -9153,20 +9141,20 @@ export function WorldPlanAgentConversation({
         <AppearanceControl proposedAccent={appearanceProposal} onApplied={() => setAppearanceProposal(null)} />
         <button type="button" onClick={() => setAppearanceProposal(null)}>Dismiss</button>
       </section>}
-      {authoringWorkspace && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
-        <span role="status">{questionRecovery.pending === "error" ? (questionRecovery.paused
+      {authoringWorkspace && recovery.pending && recovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
+        <span role="status">{recovery.pending === "error" ? (recovery.paused
           ? "Your question is on this device. Buddy couldn’t verify the reply." : "Reconnecting to your conversation…")
-          : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
+          : recovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
           : graphRetry ? canRetryGraph ? `Unverified Graph change: ${graphRetry.request.message}`
             : "Return to the original conversation to retry its Graph change."
-          : questionRecovery.pending.status === "pending" || questionRecovery.pending.status === "unseen"
-            ? questionRecovery.paused ? "Your reply is still unconfirmed." : "Recovering your reply…"
-          : `Interrupted in this conversation. Buddy didn’t resend “${questionRecovery.pending.request.message}”`}</span>
+          : recovery.pending.status === "pending" || recovery.pending.status === "unseen"
+            ? recovery.paused ? "Your reply is still unconfirmed." : "Recovering your reply…"
+          : `Interrupted in this conversation. Buddy didn’t resend “${recovery.pending.request.message}”`}</span>
         {canRetryGraph && <button type="button" onClick={() => {
-          if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void questionRecovery.retryGraph();
+          if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void recovery.retryGraph();
         }}>Retry Graph change</button>}
-        {questionRecovery.pending !== "error" && (questionRecovery.pending.status === "failed" || questionRecovery.pending.status === "unreadable")
-          && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
+        {recovery.pending !== "error" && (recovery.pending.status === "failed" || recovery.pending.status === "unreadable")
+          && <button type="button" onClick={() => void recovery.dismiss()}>{recovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
       <form onSubmit={submitWorkspace}>
 
