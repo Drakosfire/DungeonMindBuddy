@@ -2136,3 +2136,46 @@ def test_context_capture_scores_only_selected_passage_bytes():
         assert _exact_matches("case", excerpt, support, [exact | change, exact]) == [exact]
     with pytest.raises(ValueError, match="selected read"):
         _exact_matches("case", excerpt | {"text": "more café"}, support, [exact])
+
+
+def test_world_capture_rejects_saved_plan_browser_replay_before_setup(tmp_path, monkeypatch):
+    monkeypatch.delenv("DMB_AGENT_GRAPH_LOCAL_PROFILE", raising=False)
+    monkeypatch.setattr(w, "verify_runtime", lambda *_: None)
+    graph = {"mode": "world", "world_id": "world", "campaign_id": None, "revision_pin": None,
+             "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+    manifest = dict(world="world", pins=[{}], runtime={}, cases=[{"id": "first"}],
+                    request_template=template() | dict(primary_work=None, client_work_state="none",
+                                                        graph_request=graph))
+    with pytest.raises(ValueError, match="Browser capture requires"):
+        w._capture(manifest, tmp_path, tmp_path / "output", context_only=True, writer_transport=True,
+                   detailed_trace=True, browser_case="first", cohort_member=False,
+                   build_fixture=False, live_build=False)
+    assert not list(tmp_path.iterdir())
+
+
+def test_context_capture_plan_prose_uses_authorized_prefix(monkeypatch):
+    from evals.buddy_benchmark import retrieval_oracle as oracle
+
+    frame = {"evidence": "selected"}
+    auth = SimpleNamespace(sequence=1, frame_sha256=oracle.canonical_sha256(frame))
+    execution = SimpleNamespace(events=("read", auth, "outcome"),
+                                model_copy=lambda *, update: SimpleNamespace(**update))
+    turn = SimpleNamespace(graph_context_execution=execution, graph_context_receipt="receipt")
+    prose = oracle.PLAN_EVIDENCE_HEADING + "selected"
+    packet = dict(turn=turn, authorization=auth, payload={"input": [{"content": prose}]})
+
+    def project(receipt, prefix, *, passages_only):
+        assert receipt == "receipt" and prefix.events == ("read",) and passages_only
+        return frame
+
+    def records(prefix, evidence, *, passages_only):
+        assert prefix.events == ("read",) and evidence == frame and passages_only
+        return {"body_excerpts": ()}
+
+    monkeypatch.setattr(oracle, "model_frame", project)
+    monkeypatch.setattr(oracle, "semantic_frame", lambda value: value)
+    monkeypatch.setattr(oracle, "read_evidence_records", records)
+    assert oracle._writer_evidence(packet) == (frame, prose, {"body_excerpts": ()})
+    auth.frame_sha256 = "0" * 64
+    with pytest.raises(ValueError, match="authorization"):
+        oracle._writer_evidence(packet)

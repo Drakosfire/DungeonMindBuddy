@@ -997,6 +997,7 @@ def _capture(manifest, base, output, *, context_only, writer_transport, detailed
     browser = None
     if browser_case is not None:
         plan_replay = (context_only and writer_transport and not build_sequence
+                       and template.get("primary_work") is not None
                        and template["surface"]["surface_id"] == "plan" and not build_fixture and not live_plan)
         build_preflight = (build_fixture and not context_only and not writer_transport and build_sequence
                            and template["surface"]["surface_id"] == "build")
