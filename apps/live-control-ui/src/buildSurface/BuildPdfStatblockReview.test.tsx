@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { authenticatedApiFetch, getThreatDraft, listWorldThreatDrafts, listSavedMechanicsVersions } from "../api/liveApi";
+import * as editorState from "../statblocks/editor/statblockEditorState";
+import { canChangeWorld } from "../selectedWorld/worldChangeGuard";
 import { baseCandidateDefinition } from "../test/statblockEditorFixtures";
 import { BuildPdfStatblockReview } from "./BuildPdfStatblockReview";
 
@@ -34,7 +36,20 @@ it("reopens a draft and saves edits against the exact retained regions", async (
 
   render(<BuildPdfStatblockReview worldId="elderwyld" reviewId="review" />);
   const name = await screen.findByRole("textbox", { name: "Creature name" });
-  fireEvent.click(await screen.findByRole("button", { name: "Developer tools" }));
+  const fingerprint = vi.spyOn(editorState, "getLocalFingerprint");
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: "Developer tools" }));
+    expect(fingerprint).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: "Temporary name" } });
+    expect(fingerprint).toHaveBeenCalledTimes(1);
+    expect(canChangeWorld()).toBe(false);
+    expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+    fireEvent.change(name, { target: { value: definition.identity.name } });
+    expect(canChangeWorld()).toBe(true);
+    expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled();
+  } finally {
+    fingerprint.mockRestore();
+  }
   fireEvent.click(screen.getByRole("button", { name: "Validate mechanics" }));
   await screen.findByText("Mechanics validated with warnings.");
   expect(screen.getByText(/Check the printed name/)).toBeInTheDocument();
