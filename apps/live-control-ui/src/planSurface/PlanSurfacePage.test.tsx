@@ -5264,7 +5264,7 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   ]));
   fireEvent.click(await screen.findByRole('button', {name: 'Publisher source · Consequences'}));
   const passage = await screen.findByRole('region', {name: 'Opened source passage'});
-  expect(passage).toHaveTextContent('The locked gate opens at dawn.');
+  await waitFor(() => expect(passage).toHaveTextContent('The locked gate opens at dawn.'));
   expect(read).toHaveBeenCalledTimes(3);
 });
 
