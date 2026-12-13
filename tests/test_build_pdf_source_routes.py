@@ -302,6 +302,27 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
             assert client.get(review_route, headers=auth).status_code == 409
             assert reads == [key]
 
+        # Fresh extraction must stop before fetching another crop after OCR drift.
+        with monkeypatch.context() as moved:
+            version = 1
+
+            def change_during_ocr(_png):
+                nonlocal version
+                version += 1
+                return {"text": "fixture"}
+
+            moved.setattr(native_world_source_admission, "_source_world_binding",
+                          lambda _, world: SimpleNamespace(native_world_id=f"space:{world}",
+                                                           binding_version=version))
+            moved.setattr(pdf_statblock_review, "read_review", lambda **_: None)
+            moved.setattr(agent, "_render_build_pdf_region", lambda *a, **kw: b"crop")
+            moved.setattr(agent, "read_crop_png", change_during_ocr)
+            moved.setattr(build_pdf_region_render, "request_pdf_tools", lambda: (None, lambda *_: ""))
+            reads.clear()
+            result = client.post(review_route + "/from-regions", json={"regions": [locator, crop]}, headers=auth)
+            assert result.status_code == 409, result.text
+            assert reads == [key]
+
         # Each crop can be individually valid while the pair spans two bindings.
         for method, endpoint, payload in (
             ("GET", review_route, None),

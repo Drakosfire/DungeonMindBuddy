@@ -166,8 +166,12 @@ def test_incomplete_output_requires_missing_details():
         })
 
 
-@pytest.mark.parametrize("unresolved", ["movement", "proficiency_bonus"])
-def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unresolved):
+@pytest.mark.parametrize(("unresolved", "interrupt"), [
+    ("movement", None), ("proficiency_bonus", None),
+    ("movement", "render"), ("movement", "ocr"), ("movement", "model"),
+    ("movement", "revoke"),
+])
+def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unresolved, interrupt):
     from pathlib import Path
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
@@ -203,11 +207,28 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
         calls.append(("open", locator["page"]))
         return b"verified PDF", Region(locator)
 
-    monkeypatch.setattr(agent, "_authorized_build_pdf_region", open_region)
-    monkeypatch.setattr(agent, "_render_build_pdf_region", lambda pdf, region, **kwargs: b"verified crop")
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+
+    binding = current = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: current)
+    monkeypatch.setattr(agent, "_read_build_pdf", lambda *a, **kw: (*open_region(*a, **kw), None, binding))
+
+    def render(*args, **kwargs):
+        nonlocal current
+        if interrupt == "render":
+            current = object()
+        return b"verified crop"
+
+    monkeypatch.setattr(agent, "_render_build_pdf_region", render)
 
     def read_crop(crop):
+        nonlocal current
         calls.append(("ocr", crop))
+        if len(calls) == 4:
+            if interrupt == "ocr":
+                current = object()
+            if interrupt == "revoke":
+                request.headers.clear()
         return {"text": f"OCR for region {len(calls)}"}
 
     monkeypatch.setattr(agent, "read_crop_png", read_crop)
@@ -219,6 +240,9 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
         definition["challenge"]["proficiency_bonus"] = None
 
     async def extract(transcriptions, instruction):
+        nonlocal current
+        if interrupt == "model":
+            current = object()
         calls.append(("extract", transcriptions, instruction))
         return extraction.StatblockExtractionOutput(
             status="complete", definition=extraction.PdfStatblockDraftDefinition.model_validate(
@@ -257,6 +281,15 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     assert unauthorized.value.status_code == 401
     assert calls == []
 
+    if interrupt:
+        request = Request("Bearer fixture")
+        with pytest.raises(HTTPException) as stopped:
+            agent.post_extract_pdf_statblock_review("world-a", UUID(review_id), payload, request)
+        assert stopped.value.status_code == (401 if interrupt == "revoke" else 409)
+        assert len(calls) == {"render": 1, "ocr": 4, "revoke": 4, "model": 5}[interrupt]
+        assert not saved
+        return
+
     response = agent.post_extract_pdf_statblock_review(
         "world-a", UUID(review_id), payload, Request("Bearer fixture"),
     )
@@ -271,11 +304,6 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     assert calls[4] == ("extract", ["OCR for region 2", "OCR for region 4"],
                         "Keep the printed names.")
     assert len(saved) == 1
-    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
-
-    binding = object()
-    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: binding)
-    monkeypatch.setattr(agent, "_read_build_pdf", lambda *a, **kw: (*open_region(*a, **kw), None, binding))
     repeated = agent.post_extract_pdf_statblock_review(
         "world-a", UUID(review_id), payload, Request("Bearer fixture"),
     )
@@ -284,7 +312,17 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     assert len([call for call in calls if call[0] == "extract"]) == 1
 
 
-def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
+def _stub_pdf_region(monkeypatch, region):
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+    from apps.live_control_server.routes import agent
+
+    binding = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: binding)
+    monkeypatch.setattr(agent, "_read_build_pdf", lambda *args, **kwargs: (b"PDF", region, None, binding))
+
+
+@pytest.mark.parametrize("rebind", [False, True])
+def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch, rebind):
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
     from apps.live_control_server.routes import agent
@@ -304,11 +342,14 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
 
     locator = {"source_revision_id": "srev:one", "content_sha256": "a" * 64,
                "page": 1, "left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0}
-    monkeypatch.setattr(agent, "_authorized_build_pdf_region", lambda *args, **kwargs: (b"PDF", Region()))
+    _stub_pdf_region(monkeypatch, Region())
     monkeypatch.setattr(agent, "_render_build_pdf_region", lambda *args, **kwargs: b"PNG")
     monkeypatch.setattr(agent, "read_crop_png", lambda crop: {"text": "partial transcription"})
 
     async def incomplete(transcriptions, instruction):
+        if rebind:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+            monkeypatch.setattr(sources, "_source_world_binding", lambda *_: object())
         return extraction.StatblockExtractionOutput(
             status="incomplete", definition=None, missing_details=["Hit Points", "ability scores"],
         )
@@ -326,6 +367,11 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
         agent.post_extract_pdf_statblock_review(
             "world-a", review_id, {"regions": [locator], "instruction": ""}, Request(),
         )
+    if rebind:
+        assert response.value.status_code == 409
+        assert "Hit Points" not in str(response.value.detail)
+        assert writes == []
+        return
     assert response.value.status_code == 422
     assert response.value.detail == {
         "code": "pdf_statblock_extraction_incomplete", "missing_details": ["Hit Points", "ability scores"],
@@ -350,7 +396,7 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
             calls.append("region")
             raise HTTPException(status_code=403, detail={"code": "pdf_source_not_authorized"})
 
-        monkeypatch.setattr(agent, "_authorized_build_pdf_region", reject_region)
+        monkeypatch.setattr(agent, "_read_build_pdf", reject_region)
     else:
         class Region:
             page = 1
@@ -358,7 +404,7 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
             def model_dump(self, *, mode):
                 return {"schema_version": "dm_native_pdf_region_v1", **locator}
 
-        monkeypatch.setattr(agent, "_authorized_build_pdf_region", lambda *args, **kwargs: (b"PDF", Region()))
+        _stub_pdf_region(monkeypatch, Region())
         monkeypatch.setattr(agent, "_render_build_pdf_region", lambda *args, **kwargs: b"PNG")
         if failure == "ocr":
             def reject_ocr(crop):
