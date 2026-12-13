@@ -138,7 +138,9 @@ to 8,000 and selection to 4,000 UTF-16 units. Flag truncation. Retain the
 excerpt in the protected turn intent for replay. Keep it out of browser
 recovery, search, citation evidence and direct Graph writes. The writer
 can discuss the draft alongside independently retrieved facts. Saved pages
-retain their revision checks.
+retain their revision checks. A reply may cross first save in the same thread.
+If the editor has been replaced, keep the answer in chat and explain why the
+page was unchanged. See [continuity evidence](../Roadmaps/ROADMAP-world-first-authoring.md#a7-continuity).
 
 ### World questions without a page
 

@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A6a live, A6b in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A7 verified, A8 next** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -454,6 +454,35 @@ shape. Retest a natural request, the edition and fresh recap lookup.
 | Unstructured response | 15,551 / 2,455 | $0.000556 |
 | Explicit shape | 8,903 / 1,387 | $0.000282 |
 
+[#6906](https://github.com/Drakosfire/DungeonMindBuddy/pull/6906)
+served `6e25bc43379` in 49054508407. Sixteen service checks passed.
+The same ordinary request wrote three scenes in one edit. Reopened Plan
+`02d28c7a-d9fd-51e1-8a4d-3360d16eb3f2` had peaceful passage and a fight
+only on failure. Start Play opened the toll decision in Adventure Run
+`f1451852-40dd-42bf-abc3-a16b2f495d05` with the same 24-turn thread.
+A fresh chat cited the red ledger delivery and declined to infer combat.
+Opened the original recap and verified the gate warden. One reload hit
+a 502. Retry restored the session note and chat. The original Plan and Build
+page were unchanged. Fork and lookup used 9,183 / 1,358 and 15,082 / 2,302
+tokens ($0.000290 and $0.000482 partial list estimates).
+
+### A7 Continuity
+
+On signed-in Build, Save showed “Creating page…” with the reply still
+working. The editor switched to saved and kept its original blue-token text.
+The answer landed in chat once with an unchanged-page notice. The switcher
+showed one matching page. Switching to Lantern Crossing and back returned
+`c85c8786-e3ee-57ee-8814-85b74bef45b5` with one request and no insertion.
+The turn used 11,126 / 2,477 tokens ($0.000428 partial list estimate).
+Switching to the G6 test World hid both the new saffron draft and the
+thread. Reopening the original draft URL restored both.
+
+Twenty-one focused UI checks passed across Build, Plan, shared history and
+delivery. They cover lost create acknowledgements, reload with the original
+operation, newer edits, late World changes and one recovered reply. Reused
+A2b’s live failed-create retry and service allocation checks. No additional
+recovery path or migration was needed. A8 owns final measurements and cleanup.
+
 ## Evidence and closeout
 
 For each row, update this file in the delivery PR or its immediate evidence
@@ -488,7 +517,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A5a | [First passage](#a5a-first-passage) verified. | A5b |
 | 2026-12-12 | A5b | [Revise and append](#a5b-revise-and-append) verified. | A6a |
 | 2026-12-12 | A6a | [Build tools](#a6a-build-tools) verified. | A6b |
-| 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) in verification. | A7 |
+| 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) verified. | A7 |
+| 2026-12-12 | A7 | [Continuity](#a7-continuity) verified. | A8 |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this
