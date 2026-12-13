@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as markdownSafety from "../tiptap/markdown/semanticMarkdownSafety";
+import type { Editor } from "@tiptap/core";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
@@ -157,7 +159,17 @@ it("routes World Adventure title and Save through the visible toolbar at 390×84
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`plan-local-draft:${localId}`));
   expect(within(navbar).getByLabelText("Adventure title")).toHaveValue("Plan");
   const indexDocument = vi.spyOn(playable, "indexPlayableStructureV2");
-  fireEvent.change(within(navbar).getByLabelText("Adventure title"), { target: { value: "Edited title" } });
+  const title = within(navbar).getByLabelText("Adventure title");
+  const editor = (screen.getByTestId("world-owned-plan-markdown-editor")
+    .querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+  const serialize = vi.spyOn(editor, "getJSON");
+  const scans = vi.spyOn(markdownSafety, "semanticMarkdownSerializationDiagnostics");
+  for (const value of ["E", "Ed", "Edi", "Edit", "Edited title"]) {
+    fireEvent.change(title, { target: { value } });
+    expect(title).toHaveValue(value);
+  }
+  expect(scans).toHaveBeenCalledTimes(1);
+  expect(serialize).toHaveBeenCalledTimes(1);
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
   expect(indexDocument).not.toHaveBeenCalled();
   expect([structureActions.mock.calls.length, sceneCue.mock.calls.length]).toEqual([0, 0]);
@@ -168,7 +180,21 @@ it("routes World Adventure title and Save through the visible toolbar at 390×84
   for (const name of ["Bold", "Read aloud", "Insert roll table", "Add Beat"]) {
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   }
+  // An editor replacement can precede a Markdown update. Recheck even when the text is identical.
+  const original = editor.state.doc;
+  act(() => { editor.commands.setContent(original.toJSON(), false); });
+  expect(editor.state.doc).not.toBe(original);
+  scans.mockClear().mockReturnValueOnce([{ level: "warning", message: "Unsafe body" }]);
+  fireEvent.change(title, { target: { value: "Rejected" } });
+  expect(scans).toHaveBeenCalledOnce();
+  expect(title).toHaveValue("Edited title");
+  expect(JSON.parse(localStorage.getItem(draftKey)!).title).toBe("Edited title");
+  fireEvent.change(title, { target: { value: "Edited" } });
+  fireEvent.change(title, { target: { value: "Edited title" } });
+  expect(scans).toHaveBeenCalledTimes(2);
+  scans.mockClear();
   fireEvent.click(within(navbar).getByRole("button", { name: "Save Adventure" }));
+  expect(scans).toHaveBeenCalled();
   await screen.findByText("Saved to this World.");
   expect(screen.getByRole("heading", { level: 1, name: "Edited title" })).toHaveClass("sr-only");
   expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Adventure editor");
