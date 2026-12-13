@@ -365,3 +365,39 @@ and space matches, no candidate after refusal, repeat catalog acquisition,
 receipt before cleanup, and both terminal outcomes. The inverse order is
 covered by the retained-copy guard in #6893. No native operation or public
 release is needed for these tests.
+
+## c23b3ddc2183
+
+Inventory against 767fe504f92 covers 9,931 paths, 2,733,954 nonbinary
+lines, 116 binary candidates and 13 removed paths. Authoring ranges
+remain separate.
+
+### Catalog changes during recovery
+
+On disposable PostgreSQL, a confirmed pending claim followed by an
+ownership transfer, a grant or a second inactive binding to the native
+space prevented the original owner from reacquiring the cleanup guard.
+Each case reproduced separately at this revision.
+
+Reviewed `src/application_state/world_catalog/service.py` 120–131,
+283–410, `hosted_creation.py` 128–164 in the same directory and
+`src/application_state/index_graph/managed_world.py` 48–82. All paths
+write through the catalog. For full writes, the existing binding delete
+takes the table lock that conflicts with the alias scan. A fresh journal
+check after that lock sees even a claim committed while the writer waited.
+A refusal rolls back the metadata and binding together. Pending operations
+reserve World and space. Cleaned World identities remain retired.
+
+Grant-only edits use the locked revision and preserve the binding.
+Changing grantor or expanding permissions checks the journal. Reducing
+permissions or removing a grant stays available. Verified in the accompanying
+`tests/application_state/test_world_catalog_postgres.py` 607–end, including
+a writer observed waiting in pg_locks, rollback, release after PDF cleanup,
+retirement and an unrelated revocation under a shared binding-table lock.
+A future verified cancellation must also update this writer predicate.
+
+Nine local cycles of removing and restoring two grants on a bound World
+reduced median service times from 8.57 to 5.42 ms for removal and 8.57 to
+6.05 ms for restoration. Cursor executions fell from 10 to 8 and 12 to 11
+respectively. Both paths eliminated two binding writes. These measurements
+exclude network and browser time.

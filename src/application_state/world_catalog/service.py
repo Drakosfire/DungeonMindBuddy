@@ -23,7 +23,7 @@ from application_state.errors import (
     ApplicationStateValidationError, ApplicationStateNotFoundError, ApplicationStateUnavailableError,
 )
 from application_state.storage_observation import connect_with_observation
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.world_catalog.types import (
     REGISTRY_SCHEMA, RECORD_SCHEMA, NativeGraphBindingRecord, NativeGraphProvisioningRecord,
     WorldAccessGrant, WorldContainerRecord, WorldContainerRegistryDocument, _validate_subject,
@@ -280,6 +280,22 @@ def get_world_owner(world_id: str) -> str | None:
     return owner
 
 
+def _require_writable_identity(conn, record: WorldContainerRecord) -> None:
+    # Use a new snapshot after the World lock and, for a new binding, after
+    # acquiring the table write lock that conflicts with the purge alias scan.
+    binding = record.native_graph_binding
+    if conn.execute(
+        """SELECT current_setting('transaction_isolation') = 'read committed'
+           AND NOT EXISTS (
+               SELECT 1 FROM workspace.purge_operation
+               WHERE (world_id=%s OR space_id=%s)
+                 AND (cleaned_at IS NULL OR request->>'target_kind'='world')
+           )""",
+        (record.world_id, binding.native_world_id if binding else None),
+    ).fetchone() != (True,):
+        raise ApplicationStateConflictError("World identity unavailable during or after deletion.")
+
+
 def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
     written = conn.execute('''INSERT INTO workspace.managed_world
         (world_id,name,source_root_relpath,created_at,owner_subject,revision)
@@ -294,6 +310,7 @@ def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
     if written is None:
         raise ApplicationStateConflictError('World metadata changed; reload before writing')
     conn.execute('DELETE FROM workspace.world_native_binding WHERE world_id=%s', (record.world_id,))
+    _require_writable_identity(conn, record)
     binding = record.native_graph_binding
     if binding is not None:
         conn.execute('''INSERT INTO workspace.world_native_binding
@@ -302,6 +319,10 @@ def _write(conn, record: WorldContainerRecord, *, revision: int) -> None:
             (record.world_id, binding.native_world_id, binding.status, binding.binding_version,
              getattr(binding, 'validated_at', None), getattr(binding, 'validated_head_revision_id', None),
              binding.provisioning_id, getattr(binding, 'initialization_revision_id', None)))
+    _replace_grants(conn, record)
+
+
+def _replace_grants(conn, record: WorldContainerRecord) -> None:
     conn.execute('DELETE FROM workspace.world_access_grant WHERE world_id=%s', (record.world_id,))
     for ordinal, grant in enumerate(record.access_grants):
         conn.execute('''INSERT INTO workspace.world_access_grant
@@ -364,10 +385,8 @@ def update_world_grants(
     The internal callback returns grants only. Identity, ownership, binding and
     all other metadata are taken from the locked original, never the callback.
     """
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
     try:
-        with unit_of_work(dsn) as conn:
+        with checked_unit_of_work() as conn:
             revision = _lock_world_revision(conn, world_id)
             if revision == 0:
                 raise ApplicationStateNotFoundError('World metadata was not found')
@@ -380,7 +399,19 @@ def update_world_grants(
             if grants == sorted(stored.record.access_grants, key=lambda grant: grant.subject):
                 return stored
             record = record.model_copy(update={'access_grants': grants})
-            _write(conn, record, revision=revision + 1)
+            # True revocations must remain possible during recovery. A change
+            # of grantor or an additional permission is a new authorization.
+            existing = {(g.subject, g.granted_by_subject): g.permissions for g in stored.record.access_grants}
+            if any(not set(g.permissions).issubset(existing.get((g.subject, g.granted_by_subject), ()))
+                   for g in grants):
+                _require_writable_identity(conn, record)
+            updated = conn.execute(
+                "UPDATE workspace.managed_world SET revision=revision+1 WHERE world_id=%s AND revision=%s",
+                (world_id, revision),
+            )
+            if updated.rowcount != 1:
+                raise ApplicationStateConflictError("World metadata changed before grant update")
+            _replace_grants(conn, record)
     except psycopg.IntegrityError as exc:
         raise ApplicationStateConflictError('World access metadata conflicts with stored state') from exc
     return StoredWorld(record, revision + 1)
