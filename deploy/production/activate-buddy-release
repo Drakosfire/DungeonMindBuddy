@@ -209,7 +209,7 @@ verify_public_ready() {
 }
 
 activate() {
-  with_image "$1" up -d --no-deps --no-build --pull never --wait --wait-timeout 330 buddy &&
+  with_image "$1" up -d --no-deps --no-build --pull never --timeout 120 --wait --wait-timeout 330 buddy &&
     verify_serving "$2" && verify_public_ready
 }
 

@@ -35,3 +35,42 @@ def test_hosted_worker_freezes_before_startup_completion(
     worker = hosted_worker.with_startup_gc(app)
     asyncio.run(worker({"type": scope_type}, receive, send))
     assert order == [*expected_gc, "forward"]
+
+
+def test_shutdown_drains_disconnected_turn_before_application_cleanup(monkeypatch):
+    from apps.live_control_server.services import build_construction_stream as streams
+
+    order = []
+
+    async def exercise():
+        async def turn():
+            await asyncio.sleep(0)
+            order.append("commit")
+
+        async def receive():
+            return {"type": "lifespan.shutdown"}
+
+        async def app(scope, receive, send):
+            assert await receive() == {"type": "lifespan.shutdown"}
+            order.append("cleanup")
+
+        monkeypatch.setattr(streams, "_running", {asyncio.create_task(turn())})
+        await hosted_worker.with_startup_gc(app)({"type": "lifespan"}, receive, None)
+
+    asyncio.run(exercise())
+    assert order == ["commit", "cleanup"]
+
+
+def test_drain_deadline_does_not_cancel_or_restart_work(monkeypatch):
+    from apps.live_control_server.services import build_construction_stream as streams
+
+    async def exercise():
+        release = asyncio.Event()
+        task = asyncio.create_task(release.wait())
+        monkeypatch.setattr(streams, "_running", {task})
+        assert await streams.drain_turns(timeout=0) == 1
+        assert not task.done()
+        release.set()
+        assert await task
+
+    asyncio.run(exercise())

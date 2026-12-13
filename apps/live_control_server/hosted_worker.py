@@ -1,10 +1,12 @@
 """ASGI entry point for a dedicated hosted Buddy worker."""
 
 import gc
+import logging
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .main import app as application
+from .services.build_construction_stream import drain_turns
 
 
 def with_startup_gc(app: ASGIApp) -> ASGIApp:
@@ -21,7 +23,15 @@ def with_startup_gc(app: ASGIApp) -> ASGIApp:
                 gc.freeze()
             await send(message)
 
-        await app(scope, receive, report)
+        async def receive_lifecycle():
+            message = await receive()
+            if message["type"] == "lifespan.shutdown":
+                pending = await drain_turns()
+                if pending:
+                    logging.getLogger(__name__).warning("Shutdown deadline reached with %d unfinished turns", pending)
+            return message
+
+        await app(scope, receive_lifecycle, report)
 
     return worker
 

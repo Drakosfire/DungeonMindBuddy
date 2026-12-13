@@ -412,6 +412,20 @@ Continue only after the provider returns the expected structured result.
 Apply only the production migrations confirmed in step 2 through their owning procedures. Buddy expects the database to be ready at startup.
 
 
+Routine replacement allows **120 seconds for shutdown**. Uvicorn closes
+the listener on TERM and waits for active HTTP responses. Before releasing
+application resources, the hosted worker also waits up to 110 seconds for
+turns whose clients disconnected. The container deadline covers both waits
+together. New requests may briefly encounter an unavailable upstream until
+the replacement is ready. The separate 330-second limit governs readiness.
+
+For a turn spanning cutover, capture the retiring and replacement container
+IDs, TERM and exit times, and the durable turn and receipt counts. Exit 137
+requires checking for forced termination. Reopen the original conversation
+on the replacement. Never submit the message again to verify recovery.
+Install the [pinned release helpers](RUNBOOK-buddy-actions-cutover.md) before
+relying on this shutdown window.
+
 The image healthcheck probes `/health/live` with a three-second HTTP timeout.
 Production Compose overrides it with `/health/ready` and a five-second HTTP
 timeout. Readiness includes dependency checks.
@@ -420,7 +434,7 @@ timeout. Readiness includes dependency checks.
 (
   set -e
   : "${expected_binding:?Run the resolved mount and port checks first}"
-  "${buddy_compose[@]}" up -d --no-build --pull never --wait --wait-timeout 330 buddy
+  "${buddy_compose[@]}" up -d --no-build --pull never --timeout 120 --wait --wait-timeout 330 buddy
   buddy_container=$("${buddy_compose[@]}" ps -q buddy)
   actual_image=$(docker inspect "$buddy_container" --format '{{.Image}}')
   test "$actual_image" = "$buddy_image_id"
@@ -653,7 +667,7 @@ override, image tag, and image ID from the release record. Use the same Docker c
   test "$configured_image" = "$prior_tag"
   local_image=$(docker image inspect "$prior_tag" --format '{{.Id}}')
   test "$local_image" = "$prior_id"
-  "${prior_compose[@]}" up -d --no-build --pull never --wait --wait-timeout 330 buddy
+  "${prior_compose[@]}" up -d --no-build --pull never --timeout 120 --wait --wait-timeout 330 buddy
   prior_container=$("${prior_compose[@]}" ps -q buddy)
   actual_image=$(docker inspect "$prior_container" --format '{{.Image}}')
   test "$actual_image" = "$prior_id"
