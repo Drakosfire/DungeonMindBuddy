@@ -19,7 +19,10 @@ def read_review(*, world_id, review_id):
 def list_reviews(*, world_id):
     with checked_unit_of_work() as conn:
         return conn.execute(
-            """SELECT review_id, payload #>> '{definition,identity,name}', payload->'regions'
+            """SELECT review_id, payload #>> '{definition,identity,name}',
+                      ARRAY(SELECT DISTINCT jsonb_build_array(
+                                crop->'source_revision_id', crop->'content_sha256')
+                            FROM jsonb_array_elements(payload->'regions') crop)
                FROM public.pdf_statblock_review WHERE world_id = %s
                ORDER BY lower(payload #>> '{definition,identity,name}'), review_id""",
             (world_id,),
