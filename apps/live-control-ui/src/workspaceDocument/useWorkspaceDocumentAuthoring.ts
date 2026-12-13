@@ -1053,6 +1053,13 @@ export function useWorkspaceDocumentAuthoring(
     return snapshot.record;
   }, [localState, phase, snapshot]);
 
+  const layoutSource = localState?.exported_markdown;
+  const pageComposerDisabledReason = useMemo(() => {
+    if (layoutSource === undefined) return "Load a page first.";
+    if (!pageComposerEnabled) return "Layout editing is unavailable here.";
+    return composerDisabledReason(layoutSource);
+  }, [layoutSource, pageComposerEnabled]);
+
   const saveDisabledReason = persistenceStatus.pending ? "The latest local draft is still saving."
     : persistenceStatus.error ? persistenceStatus.error
     : phase === "conflict" ? "The browser draft and saved version differ. Review conflicting copies before saving."
@@ -1086,7 +1093,7 @@ export function useWorkspaceDocumentAuthoring(
     dirty,
     exportedMarkdownAuthoritative: Boolean(localState?.exported_markdown_authoritative),
     pageComposerEnabled,
-    pageComposerDisabledReason: localState ? composerDisabledReason(localState.exported_markdown) : "Load a page first.",
+    pageComposerDisabledReason,
     localAdmission,
     statusLabel:persistenceStatus.pending?"Saving local copy…":persistenceStatus.error?"Local copy needs attention":statusLabel,
     saveDisabled: !editor
