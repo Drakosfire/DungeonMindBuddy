@@ -115,6 +115,12 @@ Preserve cutoff, campaign and explicit-source scope. Keep the existing handoff f
 
 World-only Build reached 68/72. E2c must restore the first actual source ballot after deferred discovery and recheck both World origins. Hold production until qualification.
 
+### E2c · Restore World keyword selection
+
+[E2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6939) landed at `11791f75f81`. World opening deferred discovery but incorrectly consumed the first keyword opportunity. Only a proven empty discovery can now precede the first keyword ballot. Remove the blanket veto after any decision.
+
+The [integrated qualification](../Reports/REPORT-shared-retrieval-qualification.md) records all 60 packets, 71/72 per arm, 18,872 exact reopens, zero whole-body options and zero recap violations. Both World origins recovered the Q03 and Q13 items. Controlled action replay was identical. Two live choices varied. The remaining release checks are signed-in answers, citation reopening, Mirathorn handoff, recovery and cleanup. Live Activity redesign and cross-document writes remain separate.
+
 ### Before and after
 
 - Run the [registered cohort](ROADMAP-graph-retrieval-cleanup.md#fresh-snapshot-qualification-result)

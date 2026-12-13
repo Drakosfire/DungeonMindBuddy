@@ -534,3 +534,21 @@ def test_explicit_session_window_supplements_keyword_choices(
     assert tuple(row.handle for row in offered if row.handle != 'expand') == tuple(
         candidates[index].handle for index in expected_indexes
     )
+
+
+@pytest.mark.parametrize("prior", ["empty", "offered", "unknown"])
+def test_keyword_hints_skip_only_proven_empty_discovery(prior):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, eligible_offer_sha256
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    choices = (Row(handle="source"),) if prior == "offered" else ()
+    digest = eligible_offer_sha256(choices, ("discover_more", "finish_retrieval"))
+    selection = NativeRetrievalSelectedV1.model_construct(
+        operation="discover_more", eligible_offer_sha256=None if prior == "unknown" else digest)
+    turn = Row(graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct(),
+               graph_context_execution=Row(events=(selection,)))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav._keyword_catalog = lambda view: {"hint": "bridge"}
+    assert bool(nav._keyword_offers(Row(turn=turn, acquired=()))) == (prior == "empty")

@@ -312,6 +312,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             body = json.loads(req.content)
             response = await super().handle_async_request(req)
             answer = response.json()
+            if source:
+                assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2)
             if research and len(wire.calls) == len(preparations):
                 assert len(queries) == len(wire.calls)
                 answer["answers"]["operation"].update(choice="discover_more",
