@@ -114,10 +114,12 @@ describe("BuildDocumentSelector", () => {
     window.history.replaceState({}, "", path);
     setNativeGraphAccessToken("fixture");
     let holdCatalog = false;
+    let publicationReads = 0;
     let finishCatalog: (() => void) | undefined;
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       const associations = String(url).includes("world-mechanics/associations");
+      if (associations && ++publicationReads === 1) return new Response("{}", { status: 503 });
       if (holdCatalog && associations) await new Promise<void>(resolve => { finishCatalog = resolve; });
       const body = associations
         ? [{ request: { draft_id: "creature", target: { campaign_scope: null } },
@@ -134,7 +136,14 @@ describe("BuildDocumentSelector", () => {
       expect(request).not.toHaveBeenCalled();
       await userEvent.click(directDelete);
       const dialog = screen.getByRole("dialog", { name: "Delete statblock" });
+      expect(await within(dialog).findByText(/unavailable to delete/)).toBeVisible();
+      expect(publicationReads).toBe(1);
+      expect(within(dialog).queryByRole("button", { name: "Permanently delete statblock" })).toBeNull();
+      expect(deletes()).toHaveLength(0);
+      await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await userEvent.click(directDelete);
       expect(await within(dialog).findByText(/Permanently delete “Test creature”/)).toBeVisible();
+      expect(publicationReads).toBe(2);
       expect(within(dialog).getByText(/All saved statblock revisions and artwork/)).toBeVisible();
       expect(within(dialog).queryByRole("searchbox")).not.toBeInTheDocument();
       await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
