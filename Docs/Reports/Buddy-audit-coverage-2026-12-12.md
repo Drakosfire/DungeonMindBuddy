@@ -543,3 +543,27 @@ to 12 cursor executions and four to one full metadata reads. Median 32.79
 to 30.98 ms excludes native and network costs. 37 focused checks passed,
 including transfer during upload, list and document reads, worker placement,
 review, publication and exact saved portrait reads.
+
+### PDF source binding checks at 5ed2032513f7
+
+Refreshed 9,931 paths. Reviewed routes/agent.py 2774–2802, 2858–2921,
+3541–3555 and services/managed_world_graph_projection.py 85–177.
+The source resolver validates the exact World ID, root and active or
+provisioning binding. Remove the extra full World load before listing and
+reading. Compare the complete binding again after native reads and after
+rendering on open. Preserve owner rechecks. A changed binding version
+on the same native space now suppresses the list, document and crop.
+The validation test stubbed a wrapper no longer used by open. Exercise
+the shared reader boundary instead.
+
+63 focused cases and one mounted timing probe passed. Eleven local list
+requests with 75 admissions, real catalog and binding reads and a stubbed
+empty native repository went from 13 to 9 cursor executions and one to
+zero full World reads. Median 33.62 to 33.38 ms is inconclusive. This
+probe includes binding reads omitted in the previous upload benchmark.
+
+Review follow-up at cd60cbfcb910 reproduced two stale 200 responses when
+ownership changed during binding revalidation. Check ownership last on list
+and open. Both new tests now return 403. Final run passed 65 checks plus
+the probe, nine statements and 36.45 ms median. No latency improvement
+established. Separate checks do not lock the World through HTTP delivery.
