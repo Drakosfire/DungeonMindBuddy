@@ -2723,7 +2723,10 @@ class _PolicyExecutionAdapter:
                 provider_dispatched=False,
             )
         self.turn = claim.turn
-        if self.request.world_question and type(self.native_query) is not NativePlayWorldPendingV1:
+        # Only fresh eager retries have a new traversal here. Reclaimed writer
+        # handoffs already have their evidence and must not replay live hops.
+        if (self.request.world_question and not resume_capture
+                and type(self.native_query) is not NativePlayWorldPendingV1):
             from .build_construction_stream import observe_native_discovery
             observe_native_discovery(self.native_query, context=self.native_query_context, start_trail=True)
         if self.trace is not None:

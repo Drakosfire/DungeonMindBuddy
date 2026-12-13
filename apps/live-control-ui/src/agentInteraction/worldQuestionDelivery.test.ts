@@ -1,3 +1,4 @@
+import sharedPlan from '../test/surface-native-http.json';
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
@@ -25,12 +26,12 @@ const request: WorldQuestionRequest = {
     focus:{kind:'none',campaign_id:null,session_id:null}},
 };
 
-async function terminal(surface: 'build'|'plan') {
+async function terminal(surface: 'build'|'plan', question = request.message) {
+  const pending = {schema:'dmb_native_play_world_pending_v1',managed_world_id:world,question};
   const payload = {
     schema:'dmb_surface_native_context_receipt_v1',receipt_serializer_version:'canonical-json-utf8-v1',
     provenance_sha256:'a'.repeat(64),work_context:{surface_id:'world',origin_surface_id:surface,world_id:world},
-    source_authority:{schema:'dmb_native_corpus_unavailable_v1',managed_world_id:world,failure_code:'native_source_head_unavailable'},
-    native_query:{schema:'dmb_native_plan_query_unavailable_v1',managed_world_id:world,reason:'native_graph_head_unavailable'},
+    source_authority:pending, native_query:pending,
     assembled_input:{assembler_version:'surface_native_initial_v1',provider_model_name:'jev',provider_model_version:'1',
       tokenizer_name:'utf8_json_bytes_plus_64_per_node_v1',tokenizer_version:'v1',provider_envelope_input_tokens:100,
       output_token_reserve:0,context_window_limit:null,included_history:[],assembled_input_sha256:'b'.repeat(64)},
@@ -68,6 +69,30 @@ it.each(['build','plan'] as const)('validates a %s terminal before releasing the
   }
   reply.plan_context.receipt.provenance_sha256 = 'c'.repeat(64);
   expect(await checkedWorldReply(req,reply)).toBeNull();
+});
+
+it.each(['build','plan'] as const)('binds deferred World Graph replies on %s to the original question and settlement', async surface => {
+  const req = {...request, surface:{...request.surface,surface_id:surface}};
+  expect(await checkedWorldReply(req, await terminal(surface, 'Another question'))).toBeNull();
+  const reply = await terminal(surface);
+  const context = reply.plan_context;
+  const {context_receipt_sha256} = context.receipt;
+  const proof = sharedPlan.context.completion;
+  const claim = proof.answer_segments.find(segment => segment.kind === 'native_assertion_claim')!;
+  const citation = {...proof.native_assertion_citations[0]!,segment_index:0,context_receipt_sha256,
+    managed_world_id:world,provider_attempt_id:id};
+  const settled_world_graph = {context_receipt_sha256,producing_provider_attempt_id:id,managed_world_id:world,
+    native_world_id:citation.native_world_id,settled_revision_id:citation.read_revision_id,
+    statements:[],assertions:[[citation.assertion_id,citation.assertion_sha256]]};
+  const completion = {...context.completion,answer_context_status:'graph_grounded',
+    answer_segments:[{...claim,assertion_ids:[citation.assertion_id]}],native_assertion_citations:[citation]};
+  for (const delivery_replay of [false,true]) {
+    const response = {...reply,answer:{...reply.answer,text:claim.text},
+      plan_context:{...context,completion,settled_world_graph,delivery_replay}};
+    expect(await checkedWorldReply(req,response)).toMatchObject({answer:claim.text});
+    expect(await checkedWorldReply(req,{...response,plan_context:{...response.plan_context,
+      settled_world_graph:{...settled_world_graph,managed_world_id:'foreign'}}})).toBeNull();
+  }
 });
 
 it('recovers a lost terminal only for its original account, World, thread and conversation', async () => {
