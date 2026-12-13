@@ -136,14 +136,13 @@ def create_owned_world(*, subject: str, name: str, request_key: str) -> catalog.
                 "AND a.creator_subject = %s",
                 (subject, request_key, subject),
             ).fetchone()
-            records = catalog._records(conn)
             if previous:
                 if previous[0] != fingerprint or previous[2] is not None:
                     raise ApplicationStateConflictError("creation receipt is unavailable")
-                result = next((r for r in records if r.record.world_id == previous[1]), None)
-                if result is None or result.record.owner_subject != subject:
+                records = catalog._records(conn, owner_scope=(subject, [previous[1]]))
+                if not records:
                     raise ApplicationStateConflictError("creation receipt is unavailable")
-                return result
+                return records[0]
             counts = conn.execute(
                 "SELECT count(*) FILTER (WHERE creator_subject = %s), count(*) "
                 "FROM workspace.hosted_world_admission", (subject,),
@@ -151,7 +150,10 @@ def create_owned_world(*, subject: str, name: str, request_key: str) -> catalog.
             if counts[0] >= owner_limit or counts[1] >= global_limit:
                 raise ApplicationStateError("hosted World creation allocation limit reached", status_code=429)
             comparison = catalog.normalize_world_name_for_compare(display)
-            if any(r.record.owner_subject == subject and catalog.normalize_world_name_for_compare(r.record.name) == comparison for r in records):
+            names = conn.execute(
+                "SELECT name FROM workspace.managed_world WHERE owner_subject = %s", (subject,),
+            )
+            if any(catalog.normalize_world_name_for_compare(row[0]) == comparison for row in names):
                 raise ApplicationStateConflictError("World name already exists for this owner")
             # A name-derived slug would disclose whether a foreign owner's World
             # occupied that name or slug. Hosted identities are always opaque.

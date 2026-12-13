@@ -118,6 +118,27 @@ def test_historical_same_name_is_not_adopted(application_state_dsn):
         assert conn.execute("SELECT count(*) FROM workspace.hosted_world_creation_attempt").fetchone()[0] == 1
 
 
+def test_creation_skips_catalog_hydration_and_replay_reads_only_owned_result(application_state_dsn, monkeypatch):
+    _enable(application_state_dsn)
+    create_world(name="Straße  Gate", owner_subject="alice")
+    create_world(name="Garden", owner_subject="bob")
+    reads = []
+    original = catalog._records
+
+    def track(conn, **scope):
+        reads.append(scope)
+        return original(conn, **scope)
+
+    monkeypatch.setattr(catalog, "_records", track)
+    args = dict(subject="alice", name="Garden", request_key="request_key_0001")
+    with pytest.raises(ApplicationStateConflictError, match="name already exists"):
+        create_owned_world(**{**args, "name": "STRASSE Gate"})
+    created = create_owned_world(**args)
+    assert reads == []
+    assert create_owned_world(**args) == created
+    assert reads == [dict(owner_scope=("alice", [created.record.world_id]))]
+
+
 def test_foreign_names_and_slug_collisions_do_not_affect_hosted_ids(application_state_dsn):
     _enable(application_state_dsn)
     create_world(name="Secret Carnival", owner_subject="bob")
