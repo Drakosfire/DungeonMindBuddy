@@ -1,17 +1,76 @@
 # Conversation experience roadmap
 
-[Automatic conversation recovery](ROADMAP-conversation-recovery.md) owns the follow-up for stale pending notices, execution ownership and composer availability after reconnect. The earlier evidence below covers its original scope.
-
-**Closeout audit, 2026-12-11.** Cross-surface recovery is complete within its
-accepted scope. Build and Plan streaming and Build’s one-click clarification have
-signed-in witnesses. The remaining work is broader contextual-routing qualification
-and the separate source-backed Play streaming witness. [Recovery acceptance](#cross-surface-recovery-acceptance) · [Play streaming acceptance](#play-milestone-acceptance) · [Hosted streaming #3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
-
-**Current milestone.** Make short follow-ups work in context. Buddy should answer from the exchange, carry a grounded request into research, or ask a focused question with choices the GM can select.
+**Open · 2026-12-13.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 now ends with a saved edit to the right document from another surface. [Recovery](ROADMAP-conversation-recovery.md) is closed and remains a regression gate. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 
-## Stopping point — December 4, 2026
+## Pi and cross-document editing
+
+**Finish line.** I am working on *Maelthor’s return*, or running an Adventure. I ask about Mirathorn's founding. Buddy finds the original account and distinguishes it from recap evidence. I explain that airships are neither common nor rare in Lundeyll, and the founding crew were gnomish rebels using long-haul voyages to look for refuge. Buddy names the source and offers that specific revision. I say **“Do it.”** Buddy saves the revision once and links to the changed passage. I never have to open the target, quote a paragraph, choose before or after, switch modes or confirm again.
+
+Also test the harder exchange where Buddy offered to update the story **without naming a page**. After “Do it,” recover the intended revision from the exchange, follow the earlier evidence and find the unique editable source. Asking the GM to locate an identifiable document fails. If the original evidence came from a recap or Graph assertion alone, trace its provenance before claiming an original exists.
+
+Use a disposable World with a distinct editable founding account, a recap, and a distracting page about the Wizard Towers with references to anchors, gnomes and Mirathorn. Reproduce the [observed conversation failure](#failure-to-prevent) with synthetic material. Never replay the historical user write.
+
+### Failure to prevent
+
+The writer promised an update while assigned discussion. A later “Do it” became a current-page insertion. A placement question survived as a structured object but reached one writer history as empty assistant text. The custom answer repeated “Do it” as the entire original request. “Re anchor, what are we talking about?” then produced choices about changing tower lore.
+
+The expected response explains the placement term in the context of the founding account, leaves the revision pending and makes **zero writes**. A later “Yes, update the original account” resolves the same offer. If the user instead asks about the towers, answer that question without treating it as approval to edit either document.
+
+### Execution contract
+
+```mermaid
+flowchart TD
+    A[Message and optional reply reference] --> B[Buddy admits the turn and binds conversation context]
+    B --> C[Pi loop with Jev decisions and Buddy tools]
+    C --> D{What is the user asking now?}
+    D -->|Question or correction| E[Explain or amend the objective]
+    D -->|Authorized edit| F[Resolve the source and exact passage]
+    F -->|Material ambiguity| G[Ask one focused question]
+    F -->|Unique editable target| H[Prepare a bounded revision]
+    H --> I[Document owner checks access and revision, then commits once]
+    I --> J[Saved receipt and link in chat]
+    I --> K[Normal corpus ingestion]
+    E --> L[Persist turn and pending objective]
+    G --> L
+    J --> L
+```
+
+- **Continuity.** Project an active objective from validated turn records. Store the purpose, author decisions, specific offer, unresolved choices, supporting turns and any verified destination with the completion. Freeze that context at admission. Preserve it across reload, sign-in and surface changes in the same authorized conversation. Distinguish continue, explain, amend, redirect, cancel and new work. Superseded offers cannot silently reactivate. A completed operation resolves to its receipt.
+- **Authority.** A direct edit instruction or explicit acceptance of one outstanding revision can authorize that change. A model promise, quoted text, generated preview, question or old receipt cannot. Honor preview-only requests. A correction that materially changes an offer invalidates the old acceptance. Retain separate policies for actions requiring review. Never make the user decide details Buddy can establish itself.
+- **Destination before placement.** Resolve an explicit override first, then an established target, then trace the relevant citation or Graph support to its source. Use existing authorized retrieval for missing context. A matching name, current tab, cursor, high score or single search hit alone cannot establish the destination. Distinguish an editable original from its mentions, copies, read-only imports and played history. Only resolve the passage after the document is known. Never silently create a page or substitute the open editor.
+- **Scope.** First delivery edits an existing saved Buddy Markdown page, including an editable imported page. World chat, blank and saved Build, Adventure Prep and authorized GM Run can originate it. Current surface limits and target write access both apply. Respect player visibility and immutable editions. Unsupported targets get a precise explanation and an authorized next action. New document types, batch edits and direct Graph mutation are separate work.
+- **Concurrency.** Preserve both object and working-copy revisions. Stale, conflicting, ambiguous, lossy or unauthorized changes stop before commit. Keep local unsaved drafts intact, including a target open in another tab. Detect stale saves and offer reconciliation. Resolve an uncertain commit by its original operation before attempting further work. A saved page and completed Graph ingestion are distinct states.
+
+### Reviewable delivery
+
+Land serially on main in the order below. Each PR depends on the previous merged slice. Remove the superseded implementation on each migrated route. Keep tests, action catalog changes and the evidence for each slice with that PR. These are implementation and release gates. No framework comparison phase.
+
+| PR | Outcome and code to change | Required proof |
+| --- | --- | --- |
+| P1 | Make the [runtime port](../../apps/live_control_server/services/agent_runtime.py) carry governed execution events, budget checks and host callbacks. Move direct harness branching for the first route out of [turn admission](../../apps/live_control_server/services/agent_turn_service.py). Record the current action, retrieval and timing baselines. | Existing World question, cancellation and interrupted writer keep one authorized execution and unchanged evidence. Inventory remaining runtime callers and ownership. |
+| P2 | Ship a pinned Pi Agent Core worker for read-only World conversation behind that port. Pi runs the loop. Buddy supplies validated context, existing retrieval, Jev and the writer through GenerationEngine. Replace the World loop. | Trace a signed-in World answer to Pi. Verify request capture, citations, first visible prose, cancellation and worker loss. No provider fallback or second session store. |
+| P3 | Give decisions and writer one typed history projection. Extend [retained conversation](../../src/application_state/agent_conversation/retained_conversation.py) with the objective and grounded offer. Remove text-only reconstruction for structured messages. | A question with empty prose survives reload. Both consumers see the same proposal, decisions and question. No cross-thread leakage or assumed completion. |
+| P4 | Bind options and custom replies to the saved question under the existing [choice checks](../../src/application_state/agent_conversation/build_clarification_choice.py). Accept ordinary typed follow-ups too. Delete generated continuation prose, literal English parsing and word-count gating as routes migrate. | Explain “anchor” correctly. Test longer corrections, cancellation, a stale option, two competing offers and a topic change. No unnecessary source call or partial-retrieval warning on dialogue-only turns. |
+| P5 | Move saved and draft Build to Pi. Add a read-only destination resolver using [page discovery](../../apps/live_control_server/services/build_pending_app_pages.py), source lineage and existing passage reads. Separate finding the target from editor placement. | From the distractor and a blank page, identify the founding document and exact passage. Disambiguate two editable originals. Reject inaccessible or unsupported targets. Record source revision and passage identity privately. |
+| P6 | Implement a server-side revision of the identified passage through the [Markdown write owner](../../apps/live_control_server/services/tiptap_markdown_write.py). Bind authorization, intended replacement, before-state and operation identity. Persist a durable receipt atomically with the edit and normal ingestion scheduling. | One changed passage, one new revision, one logical ingestion job. Preserve titles, tags, links, media, layout and protected blocks. Race another writer, revoke access, retry after later changes and kill the worker after commit before acknowledgement. No duplicate effect. |
+| P7 | Connect Build chat to the write tool. Replace the instruction to open another page for supported edits. Return the verified title, change summary and passage link. Keep preview and local draft editing available. | Signed-in “Do it” saves without another click. Open the link after reload and inspect the actual diff. The unrelated page and unsent draft remain untouched. A repeated acceptance returns the existing result. |
+| P8 | Move Adventure Prep to the same Pi path. Use the same resolver and write tool without creating a Plan or redirecting to its editor. | Start in Build, continue in Prep and reverse the direction. Check a fresh tab, dirty Plan, citations, one target revision and no change to the Plan. |
+| P9 | Move Run to Pi with the original edition, audience and GM permissions. Keep the viewed scene independent of the authoring target. | Edit the founding page from a signed-in GM Run. Verify unchanged scene, session history and playable edition. Refuse unauthorized writes without disclosing hidden sources. |
+| P10 | Move remaining Hermes Graph query callers to Pi or delete unreachable routes. | Verify authorized query, source opening and World isolation. Confirm no live Graph path dispatches Hermes. |
+| P11 | Move consulted Adventure edits to Pi or retire unreachable callers. Keep existing review and action receipt semantics. | Verify accepted, stale and interrupted consultations with one operation per intent. |
+| P12 | Remove unused fallback dispatch, Hermes patch, package, installer, image steps and duplicate loops after the last consumer moves. Preserve readers needed for saved receipts. | Rebuild the production image, verify historical conversations, show no remaining Hermes runtime dependency and complete the release evidence below. |
+
+### Release evidence
+
+1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.
+2. Run existing [action benchmarks](../../evals/plan-authoring-benchmark.md) and [shared retrieval baselines](ROADMAP-shared-retrieval.md) before and after. Keep gold out of model inputs. Report precision, coverage, time to first visible status and prose, elapsed time, calls, tokens and cost. No extra mandatory model pass, history read, editor serialization or document fetch for an ordinary World question.
+3. Verify the real signed-in Send on each origin with owned fixtures. Reload the saved target independently, compare its content and revision, check the original workspace, then verify the new source in fresh chat and Graph after [corpus reconciliation](ROADMAP-graph-writing.md). Preserve unrelated support and manual claims. Never claim publication from a save receipt.
+4. Repeat the [recovery gates](ROADMAP-conversation-recovery.md#closure-gates) through Pi. Include deployment mid-turn, forced worker loss, concurrent observers and a lost reply after saving. Count actual dispatches, logical operations, document revisions, receipts and visible answers. Never retry an ambiguous provider call.
+5. Record release, PR, focused checks, browser observations, remaining gaps and verified cleanup of exact owned chat IDs here as each slice lands. Keep the roadmap open until the signed-in edit succeeds without navigating to the target first.
+
+## Earlier checkpoint — December 4, 2026
 
 Cross-surface recovery is complete. The live Play transport-drop check and
 spoken screen-reader verification were waived. The 54-case baseline, mixed
@@ -46,7 +105,7 @@ Each row is an independently reviewable outcome. Build, Plan, and Play share the
 | **1. Stream ordinary Plan discussion** | Shipped. Connected the shared transport and transcript to ordered Plan prose while keeping Plan edits in review. | Signed-in delivery, citation reopening, viewport behavior, and focused recovery checks are recorded above. |
 | **2. Stream ordinary Play discussion** | Shipped. Reused the Build and Plan contract for ordered, run-scoped replies. Keep scene edit proposals in review and deliver structured replies that can reorder only after assembly. | A hosted source-backed Ask shows a readable sentence and a later update in the same message before terminal receipt. Record first readable prose, terminal receipt, and saved render separately. |
 | **3. Verify continuity and recovery across routes** | Cover scope and recovery in each adopting PR. After Plan and Play ship, close remaining reproducible cross-surface gaps. Include the Index control, keyboard focus, and assistive-technology announcements. | Check both history and terminal arrival orders, disconnect after partial text, reload before terminal, reopen an older exchange, and send a follow-up. Verify one saved outcome or an accurate recovery state, no silent resend, and no stale preview in another conversation. Retest the graph-backed receipt case when the owning receipt behavior is corrected. |
-| **4. Make short follow-ups work in context** | The signed-in source handoff opened the supporting passage. Next, admit reasoning for context-dependent turns that are currently sent to generic clarification or an unsupported draft route. Preserve explicit action, scope, and review decisions. | Signed-in Exchange recheck cites the Session 30 passage and opens it. A separate ambiguous exchange continues once from a visible choice. Fresh independent evaluation measures unnecessary questions, wrong actions, source-scope changes, and behavior after the user declines further work. |
+| **4. Make short follow-ups work in context** | Expanded into [P1–P12](#pi-and-cross-document-editing). Preserve the source handoff and explicit action, scope and review choices. | Signed-in Exchange recheck cites the Session 30 passage and opens it. A separate ambiguous exchange continues once from a visible choice. Fresh independent evaluation measures unnecessary questions, wrong actions, source-scope changes, and behavior after the user declines further work. |
 
 ## Cross-surface recovery acceptance
 

@@ -10,7 +10,9 @@ The [unified World conversation interface specification](DESIGN-unified-world-co
 
 ## Where the conversation belongs
 
-The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World, conversation, and originating work object still identify what the exchange concerns.
+The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World and conversation identify the exchange. The originating work records where the GM asked. The destination can be a different document.
+
+**Target experience under [Pi delivery](../Roadmaps/ROADMAP-conversation-experience.md#pi-and-cross-document-editing).** A GM can ask for an edit directly or accept one specific outstanding offer with “Do it.” If the revision and authorized source are clear, Buddy saves it without a second review, identifies the changed page and links to the passage. A request to preview stays a preview. If a real choice remains, name the competing sources or interpretations and ask one question in the transcript. Accept a selection, free text, a correction or a question in return. Keep the current page, unsent work, scroll position and active Run in place. Opening the saved result is optional.
 
 | Entry point | Work in view | Delivery today |
 |---|---|---|
