@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
 import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
@@ -104,11 +104,19 @@ export function App() {
     getAppLocationSnapshot,
   );
   const guestId = guestReleaseId(locationSnapshot);
-  if (guestId && import.meta.env.VITE_GUEST_RELEASE_PAGE === "1") return <GuestReleasePage publicId={guestId} />;
+  const publicVisit = guestId && import.meta.env.VITE_GUEST_RELEASE_PAGE === "1";
+  const allowSignedOutChildren = import.meta.env.PROD && !publicVisit &&
+    (isCanonicalLocalGuestEntry(locationSnapshot) || !!signedOutWorkspaceStart(locationSnapshot));
+  // Both session outcomes use this code. Only the gate can mount it and open World data.
+  const preloadWorkspace = allowSignedOutChildren && !guestHomeId();
+  useEffect(() => {
+    if (preloadWorkspace) SharedBuddyApp.preload();
+  }, [preloadWorkspace]);
+  if (publicVisit) return <GuestReleasePage publicId={guestId} />;
   return (
     <HostedAuthGate
       enabled={import.meta.env.PROD}
-      allowSignedOutChildren={import.meta.env.PROD && (isCanonicalLocalGuestEntry(locationSnapshot) || !!signedOutWorkspaceStart(locationSnapshot))}
+      allowSignedOutChildren={allowSignedOutChildren}
     >
       <HomeOrWorld locationSnapshot={locationSnapshot} />
     </HostedAuthGate>
