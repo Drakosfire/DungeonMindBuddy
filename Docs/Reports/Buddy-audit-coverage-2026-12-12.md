@@ -460,3 +460,20 @@ argument on the catalog permission wrapper. Keep explicit World IDs,
 resource matching and denial mapping. Hosted authorization has a separate
 signature and policy. 31 focused registry, grant and binding checks passed.
 No user-visible latency claim for removing unused code.
+
+### Signed-in World list at c288a73ca3ca
+
+Inventory refreshed for 9,931 paths. Reviewed hosted_auth.py 672–690,
+hosted_native_graph_access.py 139–164 and 1440–1490, routes/world_containers.py
+30–46, test_hosted_native_graph_access.py 1546–1566 and 7920–7954.
+The middleware serialized a full catalog that the synchronous route ignored.
+Keep verified principal and exact request checks before dispatch. Pass only
+a listing marker. Resolve the owner's current allowlist, admissions, records
+and creation flag in the route. Preserve no-store and fail-closed behavior.
+The projection still validates stored bindings and grants.
+
+Eleven mounted HTTP reads with 75 admitted Worlds in disposable PostgreSQL
+fell from 27.92 to 14.33 ms median, 16 to 8 cursor executions and two to one
+catalog reads. No browser or network latency included. 28 focused checks
+and the timing probe passed, including transfer before route read, malformed
+requests, invalid admission markers, sanitized output and catalog failure.
