@@ -600,3 +600,62 @@ def test_purge_rejects_even_a_detached_guest_pointer(application_state_dsn):
         pytest.fail("protected pointer ignored")
     assert caught.value.pointers == 1
     assert caught.value.releases == caught.value.assets == caught.value.receipts == 0
+
+
+@pytest.mark.parametrize("match", ["world", "space", "both"])
+def test_guest_stage_rechecks_purge_after_world_lock(application_state_dsn, monkeypatch, match):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from tests.application_state.test_purge_journal import _insert
+
+    world = create_world(name="Late guest copy", owner_subject="owner").record.world_id
+    graph = _bind(application_state_dsn, world)
+    keys = dict(world_id=world, subject="owner")
+    args = dict(**keys, **graph, expected_owner_generation=guest_release.owner_generation(**keys),
+                manifest={"assets": []}, assets=[])
+    entered = Event()
+    owner = guest_release._owner
+
+    def observed(*a):
+        entered.set()
+        return owner(*a)
+
+    monkeypatch.setattr(guest_release, "_owner", observed)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with locked_purge_binding(actor_subject="owner", world_id=world) as (conn, binding):
+            _insert(conn, "previous" if match == "space" else world,
+                    "old-space" if match == "world" else binding.space_id, target_kind="pdf_revision")
+            waiting = pool.submit(guest_release.stage, **args)
+            assert entered.wait(5)
+            with pytest.raises(TimeoutError):
+                waiting.result(timeout=0.1)
+        with pytest.raises(ApplicationStateConflictError, match="cleanup"):
+            waiting.result(timeout=5)
+
+    assert guest_release.list_candidates(**keys) == []
+    with locked_purge_binding(actor_subject="owner", world_id=world):
+        pass
+
+
+@pytest.mark.parametrize("target", ["pdf_revision", "world"])
+def test_guest_stage_requires_cleanup_and_respects_world_retirement(application_state_dsn, target):
+    from tests.application_state.test_purge_journal import _insert
+
+    world = create_world(name="Recover guest preparation", owner_subject="owner").record.world_id
+    graph = _bind(application_state_dsn, world)
+    args = dict(world_id=world, subject="owner", **graph, assets=[], manifest={"assets": []},
+                expected_owner_generation=guest_release.owner_generation(world_id=world, subject="owner"))
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        _insert(conn, world, graph["native_world_id"], target_kind=target)
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64) WHERE world_id=%s",
+                     (world,))
+        conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)
+            WHERE world_id=%s""", (world,))
+        with pytest.raises(ApplicationStateConflictError, match="cleanup"):
+            guest_release.stage(**args)
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now() WHERE world_id=%s", (world,))
+    if target == "world":
+        with pytest.raises(ApplicationStateConflictError, match="cleanup"):
+            guest_release.stage(**args)
+    else:
+        assert guest_release.stage(**args)[0]

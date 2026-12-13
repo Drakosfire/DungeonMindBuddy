@@ -341,3 +341,27 @@ one receipt and a pointer. Revocation changed only the revoked subset.
 A detached pointer blocked separately. Foreign release and receipt
 aliases each blocked independently. The guarded inventory has no live
 route yet. Production deletion remains off.
+
+### Guest preparation during recovery
+
+At fb16fb702e86, a disposable journal claim under the exclusive catalog
+guard could commit, then a previously prepared guest candidate could stage.
+The next call to the guard raised a guest release conflict. This reproduced
+a blocked local cleanup prerequisite without calling the native provider.
+
+Reviewed `src/application_state/guest_release.py` 254–347 and
+`apps/live_control_server/routes/guest_releases.py` 70–98. The owner check
+must precede the journal read. The candidate insert now takes a fresh
+read-committed snapshot under the World lock. It checks the managed World
+and trimmed native space before any copy is written, adding no SQL round
+trip. A pending operation blocks even after its receipt is recorded.
+Completed World deletion keeps the identity retired. A cleaned PDF claim
+allows new guest preparation. Keep publication recovery and revocation
+available. If verified cancellation is introduced, update this predicate
+alongside the other writers.
+
+The accompanying PostgreSQL tests exercise a waiting writer, separate World
+and space matches, no candidate after refusal, repeat catalog acquisition,
+receipt before cleanup, and both terminal outcomes. The inverse order is
+covered by the retained-copy guard in #6893. No native operation or public
+release is needed for these tests.
