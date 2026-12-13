@@ -537,14 +537,44 @@ def read_revision(
         return revision
 
 
+_PAGE_SELECT = """
+    SELECT w.*, m.document_class, m.authority_state, m.visibility_state,
+           m.connected_page_operation_id, m.recap_campaign_id, m.recap_session, p.profile
+    FROM content.work_object w
+    LEFT JOIN content.page_metadata m USING (work_object_id)
+    LEFT JOIN content.page_layout_writer_profile p USING (work_object_id)
+    WHERE w.kind = 'worldbuilding_source'
+"""
+
+
+def _page_from_row(row: dict) -> PageState:
+    profile = row.pop("profile")
+    meta = {key: row.pop(key) for key in PageMetadata.model_fields}
+    if meta["authority_state"] is None:
+        raise ApplicationStateIntegrityError("authored page metadata is missing")
+    return PageState(
+        page=AuthoredPageObject.model_validate(row),
+        metadata=PageMetadata.model_validate(meta),
+        layout_writer_profile=profile,
+    )
+
+
+def _find_page(conn, document_id: str) -> PageState | None:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            _PAGE_SELECT + " AND w.work_object_id = %s",
+            (content._require_uuid(document_id),),
+        )
+        row = cur.fetchone()
+    return _page_from_row(row) if row is not None else None
+
+
 def find_page(document_id: str) -> PageState | None:
     """Exact opaque-ID dispatch for the workspace API, never Playable admission."""
-    with unit_of_work(_dsn()) as conn:
+    with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        obj = repo.get_work_object(conn, content._require_uuid(document_id))
-        if not isinstance(obj, AuthoredPageObject):
-            return None
-        return _state(conn, document_id, obj.world_id)
+        assert_connection_at_head(conn)
+        return _find_page(conn, document_id)
 
 
 def page_inventory(
@@ -565,7 +595,7 @@ def page_inventory(
     with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         assert_connection_at_head(conn)
-        clauses, params = ["w.kind='worldbuilding_source'"], []
+        clauses, params = [], []
         if page_ids is not None:
             clauses.append("w.work_object_id = ANY(%s)")
             params.append(list(page_ids))
@@ -590,31 +620,10 @@ def page_inventory(
         if limit is not None:
             order += " LIMIT %s"
             params.append(limit)
+        filters = " AND " + " AND ".join(clauses) if clauses else ""
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(
-                "SELECT w.*,m.document_class,m.authority_state,m.visibility_state,m.connected_page_operation_id,m.recap_campaign_id,m.recap_session,p.profile "
-                "FROM content.work_object w LEFT JOIN content.page_metadata m ON m.work_object_id=w.work_object_id "
-                "LEFT JOIN content.page_layout_writer_profile p ON p.work_object_id=w.work_object_id "
-                "WHERE " + " AND ".join(clauses) + order,
-                params,
-            )
-            rows = cur.fetchall()
-        result = []
-        for row in rows:
-            profile = row.pop("profile")
-            meta = {key: row.pop(key) for key in PageMetadata.model_fields}
-            if meta["authority_state"] is None:
-                raise ApplicationStateIntegrityError(
-                    "authored page metadata is missing"
-                )
-            result.append(
-                PageState(
-                    page=AuthoredPageObject.model_validate(row),
-                    metadata=PageMetadata.model_validate(meta),
-                    layout_writer_profile=profile,
-                )
-            )
-        return result
+            cur.execute(_PAGE_SELECT + filters + order, params)
+            return [_page_from_row(row) for row in cur]
 
 
 def page_inventory_campaign_tags(
@@ -708,10 +717,9 @@ def workspace_page_snapshot(
     with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         assert_connection_at_head(conn)
-        obj = repo.get_work_object(conn, content._require_uuid(document_id))
-        if not isinstance(obj, AuthoredPageObject):
+        state = _find_page(conn, document_id)
+        if state is None:
             return None
-        state = _page_state(conn, obj)
         return (
             _committed_snapshot(conn, state)
             if committed
