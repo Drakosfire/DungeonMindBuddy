@@ -2,7 +2,7 @@ import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {expect, it, vi} from "vitest";
 import {authenticatedApiFetch} from "../api/liveApi";
 import {openRetainedPdf, pdfRegionKey, retainedPdfKey} from "../api/retainedPdfRegions";
-import {BuildPdfPreview, CropOcr} from "./BuildPdfPreview";
+import {BuildPdfPreview, CropOcr, PdfPages} from "./BuildPdfPreview";
 
 vi.mock("../api/liveApi", () => ({authenticatedApiFetch: vi.fn()}));
 
@@ -88,7 +88,7 @@ vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }))
 
 it("validates a repeat capture without reloading PDF.js", async () => {
   const {getDocument} = await import("pdfjs-dist");
-  const load = vi.mocked(getDocument);
+  const load = vi.mocked(getDocument).mockClear();
   const getTextContent = vi.fn(async () => ({items: []}));
   load.mockReturnValue({
     promise: Promise.resolve({
@@ -260,4 +260,26 @@ it("reads only the requested revision's shortcuts and restores the earliest page
     reads.mockRestore();
     keys.forEach(key => localStorage.removeItem(key));
   }
+});
+
+it("waits for the restored PDF page to render before enabling capture", async () => {
+  const {getDocument} = await import("pdfjs-dist");
+  let finish!: () => void;
+  const promise = new Promise<void>(resolve => { finish = resolve; });
+  const draw = vi.fn(() => ({promise, cancel: vi.fn()}));
+  vi.mocked(getDocument).mockReturnValueOnce({
+    promise: Promise.resolve({
+      numPages: 5,
+      getPage: async () => ({getViewport: () => ({width: 100, height: 100}), render: draw}),
+    }),
+    destroy: async () => {},
+  } as unknown as ReturnType<typeof getDocument>);
+  const file = new File(["%PDF-fixture"], "fixture.pdf");
+  Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-fixture").buffer});
+  render(<PdfPages file={file} restored={region} />);
+  await waitFor(() => expect(draw).toHaveBeenCalledOnce());
+  const capture = screen.getByRole("button", {name: "Capture region"});
+  expect(capture).toBeDisabled();
+  finish();
+  await waitFor(() => expect(capture).toBeEnabled());
 });
