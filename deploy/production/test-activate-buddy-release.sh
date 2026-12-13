@@ -246,7 +246,7 @@ case "$1 $2" in
       printf '%s %s /test/buddy\n' "$id" "$health"
     fi ;;
   'compose -f')
-    [[ "$*" == 'compose -f - up -d --no-deps --no-build --pull never --wait --wait-timeout 330 buddy' ]] || exit 93
+    [[ "$*" == 'compose -f - up -d --no-deps --no-build --pull never --timeout 120 --wait --wait-timeout 330 buddy' ]] || exit 93
     if [[ ${TEST_FENCE_REMNANTS:-0} == 1 ]]; then
       [[ -e "$TEST_ROOT/removed-$drained_container" && -e "$TEST_ROOT/removed-$recovery_container" ]] || exit 111
     fi
@@ -352,6 +352,10 @@ grep -F 'already serving candidate did not pass public readiness' "$scratch/stde
 [[ ! -s "$scratch/stdout" && ! -s "$scratch/activations" ]]
 
 reset "$rollback_id"
+for unapproved in "../../compose" "cccccccccccccccccccccccccccccccccccccccc"; do
+  if run "$unapproved"; then exit 1; fi
+  [[ ! -s "$scratch/activations" && $(cat "$scratch/serving") == "$rollback_id" ]]
+done
 if CANDIDATE_PIN_OVERRIDE="$rollback_id" run; then exit 1; fi
 grep -F 'staged image does not match' "$scratch/stderr"
 if TEST_OWNER=1000 run; then exit 1; fi

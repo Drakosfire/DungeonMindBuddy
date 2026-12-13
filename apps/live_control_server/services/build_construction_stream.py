@@ -30,6 +30,15 @@ _STREAM_HEARTBEAT_SECONDS = 15
 _running: set[asyncio.Task] = set()
 
 
+async def drain_turns(*, timeout: float = 110) -> int:
+    """After HTTP shutdown, wait for detached work without cancelling its owner."""
+    active = tuple(_running)
+    if not active:
+        return 0
+    _, pending = await asyncio.wait(active, timeout=timeout)
+    return len(pending)
+
+
 def observe_retrieval(value: dict) -> None:
     sink = retrieval_sink.get()
     if sink is not None:
