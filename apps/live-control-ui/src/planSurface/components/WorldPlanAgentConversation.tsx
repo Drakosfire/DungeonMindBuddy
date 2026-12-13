@@ -8966,7 +8966,7 @@ export function WorldPlanAgentConversation({
             : <a href={dungeonMindLoginHref(window.location.href)}>Sign in to DungeonMind</a>}
         </section>
       ) : null}
-      {!worldOnly && saveInFlight ? (
+      {!worldOnly && !savedWorldQuestion && saveInFlight ? (
         <p className="world-plan-agent-conversation__saving" role="status">Conversation paused while the Plan is saving.</p>
       ) : null}
       <section className="world-plan-agent-conversation__turns" aria-label="World conversation transcript" aria-live="polite" aria-busy={historyLoading || !history}>
