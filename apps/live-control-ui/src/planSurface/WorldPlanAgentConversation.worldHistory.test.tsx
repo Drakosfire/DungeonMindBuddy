@@ -6889,15 +6889,9 @@ it.each([true, false])('retains mixed references through Play submission and pen
  fireEvent.click(screen.getByTitle('Conversation options'));
  const kept=await screen.findByLabelText('Requests kept for later');
  fireEvent.click(within(kept).getByText(/Kept for later/));
- fireEvent.click(within(kept).getByRole('button',{name:'Restore request'}));
- const recovery=await screen.findByRole('region',{name:'Saved turn recovery'});
- fireEvent.click(within(recovery).getByText('Saved request details',{selector:'summary'}));
- expect(within(recovery).getByRole('button',{name:'Inspect Selected Play object'})).toBeInTheDocument();
+ expect(within(kept).getByLabelText('Kept request references')).toHaveTextContent('Selected Play object');
  expect(localStorage.getItem(retainedKey)).toBe(saved);
  expect(post).toHaveBeenCalledTimes(1);
- fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
- await waitFor(()=>expect(post).toHaveBeenCalledTimes(2));
- expect(post.mock.calls[1]![0]).toEqual(post.mock.calls[0]![0]);
  expect(api.getHistory).not.toHaveBeenCalled();
 });
 

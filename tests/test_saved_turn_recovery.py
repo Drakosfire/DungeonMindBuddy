@@ -466,11 +466,30 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         first = chat.client.post(TURN_URL, json=payload)
         assert first.status_code == 503, first.text[:300]
         failed = _outcome(chat.client, chat.world, key).json()["saved_turn"]
-        assert failed["status"] == "failed" and failed["provenance"]["direct_graph_write"]
+        assert failed["status"] == "unconfirmed" and failed["provenance"]["direct_graph_write"]
         assert "graph_write_receipt" not in failed
         uncertain = _status(chat.client, chat.world, key).json()
         assert uncertain["status"] == "effect_uncertain" and uncertain["graph_write"]
         assert writes == [failed["turn_id"]]
+        assert uncertain["continuation"] is True
+        payload = {**payload, "working_text": None,
+                   "continuation": {k: uncertain[k] for k in ("conversation_id", "turn_id", "revision")}}
+        lookups = []
+
+        def lookup(identity, principal, *, receipt_only):
+            assert receipt_only
+            lookups.append(identity)
+            if len(lookups) == 1:
+                raise commands.explorer.NativeGraphExplorerError("binding_unavailable", "Busy", 503)
+            if len(lookups) == 2:
+                raise commands.explorer.NativeGraphExplorerError("receipt_unavailable", "Busy", 503)
+            return {"status": "committed", "created_node_id": "witness", "assertion_id": "witness-at-tower"}
+
+        monkeypatch.setattr(commands.explorer, "operation", lookup)
+        for _ in range(2):
+            unavailable = chat.client.post(TURN_URL, json=payload)
+            assert unavailable.status_code == 503, unavailable.text[:300]
+            assert _status(chat.client, chat.world, key).json() == uncertain
     stream = chat.client.post(TURN_URL, json=payload, headers={
         "Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"})
     assert stream.status_code == 200, stream.text[:300]
@@ -485,7 +504,9 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     replay = chat.client.post(TURN_URL, json=payload)
     assert replay.status_code == 200, replay.text[:300]
     assert replay.json()["graph_write_receipt"] == reply["graph_write_receipt"]
-    assert writes == [saved["turn_id"]] * (2 if interrupted else 1)
+    assert writes == [saved["turn_id"]]
+    if interrupted:
+        assert lookups == [commands._identity(chat.world, saved["turn_id"])] * 3
     assert saved["turn_id"] == reply["graph_write_root_turn_id"]
     active = chat.client.get(f"{_conversation_url(chat.world)}/active/messages")
     assert active.status_code == 200, active.text[:300]

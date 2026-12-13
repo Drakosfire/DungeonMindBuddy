@@ -1154,6 +1154,7 @@ def _operation_lookup(
     bound: dict[str, Any],
     principal: NativeGraphPrincipal,
     store: NativeGraphExplorerStore,
+    *, receipt_only: bool = False,
 ) -> dict[str, Any]:
     if record["status"] == "rejected":
         return _rejected(record)
@@ -1193,7 +1194,9 @@ def _operation_lookup(
                     updated_at=_now(),
                 )
                 record = store.get_operation(record["operation_id"]) or record
-        except Exception:
+        except Exception as exc:
+            if receipt_only:
+                raise NativeGraphExplorerError("receipt_unavailable", "Graph verification unavailable", 503) from exc
             store.mark_unknown(record["operation_id"], updated_at=_now())
             return _status_response(
                 record,
@@ -1202,6 +1205,8 @@ def _operation_lookup(
             )
         return _committed_response(record, bound, principal, aggregate)
     if state == "uncertain" or record["status"] == "committed":
+        if receipt_only:
+            raise NativeGraphExplorerError("receipt_unavailable", "Graph receipt unavailable", 503)
         return _status_response(
             record,
             "unknown",
@@ -1788,6 +1793,7 @@ def retry_create_and_connect(
 def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
+    *, receipt_only: bool = False,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1814,4 +1820,4 @@ def operation(
                     "unknown",
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
-            return _operation_lookup(record, bound, principal, store)
+            return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
