@@ -512,3 +512,17 @@ full reads. Median 20.51 versus 20.39 ms is inconclusive for latency.
 13 focused tests passed including transfers on both sides of the route read,
 thread placement, selectors and conversation checks. Dynamic authorization
 still enumerates all admitted IDs even for one requested World.
+
+### Scoped dynamic authorization at 8e75f8b21aa4
+
+Inventory refreshed for 9,931 paths. Reviewed hosted_auth.py 435–469,
+hosted_creation.py 30–55 and test_hosted_world_creation_postgres.py
+212–254. Preserve the static shortcut, current ownership, policy and revocation
+checks. Bind only unresolved IDs to the dynamic admission query. An empty
+set returns no grants. Collection and artwork enumeration omit the scope.
+
+The mounted single-World probe among 75 admitted Worlds returned 75 IDs at
+each of three foreground checks before and one per check after. Eleven local
+requests excluding background work measured 19.06 versus 19.24 ms median,
+nine statements each. No measurable latency win. 41 focused checks and
+the probe passed, including mixed grants, partial denial and owner transfer.

@@ -228,6 +228,34 @@ def test_dynamic_access_rechecks_owner_revocation_and_policy(application_state_d
     authorize_world_access("alice", frozenset({world_id}), access={world_id: frozenset({"alice"})})
 
 
+def test_dynamic_authorization_reads_only_requested_nonstatic_worlds(application_state_dsn, monkeypatch):
+    from application_state.world_catalog import hosted_creation
+
+    _enable(application_state_dsn)
+    monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
+    first, second, third = [
+        create_owned_world(subject="alice", name=name, request_key=f"request_key_000{i}").record.world_id
+        for i, name in enumerate(("Garden", "Mill", "River"))
+    ]
+    assert owner_admission("alice") == (frozenset({first, second, third}), True)
+    assert owner_admission("alice", requested_ids=set()) == (frozenset(), True)
+    reads = []
+
+    def track(subject, *, requested_ids):
+        admitted, enabled = owner_admission(subject, requested_ids=requested_ids)
+        reads.append((requested_ids, admitted))
+        return admitted, enabled
+
+    monkeypatch.setattr(hosted_creation, "owner_admission", track)
+    access = {third: frozenset({"alice"})}
+    authorize_world_access("alice", frozenset({first, second, third}), access=access)
+    assert reads == [({first, second}, {first, second})]
+    with pytest.raises(HTTPException) as denied:
+        authorize_world_access("alice", frozenset({first, "unknown", third}), access=access)
+    assert denied.value.status_code == 403
+    assert reads[-1] == ({first, "unknown"}, {first})
+
+
 def test_static_access_never_reads_dynamic_policy(application_state_dsn, monkeypatch):
     from application_state.world_catalog import hosted_creation
     monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
@@ -242,7 +270,7 @@ def test_dynamic_policy_failure_denies_dynamic_but_preserves_static(application_
     from apps.live_control_server.services.hosted_native_graph_access import _owner_world_candidates
     monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
     monkeypatch.setenv("DMB_HOSTED_WORLD_ACCESS_JSON", '{"existing":["alice"]}')
-    def unavailable(_subject):
+    def unavailable(_subject, *, requested_ids=None):
         raise ApplicationStateUnavailableError("synthetic outage")
     monkeypatch.setattr(hosted_creation, "owner_admission", unavailable)
     assert _owner_world_candidates("alice") == frozenset({"existing"})
