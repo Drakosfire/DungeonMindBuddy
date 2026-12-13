@@ -1643,7 +1643,7 @@ def test_guest_play_write_serializes_with_reset(guests, application_state_dsn, m
         assert reset.result(timeout=10).status_code == 200
 
 
-def test_guest_create_save_and_reopen_isolated_document(guests):
+def test_guest_create_save_and_reopen_isolated_document(guests, monkeypatch):
     contexts, repo, source = guests
     (first, token, world), (second, other_token, other_world) = contexts
     headers = {"X-DMB-Index-Graph-CSRF": token}
@@ -1672,8 +1672,19 @@ def test_guest_create_save_and_reopen_isolated_document(guests):
                        json={"document_id": doc, "markdown": "# Guest note\n\nA fresh clue.",
                              "writer_confirm_token": receipt["writer_confirm_token"], "expected_revision": receipt["registry_revision"]}).status_code == 403
     assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
-    reset = first.post("/api/live/index-graph/reset", headers=headers)
-    assert reset.status_code == 200
+
+    read = workspace_documents.get_committed_page_snapshot
+
+    def reset_after_read(*args, **kwargs):
+        result = read(*args, **kwargs)
+        reset = first.post("/api/live/index-graph/reset", headers=headers)
+        assert reset.status_code == 200
+        return result
+
+    monkeypatch.setattr(workspace_documents, "get_committed_page_snapshot", reset_after_read)
+    stale = first.get(f"/api/live/workspace-documents/{doc}/snapshot?view=committed")
+    assert stale.status_code in (401, 403)
+    assert "A fresh clue." not in stale.text
     assert first.get(f"/api/live/workspace-documents/{doc}").status_code in (401, 403)
     assert other_world != world
 

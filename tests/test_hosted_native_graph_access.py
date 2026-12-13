@@ -2842,6 +2842,34 @@ def test_hosted_first_world_prepare_uses_stored_world_and_rechecks_before_prepar
     assert prepared == ["owned"]
 
 
+@pytest.mark.parametrize("suffix, reader", [
+    ("", "get_workspace_document"),
+    ("/snapshot", "get_workspace_document_snapshot"),
+    ("/snapshot?view=committed", "get_committed_page_snapshot"),
+])
+def test_hosted_page_read_rechecks_owner(hosted, application_state_dsn, monkeypatch, suffix, reader):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(world_id="managed", title="Private Page")
+    document = str(page.page.work_object_id)
+    pages.commit_page(document, "Private content", world_id="managed",
+                      expected_revision=page.page.object_revision, expected_working_copy_revision=None)
+    read = getattr(workspace_documents, reader)
+
+    def transfer_after_read(*args, **kwargs):
+        result = read(*args, **kwargs)
+        hosted.records["managed"] = hosted.records["managed"].model_copy(
+            update={"owner_subject": OTHER_OWNER},
+        )
+        return result
+
+    monkeypatch.setattr(workspace_documents, reader, transfer_after_read)
+    response = hosted.client.request("GET", f"/api/live/workspace-documents/{document}{suffix}")
+    assert response.status_code == 403
+    assert "Private" not in response.text
+
+
 def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_state_dsn, monkeypatch):
     registered = catalog.create_world(name="managed", owner_subject=OWNER)
     assert registered.record.world_id == "managed"

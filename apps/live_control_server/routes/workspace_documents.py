@@ -575,19 +575,31 @@ def _require_campaign_workspace_document(document_id: str) -> WorkspaceDocumentR
     return record
 
 
-@router.get(
-    "/workspace-documents/{document_id}", response_model=WorkspaceDocumentRecordAny
-)
-def get_workspace_document_route(document_id: str) -> dict[str, Any]:
-    try:
-        record = get_workspace_document(repo_root(), document_id)
-    except WorkspaceDocumentRegistryError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+def _require_document_read(request: Request, record: WorkspaceDocumentRecordAny) -> None:
+    from apps.live_control_server.services import hosted_auth
+
     if isinstance(record, WorldOwnedRunbookRecordV2):
         raise HTTPException(
             status_code=404,
             detail="World-owned Runbooks require the World-scoped V2 route",
         )
+    if isinstance(record, WorldOwnedPlanRecordV2):
+        require_hosted_plan_world_context(request, record.world_id)
+    elif hosted_auth.deployment_environment() == hosted_auth.PRODUCTION_ENVIRONMENT:
+        if record.kind != "worldbuilding_source" or not record.world_id:
+            raise HTTPException(status_code=403, detail="Expected a World Page")
+        require_hosted_build_page_world(request, record.world_id)
+
+
+@router.get(
+    "/workspace-documents/{document_id}", response_model=WorkspaceDocumentRecordAny
+)
+def get_workspace_document_route(document_id: str, request: Request) -> dict[str, Any]:
+    try:
+        record = get_workspace_document(repo_root(), document_id)
+    except WorkspaceDocumentRegistryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    _require_document_read(request, record)
     return _record_response(record)
 
 
@@ -603,13 +615,7 @@ def get_workspace_document_snapshot_route(
         snapshot = reader(repo_root(), document_id)
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    if isinstance(snapshot.record, WorldOwnedRunbookRecordV2):
-        raise HTTPException(
-            status_code=404,
-            detail="World-owned Runbooks require the World-scoped V2 route",
-        )
-    if isinstance(snapshot.record, WorldOwnedPlanRecordV2):
-        require_hosted_plan_world_context(request, snapshot.record.world_id)
+    _require_document_read(request, snapshot.record)
     return snapshot.model_dump(mode="json")
 
 
