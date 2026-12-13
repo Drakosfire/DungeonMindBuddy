@@ -7839,7 +7839,8 @@ def execute_agent_turn(
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         'The retained Build object could not be verified. No request was replayed.',
-                        code='build_prepared_recovery_invalid',status_code=409,provider_dispatched=False) from exc
+                        code='build_prepared_recovery_invalid', status_code=503 if exc.status_code == 503 else 409,
+                        provider_dispatched=False) from exc
                 if recovered is not None:
                     durable_turn = recovered
             if durable_turn is not None and durable_turn.status == "completed":

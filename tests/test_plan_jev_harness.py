@@ -622,6 +622,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert not wire.calls
     if continuation:
         assert library.read_turn_status(world, request.turn_id)["continuation"] is True
+        import psycopg
+
+        with psycopg.connect(application_state_dsn) as peer:
+            peer.execute("SELECT 1 FROM agent.world_state WHERE world_id=%s FOR UPDATE", (world,))
+            busy = asyncio.run(post(continuation=continuation))
+            assert busy.status_code == 503, busy.text[:200]
+            assert library.read_turn_status(world, request.turn_id)["continuation"] is True
+            assert not wire.calls
     first = asyncio.run(post(stream=True, continuation=continuation))
     if evidence == "resume_opening":
         monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", opening_seconds)

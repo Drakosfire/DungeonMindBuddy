@@ -468,6 +468,12 @@ def test_continuation_fences_racing_observers_and_retired_worker(application_sta
         scoped.reconcile_turn(world, key, submission.submitted_intent_v1)
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s", (original.turn_id,))
+    from application_state.errors import ApplicationStateUnavailableError
+
+    with psycopg.connect(application_state_dsn) as peer:
+        peer.execute("SELECT 1 FROM agent.conversation WHERE conversation_id=%s FOR UPDATE", (cid,))
+        with pytest.raises(ApplicationStateUnavailableError):
+            scoped.claim_turn(world, cid, original.turn_id, expected_revision=original.revision)
     barrier = Barrier(2)
 
     def claim():

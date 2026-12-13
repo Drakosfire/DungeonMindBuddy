@@ -703,7 +703,9 @@ class TurnContinuation:
         try:
             self._verify(conn, turn)
         except LockNotAvailable as exc:
-            raise ApplicationStateConflictError("The original request is changing") from exc
+            from application_state.errors import ApplicationStateUnavailableError
+
+            raise ApplicationStateUnavailableError("The original request is changing") from exc
 
     def _verify(self, conn, turn):
         if turn is None:
