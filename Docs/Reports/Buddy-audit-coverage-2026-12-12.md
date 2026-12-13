@@ -561,3 +561,9 @@ requests with 75 admissions, real catalog and binding reads and a stubbed
 empty native repository went from 13 to 9 cursor executions and one to
 zero full World reads. Median 33.62 to 33.38 ms is inconclusive. This
 probe includes binding reads omitted in the previous upload benchmark.
+
+Review follow-up at cd60cbfcb910 reproduced two stale 200 responses when
+ownership changed during binding revalidation. Check ownership last on list
+and open. Both new tests now return 403. Final run passed 65 checks plus
+the probe, nine statements and 36.45 ms median. No latency improvement
+established. Separate checks do not lock the World through HTTP delivery.

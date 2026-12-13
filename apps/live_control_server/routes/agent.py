@@ -2802,8 +2802,8 @@ def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
         )
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
-    require_build_pdf_access(request, world_id)
     _recheck_pdf_binding(world_id, binding)
+    require_build_pdf_access(request, world_id)
     return JSONResponse({
         "documents": [{
             "source_revision_id": revision.source_revision_id,
@@ -3563,8 +3563,8 @@ def post_open_build_pdf_source(world_id: str, body: dict, request: Request, rend
         headers["X-Pdf-Sha256"] = revision.content_sha256
     if render:
         pdf = _render_build_pdf_region(pdf, region)
-    require_build_pdf_access(request, world_id)
     _recheck_pdf_binding(world_id, binding)
+    require_build_pdf_access(request, world_id)
     return Response(pdf, media_type="image/png" if render else "application/pdf", headers=headers)
 
 

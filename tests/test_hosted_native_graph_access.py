@@ -2393,18 +2393,29 @@ def test_hosted_build_inventory_denies_ownership_transfer_during_read(hosted, mo
     assert response.status_code == 403, response.text
     assert "private-tag" not in response.text
 
-def test_hosted_pdf_document_open_rechecks_owner_before_returning_bytes(hosted, monkeypatch):
+@pytest.mark.parametrize("during_recheck", [False, True])
+def test_hosted_pdf_document_open_rechecks_owner_before_returning_bytes(hosted, monkeypatch, during_recheck):
     from apps.live_control_server.routes import agent
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 
     calls = []
+    binding = SimpleNamespace(native_world_id="managed-native")
 
-    def transfer(world_id, body, request, *, hosted_read, allow_document):
+    def resolve(_, world_id):
+        if during_recheck and calls:
+            hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return binding
+
+    def read(world_id, body, request, *, hosted_read, allow_document):
         assert hosted_read and allow_document
+        original = resolve(None, world_id)
         calls.append(world_id)
-        hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
-        return b"private", None, None, None
+        if not during_recheck:
+            hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return b"private", None, None, original
 
-    monkeypatch.setattr(agent, "_read_build_pdf", transfer)
+    monkeypatch.setattr(sources, "_source_world_binding", resolve)
+    monkeypatch.setattr(agent, "_read_build_pdf", read)
     path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed") + "/open"
     body = {"document_revision_id": "srev:test"}
     assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
@@ -2415,16 +2426,28 @@ def test_hosted_pdf_document_open_rechecks_owner_before_returning_bytes(hosted, 
     assert response.status_code == 403 and b"private" not in response.content
 
 
-def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypatch):
-    from apps.live_control_server.routes import agent
+@pytest.mark.parametrize("during_recheck", [False, True])
+def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypatch, during_recheck):
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 
-    def list_revisions(*_args, **_kwargs):
+    listed = False
+
+    def transfer():
         hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
+
+    def list_revisions(*_args, **_kwargs):
+        nonlocal listed
+        listed = True
+        if not during_recheck:
+            transfer()
         return []
 
-    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
-    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: SimpleNamespace(native_world_id="managed-native"))
+    def resolve(*_):
+        if listed and during_recheck:
+            transfer()
+        return SimpleNamespace(native_world_id="managed-native")
+
+    monkeypatch.setattr(sources, "_source_world_binding", resolve)
     monkeypatch.setattr(sources, "_repository", lambda: SimpleNamespace(list_public_native_pdf_revisions=list_revisions))
     path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed")
     response = hosted.client.request("GET", path)
