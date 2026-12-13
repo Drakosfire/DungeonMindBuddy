@@ -653,3 +653,9 @@ Reviewed workspaceLifecycle/worldLibrary.ts 1–20, WorldLibrary.test.tsx 67–7
 Request only the six fields needed for display, navigation, deletion and recovery. The existing active-only query owns Trash filtering. Keep full source checks, manifest validation, progress parsing and the original response for Adventure callers. Verify access again after the library scan. Reject mixed selectors and foreign session identities.
 
 FastAPI TestClient with 100 synthetic validated records for one title (The Crossing), distinct UUIDs and default progress gave 60,232 bytes full vs 20,601 library before compression. With a 1,024 character ASCII note under scene:test in each record the same comparison was 164,132 vs 20,601. Ordered IDs matched. Database cost unchanged. Verified 17 focused backend tests including hosted and guest isolation, Trash and missing manifest, 261 frontend tests and tsc -b.
+
+### Adventure session admission at ae9caf70efd
+
+Under apps/live-control-ui/src, reviewed planSurface/PlanSurfacePage.tsx 2384–2489, 2499–2531 and 3014–3029, playSurface/StartRunPanel.tsx 132–190 and 375–489, and playSurface/startRunAttempt.ts 306–end. Keep the latest session recheck under the creation lock to catch another tab starting a session. Keep fresh source verification to detect changes after confirmation.
+
+Reviewed playSurface/runbook/nativeRunbookProjection.ts 765–801, 862–876 and 912–977, playSurface/playRunEffectiveContent.ts and tiptap/markdown/markdownToTiptap.ts. Reuse one import for diagnostics and indexing in creation, both runbook versions and session edits. No cross-revision caching. The playRunEffectiveContent regression failed before and passed after, reducing four body analyses to two across origin and edited text. Lossy alignment still blocks admission. 125 focused tests and TypeScript passed. No end-to-end timing claim.
