@@ -401,3 +401,24 @@ reduced median service times from 8.57 to 5.42 ms for removal and 8.57 to
 6.05 ms for restoration. Cursor executions fell from 10 to 8 and 12 to 11
 respectively. Both paths eliminated two binding writes. These measurements
 exclude network and browser time.
+
+### Hosted creation and receipt lookup at 698f439294d6
+
+Inventory refreshed for 9,931 paths. Reviewed
+`src/application_state/world_catalog/hosted_creation.py` lines 121–165
+(create, replay, admission and receipt writes) and
+`tests/application_state/test_hosted_world_creation_postgres.py` lines 73–154
+(receipts, quotas, ownership and name conflicts). Keep the exclusive lock,
+rate charge, allocation checks and Python whitespace and Unicode case folding.
+Read only the owner's names on creation. Validate only the owned receipt
+target on retry. Unrelated corrupt records no longer block this operation.
+Leave policy and migration coverage separate.
+
+With 250 foreign Worlds and nine create/retry pairs for distinct owners,
+the last pair hydrated 258/259 existing records before and 0/1 after.
+Local median service latency fell from 17.85/16.39 to 12.95/12.65 ms.
+These are disposable PostgreSQL measurements. 23 product checks and one
+timing probe passed. Both historical downgrade tests also failed using
+main's tests and migrations at the unconditional 0244 downgrade refusal,
+before reaching the 0169 target. Preserve that protection and isolate
+historical migration tests in a separate test change.
