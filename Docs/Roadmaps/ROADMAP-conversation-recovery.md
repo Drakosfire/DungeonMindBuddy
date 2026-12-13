@@ -1,6 +1,6 @@
 # Automatic conversation recovery
 
-**Proposed · 2026-12-13 · D1 next** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**In progress · 2026-12-13 · D1 server status** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
@@ -8,7 +8,7 @@ A GM refreshes while Buddy is researching. The original question is visible when
 
 At `4f44157921d`, a temporary variant of the [delayed-answer test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) simulated a dropped response, remount and two running reads. After 3.5 seconds, history displayed the saved answer while the pending notice and local record remained. A manual check cleared both without resending. The existing test clicks that button. D1 should retain the reproduction as a baseline and D2 should make it pass without the click.
 
-Two failures can look identical. The reproduction proves stale browser state. Separately, the [outcome projection](../../src/application_state/agent_conversation/saved_outcome.py#L199) reports stored status while the [live reply check](../../src/application_state/agent_conversation/repository.py#L1187) considers claim expiry for running turns. An abandoned worker is a risk, not a confirmed diagnosis of the reported production incident. Polling the same status faster cannot settle both cases.
+Two failures can look identical. The reproduction proves stale browser state. Separately, the [outcome projection](../../src/application_state/agent_conversation/saved_outcome.py#L199) reports stored status while the [live reply check](../../src/application_state/agent_conversation/repository.py#L1228) considers claim expiry for running turns. An abandoned worker is a risk, not a confirmed diagnosis of the reported production incident. Polling the same status faster cannot settle both cases.
 
 Keep the [stream worker](../../apps/live_control_server/services/build_construction_stream.py#L244), durable turns, access checks, claim fencing, original request identity, exact receipt validation and Graph idempotency. Preserve [unified retrieval](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution), first-save continuity and Play authority. Defer Live Activity redesign and cross-document edits.
 
@@ -38,7 +38,13 @@ flowchart TD
 
 Each slice starts from main after its predecessor merges. Include focused tests, remove the superseded behavior and update this page in each PR. Record the PR, revision, evidence, deletions and remaining gaps. Recheck [PR #3816](https://github.com/Drakosfire/DungeonMindBuddy/pull/3816) before changing the same controls.
 
-### D1 · Establish authoritative status — next
+### D1 · Establish authoritative status
+
+**Browser baseline on `339023b052b`.** Repeated the remount experiment with one mocked Send, two outcome reads and two history reads. The answer was visible with one retained request and the pending banner still present 3,505 ms later. A third read via Check reply cleared it. These are component measurements. No production worker failure was inferred.
+
+**Server contract.** Use `view=status` on the authorized turn outcome read. A successful observation carries identity, revision, surface, Graph ownership and status. No transcript, evidence or retry projection is needed. Lock contention is inconclusive. An absent row is unseen. Neither permits resubmission. A terminal answer still requires exact history or receipt validation.
+
+An unclaimed World discussion gets 60 seconds from database insertion to first claim, matching the default claim window. The same database predicate fences a late first claim, reports abandonment and releases the live-reply guard. An expired running claim cannot renew or commit under the old lease. Observing expiry leaves the durable record untouched for owner-controlled recovery. A Graph operation with uncertain effects stays with its original operation owner. No browser polling changes ship in D1.
 
 - Extend the [existing outcome read](../../apps/live_control_server/routes/conversation_library.py#L116) with a cheap status projection. Check current access, World, request identity and conversation binding. Use the database clock and existing claim rules. Avoid reconstructing full evidence and retry history for a live check.
 - Distinguish accepted but unclaimed work, a live claim, expired ownership, terminal results and uncertain effects. Define how abandoned accepted work becomes safely interrupted. Fence late workers before releasing an operation. Keep reads side-effect free. Resolve ambiguous writes through the existing operation owner.

@@ -607,6 +607,29 @@ def _project_saved_turns(conn, world, owner, turns):
     ]
 
 
+def read_turn_status(world: str, client_turn_id: str, *, expected_conversation_id: UUID | None = None):
+    """A delivery observation cannot authorize a retry or stand in for a receipt."""
+    from . import repository
+    from .types import world_turn_key
+
+    from psycopg.errors import LockNotAvailable
+
+    try:
+        with checked_unit_of_work() as conn:
+            row = repository.turn_delivery_status(conn, world, world_turn_key(world, client_turn_id))
+    except LockNotAvailable as exc:
+        raise ApplicationStateConflictError("Turn is changing. Check again.") from exc
+    if row is None:
+        return {"status": "unseen"}
+    if row["client_turn_id"] != client_turn_id:
+        raise ApplicationStateConflictError("The saved turn has no matching client identity")
+    if expected_conversation_id is not None and row["conversation_id"] != expected_conversation_id:
+        raise ApplicationStateConflictError("The saved turn belongs to another conversation")
+    if row["graph_write"] and row["status"] not in {"accepted", "running", "completed"}:
+        row["status"] = "effect_uncertain"
+    return {"world_id": world, **row}
+
+
 def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversation_id: UUID | None = None):
     """Read an exact turn by World key without a pointer requirement or dispatch."""
     from . import repository

@@ -115,19 +115,23 @@ def turn_outcome(
     request: Request,
     response: Response,
     client_turn_id: str = Query(),
+    view: Literal["status"] | None = Query(None),
     expected_conversation_id: UUID | None = Query(None),
 ):
     from application_state.agent_conversation.types import world_turn_key
 
-    world = _saved_turn_scope(request, world_id, {"client_turn_id", "expected_conversation_id"})
+    world = _saved_turn_scope(request, world_id, {"client_turn_id", "expected_conversation_id", "view"})
     client_turn_id = client_turn_id.strip()
     if not 1 <= len(client_turn_id) <= 128:
         raise HTTPException(422, detail="Invalid client turn identity")
+    response.headers["Cache-Control"] = "no-store"
+    if view == "status":
+        return call(library.read_turn_status, world, client_turn_id,
+                    expected_conversation_id=expected_conversation_id)
     outcome = call(
         library.read_saved_outcome, world, world_turn_key(world, client_turn_id),
         expected_conversation_id=expected_conversation_id,
     )
-    response.headers["Cache-Control"] = "no-store"
     if outcome is None:
         return {"status": "unseen"}
     return {"status": "found", "saved_turn": outcome}

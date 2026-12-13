@@ -32,6 +32,11 @@ def _outcome(client, world_id, client_turn_id, *, expected_conversation_id=None)
     return client.get(f"{_conversation_url(world_id)}/turn-outcome", params=params)
 
 
+def _status(client, world, key, **extra):
+    return client.get(f"{_conversation_url(world)}/turn-outcome",
+                      params={"client_turn_id": key, "view": "status", **extra})
+
+
 def _saved_history(client, world_id, conversation_id):
     response = client.get(
         f"{_conversation_url(world_id)}/{conversation_id}/turns", params={"view": "saved"},
@@ -113,6 +118,15 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
                         expected_conversation_id=later.conversation_id)
     assert mismatch.status_code == 409, mismatch.text
     assert "A simple answer." not in mismatch.text
+    assert _status(chat.client, chat.world, key, expected_conversation_id=later.conversation_id).status_code == 409
+    status = _status(chat.client, chat.world, key)
+    assert status.headers["Cache-Control"] == "no-store"
+    assert status.json() == {
+        "status": "completed", "revision": saved["revision"], "client_turn_id": key,
+        "world_id": chat.world, "turn_id": saved["turn_id"], "conversation_id": saved["conversation_id"],
+        "surface_id": "index", "surface_instance_id": "index-home", "graph_write": False,
+    }
+    assert _status(chat.client, chat.world, "missing").json() == {"status": "unseen"}
     assert chat.service.get_world_pointer(chat.world).active_conversation_id == later.conversation_id
     assert chat.service.list_turns(chat.world, later.conversation_id) == []
 
@@ -158,7 +172,7 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert len(chat.runtime.invocations) == 1
 
 
-def test_concurrent_same_key_and_changed_intent_keep_one_saved_turn(world_chat, monkeypatch):
+def test_concurrent_same_key_and_changed_intent_keep_one_saved_turn(world_chat, monkeypatch, application_state_dsn):
     chat = world_chat
     entered = Event()
     release = Event()
@@ -178,6 +192,15 @@ def test_concurrent_same_key_and_changed_intent_keep_one_saved_turn(world_chat, 
             assert pending.status_code == 200, pending.text
             assert pending.json()["status"] == "found"
             assert pending.json()["saved_turn"]["status"] == "running"
+            with monkeypatch.context() as patch:
+                patch.setattr(conversation_library.library, "_project_saved_turns",
+                              lambda *_: pytest.fail("status reconstructed full receipt"))
+                assert _status(chat.client, chat.world, chat.payload["turn_id"]).json()["status"] == "running"
+            with psycopg.connect(application_state_dsn) as holder:
+                holder.execute("SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE",
+                               (pending.json()["saved_turn"]["turn_id"],))
+                busy = _status(chat.client, chat.world, chat.payload["turn_id"])
+                assert busy.status_code == 409 and "changing" in busy.text
             duplicate = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
             assert duplicate.status_code == 409, duplicate.text
             changed = chat.client.post(TURN_URL, json={**chat.payload, "message": "A different question."},
@@ -237,7 +260,9 @@ def test_outcome_checks_current_world_access_and_does_not_cross_worlds(world_cha
 
     wrong_world = _outcome(hosted, other_world, key)
     assert wrong_world.status_code == 403, wrong_world.text
+    assert _status(hosted, other_world, key).status_code == 403
     owners[chat.world] = "new-world-owner"
+    assert _status(hosted, chat.world, key).status_code == 403
     revoked = _outcome(hosted, chat.world, key)
     assert revoked.status_code == 403, revoked.text
     assert "A simple answer." not in revoked.text
@@ -443,6 +468,9 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         failed = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         assert failed["status"] == "failed" and failed["provenance"]["direct_graph_write"]
         assert "graph_write_receipt" not in failed
+        uncertain = _status(chat.client, chat.world, key).json()
+        assert uncertain["status"] == "effect_uncertain" and uncertain["graph_write"]
+        assert writes == [failed["turn_id"]]
     stream = chat.client.post(TURN_URL, json=payload, headers={
         "Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"})
     assert stream.status_code == 200, stream.text[:300]

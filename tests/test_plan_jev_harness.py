@@ -473,6 +473,26 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    if evidence == "direct":
+        from application_state.agent_conversation import library, repository
+        from application_state.errors import ApplicationStateConflictError
+
+        claim = service._claim_turn
+
+        def observe_opening(w, c, t, **kwargs):
+            def status():
+                return library.read_turn_status(w, request.turn_id, expected_conversation_id=c)
+            assert status()["status"] == "accepted"
+            # Advance the admission deadline without changing the immutable turn.
+            with monkeypatch.context() as patch:
+                patch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
+                assert status()["status"] == "abandoned"
+                with pytest.raises(ApplicationStateConflictError, match="claim expired"):
+                    claim(w, c, t, **kwargs)
+            result = claim(w, c, t, **kwargs)
+            assert status()["status"] == "running"
+            return result
+        monkeypatch.setattr(service, "_claim_turn", observe_opening)
     if reclaim:
         from tests.test_plan_jev_writer import interrupt_unstarted_writer
 
@@ -481,7 +501,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         from apps.live_control_server.services.build_construction_stream import reply_sink
         token = reply_sink.set(lambda *_: None)
         try:
-            interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            from application_state.agent_conversation import library
+            expired = library.read_turn_status(world, request.turn_id, expected_conversation_id=lost.conversation_id)
+            assert expired["status"] == "expired" and expired["turn_id"] == lost.turn_id
+            assert AgentConversationService().inspect_turn(world_id=world, turn_id=lost.turn_id).status == "running"
         finally:
             reply_sink.reset(token)
         assert len(queries) == 1 and not wire.calls
