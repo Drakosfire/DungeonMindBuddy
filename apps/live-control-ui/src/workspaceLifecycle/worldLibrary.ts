@@ -1,4 +1,4 @@
-import { listWorkspacePageInventory, listWorldPlanInventoryPage, listWorldPlayRuns, listWorldThreatDrafts } from "../api/liveApi";
+import { listWorkspacePageInventory, listWorldPlanInventoryPage, listLibrarySessions, listWorldThreatDrafts } from "../api/liveApi";
 import { readPdfCatalogPage, retainedPdfBuildHref } from "../api/retainedPdfRegions";
 import { adventureHref } from "../chrome/appNavigation";
 import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
@@ -11,9 +11,9 @@ export type Page = { items: Entry[]; next?: Cursor };
 
 export async function readFolder(world: string, folder: Folder, signal: AbortSignal, before?: Cursor): Promise<Page> {
   if (folder === "Sessions") {
-    const result = await listWorldPlayRuns(world, { signal });
-    return { items: result.records.filter(run => run.lifecycle_status !== "trashed").map(run => ({
-      name: (result.source_titles?.[run.playable_artifact_id] || "Session") + " · " + new Date(run.created_at).toLocaleString(),
+    const sessions = await listLibrarySessions(world, signal);
+    return { items: sessions.map(run => ({
+      name: (run.title || "Session") + " · " + new Date(run.created_at).toLocaleString(),
       removal: { folder:"sessions" as const, id: run.run_id, revision: run.run_revision, plan: run.playable_artifact_id },
       href: adventureHref("run", new URLSearchParams({ world, run: run.run_id })),
     })) };

@@ -8,7 +8,7 @@ import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
   authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
-  workspaceDeletion: vi.fn(), listWorldPlayRuns: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
+  workspaceDeletion: vi.fn(), listLibrarySessions: vi.fn(), listWorldThreatDrafts: vi.fn(), deleteBuildStatblock: vi.fn(),
 }));
 const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
 const record = {world_id:"w", title:"Brook", status:"active", document_id:"a", kind:"worldbuilding_source"};
@@ -40,7 +40,7 @@ it("opens with current World first, filters Worlds, and only pages through an ex
   await click("Load more");
   expect(await screen.findByText("Grove")).toBeVisible();
   expect(api.listWorkspacePageInventory).toHaveBeenLastCalledWith({worldId:"w",status:"active"},{documentId:"a",updatedAt:"t"},expect.any(AbortSignal));
-  expect(api.listWorldPlayRuns).not.toHaveBeenCalled();
+  expect(api.listLibrarySessions).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole("searchbox"), {target:{value:"ALP"}});
   expect(screen.queryByText("Grove")).toBeNull();
 });
@@ -65,7 +65,7 @@ it("rejects mismatched World data and preserves unsaved review guards", async ()
 });
 
 it("opens a specific session, without starting another one", async () => {
-  vi.mocked(api.listWorldPlayRuns).mockResolvedValue({records:[{world_id:"w",playable_artifact_id:"p",run_id:"r",created_at:"2026-10-15"}],source_titles:{p:"Ford"}} as never);
+  vi.mocked(api.listLibrarySessions).mockResolvedValue([{world_id:"w",playable_artifact_id:"p",run_id:"r",run_revision:2,created_at:"2026-10-15",title:"Ford"}]);
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Sessions");
   expect(await screen.findByRole("link",{name:/Ford/})).toHaveAttribute("href","/adventure?world=w&run=r&mode=run");
@@ -113,9 +113,9 @@ it("leaves the library mounted when Escape closes its nested Trash dialog", asyn
 });
 
 async function selectSession() {
-  vi.mocked(api.listWorldPlayRuns).mockResolvedValue({records:[
-    {run_id:"s", run_revision:3, playable_artifact_id:"p", created_at:"2026-12-08"}
-  ]} as never);
+  vi.mocked(api.listLibrarySessions).mockResolvedValue([
+    {world_id:"w", title:null, run_id:"s", run_revision:3, playable_artifact_id:"p", created_at:"2026-12-08"}
+  ]);
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Sessions");
   await click(/Delete Session/);
@@ -151,7 +151,7 @@ it("discards the approval after an uncertain session delete", async () => {
   expect(folder).toHaveFocus();
   expect(folder).toHaveAttribute("aria-expanded", "false");
   await click("Sessions");
-  expect(api.listWorldPlayRuns).toHaveBeenCalledTimes(2);
+  expect(api.listLibrarySessions).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Retry permanent deletion")).toBeNull();
   expect(api.workspaceDeletion).toHaveBeenCalledTimes(2);
 });

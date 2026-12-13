@@ -1874,3 +1874,22 @@ it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the exi
   expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).has('X-Buddy-Retrieval-Stream')).toBe(false);
   expect(fetch).toHaveBeenCalledTimes(2);
 });
+
+it("reads World library sessions with cookies and rejects mismatched deletion targets", async () => {
+  const api = await setup();
+  hostedOrigin();
+  api.setNativeGraphAccessToken("local-bearer");
+  const row = {
+    world_id: "managed", title: null, created_at: "2026-12-12T00:00:00Z", run_revision: 2,
+    run_id: "11111111-1111-4111-8111-111111111111", playable_artifact_id: "22222222-2222-4222-8222-222222222222",
+  };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json([row]));
+  const read = () => api.listLibrarySessions("managed", new AbortController().signal);
+  expect(await read()).toEqual([row]);
+  expect(fetch.mock.calls[0][0]).toBe("/api/live/world-play-runs/v2?world_id=managed&view=library");
+  expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
+  for (const changes of [{world_id:"foreign"}, {campaign_id:"campaign"}, {run_revision:0}, {run_id:"bad"}, {playable_artifact_id:"bad"}]) {
+    fetch.mockResolvedValueOnce(Response.json([row, {...row, ...changes}]));
+    await expect(read()).rejects.toThrow(/selected World/);
+  }
+});
