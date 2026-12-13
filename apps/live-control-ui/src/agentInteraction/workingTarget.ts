@@ -60,6 +60,12 @@ export function requestedChange(message: string): Change | undefined {
       || /^(?:(?:put|write|insert) .+ (?:on|into)|add .+ to) (?:this|the|my) (?:page|draft|plan)[.!]?$/i.test(instruction)) return "opening";
 }
 
+export function usesLocalSavedEdit(read: ReadWorkingTarget, message: string, surface: Workspace) {
+  const change = requestedChange(message);
+  if (change === "branch") return surface === "plan" && !!read.prepare(change);
+  return change === "append" || change === "replace_selection" || (surface === "build" && change === "section");
+}
+
 export function prepareDraftTurn(read: ReadWorkingTarget | undefined, message: string,
   account: string, world: string, surface: Workspace,
   basis?: {documentId: string; revision: number}) {

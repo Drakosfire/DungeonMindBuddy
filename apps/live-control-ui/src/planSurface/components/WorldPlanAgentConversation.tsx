@@ -1,5 +1,5 @@
 import {conversationAccount} from "../../agentInteraction/workingTarget";
-import {prepareDraftTurn, requestedChange} from "../../agentInteraction/workingTarget";
+import {prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -5930,9 +5930,7 @@ export function WorldPlanAgentConversation({
     if (authoringWorkspace && readWorkingTarget && useWorldGraphForAsk && composerReferencesReady
         && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
         && !playableTarget && !playableEditTarget) {
-      const change = requestedChange(composerMessage);
-      if (change === "append" || change === "replace_selection"
-          || (isBuild ? change === "section" : change === "branch")) {
+      if (usesLocalSavedEdit(readWorkingTarget, composerMessage, isBuild ? "build" : "plan")) {
         const basis = isBuild ? buildMode?.savedSource
           : planReady && documentId && revision ? {documentId, revision} : null;
         if (basis) return submitWorldQuestion(event, basis);
