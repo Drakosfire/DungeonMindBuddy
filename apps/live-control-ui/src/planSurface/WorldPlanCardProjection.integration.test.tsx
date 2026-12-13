@@ -4,6 +4,8 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, expect, it, vi } from "vitest";
 import type { Editor, JSONContent } from "@tiptap/core";
 
+import * as projections from "./components/WorldPlanCardProjection";
+import * as importer from "../tiptap/markdown/markdownToTiptap";
 import * as liveApi from "../api/liveApi";
 import type { WorldOwnedPlanRecordV2 } from "../api/types";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
@@ -483,6 +485,42 @@ it("uses surface-owned card arrows without switching views", async () => {
   expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
   expect(scrolled).toHaveLength(0);
   expect(apis.commit).not.toHaveBeenCalled();
+});
+
+it("opens a saved Adventure without scene markers without a second card import", async () => {
+  const source = "# Harbor\n\nA boat arrives.\n";
+  const imports = vi.spyOn(importer, "markdownToTiptapDoc");
+  const savedModel = vi.spyOn(projections, "buildWorldPlanCardProjectionModel");
+  await mountOwner(source);
+  expect(liveEditor().getText()).toContain("A boat arrives.");
+  expect(agentState().revision).toBe(4);
+  expect(screen.getByRole("button", { name: "Compose layout" })).toBeEnabled();
+  // Editor import and independent layout reconstruction each read the full source once.
+  expect(imports.mock.calls.filter(([text]) => text === source)).toHaveLength(2);
+  expect(savedModel).not.toHaveBeenCalled();
+  expect(agentState().target).toBeNull();
+});
+
+it("admits the first draft scene as an Ask target only after it is saved", async () => {
+  await mountOwner("# Harbor\n\nA boat arrives.\n");
+  act(() => { withPlanStructureEditing(liveEditor(), () => liveEditor().commands.setContent(markdownToTiptapDoc(initialMarkdown).doc, true)); });
+  await openCards();
+  expect(screen.queryByRole("button", { name: "Compose layout" })).not.toBeInTheDocument();
+  const selectArrival = () => fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
+  selectArrival();
+  expect(agentState()).toMatchObject({target: null, basis: null});
+  await savePlan();
+  selectArrival();
+  expect(agentState()).toMatchObject({target: {kind: "scene", id: "scene:arrival"}, basis: {revision: 6}});
+});
+
+it("indexes only the changed scene tree during an ordinary edit", async () => {
+  await mountOwner();
+  await openCards();
+  const keys = vi.spyOn(projections, "worldPlanCardTargetKeys");
+  act(() => { liveEditor().commands.insertContent("Morning fog. "); });
+  expect(agentState()).toMatchObject({dirty: true, basis: {revision: 4, contentSha256: initialDigest}});
+  expect(keys).toHaveBeenCalledTimes(1);
 });
 
 it("clears the committed Ask target when a new draft scene is not in the saved Plan", async () => {
