@@ -150,23 +150,29 @@ def _hosted_subject(request: Request) -> str:
 
 
 def _owner_world_candidates(subject: str) -> frozenset[str]:
-    """Combine existing static candidates with current owner-created grants."""
+    candidates, _ = _owner_world_access(subject)
+    return candidates
+
+
+def _owner_world_access(subject: str) -> tuple[frozenset[str], bool]:
+    """Combine static candidates with current owner-created grants and policy."""
     static_ids = frozenset(
         world_id for world_id, subjects in hosted_auth.hosted_world_access().items()
         if subject in subjects
     )
     if os.environ.get("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "") != "1":
-        return static_ids
-    from application_state.world_catalog.hosted_creation import active_admitted_world_ids
+        return static_ids, False
+    from application_state.world_catalog.hosted_creation import owner_admission
 
     try:
-        return static_ids | active_admitted_world_ids(subject)
+        dynamic_ids, available = owner_admission(subject)
+        return static_ids | dynamic_ids, available
     except ApplicationStateError:
         # Existing statically admitted Worlds remain available if the dynamic
         # policy store is unavailable. A user with no static fallback sees an
         # unavailable response rather than a falsely empty list.
         if static_ids:
-            return static_ids
+            return static_ids, False
         raise _unavailable() from None
 
 
@@ -1467,9 +1473,9 @@ def revalidate_hosted_owner_collection(request: Request) -> dict:
     """Read current owner-filtered metadata after collection request admission."""
     subject = _hosted_subject(request)
     try:
-        allowed_ids = list(_owner_world_candidates(subject))
+        allowed_ids, available = _owner_world_access(subject)
         records = sorted(
-            (stored.record for stored in catalog.list_owned_worlds(subject, allowed_ids)),
+            (stored.record for stored in catalog.list_owned_worlds(subject, list(allowed_ids))),
             key=lambda record: (record.name.casefold(), record.world_id),
         )
         permitted = [
@@ -1479,14 +1485,6 @@ def revalidate_hosted_owner_collection(request: Request) -> dict:
         ]
     except Exception:
         raise _unavailable() from None
-    available = False
-    if os.environ.get("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "") == "1":
-        from application_state.world_catalog.hosted_creation import creation_enabled
-        try:
-            available = creation_enabled()
-        except ApplicationStateError:
-            # Do not block existing static Worlds when creation policy is down.
-            available = False
     return WorldContainersListResponse(records=permitted, creation_available=available).model_dump(mode="json")
 
 

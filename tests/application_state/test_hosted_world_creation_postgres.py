@@ -6,7 +6,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateError, ApplicationStateUnavailableError
-from application_state.world_catalog.hosted_creation import active_admitted_world_ids, create_owned_world
+from application_state.world_catalog.hosted_creation import owner_admission, create_owned_world
 from apps.live_control_server.services.hosted_auth import authorize_world_access
 from fastapi import HTTPException
 from alembic import command
@@ -214,7 +214,7 @@ def test_dynamic_access_rechecks_owner_revocation_and_policy(application_state_d
     monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
     created = create_owned_world(subject="alice", name="Carnival", request_key="request_key_0001")
     world_id = created.record.world_id
-    assert active_admitted_world_ids("alice") == frozenset({world_id})
+    assert owner_admission("alice") == (frozenset({world_id}), True)
     authorize_world_access("alice", frozenset({world_id}), access={})
     with pytest.raises(HTTPException) as foreign:
         authorize_world_access("bob", frozenset({world_id}), access={})
@@ -233,7 +233,7 @@ def test_static_access_never_reads_dynamic_policy(application_state_dsn, monkeyp
     monkeypatch.setenv("DMB_HOSTED_OWNER_CREATION_CAPABILITY", "1")
     def forbidden(_subject):
         pytest.fail("static authorization must not read dynamic policy")
-    monkeypatch.setattr(hosted_creation, "active_admitted_world_ids", forbidden)
+    monkeypatch.setattr(hosted_creation, "owner_admission", forbidden)
     authorize_world_access("alice", frozenset({"existing"}), access={"existing": frozenset({"alice"})})
 
 
@@ -244,7 +244,7 @@ def test_dynamic_policy_failure_denies_dynamic_but_preserves_static(application_
     monkeypatch.setenv("DMB_HOSTED_WORLD_ACCESS_JSON", '{"existing":["alice"]}')
     def unavailable(_subject):
         raise ApplicationStateUnavailableError("synthetic outage")
-    monkeypatch.setattr(hosted_creation, "active_admitted_world_ids", unavailable)
+    monkeypatch.setattr(hosted_creation, "owner_admission", unavailable)
     assert _owner_world_candidates("alice") == frozenset({"existing"})
     authorize_world_access("alice", frozenset({"existing"}), access={"existing": frozenset({"alice"})})
     with pytest.raises(HTTPException) as error:

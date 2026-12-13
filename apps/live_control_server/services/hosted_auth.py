@@ -453,10 +453,10 @@ def authorize_world_access(
     # The legacy static path does not depend on dynamic policy availability.
     # Dynamic admission is a separate, current, creator-and-owner-bound grant.
     from application_state.errors import ApplicationStateError
-    from application_state.world_catalog.hosted_creation import active_admitted_world_ids
+    from application_state.world_catalog.hosted_creation import owner_admission
 
     try:
-        admitted = active_admitted_world_ids(subject)
+        admitted, _ = owner_admission(subject)
     except ApplicationStateError as exc:
         raise HTTPException(
             status_code=503, detail={"code": "world_authorization_unavailable"}
