@@ -456,7 +456,7 @@ def authorize_world_access(
     from application_state.world_catalog.hosted_creation import owner_admission
 
     try:
-        admitted, _ = owner_admission(subject)
+        admitted, _ = owner_admission(subject, requested_ids=missing)
     except ApplicationStateError as exc:
         raise HTTPException(
             status_code=503, detail={"code": "world_authorization_unavailable"}

@@ -27,8 +27,10 @@ from application_state.world_catalog.types import _validate_subject
 _KEY = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
 
-def owner_admission(subject: str) -> tuple[frozenset[str], bool]:
-    """Read current owner-created IDs and creation availability in one snapshot."""
+def owner_admission(
+    subject: str, *, requested_ids: set[str] | None = None,
+) -> tuple[frozenset[str], bool]:
+    """Read current grants and policy. Only an omitted scope lists all grants."""
     try:
         subject = _validate_subject(subject)
     except ValueError as exc:
@@ -41,11 +43,12 @@ def owner_admission(subject: str) -> tuple[frozenset[str], bool]:
                 """SELECT enabled, CASE WHEN enabled THEN ARRAY(
                        SELECT a.world_id FROM workspace.hosted_world_admission a
                        JOIN workspace.managed_world w ON w.world_id = a.world_id
-                       WHERE a.creator_subject = %s AND w.owner_subject = %s
+                       WHERE a.creator_subject = %(subject)s AND w.owner_subject = %(subject)s
                          AND a.revoked_at IS NULL
+                         AND (%(ids)s::text[] IS NULL OR a.world_id = ANY(%(ids)s::text[]))
                    ) END
                    FROM workspace.hosted_world_creation_policy WHERE singleton=true""",
-                (subject, subject),
+                {"subject": subject, "ids": None if requested_ids is None else list(requested_ids)},
             ).fetchone()
             if row is None:
                 raise ApplicationStateUnavailableError("hosted World policy unavailable")
