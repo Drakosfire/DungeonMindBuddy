@@ -57,9 +57,12 @@ class PageState(BaseModel):
     layout_writer_profile: PageLayoutWriterProfile | None = None
 
 
-class CommittedPageSnapshot(PageState):
+class SavedPageContent(PageState):
     presentation: PagePresentation | None = None
     revision: WorkRevision | None
+
+
+class CommittedPageSnapshot(SavedPageContent):
     working_copy_revision: int | None
 
 
@@ -651,27 +654,30 @@ def page_inventory_campaign_tags(
     return sorted(row[0] for row in rows)
 
 
-def _committed_snapshot(conn, state: PageState) -> CommittedPageSnapshot:
+def _committed_snapshot(conn, state: PageState) -> SavedPageContent:
     revision = None
     if state.page.current_revision_id is not None:
         revision = repo.get_work_revision(conn, state.page.current_revision_id)
         if revision is None:
             raise ApplicationStateIntegrityError("saved Page revision is missing")
         content._require_revision_owner(state.page, revision)
-    working_copy_revision = repo.get_working_copy_revision(conn, state.page.work_object_id)
-    return CommittedPageSnapshot(
-        **state.model_dump(),
+    return SavedPageContent(
+        **dict(state),
         revision=revision,
         presentation=presentation.read(conn, revision),
-        working_copy_revision=working_copy_revision,
     )
 
 
 def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
     """Read saved bytes and current CAS basis coherently, ignoring draft content."""
-    with unit_of_work(_dsn()) as conn:
+    with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        return _committed_snapshot(conn, _state(conn, document_id, world_id))
+        assert_connection_at_head(conn)
+        saved = _committed_snapshot(conn, _state(conn, document_id, world_id))
+        return CommittedPageSnapshot(
+            **dict(saved),
+            working_copy_revision=repo.get_working_copy_revision(conn, saved.page.work_object_id),
+        )
 
 
 def read_selected_page_body_in_transaction(
@@ -712,7 +718,7 @@ def read_selected_page_body_in_transaction(
 
 def workspace_page_snapshot(
     document_id: str, *, committed: bool = False
-) -> PageSnapshot | CommittedPageSnapshot | None:
+) -> PageSnapshot | SavedPageContent | None:
     """Opaque-ID workspace dispatch and body projection in one observation."""
     with unit_of_work(load_runtime_dsn()) as conn:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
