@@ -2,18 +2,13 @@
 from datetime import UTC,datetime
 from uuid import UUID
 from psycopg.types.json import Jsonb
-from application_state.cli import assert_at_head, assert_connection_at_head
-from application_state.config import load_runtime_dsn
-from application_state.unit_of_work import unit_of_work
+from application_state.cli import assert_connection_at_head
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.errors import ApplicationStateConflictError,ApplicationStateIntegrityError
 from application_state.pdf_statblock_review import (
     lock_review_inventory, require_writable_reviews, review_source_ids,
 )
 from .types import PDF_REVIEW_PROVENANCE, RevisionOperation, RevisionOperationSummary
-
-
-def _dsn():
-    dsn=load_runtime_dsn();assert_at_head(dsn=dsn);return dsn
 
 
 def _load(row):
@@ -27,7 +22,7 @@ def _read(conn,operation_id):
 
 
 def read(*,world_id,draft_id,operation_id):
-    with unit_of_work(_dsn()) as conn:record=_read(conn,operation_id)
+    with checked_unit_of_work() as conn:record=_read(conn,operation_id)
     if record and (record.world_id!=world_id or record.draft_id!=UUID(str(draft_id))):
         raise ApplicationStateConflictError('Revision operation belongs to a different work item')
     return record
@@ -53,7 +48,7 @@ def _operation_rows(conn, world_id, draft_id, limit, offset):
 def list_operations(*, world_id, draft_id, limit=50, offset=0):
     if not 1 <= limit <= 100 or offset < 0:
         raise ValueError("Invalid revision page")
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         return [_summary(row) for row in _operation_rows(conn, world_id, draft_id, limit, offset)]
 
 
@@ -92,7 +87,7 @@ def locked_pdf_operations(conn, *, world_id, source_revision_id=None):
 def claim(record: RevisionOperation, *, authorize=None, pdf_artwork=None):
     if record.state!='prepared':raise ValueError('Only a new intent may be claimed')
     record=RevisionOperation.model_validate(record.model_dump(mode='json',by_alias=True))
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('mechanics-revision-key:'+str(record.operation_id),))
         if conn.execute('SELECT 1 FROM mechanics_revision.cancellation WHERE operation_id=%s',(record.operation_id,)).fetchone():
             raise ApplicationStateConflictError('This Save was canceled before dispatch; create a new operation for further edits')
@@ -123,7 +118,7 @@ def claim(record: RevisionOperation, *, authorize=None, pdf_artwork=None):
 
 
 def settle(record,*,state,result=None,refusal_code=None):
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         row=conn.execute('SELECT payload FROM mechanics_revision.operation WHERE operation_id=%s FOR UPDATE',(record.operation_id,)).fetchone()
         current=_load(row)
         if current is None or current.request_digest!=record.request_digest or current.world_id!=record.world_id or current.draft_id!=record.draft_id:
@@ -143,7 +138,7 @@ def settle(record,*,state,result=None,refusal_code=None):
 
 
 def find_revision(*,world_id,draft_id,revision_id):
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         rows=conn.execute("SELECT payload FROM mechanics_revision.operation WHERE world_id=%s AND draft_id=%s "
             "AND state='committed' AND payload#>>'{result,revision_id}'=%s LIMIT 2",(world_id,draft_id,revision_id)).fetchall()
     if len(rows)>1:raise ApplicationStateIntegrityError('Saved revision has ambiguous provenance')
@@ -158,13 +153,13 @@ def _unresolved(conn, world_id, draft_id):
 
 
 def unresolved(*, world_id, draft_id):
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         return _unresolved(conn, world_id, draft_id)
 
 
 def cancel_if_absent(*,world_id,draft_id,operation_id,authorize=None):
     """A missing read alone cannot fence a still-running preflight/claim."""
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         conn.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s,0))',('mechanics-revision-key:'+str(operation_id),))
         record=_read(conn,operation_id)
         if record:

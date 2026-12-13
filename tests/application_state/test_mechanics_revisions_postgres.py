@@ -5,6 +5,7 @@ from threading import Barrier
 from uuid import uuid4
 import pytest
 from application_state.errors import ApplicationStateConflictError
+from application_state.unit_of_work import unit_of_work
 from application_state.mechanics_revisions import service
 from application_state.mechanics_revisions.types import RevisionOperation,digest
 from application_state.world_mechanics.types import MechanicsLocator
@@ -271,18 +272,18 @@ def test_statblock_batch_respects_shared_and_exclusive_locks(application_state_d
     from application_state.mechanics_revisions import purge
 
     ids = ["sb_two", "sb_one", "sb_two"]
-    with purge.unit_of_work(application_state_dsn) as reader:
+    with unit_of_work(application_state_dsn) as reader:
         purge.require_available_statblocks(reader, iter(ids), wait=False)
-        with purge.unit_of_work(application_state_dsn) as other:
+        with unit_of_work(application_state_dsn) as other:
             purge.require_available_statblocks(other, ids, wait=False)
             for key in set(ids):
                 assert not other.execute(
                     "SELECT pg_try_advisory_xact_lock(hashtextextended(%s,0))",
                     (f"mechanics-revision:{key}",),
                 ).fetchone()[0]
-    with purge.unit_of_work(application_state_dsn) as writer:
+    with unit_of_work(application_state_dsn) as writer:
         purge.require_available_statblocks(writer, ids)
-        with purge.unit_of_work(application_state_dsn) as reader:
+        with unit_of_work(application_state_dsn) as reader:
             for key in set(ids):
                 with pytest.raises(ApplicationStateConflictError, match="changing"):
                     purge.require_available_statblocks(reader, ["sb_another", key], wait=False)
@@ -292,9 +293,9 @@ def test_statblock_batch_sees_claim_committed_while_waiting(application_state_ds
     from time import monotonic
     from application_state.mechanics_revisions import purge
 
-    with ThreadPoolExecutor(max_workers=1) as pool, purge.unit_of_work(application_state_dsn) as reader:
+    with ThreadPoolExecutor(max_workers=1) as pool, unit_of_work(application_state_dsn) as reader:
         reader.execute("SET LOCAL lock_timeout = '10s'")
-        with purge.unit_of_work(application_state_dsn) as writer:
+        with unit_of_work(application_state_dsn) as writer:
             purge._lock(writer, "sb_two")
             writer.execute(
                 """INSERT INTO mechanics_revision.purge
@@ -410,3 +411,24 @@ def test_history_page_stays_consistent_when_save_settles_between_reads(applicati
     assert pending.state == "outcome_unknown"
     assert not more
     assert service.unresolved(**scope) is None
+
+
+def test_revision_transactions_check_schema_on_their_own_connection(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.mechanics_revisions import pdf_portraits, purge
+    from application_state.storage_observation import observe_storage
+
+    record = intent()
+    scope = dict(world_id=record.world_id, draft_id=record.draft_id)
+    with observe_storage() as metrics:
+        assert purge.find_receipt(**scope) is None
+        assert service.claim(record)[1]
+        assert pdf_portraits.read(**scope, statblock_id=record.base.statblock_id, review_id=uuid4()) is None
+    assert metrics["connection"].count == 3
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cli, "_alembic_head", lambda: "newer_revision")
+        with pytest.raises(ApplicationStateMigrationError):
+            service.settle(record, state="outcome_unknown")
+    assert service.read(**scope, operation_id=record.operation_id).state == "prepared"
