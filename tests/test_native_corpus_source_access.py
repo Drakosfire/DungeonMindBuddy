@@ -387,11 +387,20 @@ def test_captured_provenance_cannot_be_mutated_through_core_models(lane):
 ])
 def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, body):
     from application_state.agent_conversation.native_corpus import (
-        build_native_body_catalog, select_native_body_excerpt, select_native_full_document,
+        build_native_body_catalog, build_native_full_document, native_body_handle,
+        select_native_body_excerpt, select_native_full_document,
     )
     admit(lane, body=body)
     captured = capture(lane)
     catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
+    direct, _ = build_native_full_document(captured.authority, captured.members[0], body)
+    if len(catalog.sections) > 1:
+        assert direct == catalog
+        offers = {native_body_handle(c.catalog_sha256, section.section_id)
+                  for c in (catalog, direct) for section in c.sections}
+        assert len(offers) == len(catalog.sections)
+    else:
+        assert len(direct.sections) > 1
     excerpts = ([select_native_full_document(catalog, body)] if len(catalog.sections) == 1 else
         [select_native_body_excerpt(catalog, body, row.section_id) for row in catalog.sections])
     assert "".join(row.text for row in excerpts) == body

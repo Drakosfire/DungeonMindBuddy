@@ -480,7 +480,6 @@ class NativePlanSession:
             execution = self._committed.graph_context_execution
             selection = _current_selection_from_execution(execution)
             return bool(selected_batch_covering_reads(execution, selection, handle,
-                require_passage=type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3),
                 current_selection_only=current_selection_only))
 
     def execute_source_events(self, command: PlanSessionCommand, *, expected_revision, expected_attempt, **fields):

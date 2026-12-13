@@ -297,7 +297,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "reclaim", "source", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["graph", "reclaim", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -310,12 +310,18 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
     published = evidence == "graph" or reclaim
-    source = evidence == "source"
+    source = evidence in {"source", "note", "reordered"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
         lane = request.getfixturevalue("source_lane")
-        admit(lane, body=BODY)
+        body = BODY
+        if evidence == "source":
+            body += "\n## Unrelated\n\nThe bell is cracked.\n"
+        if evidence == "reordered":
+            heading, first, second = BODY.strip().split("\n\n")
+            body = "\n\n".join((heading, second, first)) + "\n"
+        admit(lane, body=body)
     world = lane.world.world_id if published else "managed"
     preparations = []
     def prepare(world_id, *args, **kwargs):
@@ -363,13 +369,17 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     probabilities={"discover_more": 1.0, "finish_retrieval": 0.0})
             for name, item in answer["answers"].items():
                 if name == "post_read_plan":
-                    choice = "finish_if_selected_reads_succeed" if published else "review_after_reads"
+                    choice = "finish_if_selected_reads_succeed" if published or source else "review_after_reads"
                     item.update(choice=choice, probabilities={
                         key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
                     candidate = body["state"]["candidates"][int(name.split("_")[1])]
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
-                    if candidate["kind"].startswith(target):
+                    relevant = ("Éphanna heard" in candidate.get("preview", "") if evidence != "source"
+                                else "Unrelated" not in candidate["label"])
+                    if candidate["kind"].startswith(target) or (source and
+                            candidate["kind"] == "Select passage from inspected source"
+                            and relevant):
                         item["choice"] = "include"
                         item["probabilities"] = {"include": 1.0, "exclude": 0.0}
             return httpx2.Response(200, request=req, json=answer)
@@ -380,6 +390,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
                 excerpt, = frame["native_body_evidence"]["excerpts"]
+                assert "Éphanna heard" in excerpt["text"] and "bell is cracked" not in req.content.decode()
+                if evidence in {"note", "reordered"}:
+                    assert "later reunited" not in req.content.decode()
                 segment = dict(kind="native_body_claim", text=excerpt["text"].strip(),
                                excerpt_handles=[excerpt["excerpt_handle"]])
             elif published:
