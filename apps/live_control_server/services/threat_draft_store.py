@@ -558,6 +558,21 @@ def list_threat_drafts(
     if offset < 0:
         raise ThreatDraftStoreError("offset must be >= 0", status_code=422)
 
+    summaries = _draft_summaries(root, world_id=world_id, campaign_id=campaign_id)
+    return summaries[offset : offset + limit], len(summaries)
+
+
+def world_picker_drafts(root: Path, world_id: str) -> list[dict]:
+    """Return only picker fields from a single locked inventory scan."""
+    if not world_id or not world_id.strip():
+        raise ThreatDraftStoreError("World required", status_code=422)
+    fields = {"draft_id", "version", "world_id", "name", "saved_revision_id"}
+    return [item.model_dump(include=fields) for item in _draft_summaries(root, world_id=world_id)]
+
+
+def _draft_summaries(
+    root: Path, *, world_id: str | None, campaign_id: str | None = None,
+) -> list[ThreatDraftSummary]:
     with _store_lock(root):
         index = _load_index(root)
         store_root = _resolved_store(root)
@@ -596,10 +611,8 @@ def list_threat_drafts(
                     updated_at=draft.updated_at,
                 )
             )
-        summaries.sort(key=lambda item: (item.updated_at, item.draft_id), reverse=True)
-        total = len(summaries)
-        page = summaries[offset : offset + limit]
-        return page, total
+    summaries.sort(key=lambda item: (item.updated_at, item.draft_id), reverse=True)
+    return summaries
 
 
 def update_threat_draft(

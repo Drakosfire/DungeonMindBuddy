@@ -1,7 +1,7 @@
 """ThreatDraft CRUD API."""
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
@@ -32,6 +32,7 @@ from apps.live_control_server.services.threat_draft_store import (
     create_threat_draft,
     get_threat_draft,
     list_threat_drafts,
+    world_picker_drafts,
     update_threat_draft,
 )
 from apps.live_control_server.services.world_container_registry import (
@@ -98,12 +99,19 @@ def get_threat_drafts(
     world_id: Annotated[str | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=MAX_LIST_LIMIT)] = DEFAULT_LIST_LIMIT,
     offset: Annotated[int, Query(ge=0)] = 0,
+    view: Literal["picker"] | None = None,
     request: Request = None,
 ) -> dict[str, Any]:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
     try:
+        if view == "picker":
+            if not world_id or sorted(request.query_params.multi_items()) != [("view", "picker"), ("world_id", world_id)]:
+                raise HTTPException(status_code=422, detail="Picker requires only a World")
+            drafts = world_picker_drafts(statblock_data_root(repo_root()), world_id)
+            require_hosted_plan_world_context(request, world_id)
+            return {"drafts": drafts}
         drafts, total = list_threat_drafts(
             statblock_data_root(repo_root()),
             campaign_id=campaign_id,

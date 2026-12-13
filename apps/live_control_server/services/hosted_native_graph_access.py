@@ -805,7 +805,10 @@ async def resolve_hosted_statblock_inventory(request: Request) -> str:
     selectors = request.query_params.multi_items()
     allowed = {"world_id"}
     if request.url.path.endswith("/threat-drafts"):
-        allowed.update({"limit", "offset"})
+        if request.query_params.get("view") == "picker":
+            allowed.add("view")
+        else:
+            allowed.update({"limit", "offset"})
     if request.url.path.endswith("/saved-statblocks/lookup"):
         if not request.query_params.get("name", "").strip():
             raise _denied()
