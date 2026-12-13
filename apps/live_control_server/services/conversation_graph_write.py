@@ -58,6 +58,10 @@ def parse_command(message: str) -> CreateAndConnectCommand | str | None:
     )
 
 
+class GraphReceiptUnavailable(RuntimeError):
+    """The owner could not finish verification. Keep the same operation for another read."""
+
+
 class GraphWriteUnverified(RuntimeError):
     """The durable outcome must be checked with the same turn identity."""
 
@@ -74,7 +78,7 @@ def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_
     except explorer.NativeGraphExplorerError as exc:
         if exc.status < 500:
             return f"The Graph change was rejected. {exc}"
-        raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.") from exc
+        raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.") from exc
 
 
 def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
@@ -116,7 +120,7 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
         return _committed_reply(command, result)
     if result["status"] == "rejected":
         return f"The Graph change was rejected. {result.get('error', '')}".strip()
-    raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.")
+    raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.")
 
 
 def _identity(world_id, turn_id):
@@ -129,7 +133,11 @@ def recover_committed(command, *, principal, world_id, turn_id):
     try:
         result = explorer.operation(_identity(world_id, turn_id), principal)
     except explorer.NativeGraphExplorerError as exc:
+        if exc.status >= 500 or exc.status in (408, 429):
+            raise GraphReceiptUnavailable("Graph receipt lookup unavailable") from exc
         raise GraphWriteUnverified("No confirmed Graph receipt") from exc
+    if result["status"] == "unknown":
+        raise GraphReceiptUnavailable("Graph receipt not yet verified")
     if result["status"] != "committed":
         raise GraphWriteUnverified("No confirmed Graph receipt")
     return _committed_reply(command, result)

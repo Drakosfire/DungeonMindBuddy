@@ -4398,6 +4398,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const state = {...identity,surface_id:initial,surface_instance_id:req.turn_id,world_id:WORLD,
         client_turn_id:req.turn_id,graph_write:true};
       vi.mocked(getWorldTurnOutcome).mockResolvedValue({...state,status:"effect_uncertain",continuation:true});
+      vi.mocked(continueWorldTurn).mockRejectedValueOnce(Object.assign(new Error("Graph busy"), {status:503}));
       vi.mocked(continueWorldTurn).mockImplementationOnce(async () => {
         vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([row]));
         vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly
@@ -4416,9 +4417,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByRole("link",{name:"Open saved node"})).toHaveAttribute("href","/graph?world="+WORLD+"&node=person%3Awitness");
     expect(screen.getByRole("link",{name:"Open saved relationship"})).toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Atower");
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
-    expect(continueWorldTurn).toHaveBeenCalledTimes(1);
-    expect(continueWorldTurn).toHaveBeenCalledWith(vi.mocked(postWorldQuestion).mock.calls[0][0],
-      {conversation_id:history().conversation_id,turn_id:root,revision:1},expect.any(AbortSignal));
+    expect(vi.mocked(continueWorldTurn).mock.calls).toEqual(Array(2).fill([vi.mocked(postWorldQuestion).mock.calls[0][0],
+      {conversation_id:history().conversation_id,turn_id:root,revision:1},expect.any(AbortSignal)]));
     expect(createWorkspaceDocument).not.toHaveBeenCalled();
     vi.mocked(postWorldQuestion).mockReset();
   });
@@ -4762,8 +4762,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
         await waitFor(()=>expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
       } else expect(window.localStorage.getItem(retained)).toBe(pendingBytes);
     }
-    expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
-      expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true}));
+    await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
+      expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true})));
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 

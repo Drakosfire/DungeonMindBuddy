@@ -7878,6 +7878,10 @@ def execute_agent_turn(
                         graph_command, principal=native_principal, world_id=canonical_world_id,
                         turn_id=str(local_turn.provenance.graph_write_root_turn_id or local_turn.turn_id),
                     )
+                except conversation_graph_write.GraphReceiptUnavailable as exc:
+                    raise AgentTurnServiceError(
+                        str(exc), code="graph_receipt_unavailable", status_code=503, provider_dispatched=False,
+                    ) from exc
                 except conversation_graph_write.GraphWriteUnverified as exc:
                     raise ApplicationStateConflictError("Graph outcome is still unconfirmed") from exc
             claim = conversation_service.claim_turn(
