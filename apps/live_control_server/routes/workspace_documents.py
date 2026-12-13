@@ -163,9 +163,12 @@ def get_workspace_page_inventory(
         )
         campaign_tags = None
         if before is None and title_query is None:
-            campaign_tags = list_workspace_page_campaign_tags(
-                world_id=world_id, campaign_id=campaign_id, status=status,
-            )
+            if len(inventory) <= limit:
+                campaign_tags = sorted({row.campaign_id for row in inventory if row.campaign_id is not None})
+            else:
+                campaign_tags = list_workspace_page_campaign_tags(
+                    world_id=world_id, campaign_id=campaign_id, status=status,
+                )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     require_hosted_build_page_inventory(request, world_id)
