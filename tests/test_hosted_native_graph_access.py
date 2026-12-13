@@ -2846,6 +2846,7 @@ def test_hosted_first_world_prepare_uses_stored_world_and_rechecks_before_prepar
     ("", "get_workspace_document"),
     ("/snapshot", "get_workspace_document_snapshot"),
     ("/snapshot?view=committed", "get_committed_page_snapshot"),
+    ("/snapshot?view=passage", "get_committed_page_snapshot"),
 ])
 def test_hosted_page_read_rechecks_owner(hosted, application_state_dsn, monkeypatch, suffix, reader):
     from application_state.content import pages
@@ -2868,6 +2869,32 @@ def test_hosted_page_read_rechecks_owner(hosted, application_state_dsn, monkeypa
     response = hosted.client.request("GET", f"/api/live/workspace-documents/{document}{suffix}")
     assert response.status_code == 403
     assert "Private" not in response.text
+
+
+def test_hosted_passage_returns_only_saved_text(hosted, application_state_dsn):
+    from application_state.content import pages
+
+    catalog.create_world(name="managed", owner_subject=OWNER)
+    page = pages.create_page(world_id="managed", title="Passage")
+    document = str(page.page.work_object_id)
+    url = f"/api/live/workspace-documents/{document}/snapshot"
+    text = "# Scene\nA lantern glows.\n" * 1000
+    saved, revision = pages.commit_page(document, text, world_id="managed",
+        expected_revision=page.page.object_revision, expected_working_copy_revision=None)
+    pages.save_draft(document, "Private draft", world_id="managed",
+        expected_revision=saved.page.object_revision,
+        expected_working_copy_revision=pages.committed_page(document, world_id="managed").working_copy_revision)
+    original = hosted.client.request("GET", url + "?view=committed")
+    assert original.status_code == 200
+    passage = hosted.client.request("GET", url + "?view=passage")
+    assert passage.status_code == 200, passage.text
+    assert passage.headers["cache-control"] == "no-store"
+    assert passage.json() == {
+        "record": original.json()["record"],
+        "committed_markdown": revision.markdown,
+        "committed_content_sha256": revision.content_sha256,
+    }
+    assert hosted.client.request("GET", url + "?view=passage", session="other-session").status_code == 403
 
 
 def test_hosted_build_page_create_save_reopen_and_scope(hosted, application_state_dsn, monkeypatch):

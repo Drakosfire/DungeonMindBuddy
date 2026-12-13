@@ -603,20 +603,33 @@ def get_workspace_document_route(document_id: str, request: Request) -> dict[str
     return _record_response(record)
 
 
+class SavedPagePassage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    record: WorkspaceDocumentRecord
+    committed_markdown: str | None
+    committed_content_sha256: str | None
+
+
 @router.get(
     "/workspace-documents/{document_id}/snapshot",
-    response_model=WorkspaceDocumentSnapshotAny,
+    response_model=WorkspaceDocumentSnapshotAny | SavedPagePassage,
 )
 def get_workspace_document_snapshot_route(
-    document_id: str, view: Literal["editor", "committed"] = "editor", request: Request = None
-) -> dict[str, Any]:
+    document_id: str, view: Literal["editor", "committed", "passage"] = "editor", request: Request = None
+) -> WorkspaceDocumentSnapshotAny | SavedPagePassage:
     try:
-        reader = get_committed_page_snapshot if view == "committed" else get_workspace_document_snapshot
+        reader = get_workspace_document_snapshot if view == "editor" else get_committed_page_snapshot
         snapshot = reader(repo_root(), document_id)
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     _require_document_read(request, snapshot.record)
-    return snapshot.model_dump(mode="json")
+    if view == "passage":
+        return SavedPagePassage(
+            record=snapshot.record,
+            committed_markdown=snapshot.committed_markdown,
+            committed_content_sha256=snapshot.committed_content_sha256,
+        )
+    return snapshot
 
 
 @router.get(

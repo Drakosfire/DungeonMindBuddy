@@ -3971,6 +3971,12 @@ export async function getWorkspaceDocumentSnapshot(documentId: string): Promise<
 }
 
 /** Saved Page projection; a divergent editor working copy is never a source. */
+export function getSavedPagePassage(documentId: string): Promise<
+  Pick<WorkspaceDocumentSnapshot, "record" | "committed_markdown" | "committed_content_sha256">
+> {
+  return apiFetch(`/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot?view=passage`);
+}
+
 export async function getCommittedPageSnapshot(documentId: string): Promise<WorkspaceDocumentSnapshot> {
   return apiFetch<WorkspaceDocumentSnapshot>(
     `/api/live/workspace-documents/${encodeURIComponent(documentId)}/snapshot?view=committed`,

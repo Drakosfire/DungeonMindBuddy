@@ -5242,12 +5242,12 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   const record = { document_id: id, world_id: worldId, title: 'Publisher source',
     kind: 'worldbuilding_source', status: 'active', content_status: 'committed' } as const;
   const snapshot = { record, committed_markdown: markdown, committed_content_sha256: digest } as
-    Awaited<ReturnType<typeof liveApi.getCommittedPageSnapshot>>;
+    Awaited<ReturnType<typeof liveApi.getSavedPagePassage>>;
   vi.spyOn(liveApi, 'listWorkspacePageInventory').mockResolvedValue({
     schema_version: 'dmb_workspace_document_registry_v1', records: [snapshot.record], campaign_tags: [],
     next_before_updated_at: null, next_before_document_id: null,
   });
-  const read = vi.spyOn(liveApi, 'getCommittedPageSnapshot').mockResolvedValue(snapshot);
+  const read = vi.spyOn(liveApi, 'getSavedPagePassage').mockResolvedValue(snapshot);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
   fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
   await openPlanToolboxTab('Sources');
