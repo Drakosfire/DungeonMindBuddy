@@ -4081,9 +4081,17 @@ export function WorldPlanAgentConversation({
           if (!active || generation !== historyGenerationRef.current) return;
           if (!terminal) continue;
           if (terminal.lifecycle_status === "completed" || needsContextualQueryClarification(terminal)) {
-            const cleared = await clearSavedPlayTurn(item.stored, true, false, true);
+            // A parked copy is independent of the current pending slot.
+            // A peer replacement cannot block the composer or inherit settlement.
+            const key = keptTurnKey(item.stored);
+            let retired = false;
+            try {
+              retired = await withPendingTurnSlot(verifiedWorldId, () => active && generation === historyGenerationRef.current
+                && (localStorage.getItem(key) === null || removeConversationRequest(localStorage,key,item.stored.serialized)));
+            } catch { /* The verified reply remains readable even if local cleanup must wait. */ }
             if (!active || generation !== historyGenerationRef.current) return;
-            if (!cleared) continue;
+            if (!retired) continue;
+            refreshKeptTurns(verifiedWorldId);
             if (item.stored.request.primary_work.kind === "build" && !readOnlyConfirmed) buildCompose.refresh();
           }
           settled.add(item);
@@ -5064,7 +5072,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireKeptCopy = false): boolean {
+  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): boolean {
     try {
       const current = window.localStorage.getItem(stored.storageKey);
       const terminal = confirmedTerminal || sharedConversation?.history?.turns.some((turn) => turn.turn_id === stored.request.turn_id
@@ -5087,7 +5095,7 @@ export function WorldPlanAgentConversation({
         refreshKeptTurns(stored.request.owner_scope.world_id);
       }
       if (stored.storageKey === keptTurnKey(stored)) {
-        if (current !== stored.serialized && !(current === null && confirmedTerminal && retireKeptCopy))
+        if (current !== stored.serialized && !(current === null && confirmedTerminal && retireClarificationCopy))
           throw new Error("The retained request changed. Its recovery copy needs inspection.");
       } else {
         const world = stored.request.owner_scope.world_id;
@@ -5133,14 +5141,14 @@ export function WorldPlanAgentConversation({
         message.turn_id === turn.turn_id && message.author_interaction === 'clarify_query');
   }
 
-  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireKeptCopy = false): Promise<boolean> {
+  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): Promise<boolean> {
     try {
       return await withPendingTurnSlot(stored.request.owner_scope.world_id, () => {
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)
           throw new Error('The World changed. The saved request was retained.');
-        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure, retireKeptCopy);
-        if (cleared && retireKeptCopy) {
-          // A disconnect can park the envelope before the saved reply arrives.
+        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure, retireClarificationCopy);
+        if (cleared && retireClarificationCopy) {
+          // A disconnect can park the local envelope before its saved clarification arrives.
           const key = keptTurnKey(stored);
           if (localStorage.getItem(key) === stored.serialized) {
             localStorage.removeItem(key);

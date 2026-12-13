@@ -2,23 +2,34 @@
 // observation and decides whether its evidence settles the original request.
 export const observable = () => document.visibilityState !== 'hidden' && navigator.onLine !== false;
 
-export function observeRecovery(read: () => unknown, paused: (value:boolean) => void) {
+export function observeRecovery(read: () => Promise<number|undefined> | void, paused: (value:boolean) => void) {
   let active = true;
   let reading = false;
   let attempts = 0;
+  let delay = 750;
+  let revision = 0;
   let timer:number | undefined;
 
   function schedule() {
     if (!active) return;
     if (!observable() || attempts >= 12) return paused(true);
-    timer = window.setTimeout(check, Math.min(750 * 2 ** attempts, 15000));
+    timer = window.setTimeout(check, delay);
+    delay = Math.min(delay * 2, 15000);
   }
   async function check() {
     if (!active || reading) return;
     if (!observable()) return paused(true);
     reading = true;
     attempts++;
-    try { await read(); }
+    try {
+      const observed = await read();
+      // A renewed worker can still commit for another full lease. Extend
+      // observation only on verified progress, without speeding up polling.
+      if (typeof observed === "number" && observed > revision) {
+        revision = observed;
+        attempts = 0;
+      }
+    }
     finally {
       reading = false;
       schedule();
@@ -28,6 +39,7 @@ export function observeRecovery(read: () => unknown, paused: (value:boolean) => 
     window.clearTimeout(timer);
     if (!observable()) return paused(true);
     attempts = 0;
+    delay = 750;
     paused(false);
     void check();
   }

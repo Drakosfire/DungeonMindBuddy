@@ -78,7 +78,7 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 
 ### D4 · Remove remaining duplication and qualify
 
-**Shared observation.** [One scheduler](../../apps/live-control-ui/src/agentInteraction/recoverySchedule.ts) replaces the unconditional three-second interval, independent history timeout loop and separate World status backoff. A healthy stream needs no recovery timer. Interrupted saved work shares a history refresh across pending operations. Automatic checks pause offline, when hidden or after twelve attempts. Focus, visibility and reconnection resume them. The manual history check and its focus transfer are removed.
+**Shared observation.** [One scheduler](../../apps/live-control-ui/src/agentInteraction/recoverySchedule.ts) replaces the unconditional three-second interval, independent history timeout loop and separate World status backoff. A healthy stream needs no recovery timer. Interrupted saved work shares a history refresh across pending operations. Automatic checks pause offline, when hidden or after twelve attempts without verified progress. A higher server revision renews the observation budget without increasing the polling rate, so worker loss after a lease renewal is covered. Focus, visibility and reconnection resume them. The manual history check and its focus transfer are removed.
 
 **Boundaries.** Saved Build work, Prep edits and Run turns retain their distinct request records and exact basis checks. Their retry authority depends on document revision, authored references or admitted session edition and audience. A World discussion can settle by exact message correlation. A Graph command must still prove the original operation. Neither observation route posts a message or edits a page.
 

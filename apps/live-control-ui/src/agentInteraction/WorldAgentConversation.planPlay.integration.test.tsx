@@ -4836,7 +4836,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['exact', 'exact-removed', 'other-edition', 'other-scene', 'failed', 'interrupted'] as const)("reconciles an uncertain Play turn after switching to Plan only for its exact basis: %s", async mode => {
+  it.each(['exact', 'exact-removed', 'replaced-after-remount', 'other-edition', 'other-scene', 'failed', 'interrupted'] as const)("reconciles an uncertain Play turn after switching to Plan only for its exact basis: %s", async mode => {
     let phase: "initial" | "pending" | "completed" = "initial";
     let playTurnId = "";
     let submitted: WorldPlayAgentTurnRequestV1 | null = null;
@@ -4889,6 +4889,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     // Only the second turn is running. Historical details for the first may arrive independently.
     expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1,beforeSequence:3}));
     expect(localStorage.getItem(retained)).toBe(pendingBytes);
+    if (mode === "replaced-after-remount") localStorage.setItem(retained,"replacement");
     if (mode === "exact-removed") {
       fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Keep the next Plan question" } });
       localStorage.removeItem(retained);
@@ -4913,7 +4914,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     } else {
       await waitFor(() => expect(screen.getByText("Recovered Play answer")).toBeInTheDocument(), { timeout: 7000 });
       expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled();
-      expect(window.localStorage.getItem(retained)).toBe(pendingBytes);
+      if (mode === "replaced-after-remount") {
+        await waitFor(()=>expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
+          expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true})));
+        expect(localStorage.getItem(retained)).toBe("replacement");
+        fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:"An unrelated question"}});
+        await waitFor(()=>expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
+      } else expect(window.localStorage.getItem(retained)).toBe(pendingBytes);
     }
     expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
       expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true}));

@@ -118,7 +118,10 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   const waiting = pending === 'error' || (pending && typeof pending !== 'string'
     && (pending.status === 'pending' || pending.status === 'unseen'));
   useEffect(() => {
-    if (waiting) return observeRecovery(check,setPaused);
+    if (waiting) return observeRecovery(async () => {
+      const result = await check();
+      return result?.status === 'pending' ? result.revision : undefined;
+    }, setPaused);
   }, [waiting,check]);
 
   // A verified matching message can settle delivery, never grant edit or
