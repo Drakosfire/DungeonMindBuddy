@@ -142,6 +142,16 @@ retain their revision checks. A reply may cross first save in the same thread.
 If the editor has been replaced, keep the answer in chat and explain why the
 page was unchanged. See [continuity evidence](../Roadmaps/ROADMAP-world-first-authoring.md#a7-continuity).
 
+### World questions with an open page
+
+On Build and Adventure, a clear lore question such as “Who lives in
+Mirathorn?” or “What do we know about the herald? Cite the session
+evidence.” uses the same World request with work state `none` on a saved
+editor. Skip document snapshots, placement and revision preparation.
+Keep explicit attachments, selected cards, corrections, page questions,
+mixed requests and ambiguous follow-ups with their existing owner. Play
+retains Run context. All routes share the active-turn exclusion.
+
 ### World questions without a page
 
 Build and Adventure send the same explicit current-World question. Keep the

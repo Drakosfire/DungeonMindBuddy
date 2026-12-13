@@ -1,5 +1,5 @@
 import {conversationAccount} from "../../agentInteraction/workingTarget";
-import {prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
+import {asksWorldOnly, prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -5926,15 +5926,21 @@ export function WorldPlanAgentConversation({
   }
 
   function submitWorkspace(event: FormEvent<HTMLFormElement>) {
-    if (worldOnly) return submitWorldQuestion(event);
-    if (authoringWorkspace && readWorkingTarget && useWorldGraphForAsk && composerReferencesReady
-        && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
-        && !playableTarget && !playableEditTarget) {
-      if (usesLocalSavedEdit(readWorkingTarget, composerMessage, isBuild ? "build" : "plan")) {
-        const basis = isBuild ? buildMode?.savedSource
-          : planReady && documentId && revision ? {documentId, revision} : null;
-        if (basis) return submitWorldQuestion(event, basis);
-      }
+    const findSourcePassage = isEvidenceSubmit(event, "source-passage");
+    if (!isReadOnly && !worldOnly && (findSourcePassage || isSceneRulingSubmit(event))) {
+      event.preventDefault();
+      if (evidenceDisabled || guestBuildActive() || (findSourcePassage && !useWorldGraphForAsk)) return;
+      setError(null);
+      setEditError(null);
+      void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, findSourcePassage ? sceneSourcePassageRequest : sceneRulingRequest);
+      return;
+    }
+    if (worldOnly || savedWorldQuestion) return submitWorldQuestion(event);
+    if (unboundComposer && readWorkingTarget
+        && usesLocalSavedEdit(readWorkingTarget, composerMessage, isBuild ? "build" : "plan")) {
+      const basis = isBuild ? buildMode?.savedSource
+        : planReady && documentId && revision ? {documentId, revision} : null;
+      if (basis) return submitWorldQuestion(event, basis);
     }
     return isReadOnly ? submitReadOnlyComposer(event) : submitComposer(event);
   }
@@ -5943,7 +5949,7 @@ export function WorldPlanAgentConversation({
     event.preventDefault();
     const pointer = historySnapshotRef.current;
     const message = composerMessage.trim();
-    if ((!worldOnly && !basis) || sendDisabled || !visible || !account || !pointer || pointer.world_id !== verifiedWorldId
+    if ((!worldOnly && !savedWorldQuestion && !basis) || sendDisabled || !visible || !account || !pointer || pointer.world_id !== verifiedWorldId
         || verifiedWorldId !== worldId || pointer.conversation_id !== pointer.active_conversation_id) return;
     const surface = isBuild ? "build" : "plan";
     const turn = crypto.randomUUID();
@@ -5985,7 +5991,7 @@ export function WorldPlanAgentConversation({
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
         surface:{surface_id:surface,instance_id:turn},
-        owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:basis ? "none" : "new_unsaved",
+        owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:worldOnly ? "new_unsaved" : "none",
         graph_request:{mode:"world",world_id:worldId,campaign_id:null,revision_pin:null,
           focus:{kind:"none",session_id:null,campaign_id:null}},graph_selection:null,message,
       }, frames => {
@@ -6046,15 +6052,6 @@ export function WorldPlanAgentConversation({
   }
 
   function submitComposer(event: FormEvent<HTMLFormElement>) {
-    const findSourcePassage = isEvidenceSubmit(event, "source-passage");
-    if (findSourcePassage || isSceneRulingSubmit(event)) {
-      event.preventDefault();
-      if (evidenceDisabled || guestBuildActive() || (findSourcePassage && (isReadOnly || !useWorldGraphForAsk))) return;
-      setError(null);
-      setEditError(null);
-      void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, findSourcePassage ? sceneSourcePassageRequest : sceneRulingRequest);
-      return;
-    }
     if (sendDisabled) { event.preventDefault(); return; }
     const intent = detectedComposerIntent;
     setComposerIntent(intent);
@@ -7652,11 +7649,14 @@ export function WorldPlanAgentConversation({
   const canRetryGraph = graphRetry && history?.conversation_id === graphRetry.conversationId
     && history.active_conversation_id === graphRetry.conversationId && !historyLoading && !historyError
     && !conversationSwitching && !newConversationSending;
-  const availability = conversationAvailability({
+  const unboundComposer = authoringWorkspace && useWorldGraphForAsk && composerReferencesReady
+    && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
+    && !playableTarget && !playableEditTarget;
+  const savedWorldQuestion = !worldOnly && !currentReview && !questionTargetStale && unboundComposer && asksWorldOnly(composerMessage);
+  const availabilityFor = (worldRequest: boolean) => conversationAvailability({
     world: worldId, verifiedWorld: verifiedWorldId,
-    surface: worldOnly ? {kind: "world", authorized: !!account} : isReadOnly ? {
+    surface: worldRequest ? {kind: "world", authorized: !!account} : isReadOnly ? {
       kind: isBuild ? "build" : "play", workWorld: currentReadOnlyContext?.worldId,
-      preparing: surfacePreparing || buildCompose.busy || playCompose.busy,
     } : {
       kind: "plan", scopeMatches, saving: saveInFlight, reviewing: currentReview !== null,
       action: continuationOfActionId ? "continue" : detectedComposerIntent === "propose" ? "write" : "question",
@@ -7664,14 +7664,16 @@ export function WorldPlanAgentConversation({
       editTargetReady: Boolean(editBridge && !effectiveEditTargetStale),
     },
     switching: conversationSwitching || newConversationSending,
-    running: sending || (!isReadOnly && composing),
+    running: activityBusy || surfacePreparing,
     recovering: Boolean((authoringWorkspace && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
+  const workspaceAvailability = availabilityFor(worldOnly);
+  const availability = savedWorldQuestion ? availabilityFor(true) : workspaceAvailability;
   const { intentBusy } = availability;
   const composerBusy = availability.blocked !== null;
   const sendDisabled = !availability.sendReady || !composerMessage.trim();
-  const evidenceDisabled = !availability.questionReady || !composerMessage.trim();
+  const evidenceDisabled = !workspaceAvailability.questionReady || !composerMessage.trim();
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -8964,7 +8966,7 @@ export function WorldPlanAgentConversation({
             : <a href={dungeonMindLoginHref(window.location.href)}>Sign in to DungeonMind</a>}
         </section>
       ) : null}
-      {!worldOnly && saveInFlight ? (
+      {!worldOnly && !savedWorldQuestion && saveInFlight ? (
         <p className="world-plan-agent-conversation__saving" role="status">Conversation paused while the Plan is saving.</p>
       ) : null}
       <section className="world-plan-agent-conversation__turns" aria-label="World conversation transcript" aria-live="polite" aria-busy={historyLoading || !history}>
@@ -9216,7 +9218,7 @@ export function WorldPlanAgentConversation({
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
             disabled={sendDisabled}
           >
-            {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
+            {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight && !savedWorldQuestion ? "Saving…" : "Send"}
           </button>
           {!worldOnly && !guestBuildActive() && (showRuling || !isReadOnly) && (
             <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">
