@@ -3283,7 +3283,7 @@ export interface WorldThreatDraftSummary {
   saved_revision_id: string | null;
 }
 
-export async function listWorldThreatDrafts(worldId: string, signal: AbortSignal): Promise<WorldThreatDraftSummary[]> {
+export async function listWorldThreatDrafts(worldId: string, signal?: AbortSignal): Promise<WorldThreatDraftSummary[]> {
   const query = new URLSearchParams({ world_id: worldId, view: "picker" });
   const { drafts } = await apiFetch<{ drafts: WorldThreatDraftSummary[] }>(
     `/api/live/threat-drafts?${query}`, { signal },
