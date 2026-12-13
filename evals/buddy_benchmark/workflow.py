@@ -75,6 +75,18 @@ def _pointer(value, pointer):
 def validate_template(template, world, *, context_only=False, build_sequence=False):
     allowed = {"schema", "client_thread_id", "turn_id", "surface", "owner_scope",
         "primary_work", "client_work_state", "graph_request", "graph_selection", "plan_context_policy"}
+    if "primary_work" in template and template["primary_work"] is None:
+        if (not context_only or build_sequence or set(template) - (allowed - {"plan_context_policy"})
+                or template.get("schema") != "dmb_agent_turn_request_v1"
+                or template.get("surface", {}).get("surface_id") not in {"build", "plan"}
+                or template.get("owner_scope") != {"kind": "world", "world_id": world}
+                or template.get("client_work_state") not in {"none", "new_unsaved"}
+                or template.get("graph_selection") is not None
+                or template.get("graph_request") != {
+                    "mode": "world", "world_id": world, "campaign_id": None, "revision_pin": None,
+                    "focus": {"kind": "none", "campaign_id": None, "session_id": None}}):
+            raise ValueError("World capture requires a fresh unbound Build or Prep question")
+        return
     if template.get("surface", {}).get("surface_id") == "play":
         work = template.get("primary_work", {})
         run = work.get("object_id")
@@ -324,13 +336,14 @@ def report_case(case, base):
                 prompt_witnesses.append(event)
     context_packet = None
     if context_only:
-        from .context_capture import summarize_host_trace, validate_context_packet
+        from .context_capture import require_requested_work, summarize_host_trace, validate_context_packet
         context_packet = validate_context_packet(
             documents["context-ready"], documents["context-request"], documents["context-stop"],
             writer_transport=boundary == "writer_transport")
         detail = (summarize_host_trace(documents["detailed-host-trace"],
                    documents["context-ready"], documents["context-stop"]) if detailed_trace else None)
         captured = context_packet["turn"]
+        require_requested_work(captured.graph_context_receipt.work_context, request)
         authorization = context_packet["authorization"]
         if ((str(captured.turn_id), str(captured.conversation_id), captured.world_id, captured.user_text)
                 != (turn["turn_id"], conversation, world, case["question"])):
@@ -766,7 +779,8 @@ def capture_case(client, world, template, case, directory, *, context_only=False
     from contextlib import nullcontext
     from .context_capture import ContextCapture
     context_stop = ContextCapture(directory, writer_transport=writer_transport, detailed_trace=detailed_trace,
-                                  surface_id=request["surface"]["surface_id"]) if context_only else None
+                                  surface_id=request["surface"]["surface_id"],
+                                  world_only=request["primary_work"] is None) if context_only else None
     try:
         with context_stop.install() if context_stop is not None else nullcontext():
             if context_stop is not None:

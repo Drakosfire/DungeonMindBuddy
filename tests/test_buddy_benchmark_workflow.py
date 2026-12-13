@@ -1086,6 +1086,31 @@ def test_context_capture_accepts_only_the_supported_native_policy():
         'graph_source': 'reviewed_native_graph'}}, 'world', context_only=True)
 
 
+@pytest.mark.parametrize("origin", ["build", "plan"])
+def test_world_capture_is_unbound_and_checks_origin(origin):
+    from evals.buddy_benchmark.context_capture import require_route
+    graph = {"mode": "world", "world_id": "world", "campaign_id": None, "revision_pin": None,
+             "focus": {"kind": "none", "campaign_id": None, "session_id": None}}
+    candidate = template() | {"surface": {"surface_id": origin}, "primary_work": None,
+                              "client_work_state": "none", "graph_request": graph}
+    w.validate_template(candidate, "world", context_only=True)
+    w.validate_template(candidate | {"client_work_state": "new_unsaved"}, "world", context_only=True)
+    for delta in ({"client_work_state": "saved_clean"}, {"working_text": {}},
+                  {"graph_request": graph | {"revision_pin": "other"}}, {"plan_context_policy": {}},
+                  {"graph_selection": {}}, {"owner_scope": {"kind": "world", "world_id": "elsewhere"}}):
+        with pytest.raises(ValueError, match="unbound"):
+            w.validate_template(candidate | delta, "world", context_only=True)
+    for options in ({}, {"context_only": True, "build_sequence": True}):
+        with pytest.raises(ValueError, match="unbound"):
+            w.validate_template(candidate, "world", **options)
+    world = SimpleNamespace(surface_id="world", origin_surface_id=origin)
+    require_route(world, origin, True)
+    for work, surface, unbound in ((world, origin, False), (world, "plan" if origin == "build" else "build", True),
+                                   (SimpleNamespace(surface_id=origin), origin, True)):
+        with pytest.raises(ValueError, match="surface"):
+            require_route(work, surface, unbound)
+
+
 def test_build_writer_off_refuses_multi_turn_manifest_before_dispatch(tmp_path, monkeypatch):
     monkeypatch.delenv('DMB_AGENT_GRAPH_LOCAL_PROFILE', raising=False)
     monkeypatch.setattr(w, 'verify_runtime', lambda *_: None)
@@ -2077,3 +2102,37 @@ def test_first_requested_work_requires_matching_provider_receipt():
         "status": "observed", "requested_work": "clarify_request", "attempt": 1,
         "trace_sequence": 3, "provider_attempt_id": "choice-attempt",
     }
+
+
+@pytest.mark.parametrize("surface", ["build", "plan"])
+def test_context_capture_checks_saved_revision_and_identity(surface):
+    from evals.buddy_benchmark.context_capture import require_requested_work
+
+    basis = SimpleNamespace(world_id="world", document_id="page", registry_revision=7,
+                            object_revision=7, revision_n=3, content_sha256="a" * 64)
+    work = SimpleNamespace(surface_id=surface, source_basis=basis, plan_basis=basis)
+    target = dict(kind=surface, object_id="page", expected_revision=7, expected_content_sha256="a" * 64)
+    if surface == "plan":
+        target["expected_revision_n"] = 3
+    request = template() | {"surface": {"surface_id": surface}, "primary_work": target}
+    require_requested_work(work, request)
+    for key in target:
+        with pytest.raises(ValueError, match="revision"):
+            require_requested_work(work, request | {"primary_work": target | {key: None}})
+
+
+def test_context_capture_scores_only_selected_passage_bytes():
+    from evals.buddy_benchmark.retrieval_oracle import _exact_matches
+
+    source = SimpleNamespace(evidence_ref_id="ref", revision=SimpleNamespace(content_sha256="body"))
+    section = SimpleNamespace(byte_start=5, byte_end=10)
+    support = SimpleNamespace(handle="b", catalog=SimpleNamespace(source=source),
+                              read=SimpleNamespace(event_id="read"),
+                              passage=lambda: (section, "café"))
+    excerpt = {"excerpt_handle": "b", "text": "café"}
+    exact = dict(ref="ref", event="read", start=5, end=10, body_sha256="body",
+                 excerpt_sha256=sha256("café".encode()).hexdigest())
+    for change in ({"start": 0}, {"end": 12}, {"body_sha256": "stale"}, {"event": "another"}):
+        assert _exact_matches("case", excerpt, support, [exact | change, exact]) == [exact]
+    with pytest.raises(ValueError, match="selected read"):
+        _exact_matches("case", excerpt | {"text": "more café"}, support, [exact])

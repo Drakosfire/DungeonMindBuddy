@@ -2845,7 +2845,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert captured.sequence < next(e.sequence for e in turn.graph_context_execution.events if isinstance(e,t.ProviderAttemptAuthorizedEventV1))
         if contextual:
             opening = json.loads(decisions.calls[0].content)
-            if set(opening["questions"]) == {"requested_work"}:
+            if set(opening["questions"]) in ({"requested_work"}, {"requested_work", "source_need"}):
                 assert "unsaved orchid" not in decisions.calls[0].content.decode()
                 assert "unsaved orchid" in decisions.calls[1].content.decode()
                 assert all("unsaved orchid" not in req.content.decode() for req in decisions.calls[2:])
