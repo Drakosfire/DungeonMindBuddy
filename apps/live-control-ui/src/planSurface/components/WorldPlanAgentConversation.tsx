@@ -1,5 +1,5 @@
 import {conversationAccount} from "../../agentInteraction/workingTarget";
-import {prepareDraftTurn} from "../../agentInteraction/workingTarget";
+import {prepareDraftTurn, requestedChange} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -3332,7 +3332,8 @@ export function WorldPlanAgentConversation({
   const sourceReadEpochRef = useRef(0);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
-  const questionRecovery = useWorldQuestionRecovery(account, worldOnly ? verifiedWorldId : null, refreshWorldHistory);
+  const authoringWorkspace = !guestBuildActive() && (isBuild || !isReadOnly);
+  const questionRecovery = useWorldQuestionRecovery(account, authoringWorkspace ? verifiedWorldId : null, refreshWorldHistory);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -5924,11 +5925,26 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function submitWorldQuestion(event: FormEvent<HTMLFormElement>) {
+  function submitWorkspace(event: FormEvent<HTMLFormElement>) {
+    if (worldOnly) return submitWorldQuestion(event);
+    if (authoringWorkspace && readWorkingTarget && useWorldGraphForAsk && composerReferencesReady
+        && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
+        && !playableTarget && !playableEditTarget) {
+      const change = requestedChange(composerMessage);
+      if (change === "append" || change === "replace_selection") {
+        const basis = isBuild ? buildMode?.savedSource
+          : planReady && documentId && revision ? {documentId, revision} : null;
+        if (basis) return submitWorldQuestion(event, basis);
+      }
+    }
+    return isReadOnly ? submitReadOnlyComposer(event) : submitComposer(event);
+  }
+
+  async function submitWorldQuestion(event: FormEvent<HTMLFormElement>, basis?: {documentId:string;revision:number}) {
     event.preventDefault();
     const pointer = historySnapshotRef.current;
     const message = composerMessage.trim();
-    if (!worldOnly || sendDisabled || !visible || !account || !pointer || pointer.world_id !== verifiedWorldId
+    if ((!worldOnly && !basis) || sendDisabled || !visible || !account || !pointer || pointer.world_id !== verifiedWorldId
         || verifiedWorldId !== worldId || pointer.conversation_id !== pointer.active_conversation_id) return;
     const surface = isBuild ? "build" : "plan";
     const turn = crypto.randomUUID();
@@ -5954,7 +5970,11 @@ export function WorldPlanAgentConversation({
     let delivered = false;
     try {
       setConversationNotice(null);
-      const draft = prepareDraftTurn(readWorkingTarget, message, account, worldId, surface);
+      const draft = prepareDraftTurn(readWorkingTarget, message, account, worldId, surface, basis);
+      if (!draft.apply && (basis || requestedChange(message) === "replace_selection")) {
+        setError("Select a single passage or check the open page before trying again.");
+        return;
+      }
       const workingText = draft.content;
       timing.correlation = worldTurnIdempotencyKey(worldId, turn);
       timing.idempotencyKey = await timing.correlation;
@@ -5966,7 +5986,7 @@ export function WorldPlanAgentConversation({
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
         surface:{surface_id:surface,instance_id:turn},
-        owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:"new_unsaved",
+        owner_scope:{kind:"world",world_id:worldId},primary_work:null,client_work_state:basis ? "none" : "new_unsaved",
         graph_request:{mode:"world",world_id:worldId,campaign_id:null,revision_pin:null,
           focus:{kind:"none",session_id:null,campaign_id:null}},graph_selection:null,message,
       }, frames => {
@@ -5990,7 +6010,7 @@ export function WorldPlanAgentConversation({
         try {
           if ("proposal" in result && result.proposal) applied = draft.apply(result.proposal);
         } catch { /* Retain the delivered answer even if the editor rejects the insertion. */ }
-        setConversationNotice(applied ? "Added to your draft. Undo in the editor."
+        setConversationNotice(applied ? "Updated your draft. Undo in the editor."
           : "Your page was left unchanged. The reply is in chat.");
       }
       refreshWorldHistory();
@@ -7646,7 +7666,7 @@ export function WorldPlanAgentConversation({
     },
     switching: conversationSwitching || newConversationSending,
     running: sending || (!isReadOnly && composing),
-    recovering: Boolean((worldOnly && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
+    recovering: Boolean((authoringWorkspace && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
   const { intentBusy } = availability;
@@ -9091,7 +9111,7 @@ export function WorldPlanAgentConversation({
         <AppearanceControl proposedAccent={appearanceProposal} onApplied={() => setAppearanceProposal(null)} />
         <button type="button" onClick={() => setAppearanceProposal(null)}>Dismiss</button>
       </section>}
-      {worldOnly && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
+      {authoringWorkspace && questionRecovery.pending && questionRecovery.pending !== "checking" && <div className="world-plan-agent-conversation__recovery-notice">
         <span role="alert">{questionRecovery.pending === "error" ? "Buddy couldn’t verify your last question."
           : questionRecovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
           : graphRetry ? canRetryGraph ? `Unverified Graph change: ${graphRetry.request.message}`
@@ -9105,7 +9125,7 @@ export function WorldPlanAgentConversation({
         {questionRecovery.pending !== "error" && questionRecovery.pending.status !== "pending" && questionRecovery.pending.status !== "graph"
           && <button type="button" onClick={() => void questionRecovery.dismiss()}>{questionRecovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}
-      <form onSubmit={worldOnly ? submitWorldQuestion : isReadOnly ? submitReadOnlyComposer : submitComposer}>
+      <form onSubmit={submitWorkspace}>
 
 
         {!worldOnly && !isReadOnly ? <p className="world-plan-agent-conversation__context" aria-label="Actual Plan change target">{displayedEditScope}</p> : null}

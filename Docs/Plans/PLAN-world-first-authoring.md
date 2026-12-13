@@ -256,6 +256,14 @@ Start both editors with one empty paragraph so Undo can return to a valid cursor
 Reuse the title field’s native undo history and the existing Markdown
 admission and editor transaction for plain paragraphs. A recovered turn is
 read-only. A document save follows the owning surface's persistence policy.
+“Replace the selected text …” captures a single paragraph range and
+“Append … to this page” adds new paragraphs at the end. Send a bounded
+excerpt for writing. For a saved editor the browser checks the admitted
+document ID and revision, while the writer receives no saved work authority
+(`client_work_state: none`). Apply only to the captured editor once. Reject
+a moved selection. Preserve explicit reference and playable operations on
+their existing verified paths.
+
 Eligible lore, tags, imports and recaps follow [automatic ingestion](PLAN-automatic-corpus.md).
 A saved Adventure is preparation. Conditional scenes cannot become played
 events through autosave, retrieval or publication. An explicit supported

@@ -2343,7 +2343,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const readWorkingTarget = useWorkingTarget({
     editor, titleInput, title, surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
     editable: status === "ready" && !!editor?.isEditable && !sourceEditing && !composing
-      && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving,
+      && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving
+      && !cardsViewActive && !pendingWriteRef.current && !authoringHoldRef.current
+      && (!documentId || (savedBasis.status === "verified" && savedBasis.revision === revisionRef.current)),
     populated: !!markdown.trim() || (!!title.trim() && title !== "Plan"),
     documentId, revision: revisionRef.current, dirty: savedPlanDirty,
   });

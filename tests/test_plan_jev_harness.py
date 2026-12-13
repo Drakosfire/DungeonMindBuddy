@@ -297,7 +297,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable", "opening"])
+@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable", "opening", "replace_selection"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -319,7 +319,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     preparations = []
     def prepare(world_id, *args, **kwargs):
         preparations.append(world_id)
-        if evidence in ("unavailable", "opening"):
+        if not lane:
             from application_state.agent_conversation.types import NativeCorpusUnavailableV1
             return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
         core = native_corpus_source.prepare_native_source_context(
@@ -330,14 +330,18 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
     draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else None
+    if evidence == "replace_selection":
+        draft = dict(title="Watch", text="At sunset", selection="sunset", truncated=False, requested_change=evidence)
     if evidence == "opening":
         draft = dict(title="", text="", selection="", truncated=False, requested_change="opening")
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="Start this page with a sentence about dusk." if evidence == "opening" else
+        message="Replace the selected text with dusk." if evidence == "replace_selection" else
+                "Start this page with a sentence about dusk." if evidence == "opening" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
-        owner_scope=dict(kind="world", world_id=world), primary_work=None, client_work_state="new_unsaved",
+        owner_scope=dict(kind="world", world_id=world), primary_work=None,
+        client_work_state="none" if evidence == "replace_selection" else "new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
@@ -372,6 +376,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                                assertion_handles=[assertion["assertion_handle"]])
             else:
                 segment = dict(kind="discussion", text="I could not find evidence in this World.")
+                if evidence == "replace_selection":
+                    assert "only the replacement words" in json.loads(req.content)["instructions"]
+                    segment = dict(kind="proposal", label="invented_idea", text="dusk")
                 if evidence == "opening":
                     assert "only the requested text" in json.loads(req.content)["instructions"]
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")

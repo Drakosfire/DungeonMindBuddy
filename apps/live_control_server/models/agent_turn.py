@@ -316,8 +316,10 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
-        if self.working_text is not None and (not self.world_question or self.client_work_state != "new_unsaved"):
-            raise ValueError("Working text requires a World question with an active draft")
+        if self.working_text is not None:
+            if not self.world_question:
+                raise ValueError("An editor excerpt cannot carry saved work")
+            self.working_text.validate_scope(self.client_work_state)
         if self.native_statement_selection is not None:
             if (self.surface.surface_id != "plan" or self.owner_scope is None
                     or self.owner_scope.kind != "world"

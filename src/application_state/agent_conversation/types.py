@@ -902,11 +902,19 @@ from .play_authored_sources import PlayAuthoredSourceContextV1
 
 class WorkingText(StrictModel):
     """Untrusted excerpt supplied for one discussion. No source or edit authority."""
-    requested_change: Literal["title", "opening"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    requested_change: Literal["title", "opening", "replace_selection", "append"] | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str = Field(max_length=512)
     text: str = Field(max_length=8000)
     selection: str = Field(max_length=4000)
     truncated: bool = Field(strict=True)
+
+    def validate_scope(self, state: str):
+        if self.requested_change == "replace_selection" and not self.selection.strip():
+            raise ValueError("A replacement requires selected text")
+        if state != "new_unsaved" and not (
+            state == "none" and self.requested_change in {"replace_selection", "append"}
+        ):
+            raise ValueError("An excerpt with no primary work requires a local prose operation")
 
 
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
@@ -923,8 +931,8 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
-        if self.working_text is not None and self.client_work_state != "new_unsaved":
-            raise ValueError("Working text requires an active draft")
+        if self.working_text is not None:
+            self.working_text.validate_scope(self.client_work_state)
         graph = self.graph_request
         if (graph.mode != "world" or graph.campaign_id is not None or graph.revision_pin is not None
                 or graph.focus is None or graph.focus.kind != "none"):

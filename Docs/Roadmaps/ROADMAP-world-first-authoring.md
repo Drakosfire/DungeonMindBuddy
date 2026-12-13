@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A4 live, A5a in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A5a live, A5b in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -397,7 +397,17 @@ prior sentence, autosaved River Watch and survived reload (7,460 input,
 1,308 output, $0.000246 partial cost). First save reset Undo by remounting
 the editor. Removed document ID from the mount key only. Eleven focused
 cases passed including Undo, Redo, journal ownership and navigation.
-Recheck Undo after first autosave live.
+[PR 6895](https://github.com/Drakosfire/DungeonMindBuddy/pull/6895)
+shipped in [49050726760](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49050726760).
+Night Ferry autosaved its opening. Undo removed the sentence, Redo
+restored it and reload kept the paragraph and same ID. The turn reported
+7,564 input and 1,210 output tokens and $0.000249 partial list cost.
+
+### A5b revise and append
+
+Removed the first-passage restriction on local prose edits. Reuse editor
+transactions on both sides of first save. A readback never inserts text.
+Twelve service and twenty-four UI checks passed. Verify both editors live.
 
 | First live sample | Input / output | Partial list cost | Validated |
 | --- | ---: | ---: | ---: |
@@ -437,7 +447,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) and Build verified. Adventure verified. | A3 |
 | 2026-12-12 | A3 | [Blank start](#a3-blank-start) verified. | A4 |
 | 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) verified. | A5a |
-| 2026-12-12 | A5a | [First passage](#a5a-first-passage) in verification. | A5b |
+| 2026-12-12 | A5a | [First passage](#a5a-first-passage) verified. | A5b |
+| 2026-12-12 | A5b | [Revise and append](#a5b-revise-and-append) in verification. | A6a |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

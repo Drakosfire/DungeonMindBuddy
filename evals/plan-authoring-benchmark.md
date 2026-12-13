@@ -26,6 +26,11 @@ Then ask to put one on the page. Verify one editable passage, undo and redo.
 Repeat with typing during delivery. The newer text must win. On a new draft
 ask for a title, then verify it survives reload without placeholder creation.
 
+Select words inside one paragraph. Request a replacement, append a new
+paragraph, then undo once. Verify the surrounding text and replacement.
+Moving the selection away and back must invalidate an outstanding edit.
+Replay the same outcome and check that no second edit appears.
+
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
 A valid edit target does not make a stale evidence request valid. Opening
