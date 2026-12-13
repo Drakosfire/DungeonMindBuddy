@@ -34,6 +34,10 @@ Build binds a World draft only after reading the expected empty revision 1.
 An uncertain response retains the original title and attempt in this tab.
 The editor can still accept body edits. A second Save reuses that request.
 
+Adventure journals the original title and operation in the scoped local
+draft. A lost transport response permits one immediate replay. On reload
+use the retained operation. Never infer identity from the inventory.
+
 Guests, connected pages and imports keep their own creation paths. Ordinary
 requests without this key allocate independently. Never reuse a title as a key.
 

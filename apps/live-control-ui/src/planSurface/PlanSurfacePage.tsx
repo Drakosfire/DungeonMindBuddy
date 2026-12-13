@@ -59,6 +59,7 @@ import {
 } from "../tiptap/pageComposer/presentation";
 
 import {
+  LiveApiError,
   commitWorldOwnedPlanMarkdownWrite,
   createWorldOwnedPlan,
   getManagedWorldPlanContext,
@@ -90,6 +91,7 @@ import {
 } from "./components/WorldPlanGraphReferenceActivation";
 import { PlanSurfaceCanvasFrame } from "./components/PlanSurfaceCanvasFrame";
 import { PlanConversationDockAdapter } from "./components/PlanConversationDockAdapter";
+import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
 import { WorldPlanConversationRegistration } from "../agentInteraction/WorldAgentConversation";
 import {
   buildWorldPlanCardProjectionModel,
@@ -273,6 +275,7 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   markdown: string;
   revision: number | null;
   edit_generation?: number;
+  first_save?: { id: string; title: string };
   create_uncertain?: boolean;
   uncertain_create_draft?: {
     title: string;
@@ -363,11 +366,20 @@ function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: str
     }
   } catch { /* An exact blank draft can still be available in this tab. */ }
   if (historyId === undefined) return latest;
-  if (latest?.document_id === null && latest.local_draft_id === historyId) return latest;
+  if (latest?.local_draft_id === historyId) return latest;
   const key = planDraftHistoryKey(worldId, scope, historyId);
   let raw = inMemoryPlanHistory.get(key) ?? null;
   if (raw === null) {
     try { raw = sessionStorage.getItem(key); } catch { /* Browser storage is best effort. */ }
+  }
+  if (raw?.startsWith("plan:")) {
+    const id = raw.slice(5);
+    // Clean recovery slots can be pruned. Reopen through the usual authorized snapshot.
+    return readDocumentDraft(worldId, scope, id) ?? {
+      schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+      local_draft_id: historyId, history_scope: scope, document_id: id,
+      title: "Plan", markdown: "", revision: null, clean: true,
+    };
   }
   const retained = parseWorldPlanLocalDraft(worldId, raw);
   return retained?.document_id === null && retained.local_draft_id === historyId
@@ -407,6 +419,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
       page_presentation_sha256: value.page_presentation_sha256,
       revision: typeof value.revision === "number" ? value.revision : null,
       edit_generation: typeof value.edit_generation === "number" ? value.edit_generation : 0,
+      first_save: documentId === null ? value.first_save : undefined,
       create_uncertain: value.create_uncertain === true,
       uncertain_create_draft: value.uncertain_create_draft
         && typeof value.uncertain_create_draft === "object"
@@ -452,7 +465,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
 
 type PlanDraftWrite = Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "markdown" | "revision">
   & PlanPresentationFields
-  & Partial<Pick<WorldPlanLocalDraftV2, "clean" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
+  & Partial<Pick<WorldPlanLocalDraftV2, "first_save" | "clean" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
 
 function persistWorldPlanLocalDraft(
   worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false,
@@ -474,6 +487,7 @@ function persistWorldPlanLocalDraft(
       create_uncertain: false,
       pending_write: null,
       uncertain_create_draft: uncertainCreateDraft,
+      first_save: draft.document_id === null && draft.local_draft_id === previous?.local_draft_id ? previous?.first_save : undefined,
       ...(previous?.document_id === draft.document_id && previous.markdown === draft.markdown
         ? {
           page_presentation: previous.page_presentation,
@@ -757,6 +771,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const selectionEpochRef = useRef(0);
   const documentIdRef = useRef(initialDocumentId);
   const localDraftIdRef = useRef(localDraftId);
+  const localPlanDraftKey = planDraftHistoryKey(worldId, draftScope, localDraftId);
+  const bindComposer = useBindComposerDraft(worldId);
   const readDraft = () => documentIdRef.current
     ? readDocumentDraft(worldId, draftScope, documentIdRef.current)
     : readWorldPlanLocalDraft(worldId, draftScope);
@@ -1361,6 +1377,10 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   const protectPlanRecovery = () => {
     if (protectLayoutRecovery()) return true;
+    if (!documentIdRef.current && readMountedBlank()?.first_save) {
+      setError("Retry this Plan’s first save before opening another Plan. Your draft is still here.");
+      return true;
+    }
     if (!documentIdRef.current || (!pendingWriteRef.current && !recoveryConflict && !authoringHoldRef.current && !hasUnsavedPlan())) return false;
     setError("Save or resolve this Plan’s draft before opening another Plan.");
     return true;
@@ -1565,106 +1585,80 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     try {
       if (!exactId) {
         const blankDraft = readMountedBlank();
+        if (blankDraft?.document_id) throw new Error("This draft was saved elsewhere. Reopen the saved Plan.");
         submittedTitle = blankDraft?.title ?? submittedTitle;
         submittedMarkdown = blankDraft?.markdown ?? submittedMarkdown;
         submittedGeneration = blankDraft?.edit_generation ?? submittedGeneration;
-        const quarantinedDraft = {
-          title: submittedTitle,
-          markdown: submittedMarkdown,
-          edit_generation: submittedGeneration,
-          bound_document_id: null,
-        };
-        uncertainCreateDraftRef.current = quarantinedDraft;
-        if (isCurrent()) setUncertainCreateDraft(quarantinedDraft);
+        const localId = localDraftIdRef.current;
+        const attempt = blankDraft?.first_save ?? { id: crypto.randomUUID(), title: submittedTitle.trim() || "Plan" };
         persistDraft({
-          document_id: null,
-          title: submittedTitle,
-          markdown: submittedMarkdown,
-          revision: null,
-          edit_generation: submittedGeneration,
-          create_uncertain: true,
-          uncertain_create_draft: quarantinedDraft,
-          pending_write: null,
-        });
-        if (isCurrent()) setCreateUncertain(true);
-        let created: WorldOwnedPlanRecordV2;
-        try {
-          created = await createWorldOwnedPlan({
-            schema_version: "dmb_workspace_document_create_v2",
-            scope_mode: "world",
-            world_id: worldId,
-            title: submittedTitle,
-          });
-        } catch (reason) {
-          const latest = readMountedBlank();
-          persistDraft({
-            document_id: null,
-            title: latest?.title ?? submittedTitle,
-            markdown: latest?.markdown ?? submittedMarkdown,
-            revision: null,
-            edit_generation: latest?.edit_generation ?? submittedGeneration,
-            create_uncertain: true,
-            uncertain_create_draft: {
-              title: latest?.title ?? submittedTitle,
-              markdown: latest?.markdown ?? submittedMarkdown,
-              edit_generation: latest?.edit_generation ?? submittedGeneration,
-              bound_document_id: null,
-            },
-            pending_write: null,
-          });
-          if (isCurrent()) {
-            setError(`World Plan creation response was uncertain. Refresh Saved Plans and select the Plan if it appears; automatic retry is disabled to prevent a duplicate. ${reason instanceof Error ? reason.message : ""}`.trim());
-          }
-          return;
+          ...blankDraft, document_id: null, local_draft_id: localId, title: submittedTitle,
+          markdown: submittedMarkdown, revision: null, edit_generation: submittedGeneration, first_save: attempt,
+        }, blankDraft);
+        const retained = () => readWorldPlanLocalDraft(worldId, draftScope, localId);
+        // The in-memory history fallback cannot reconcile a lost reply after reload.
+        const durable = readWorldPlanLocalDraft(worldId, draftScope);
+        if (!attempt.id || durable?.history_scope !== draftScope || durable.local_draft_id !== localId
+          || durable.first_save?.id !== attempt.id || durable.first_save.title !== attempt.title
+          || durable.edit_generation !== submittedGeneration || durable.markdown !== submittedMarkdown
+          || durable.title !== submittedTitle) {
+          throw new Error("Keep this draft open. Buddy could not retain a safe retry for this Plan.");
         }
-        if (created.world_id !== worldId || created.campaign_id !== null || created.kind !== "plan") {
-          const latest = readMountedBlank();
-          persistDraft({
-            document_id: null,
-            title: latest?.title ?? submittedTitle,
-            markdown: latest?.markdown ?? submittedMarkdown,
-            revision: null,
-            edit_generation: latest?.edit_generation ?? submittedGeneration,
-            create_uncertain: true,
-            uncertain_create_draft: {
-              title: latest?.title ?? submittedTitle,
-              markdown: latest?.markdown ?? submittedMarkdown,
-              edit_generation: latest?.edit_generation ?? submittedGeneration,
-              bound_document_id: null,
-            },
-            pending_write: null,
-          });
-          throw new Error("Server returned a Plan outside the selected World; creation outcome is quarantined.");
+        const request = {
+          schema_version: "dmb_workspace_document_create_v2" as const,
+          scope_mode: "world" as const, world_id: worldId, title: attempt.title, first_save_id: attempt.id,
+        };
+        // Replay transport loss once. Rejections and changed records require attention.
+        const created = await createWorldOwnedPlan(request).catch(reason => {
+          if (!isCurrent() || !(reason instanceof TypeError) || retained()?.first_save?.id !== attempt.id) throw reason;
+          return createWorldOwnedPlan(request);
+        }).catch(reason => {
+          const copy = retained();
+          if (reason instanceof LiveApiError && [409,422].includes(reason.status) && isCurrent()
+            && copy?.first_save?.id === attempt.id) {
+            // The operation cannot be replayed. Preserve its text for explicit recovery.
+            const recovery = {title:copy.title, markdown:copy.markdown, edit_generation:copy.edit_generation ?? 0};
+            persistDraft({...copy, first_save:undefined, create_uncertain:true, uncertain_create_draft:recovery},copy);
+            uncertainCreateDraftRef.current = recovery;
+            setUncertainCreateDraft(recovery);
+            setCreateUncertain(true);
+          }
+          throw reason;
+        });
+        const latest = retained();
+        if (latest?.first_save?.id !== attempt.id || created.world_id !== worldId || created.campaign_id !== null
+          || created.kind !== "plan" || created.status !== "active" || created.content_status !== "draft"
+          || created.title !== attempt.title || !created.document_id || created.revision !== 1) {
+          throw new Error("Buddy could not verify this Plan. Your local text has been kept.");
         }
         exactId = created.document_id;
         currentRevision = created.revision;
-        const latest = readMountedBlank();
-        submittedTitle = latest?.document_id === null ? latest.title : submittedTitle;
-        submittedMarkdown = latest?.document_id === null ? latest.markdown : submittedMarkdown;
-        submittedGeneration = latest?.edit_generation ?? submittedGeneration;
+        if (readDocumentDraft(worldId, draftScope, exactId)) {
+          throw new Error("This Plan is already open elsewhere. Your local text has been kept.");
+        }
+        const select = readDraft()?.local_draft_id === localId;
         persistDraft({
-          document_id: exactId,
-          title: submittedTitle,
-          markdown: submittedMarkdown,
-          revision: currentRevision,
-          edit_generation: submittedGeneration,
-          create_uncertain: false,
-          uncertain_create_draft: null,
-          pending_write: null,
-        }, undefined, true);
-        uncertainCreateDraftRef.current = null;
-        if (isCurrent() && documentIdRef.current === null) {
+          ...latest, document_id: exactId, revision: currentRevision, first_save: undefined,
+          create_uncertain: false, uncertain_create_draft: null, pending_write: null,
+        }, null, select);
+        const bound = readDocumentDraft(worldId, draftScope, exactId);
+        if (bound?.local_draft_id !== localId || bound.edit_generation !== latest.edit_generation) {
+          throw new Error("Keep this tab open. Buddy could not retain the Plan on this device.");
+        }
+        const pointer = "plan:" + exactId;
+        try {
+          sessionStorage.setItem(localPlanDraftKey, pointer);
+          inMemoryPlanHistory.delete(localPlanDraftKey);
+        } catch { inMemoryPlanHistory.set(localPlanDraftKey, pointer); }
+        bindComposer("plan:" + localPlanDraftKey, pointer);
+        if (isCurrent()) {
           uiDocumentId = exactId;
           documentIdRef.current = exactId;
           revisionRef.current = currentRevision;
-          titleRef.current = submittedTitle;
-          markdownRef.current = submittedMarkdown;
           serverTitleRef.current = created.title;
           serverMarkdownRef.current = "";
           serverDigestRef.current = null;
           setSavedBasis({ status: "unavailable" });
-          setCreateUncertain(false);
-          setUncertainCreateDraft(null);
           setDocumentId(exactId);
           retainInventoryRecord(created);
           const url = new URL(window.location.href);
@@ -1674,6 +1668,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           delete historyState.prepDraft;
           window.history.replaceState(historyState, "", `${url.pathname}${url.search}`);
         }
+        // The allocation acknowledges no content. Let the next autosave own newer edits.
+        if (latest.edit_generation !== submittedGeneration || latest.markdown !== submittedMarkdown
+          || latest.title !== submittedTitle) return false;
       }
 
       if (!exactId || currentRevision == null) {
@@ -2200,6 +2197,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const persistEditorDraft = (nextTitle: string, nextMarkdown: string, generation: number) => {
     if (statusRef.current !== "ready") return;
     const latest = documentIdRef.current === null ? readMountedBlank() : readDraft();
+    if (!documentIdRef.current && latest?.document_id) {
+      setAutoSavePaused(true);
+      setError("This draft was saved elsewhere. Copy your new changes before reopening the saved Plan.");
+      return;
+    }
     const saved = latest?.document_id === documentIdRef.current ? latest : null;
     const existingRecovery = saved?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
     const isPendingCreate = createUncertain || saved?.create_uncertain === true;
@@ -3116,7 +3118,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         ) : null}
         {createUncertain ? (
           <section role="alert">
-            <p>Plan creation may have succeeded, but its response was lost. Refresh Saved Plans and open a candidate if one appears. Its identity is not assumed; the recovered text stays separate until you explicitly restore it into a Plan or discard it. Automatic creation retry is blocked to avoid duplicates.</p>
+            <p>Buddy could not verify this first save. Open a saved Plan to restore the text, or discard the recovered draft.</p>
             <button type="button" onClick={() => void refreshSavedPlans()} disabled={saving || status !== "ready"}>Refresh Saved Plans</button>
             <button type="button" onClick={discardUncertainDraft} disabled={saving || status !== "ready"}>Discard recovered draft</button>
           </section>
@@ -3460,6 +3462,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       </main>
       )}>
       {(presentationHosts) => <WorldPlanConversationRegistration
+        localPlanDraftKey={localPlanDraftKey}
         readWorkingTarget={readWorkingTarget}
         presentationHosts={presentationHosts}
         sceneCitationTarget={sceneCitationTarget}
