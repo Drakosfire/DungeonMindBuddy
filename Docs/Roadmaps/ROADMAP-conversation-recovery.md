@@ -58,11 +58,11 @@ Seven focused shutdown and activation tests passed. The pytest deployment check 
 
 ### D9 · Worker replacement proof
 
-[D9 forced losses](../../tests/turn_worker_loss.py) use the real streaming route, disposable APP PostgreSQL and synthetic provider transports. A Linux worker receives SIGKILL at the named boundary. The supervisor advances only that claim to expiry. Counts come from a separate append-only transport log. Twelve Build and Prep checks passed including uninterrupted and prior checkpoint controls.
+[D9 forced losses](../../tests/turn_worker_loss.py) use the real streaming route, disposable APP PostgreSQL and synthetic provider transports. A Linux worker receives SIGKILL at the named boundary. The supervisor advances only that claim to expiry. The writer handoff keeps attempt 1 and advances the fenced revision. The Graph case acquires attempt 2 to attach the receipt. Every query counts all turn statuses. Counts come from a separate append-only transport log. Twelve Build and Prep checks passed including uninterrupted and prior checkpoint controls.
 
 | Cut point per surface | Retrieval entries | Decision calls | Writer calls | Original turn after read |
 |---|---:|---:|---:|---|
-| During retrieval | 1 | 1 | 0 | Unconfirmed, continuation refused |
+| After the search read, before handing back hits | 1 | 1 | 0 | Unconfirmed, continuation refused |
 | Writer transport entered | 1 | 2 | 1 | Unconfirmed, continuation refused |
 | Before writer dispatch at verified handoff | 1 | 2 | 1 | Completed on replacement |
 | After durable answer before delivery | 1 | 2 | 1 | Completed, original answer restored |

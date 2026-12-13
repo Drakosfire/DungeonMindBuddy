@@ -46,7 +46,11 @@ def qualify_loss(*, stage, dsn, world, request, post, recover, check_reads, tmp_
         dispatch = transport.handle_async_request
 
         async def counted(req):
-            record(name)
+            if name == "decision":
+                questions = json.loads(req.content)["questions"]
+                record("selection" if any(k.startswith("candidate_") for k in questions) else "opening")
+            else:
+                record(name)
             return await dispatch(req)
 
         monkeypatch.setattr(transport, "handle_async_request", counted)
@@ -56,10 +60,19 @@ def qualify_loss(*, stage, dsn, world, request, post, recover, check_reads, tmp_
     query = native_graph_reads.prepare_query
 
     def counted_query(*args, **kwargs):
-        record("retrieval")
+        record("query")
         return query(*args, **kwargs)
 
     monkeypatch.setattr(native_graph_reads, "prepare_query", counted_query)
+
+    search = native_graph_reads.SearchReadService.search_entities
+
+    def after_read(*args, **kwargs):
+        result = search(*args, **kwargs)
+        record("retrieval")
+        return result
+
+    monkeypatch.setattr(native_graph_reads.SearchReadService, "search_entities", after_read)
 
     def execute():
         authorize = PlanJevWriter.authorize
@@ -113,6 +126,10 @@ def qualify_loss(*, stage, dsn, world, request, post, recover, check_reads, tmp_
     turn, = service.list_turns(world, conversation)
     assert turn.turn_id == turn_id
     calls = ledger.read_text().splitlines()
-    assert calls.count("retrieval") == 1
+    assert turn.attempt == 1, turn.attempt
+    if stage == "handoff":
+        assert turn.revision > status["revision"]
+    assert calls.count("query") == calls.count("retrieval") == 1, calls
     assert calls.count("writer") == int(stage != "retrieval")
-    assert calls.count("decision") == (1 if stage == "retrieval" else 2)
+    assert calls.count("opening") == 1, calls
+    assert calls.count("selection") == int(stage != "retrieval"), calls

@@ -84,8 +84,8 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     edge, = (edge for edge in after["edges"] if edge["source_id"] == node["id"] and edge["target_id"] == target["id"])
     assert saved["graph_write_receipt"] == {"node_id": node["id"], "assertion_id": edge["id"]}
     with psycopg.connect(application_state_dsn) as conn:
-        assert conn.execute("SELECT count(*) FROM agent.turn WHERE conversation_id=%s AND status='completed'",
-                            (identity["conversation_id"],)).fetchone() == (1,)
+        assert conn.execute("SELECT turn_id::text,status,attempt FROM agent.turn WHERE conversation_id=%s",
+                            (identity["conversation_id"],)).fetchall() == [(identity["turn_id"], "completed", 2)]
         assert conn.execute("SELECT operation_id::text, status FROM application_state.native_graph_explorer_operations "
                             "WHERE managed_world_id=%s", (chat.world,)).fetchall() == [
             (str(commands._identity(chat.world, identity["turn_id"]).operation_id), "committed")]
