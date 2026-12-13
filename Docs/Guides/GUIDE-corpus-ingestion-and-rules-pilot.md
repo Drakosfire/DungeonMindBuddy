@@ -1,6 +1,6 @@
 # Buddy corpus ingestion and the rules pilot
 
-Reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used `3586fe70d`. The shared extraction and ingestion services referenced here match across those revisions.
+Runner reference reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used `3586fe70d`. The shared extraction and ingestion services referenced here match across those revisions.
 
 ## Corpus ingestion
 
@@ -11,11 +11,21 @@ Reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retained SRD trials used
 
 ## What the SRD experiment exercised
 
-### Model for future rules-ingestion experiments
+### SRD qualification direction · 2026-12-13
 
-Use **DeepSeek V4.1 Flash** for the rules-ingestion pilot's object, edge, mechanics, and continuation extraction passes. Use the provider's explicit model mapping and record the requested ID and returned model in each receipt. Buddy's existing OpenRouter integration pins `deepseek/deepseek-v4.1-flash-1017`. The direct DeepSeek API uses `deepseek-flash`. If the configured provider or model is unavailable, stop the run and record the failure. Writer remains outside the ingestion experiment.
+**Paused.** The [cross-repository roadmap proposal](https://github.com/Drakosfire/DungeonOverMind/blob/c581dd86889a77324ff332e30324a9833625fe25/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md) separates diagnostic scale, authoritative retrieval, execution and transfer. [RulesIngestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Workflows/WORKFLOW-Ingestion-Best-Practices.md) owns physical source preparation. Buddy owns the consumer comparison. Existing Rules authority and publication controls remain in force.
 
-Before a paid run, record the provider, model, expected call count, price assumptions, and cumulative spending cap. Keep host-side usage receipts per arm and pass for uncached input, cached input, and output tokens, with costs and billed retries where available. Compare estimates with provider billing when available.
+The latest qualification used direct OpenAI Terra with low reasoning. Hold that comparison fixed and reuse saved receipts. The second blind panel gained 52 exact claims but delivered identical primary evidence on all 24 questions. Only 15 were complete.
+
+Freeze questions, source version, initial ranking, scoring and host. Compare structured source retrieval including headings, tables and continuations against the same path plus semantic graph follow-up. Keep Writer off and evaluator material outside runtime inputs. Inspect delivered packets for complete support, wrong owners and misleading extra passages. Report graph-only gains separately from delivered gains, losses, evidence tokens, cold and warm latency, review time and provider costs. Preserve source access when graph evidence is absent. Hold unsupported assertions.
+
+### Pilot runner reference
+
+These settings describe the existing runner. They do not select a new qualification model or start a run.
+
+The default **DeepSeek V4.1 Flash** route covers the rules-ingestion pilot's object, edge, mechanics, and continuation extraction passes. Use the provider's explicit model mapping and record the requested ID and returned model in each receipt. Buddy's existing OpenRouter integration pins `deepseek/deepseek-v4.1-flash-1017`. The direct DeepSeek API uses `deepseek-flash`. If the configured provider or model is unavailable, stop the run and record the failure. Writer remains outside the ingestion experiment.
+
+Before a paid run, record the provider, model, expected call count, price assumptions, and applicable budget mode. Keep host-side usage receipts per arm and pass for uncached input, cached input, and output tokens, with costs and billed retries where available. Compare estimates with provider billing when available.
 
 The historical results below used OpenAI. The DeepSeek successor uses
 `python -m evals.rules_pilot_graph` for object and edge extraction and
@@ -73,4 +83,4 @@ The `--explicit-branches` receipt includes `source_branch_evidence` for literal 
 - Retain the source snapshot, stable span handles, run lineage and separate review/publication boundary. For rulebooks, map each retained span to its source version and original PDF page, including continuations.
 - Carry owner and table structure from source intake into mechanics extraction. The Water Walk audit preserved movement ownership in all nine trials while casting metadata was absent from the packets. On the Silver Dragon page, some stat fields were absent and some available actions were assigned a group owner.
 - Keep source recoverability, proposal correctness and executable behavior measurable at their respective stages. A valid citation can still support a proposal with the wrong subject or an incomplete branch.
-- Use the sequential SRD goal to establish whether the extra inference pass pays for itself, then qualify the reconstructed graph against the behavioral and fresh blind gates before expansion.
+- Require independent blind source review for retrieval qualification. Keep Mira, Sleep, invalid inputs and unseen behavioral cases as separate execution tests.
