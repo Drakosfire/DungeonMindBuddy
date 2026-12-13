@@ -45,11 +45,12 @@ export function pdfRegionKey(locator: PdfLocator) {
     locator.left, locator.top, locator.right, locator.bottom]);
 }
 
-export function readRetainedPdfRegions(worldId: string): RetainedPdf[] {
+export function readRetainedPdfRegions(worldId: string, revision?: string): RetainedPdf[] {
   try {
-    const prefix = retainedPdfKey(worldId);
+    // pdfRegionKey starts with the JSON revision followed by a comma.
+    const prefix = retainedPdfKey(worldId) + (revision === undefined ? "" : `[${JSON.stringify(revision)},`);
     const entries = new Map<string, RetainedPdf>();
-    for (const key of Object.keys(localStorage)) {
+    for (const key of Object.getOwnPropertyNames(localStorage)) {
       if (!key.startsWith(prefix)) continue;
       try {
         const entry = JSON.parse(localStorage.getItem(key) ?? "null") as RetainedPdf | null;
@@ -70,18 +71,14 @@ export function retainedPdfBuildHref(worldId: string, entry: RetainedPdf) {
   return "/build?" + new URLSearchParams({ world: worldId, pdf: entry.locator.source_revision_id });
 }
 
-export function readRetainedPdfDocuments(worldId: string): RetainedPdf[] {
+export function pdfShortcuts(worldId: string, revision?: string) {
   const documents = new Map<string, RetainedPdf>();
-  for (const entry of readRetainedPdfRegions(worldId)) {
+  for (const entry of readRetainedPdfRegions(worldId, revision)) {
     const id = entry.locator.source_revision_id;
     const existing = documents.get(id);
     if (!existing || entry.locator.page < existing.locator.page) documents.set(id, entry);
   }
-  return [...documents.values()];
-}
-
-function pdfShortcuts(worldId: string) {
-  return new Map(readRetainedPdfDocuments(worldId).map(entry => [entry.locator.source_revision_id, entry]));
+  return documents;
 }
 
 export async function readPdfCatalogPage(
@@ -109,7 +106,7 @@ function pdfDocument(receipt: PdfReceipt, createdAt: string, shortcut?: Retained
 
 export async function openRetainedPdf(worldId: string, target: RetainedPdf | string, signal?: AbortSignal) {
   const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/open`;
-  const shortcut = typeof target === "string" ? pdfShortcuts(worldId).get(target) : undefined;
+  const shortcut = typeof target === "string" ? pdfShortcuts(worldId, target).get(target) : undefined;
   const body = typeof target === "string"
     ? { document_revision_id: target, shortcut: shortcut?.locator }
     : target.locator;
