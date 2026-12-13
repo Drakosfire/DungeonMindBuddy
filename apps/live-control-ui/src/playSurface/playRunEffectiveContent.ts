@@ -43,6 +43,9 @@ export async function admitEffectivePlayRunContent(original: NativeRunbookReadyV
   if (origin.playable_artifact_id !== run.playable_artifact_id || origin.playable_revision !== run.playable_revision
     || origin.playable_work_revision_id !== run.playable_work_revision_id || origin.playable_content_sha256 !== run.playable_content_sha256) throw new TypeError("Session content origin does not match the Run pin.");
   if (content.source === "pinned" && content.markdown !== original.snapshot.markdown) throw new TypeError("Pinned session text disagrees with the retained origin.");
+  // The snapshot stays pinned even when the displayed edition has changed.
+  const displayed = original.effectiveContent?.markdown ?? original.snapshot.markdown;
+  if (content.markdown === displayed) return { ...original, effectiveContent: content };
   const projected = projectEffectiveV2Content(original, content);
   if (!projected) throw new TypeError("Session content failed native structure or renderability admission.");
   return projected;
