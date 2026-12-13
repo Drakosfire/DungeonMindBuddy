@@ -1,4 +1,4 @@
-import {prepareDraftTurn, discussionExcerpt, useWorkingTarget} from "./workingTarget";
+import {prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
 import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -6521,7 +6521,7 @@ it.each(["build","plan"] as const)("writes once to the original empty %s editor 
   const editor = new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:""});
   const input = document.createElement("input");
   document.body.appendChild(input);
-  const initialProps = {editor, title:"", titleInput:{current:input}, surface, worldId:WORLD, localId:"draft", generation:0,
+  const initialProps = {editor, title:"", titleInput:{current:input}, createBranch:vi.fn(() => true), surface, worldId:WORLD, localId:"draft", generation:0,
     editable:true,populated:false,documentId:null,revision:null,dirty:false};
   const hook = renderHook(useWorkingTarget, {initialProps});
   try {
@@ -6535,10 +6535,15 @@ it.each(["build","plan"] as const)("writes once to the original empty %s editor 
     const focus = vi.spyOn(input, "focus").mockImplementation(() => undefined);
     expect(prepare("Title this page Dusk").apply?.("Dusk")).toBe(false);
     focus.mockRestore();
+    const branch = prepare("Draft three scenes in this adventure with combat only if talks fail.");
+    if (surface === "plan") expect(branch.content?.requested_change).toBe("branch");
+    else expect(branch.apply).toBeUndefined();
     const switched = prepare("Start this page with a scene set in Harrow Gate.");
     expect(switched.apply).toBeDefined();
     hook.rerender({...initialProps,localId:"other"});
     expect(switched.apply?.("Never here")).toBe(false);
+    expect(branch.apply?.("Stale")).toBeFalsy();
+    expect(initialProps.createBranch).not.toHaveBeenCalled();
     const stale = prepare();
     editor.commands.insertContent("Mine");
     expect(stale.apply?.("Never here")).toBe(false);
@@ -6565,10 +6570,12 @@ it.each(["build","plan"] as const)("revises the exact %s selection and appends o
   });
   const editor = new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>The red door.</p><p>Knock twice.</p>"});
   const basis = {documentId:"saved",revision:2};
-  const initialProps: Parameters<typeof useWorkingTarget>[0] = {editor, title:"Watch", surface, worldId:WORLD, localId:"draft", generation:0,
+  const initialProps: Parameters<typeof useWorkingTarget>[0] = {editor, title:"Watch", createBranch:vi.fn(), surface, worldId:WORLD, localId:"draft", generation:0,
     editable:true,populated:true,...basis,dirty:false};
   const hook = renderHook(useWorkingTarget, {initialProps});
   try {
+    const fork = "Draft three scenes in this adventure with combat only if talks fail.";
+    expect(usesLocalSavedEdit(hook.result.current, fork, surface)).toBe(false);
     const revise = "Replace the selected text with blue.";
     const append = "Append a warning to this page.";
     const prepare = (message:string, target=basis) =>
@@ -6604,6 +6611,10 @@ it.each(["build","plan"] as const)("revises the exact %s selection and appends o
     const changed = prepare(append);
     hook.rerender({...initialProps,revision:3});
     expect(changed.apply?.("Old")).toBe(false);
+    const before = editor.getJSON();
+    editor.commands.clearContent();
+    expect(usesLocalSavedEdit(hook.result.current, fork, surface)).toBe(surface === "plan");
+    editor.commands.setContent(before);
     hook.rerender({...initialProps,documentId:null,revision:null});
     expect(prepareDraftTurn(hook.result.current,append,"user:gm",WORLD,surface).apply?.("Wait.")).toBe(true);
   } finally {hook.unmount();editor.destroy();guest.mockRestore();auth.mockRestore();}

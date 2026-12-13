@@ -297,7 +297,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable", "opening", "replace_selection", "section"])
+@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -332,12 +332,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else None
     if evidence == "replace_selection":
         draft = dict(title="Watch", text="At sunset", selection="sunset", truncated=False, requested_change=evidence)
-    if evidence in {"section", "opening"}:
+    if evidence in {"section", "opening", "branch"}:
         draft = dict(title="", text="", selection="", truncated=False, requested_change=evidence)
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="Add a section about dusk to this page." if evidence == "section" else
+        message="Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
+                "Add a section about dusk to this page." if evidence == "section" else
                 "Replace the selected text with dusk." if evidence == "replace_selection" else
                 "Start this page with a sentence about dusk." if evidence == "opening" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
@@ -380,6 +381,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 if evidence == "replace_selection":
                     assert "only the replacement words" in json.loads(req.content)["instructions"]
                     segment = dict(kind="proposal", label="invented_idea", text="dusk")
+                if evidence == "branch":
+                    assert "two alternative outcomes" in json.loads(req.content)["instructions"]
+                    segment = dict(kind="proposal", label="invented_idea", text="## Talks\n\nNegotiate.\n\n## If peace\n\nRest.\n\n## If talks fail\n\nFight.")
                 if evidence == "section":
                     assert "Markdown ## heading" in json.loads(req.content)["instructions"]
                     segment = dict(kind="proposal", label="invented_idea", text="## Dusk\n\nLights fade.")

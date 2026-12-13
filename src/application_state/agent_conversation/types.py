@@ -902,7 +902,7 @@ from .play_authored_sources import PlayAuthoredSourceContextV1
 
 class WorkingText(StrictModel):
     """Untrusted excerpt supplied for one discussion. No source or edit authority."""
-    requested_change: Literal["title", "opening", "replace_selection", "append", "section"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    requested_change: Literal["title", "opening", "replace_selection", "append", "section", "branch"] | None = Field(default=None, exclude_if=lambda value: value is None)
     title: str = Field(max_length=512)
     text: str = Field(max_length=8000)
     selection: str = Field(max_length=4000)
@@ -912,7 +912,7 @@ class WorkingText(StrictModel):
         if self.requested_change == "replace_selection" and not self.selection.strip():
             raise ValueError("A replacement requires selected text")
         if state != "new_unsaved" and not (
-            state == "none" and self.requested_change in {"replace_selection", "append", "section"}
+            state == "none" and self.requested_change in {"replace_selection", "append", "section", "branch"}
         ):
             raise ValueError("An excerpt with no primary work requires a local prose operation")
 

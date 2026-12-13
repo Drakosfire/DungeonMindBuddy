@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A5b live, A6a in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A6a live, A6b in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -427,7 +427,20 @@ list cost excluding writer).
 One Document context picker now serves a signed-in local draft and a saved
 page. Removed the empty registration outside the editor. A section uses
 the existing insertion and undo path. Eleven UI and fourteen service checks
-and type checking passed. Verify the section, reference and related context live.
+and type checking passed. [#6901](https://github.com/Drakosfire/DungeonMindBuddy/pull/6901)
+served `0987926e281` in 49052831023. Crossing at Sunrise and Lantern County
+survived local reload, Save and reopen. Graph showed the location’s related
+page and its link returned to `7755c267-a217-5209-bc6d-d6791864e7a0`.
+Keyboard preview opened the right object. Editor, Save and reference fit
+at 390 px with context below the editor. Screenshot timed out. The section
+used 8,119 input and 1,217 output tokens ($0.000262 partial list cost).
+
+### A6b Adventure tools
+
+A blank Adventure now accepts one explicit three-scene fork. Reused the
+existing outline route and round-trip checks, removing the need to stage
+plain notes and convert them separately. Eight UI checks, sixteen service
+checks and type checking passed. Next verify the edition and recap live.
 
 ## Evidence and closeout
 
@@ -462,7 +475,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) verified. | A5a |
 | 2026-12-12 | A5a | [First passage](#a5a-first-passage) verified. | A5b |
 | 2026-12-12 | A5b | [Revise and append](#a5b-revise-and-append) verified. | A6a |
-| 2026-12-12 | A6a | [Build tools](#a6a-build-tools) in verification. | A6b |
+| 2026-12-12 | A6a | [Build tools](#a6a-build-tools) verified. | A6b |
+| 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) in verification. | A7 |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

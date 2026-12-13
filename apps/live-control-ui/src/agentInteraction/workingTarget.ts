@@ -9,6 +9,7 @@ type Workspace = "build" | "plan";
 type WorkingCopy = {
   editor: Editor | null;
   title: string;
+  createBranch?: (editor: Editor, text: string) => boolean;
   titleInput?: React.RefObject<HTMLInputElement | null>;
   surface: Workspace;
   worldId: string | null;
@@ -50,11 +51,19 @@ export function requestedChange(message: string): Change | undefined {
   const instruction = message.trim().replace(/^please\s+/i, "");
   if (/\?|\b(?:chat|conversation|suggest|brainstorm|options|ideas|instead|without|based on|do not|don['’]t)\b/i.test(instruction)) return;
   if (/^(?:replace|revise|rewrite|shorten|expand) (?:the |this |my )?(?:selection|selected (?:text|passage|paragraph|sentence|words?))\b/i.test(instruction)) return "replace_selection";
+  if (/^(?:draft|write|create|add|outline) (?:three|3) (?:branching )?scenes\b/i.test(instruction)
+      && /\b(?:this|my) (?:plan|adventure)\b/i.test(instruction) && /\bif\b/i.test(instruction)) return "branch";
   if (/^(?:add|append) (?:a |one )?(?:new )?section .+ to (?:this|the|my) (?:page|draft)[.!]?$/i.test(instruction)) return "section";
   if (/^append (?:to (?:this|the|my) (?:page|draft|plan|adventure)\b|.+ to (?:this|the|my) (?:page|draft|plan|adventure)[.!]?$)/i.test(instruction)) return "append";
   if (/^(?:(?:title|name|call) (?:this|the|my) (?:page|draft|adventure|plan)|set (?:the |this |my )?(?:page |plan )?title to)\b/i.test(instruction)) return "title";
   if (/^(?:start|begin|open) (?:this|the|my) (?:page|draft|adventure|plan) with\b/i.test(instruction)
       || /^(?:(?:put|write|insert) .+ (?:on|into)|add .+ to) (?:this|the|my) (?:page|draft|plan)[.!]?$/i.test(instruction)) return "opening";
+}
+
+export function usesLocalSavedEdit(read: ReadWorkingTarget, message: string, surface: Workspace) {
+  const change = requestedChange(message);
+  if (change === "branch") return surface === "plan" && !!read.prepare(change);
+  return change === "append" || change === "replace_selection" || (surface === "build" && change === "section");
 }
 
 export function prepareDraftTurn(read: ReadWorkingTarget | undefined, message: string,
@@ -112,7 +121,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
     current.current = target;
     return () => { current.current = null; };
   }, [target]);
-  const titleInput = copy.titleInput;
+  const {titleInput, createBranch} = copy;
   return useMemo(() => {
     const read = () => current.current === target ? target : null;
     return Object.assign(read, {
@@ -120,6 +129,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
         if (!read() || !editor?.isEditable || editor.isDestroyed) return;
         if (documentId && (change === "opening" || change === "title")) return;
         if (change === "section" && surface !== "build") return;
+        if (change === "branch" && (surface !== "plan" || !createBranch || !editor.isEmpty)) return;
         const input = titleInput?.current;
         if (change === "title" && (!input || input.disabled || (title.trim() && !(surface === "plan" && title === "Plan")))) return;
         if (change === "opening" && !editor.isEmpty) return;
@@ -151,6 +161,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
               && input.ownerDocument.execCommand("insertText", false, text.trim())
               && input.value === text.trim();
           }
+          if (change === "branch") return createBranch!(editor, text);
           const {content} = admitMarkdownInsertion(text);
           const section = change === "section";
           if (!content.length || (section && (content.length < 2 || content[0].attrs?.level !== 2))
@@ -165,5 +176,5 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
       },
       excerpt: () => read() && editor?.isEditable && !editor.isDestroyed ? excerpt(editor, title) : undefined,
     });
-  }, [target, editor, title, titleInput, documentId, surface]);
+  }, [target, editor, title, titleInput, documentId, surface, createBranch]);
 }

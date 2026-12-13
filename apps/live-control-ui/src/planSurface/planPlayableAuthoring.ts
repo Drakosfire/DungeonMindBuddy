@@ -1,7 +1,8 @@
+import { admitMarkdownInsertion } from '../documentEditing/markdownInsertion';
 import { explicitWorldContextEntry, planContextEntries, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
 import type { Editor } from '@tiptap/core';
-import { TextSelection, type EditorState } from '@tiptap/pm/state';
+import { TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state';
 import { closeHistory } from '@tiptap/pm/history';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { generatePlayableElementId, validatePlayableHeadingAttrs } from '../tiptap/playable/playableElementIdentity';
@@ -363,13 +364,40 @@ export function prepareUnstructuredPlanForPlay(
       editor.schema.text('Opening'));
     tr = tr.insert(titleEnd, [heading, newOpeningScene(editor, 'Opening scene')]);
   }
+  commitOutline(editor, tr, routes, routes ? previewPlanOutline(expectedState) : []);
+}
+
+/** Only the editor assigns identities and connects the two mutually exclusive outcomes. */
+export function createAdventureBranch(editor: Editor, text: string): boolean {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) return false;
+  const {doc} = editor.state;
+  if (doc.childCount !== 1 || doc.firstChild?.type.name !== "paragraph" || doc.firstChild.content.size) return false;
+  const {content} = admitMarkdownInsertion(text);
+  if (content.length !== 6 || content.some((node, index) =>
+    (index % 2 ? node.type !== "paragraph" : node.type !== "heading" || node.attrs?.level !== 2)
+    || node.content?.length !== 1 || node.content[0].type !== "text" || node.content[0].marks?.length
+    || !node.content[0].text?.trim())) return false;
+  const titles = [0, 2, 4].map(index => content[index].content![0].text!.trim());
+  if (new Set(titles.map(title => title.toLowerCase())).size !== 3
+      || titles.slice(1).some(title => !/^if .+/i.test(title))) return false;
+  const blocks = titles.flatMap((title, index) => [
+    editor.schema.nodes.heading.create({level: 2, playableElementKind: 'beat',
+      playableElementId: generatePlayableElementId('beat'), playableElementVersion: 'v2',
+      playableBeatKind: index ? 'optional' : 'spine'}, editor.schema.text(title)),
+    newOpeningScene(editor, title),
+    editor.schema.nodeFromJSON(content[index * 2 + 1]),
+  ]);
+  commitOutline(editor, editor.state.tr.replaceWith(0, doc.content.size, blocks), [[1, 2], [], []], titles);
+  return true;
+}
+
+function commitOutline(editor: Editor, tr: Transaction, routes: readonly (readonly number[])[] | undefined, titles: string[]) {
   if (routes) {
     const preview = indexPlayableStructureV2(tr.doc.toJSON());
     if (preview.status !== 'ready' || routes.length !== preview.index.scenes.length) {
       throw new Error('The proposed routes no longer match the outline.');
     }
     const scenes = preview.index.scenes;
-    const titles = previewPlanOutline(expectedState);
     for (const [source, targets] of routes.entries()) {
       if (new Set(targets).size !== targets.length
         || targets.some(target => !Number.isInteger(target) || !scenes[target] || target === source)) {
