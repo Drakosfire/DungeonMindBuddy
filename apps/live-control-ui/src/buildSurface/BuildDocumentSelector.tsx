@@ -23,18 +23,18 @@ function formatShortDate(iso: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function campaignOptions(records: WorkspaceDocumentRecord[]) {
+function appendPages(pages: PickerEntry[], records: WorkspaceDocumentRecord[], detail: string) {
   const counts = new Map<string, number>();
   for (const { title } of records) {
     const key = title.trim().toLowerCase();
     counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return records.map(({ document_id: id, title, document_class, updated_at }) => ({
-    id,
-    label: counts.get(title.trim().toLowerCase()) === 1
-      ? title
-      : `${title} · ${document_class ?? "lore"} · updated ${formatShortDate(updated_at)}`,
-  }));
+  for (const page of records) pages.push({
+    id: page.document_id, page, category: "Pages", detail,
+    label: counts.get(page.title.trim().toLowerCase()) === 1
+      ? page.title
+      : `${page.title} · ${page.document_class ?? "lore"} · updated ${formatShortDate(page.updated_at)}`,
+  });
 }
 
 interface BuildDocumentSelectorProps {
@@ -124,22 +124,16 @@ export function BuildDocumentSelector({
   const [deleteError, setDeleteError] = useState("");
   const [deletedStatblockDrafts, setDeletedStatblockDrafts] = useState<string[]>([]);
   const [withdrawn, setWithdrawn] = useState<string[]>([]);
-  const statblocks = (currentCatalog?.value ?? []).flatMap(draft => {
-    if (draft.world_id !== worldId || deletedStatblockDrafts.includes(draft.draft_id)) return [];
-    return Array.from(associations?.value?.get(draft.draft_id) ?? [], revisionId => ({
-      href: buildSavedStatblockHref({ worldId: draft.world_id, draftId: draft.draft_id, revisionId }),
-      title: draft.name,
-      statblock: { draftId: draft.draft_id, version: draft.version },
-      draftId: draft.draft_id,
-    }));
-  });
+  const drafts = currentCatalog?.value;
+  const published = associations?.value;
+  const reviews = currentReviews?.value;
   const pdfs = currentPdfCatalog?.value?.documents;
   const activePdf = activePdfId ? pdfs?.get(activePdfId) : undefined;
-  const retainedPdfs = wantedPdfs ? wantedPdfs.flatMap(id => pdfs?.get(id) ?? []) : [...pdfs?.values() ?? []];
-  const nativeSources = currentNativeCatalog?.value?.sources ?? [];
-  const activeNative = nativeSources.find(source => source.source_revision.source_revision_id === activeNativeId);
+  const nativeSources = currentNativeCatalog?.value?.sources;
+  const activeNative = activeNativeId && nativeSources?.find(source => source.source_revision.source_revision_id === activeNativeId);
 
-  const groupedOptions = useMemo(() => {
+  const pageEntries = useMemo(() => {
+    if (!pickerOpen) return [];
     const campaignOrder = [...BUILD_KNOWN_CAMPAIGN_IDS] as BuildKnownCampaignId[];
     if (preferredCampaignId && isBuildKnownCampaignId(preferredCampaignId)) {
       const idx = campaignOrder.indexOf(preferredCampaignId);
@@ -151,62 +145,38 @@ export function BuildDocumentSelector({
 
     // Live Canvas/active record wins over a stale registry list entry for the same id
     // (rename can adopt before refreshDocuments completes or if refresh fails).
-    const listed = (documents ?? []).map((entry) =>
-      activeRecord && entry.document_id === activeRecord.document_id ? activeRecord : entry,
-    );
-
     const byCampaign = new Map<string, WorkspaceDocumentRecord[]>();
-    for (const record of listed) {
-      const bucket = byCampaign.get(record.campaign_id ?? "") ?? [];
-      bucket.push(record);
-      byCampaign.set(record.campaign_id ?? "", bucket);
+    let activeListed = false;
+    for (const entry of documents ?? []) {
+      const record = activeRecord && entry.document_id === activeRecord.document_id ? activeRecord : entry;
+      if (record === activeRecord) activeListed = true;
+      const key = record.campaign_id ?? "";
+      const bucket = byCampaign.get(key);
+      if (bucket) bucket.push(record);
+      else byCampaign.set(key, [record]);
     }
 
-    const groups: Array<{ campaignId: string; label: string; options: Array<{ id: string; label: string }> }> =
-      [];
-    const seenCampaigns = new Set<string>();
-
-    for (const campaignId of campaignOrder) {
-      const records = byCampaign.get(campaignId);
-      if (!records?.length) continue;
-      seenCampaigns.add(campaignId);
-      groups.push({
-        campaignId,
-        label: formatReviewCampaignLabel(campaignId).replace(/^Longmont /, ""),
-        options: campaignOptions(records),
+    const labelFor = (id: string) => selectedWorld.kind === "managed" && id === selectedWorld.worldId
+      ? selectedWorld.name : id ? formatReviewCampaignLabel(id) : "Pages without a campaign tag";
+    const pages: PickerEntry[] = [];
+    if (activeRecord && !activeListed) {
+      pages.push({
+        id: activeRecord.document_id, page: activeRecord, category: "Pages",
+        detail: labelFor(activeRecord.campaign_id ?? ""),
+        label: `${activeRecord.title} (no longer listed as active)`,
       });
     }
-
-    for (const [campaignId, records] of byCampaign.entries()) {
-      if (seenCampaigns.has(campaignId)) continue;
-      groups.push({
-        campaignId,
-        label: selectedWorld.kind === "managed" && campaignId === selectedWorld.worldId
-          ? selectedWorld.name : campaignId ? formatReviewCampaignLabel(campaignId) : "Pages without a campaign tag",
-        options: campaignOptions(records),
-      });
+    for (const id of campaignOrder) {
+      const records = byCampaign.get(id);
+      if (!records) continue;
+      appendPages(pages, records, formatReviewCampaignLabel(id).replace(/^Longmont /, ""));
+      byCampaign.delete(id);
     }
-
-    if (
-      activeRecord &&
-      !listed.some((entry) => entry.document_id === activeRecord.document_id)
-    ) {
-      const orphanCampaign = activeRecord.campaign_id ?? "";
-      groups.unshift({
-        campaignId: orphanCampaign,
-        label: selectedWorld.kind === "managed" && orphanCampaign === selectedWorld.worldId
-          ? selectedWorld.name : orphanCampaign ? formatReviewCampaignLabel(orphanCampaign) : "Pages without a campaign tag",
-        options: [
-          {
-            id: activeRecord.document_id,
-            label: `${activeRecord.title} (no longer listed as active)`,
-          },
-        ],
-      });
+    for (const [id, records] of byCampaign) {
+      appendPages(pages, records, labelFor(id));
     }
-
-    return groups;
-  }, [activeRecord, documents, preferredCampaignId, guest, selectedWorld]);
+    return pages;
+  }, [pickerOpen, activeRecord, documents, preferredCampaignId, selectedWorld]);
 
   const directStatblockId = !guest && activeStatblock && activeStatblock.worldId === worldId
     ? buildSavedStatblockHref({ worldId: activeStatblock.worldId, draftId: activeStatblock.draftId, revisionId: activeStatblock.revisionId })
@@ -214,29 +184,41 @@ export function BuildDocumentSelector({
   const activeId = activeNative && worldId ? nativeDocumentHref(worldId, activeNative)
     : activePdf && worldId ? retainedPdfBuildHref(worldId, activePdf)
     : directStatblockId ?? activeDocumentId;
-  const entries: PickerEntry[] = [
-    ...groupedOptions.flatMap(group => group.options.map(option => ({
-      ...option, category: "Pages" as const, detail: group.label,
-    }))),
-    ...statblocks.map(item => ({ id: item.href, label: item.title, statblock: item.statblock, category: "Statblocks" as const })),
-    ...(worldId ? (currentReviews?.value ?? []).filter(review =>
-      associations?.value && !associations.value.has(review.draft_id)
-    ).map(review => ({
-      id: "/build?" + new URLSearchParams({ world: worldId, pdfReview: review.review_id }),
-      label: review.name, category: "Statblock drafts" as const, detail: "PDF extraction draft",
-    })) : []),
-    ...(worldId ? retainedPdfs.map(entry => ({
-      id: retainedPdfBuildHref(worldId, entry), label: entry.name, category: "PDFs" as const,
-      withdrawal: { kind: "pdf" as const, revision_id: entry.locator.source_revision_id },
-    })) : []),
-    ...(worldId ? nativeSources.map(source => ({
-      id: nativeDocumentHref(worldId, source), label: source.navigation.label ?? "Unnamed document",
-      withdrawal: { kind: "text" as const, revision_id: source.source_revision.source_revision_id },
-      category: source.navigation.kind === "recap" ? "Recaps" as const : "Ingested text" as const,
-      detail: [source.navigation.campaign_id, source.navigation.session_id && `Session ${source.navigation.session_id}`]
-        .filter(Boolean).join(" · "),
-    })) : []),
-  ].filter(entry => !withdrawn.includes(entry.id));
+  const entries = useMemo<PickerEntry[]>(() => {
+    if (!pickerOpen && !directDeleteId) return [];
+    const statblocks = (drafts ?? []).flatMap(draft => {
+      if (draft.world_id !== worldId || deletedStatblockDrafts.includes(draft.draft_id)) return [];
+      return Array.from(published?.get(draft.draft_id) ?? [], revisionId => ({
+        id: buildSavedStatblockHref({ worldId: draft.world_id, draftId: draft.draft_id, revisionId }),
+        label: draft.name, category: "Statblocks" as const,
+        statblock: { draftId: draft.draft_id, version: draft.version },
+      }));
+    });
+    if (!pickerOpen) return statblocks.filter(entry => !withdrawn.includes(entry.id));
+    const retainedPdfs = wantedPdfs ? wantedPdfs.flatMap(id => pdfs?.get(id) ?? []) : [...pdfs?.values() ?? []];
+    return [
+      ...pageEntries,
+      ...statblocks,
+      ...(worldId ? (reviews ?? []).filter(review =>
+        published && !published.has(review.draft_id)
+      ).map(review => ({
+        id: "/build?" + new URLSearchParams({ world: worldId, pdfReview: review.review_id }),
+        label: review.name, category: "Statblock drafts" as const, detail: "PDF extraction draft",
+      })) : []),
+      ...(worldId ? retainedPdfs.map(entry => ({
+        id: retainedPdfBuildHref(worldId, entry), label: entry.name, category: "PDFs" as const,
+        withdrawal: { kind: "pdf" as const, revision_id: entry.locator.source_revision_id },
+      })) : []),
+      ...(worldId && nativeSources ? nativeSources.map(source => ({
+        id: nativeDocumentHref(worldId, source), label: source.navigation.label ?? "Unnamed document",
+        withdrawal: { kind: "text" as const, revision_id: source.source_revision.source_revision_id },
+        category: source.navigation.kind === "recap" ? "Recaps" as const : "Ingested text" as const,
+        detail: [source.navigation.campaign_id, source.navigation.session_id && `Session ${source.navigation.session_id}`]
+          .filter(Boolean).join(" · "),
+      })) : []),
+    ].filter(entry => !withdrawn.includes(entry.id));
+  }, [pickerOpen, directDeleteId, drafts, published, worldId, deletedStatblockDrafts, withdrawn,
+    wantedPdfs, pdfs, pageEntries, reviews, nativeSources]);
   useEffect(() => {
     if (!activeId) return;
     try {
@@ -247,14 +229,12 @@ export function BuildDocumentSelector({
     }
   }, [activeId, recentKey]);
 
-  const pageRecords = new Map((documents ?? []).map(record => [record.document_id, record]));
-  if (activeRecord) pageRecords.set(activeRecord.document_id, activeRecord);
-  const byId = new Map(entries.map(entry => [entry.id, entry]));
+  const byId = useMemo(() => new Map(entries.map(entry => [entry.id, entry])), [entries]);
   const directDeleteReadFinished = currentCatalog?.refresh === directDeleteRequest && associations?.refresh === directDeleteRequest;
   const confirmationTarget = directDeleteId
     ? directDeleteReadFinished && directDeleteId === directStatblockId ? byId.get(directDeleteId) : undefined
     : deleteTarget;
-  const visible = filter
+  const visible = !pickerOpen ? [] : filter
     ? entries.filter(entry => entry.category !== "Statblock drafts" && `${entry.label} ${entry.category} ${entry.detail ?? ""}`.toLowerCase().includes(filter))
     : category === "Recent"
       ? (activeId ? withActive(recent, activeId) : recent).flatMap(id => byId.get(id) ?? []).filter(entry => entry.category !== "Statblock drafts")
@@ -390,7 +370,7 @@ export function BuildDocumentSelector({
             ? "This statblock is unavailable to delete. Reopen it from the document picker and try again."
             : "Checking the saved statblock…"}</p>
           <button type="button" autoFocus onClick={cancelDelete}>Cancel</button>
-        </section> : <div className="build-document-picker__body">
+        </section> : pickerOpen && <div className="build-document-picker__body">
           <nav aria-label="Document categories">
             {PICKER_CATEGORIES.filter(item => !guest || ["Recent", "All documents", "Pages"].includes(item)).map(item => <button key={item} type="button"
               aria-pressed={!filter && category === item} onClick={() => { setCategory(item); setQuery(""); }}>
@@ -400,7 +380,7 @@ export function BuildDocumentSelector({
           <section aria-label={filter ? "Search results" : category} className="build-document-picker__results">
             {errors.map(error => <p key={String(error)} role="status">{error}</p>)}
             {visible.length ? <ul>{visible.map((entry, index) => {
-              const page = pageRecords.get(entry.id);
+              const page = entry.page;
               return <li key={entry.id}>
               <button type="button" data-document-id={entry.id} aria-label={entry.label}
                 aria-describedby={`${rowPrefix}-${index}`} aria-current={entry.id === activeId ? "page" : undefined}
@@ -432,7 +412,7 @@ export function BuildDocumentSelector({
 
 const PICKER_CATEGORIES = ["Recent", "All documents", "Pages", "Statblocks", "Statblock drafts", "PDFs", "Recaps", "Ingested text"] as const;
 type PickerCategory = typeof PICKER_CATEGORIES[number];
-type PickerEntry = { id: string; label: string; category: PickerCategory; detail?: string; statblock?: { draftId: string; version: number }; withdrawal?: { kind: "pdf" | "text"; revision_id: string } };
+type PickerEntry = { page?: WorkspaceDocumentRecord; id: string; label: string; category: PickerCategory; detail?: string; statblock?: { draftId: string; version: number }; withdrawal?: { kind: "pdf" | "text"; revision_id: string } };
 
 function withActive(ids: string[], activeId: string) {
   return [activeId, ...ids.filter(id => id !== activeId)].slice(0, 20);

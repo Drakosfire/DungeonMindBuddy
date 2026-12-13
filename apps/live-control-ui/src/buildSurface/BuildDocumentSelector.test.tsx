@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import * as statblockLinks from "../statblocks/savedStatblockLocation";
 import { pdfRegionKey, retainedPdfKey } from "../api/retainedPdfRegions";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { BuildDocumentSelector } from "./BuildDocumentSelector";
@@ -39,6 +40,25 @@ function openCategory(name: string) {
 }
 
 describe("BuildDocumentSelector", () => {
+  it("only reads page rows while open and uses the latest rename on reopen", () => {
+    const page = record(DOC_A, "Original", "longmont-c1");
+    const title = vi.fn(() => page.title);
+    const documents = [{ ...page, get title() { return title(); } }];
+    const selector = () => <BuildDocumentSelector documents={documents} listStatus="ready"
+      activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+      switching={false} onSelect={vi.fn()} />;
+    const view = render(selector());
+    expect(title).not.toHaveBeenCalled();
+    const dialog = within(openCategory("Pages"));
+    expect(dialog.getByRole("button", { name: "Original" })).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "Close document picker" }));
+    title.mockClear();
+    page.title = "Renamed";
+    view.rerender(selector());
+    expect(title).not.toHaveBeenCalled();
+    expect(within(openCategory("Pages")).getByRole("button", { name: "Renamed" })).toBeVisible();
+  });
+
   it("finds a saved statblock by title and addresses its exact revision in Build", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => new Response(JSON.stringify(
@@ -87,7 +107,13 @@ describe("BuildDocumentSelector", () => {
       openCategory("All documents");
       expect(catalogCalls()).toHaveLength(1);
       expect(screen.queryByRole("button", { name: "Sewer Giant" })).not.toBeInTheDocument();
-      await userEvent.type(screen.getByRole("searchbox"), "sewer");
+      const href = vi.spyOn(statblockLinks, "buildSavedStatblockHref");
+      try {
+        await userEvent.type(screen.getByRole("searchbox"), "sewer");
+        expect(href).not.toHaveBeenCalled();
+      } finally {
+        href.mockRestore();
+      }
       expect(screen.queryByRole("button", { name: "Alpha" })).not.toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Sewer Meat Creature" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Sewer Meat Extraction" })).not.toBeInTheDocument();
