@@ -2511,6 +2511,7 @@ class _PolicyExecutionAdapter:
                 list(receipt.assembled_input.dispatched_relationship_ids),
                 list(receipt.assembled_input.dispatched_evidence_ref_ids),
             )
+        fresh_world_query = self.turn is None and self.request.world_question
         if self.turn is None:
             measure_receipt = getattr(self.trace, "measure_host_work", nullcontext)
             with measure_receipt("turn_admission_receipt_preparation"):
@@ -2722,6 +2723,11 @@ class _PolicyExecutionAdapter:
                 provider_dispatched=False,
             )
         self.turn = claim.turn
+        # World discussion resolves discovery before admission. Only the winning
+        # claim may show those hops. Resuming a turn is not another traversal.
+        if fresh_world_query:
+            from .build_construction_stream import observe_native_discovery
+            observe_native_discovery(self.native_query, context=self.native_query_context, start_trail=True)
         if self.trace is not None:
             self.trace.bind_durable_turn(claim.turn)
         self.fence = _ClaimFence(self.service, claim.turn, trace=self.trace,

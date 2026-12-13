@@ -53,9 +53,11 @@ def observe_retrieval_exclusions(recorded) -> None:
         pass  # Projection is optional and runs only after the selection is recorded.
 
 
-def observe_native_discovery(query, *, context=None) -> None:
+def observe_native_discovery(query, *, context=None, start_trail=False) -> None:
     if retrieval_sink.get() is None or not getattr(query, 'discovery_hops', ()):
         return
+    if start_trail:
+        observe_retrieval({'stage': 'native_retrieval'})
     try:
         endpoints = {node for hop in query.discovery_hops for node in (hop.from_node_id, hop.to_node_id)}
         labels = {match.entity_id: match.label[:128] for match in query.object_matches if match.entity_id in endpoints}

@@ -463,6 +463,23 @@ def test_native_discovery_projects_only_recorded_endpoints_and_short_labels():
     ]
 
 
+def test_world_discovery_starts_a_trail_only_for_recorded_hops():
+    from types import SimpleNamespace as Row
+
+    frames = []
+    token = stream.retrieval_sink.set(frames.append)
+    try:
+        stream.observe_native_discovery(None, start_trail=True)
+        stream.observe_native_discovery(Row(discovery_hops=[]), start_trail=True)
+        assert not frames
+        query = Row(object_matches=[], matches=[], assertion_matches=[],
+                    discovery_hops=[Row(from_node_id='a', to_node_id='b')])
+        stream.observe_native_discovery(query, start_trail=True)
+    finally:
+        stream.retrieval_sink.reset(token)
+    assert [frame['stage'] for frame in frames] == ['native_retrieval', 'hop']
+
+
 def test_live_discovery_attaches_context_only_once_and_only_for_its_own_query():
     from types import SimpleNamespace as Row
 
@@ -679,9 +696,9 @@ def test_plan_trail_observes_only_the_admitted_fresh_graph_entry(monkeypatch, mo
         choice = 'no_graph' if mode == 'no_graph' else 'require_graph'
         if mode == 'rejected_start':
             with pytest.raises(ValueError, match='Rejected start'):
-                settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+                settle_graph_need(adapter, Row(choice=choice, parent=Row(exclusion_guidance_version='v2')), prepare_graph=acquire)
         else:
-            settle_graph_need(adapter, Row(choice=choice), prepare_graph=acquire)
+            settle_graph_need(adapter, Row(choice=choice, parent=Row(exclusion_guidance_version='v2')), prepare_graph=acquire)
     finally:
         stream.retrieval_sink.reset(token)
 

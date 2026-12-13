@@ -492,6 +492,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
     assert kinds.index("reply_context_ready") < kinds.index("reply_text") < kinds.index("result")
+    recorded = getattr(wire.adapter.native_query, "discovery_hops", ())
+    trail = [frame for event in events if event["kind"] == "retrieval_trail" for frame in event["frames"]]
+    assert [(f["from_id"], f["to_id"]) for f in trail if f["stage"] == "hop"] == [
+        (hop.from_node_id, hop.to_node_id) for hop in recorded]
+    assert sum(f["stage"] == "native_retrieval" for f in trail) == int(bool(recorded))
     result = events[-1]["response"]
     reads = history.call_count
     # Lose delivery after the commit. Recovery has only the original key and conversation.
