@@ -257,3 +257,20 @@ def test_association_target_survives_only_graph_revision_change():
         ("campaign_scope", None), ("kind", "monster"), ("label", "Other creature"),
     ):
         assert not target.matches_association_target(current.model_copy(update={field: changed}))
+
+
+def test_picker_checks_schema_on_the_read_connection(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.storage_observation import observe_storage
+
+    with observe_storage() as metrics:
+        assert state.list_current(world_id="elderwyld") == []
+    assert metrics["connection"].count == 1
+    assert metrics["sql_select"].count == 2
+
+    monkeypatch.setattr(cli, "_alembic_head", lambda: "newer-schema")
+    with observe_storage() as rejected, pytest.raises(ApplicationStateMigrationError):
+        state.list_current(world_id="elderwyld")
+    assert rejected["sql_select"].count == 1
+    assert rejected["rollback"].count == 1
