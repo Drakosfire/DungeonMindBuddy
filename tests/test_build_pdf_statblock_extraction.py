@@ -321,7 +321,8 @@ def _stub_pdf_region(monkeypatch, region):
     monkeypatch.setattr(agent, "_read_build_pdf", lambda *args, **kwargs: (b"PDF", region, None, binding))
 
 
-def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
+@pytest.mark.parametrize("rebind", [False, True])
+def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch, rebind):
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
     from apps.live_control_server.routes import agent
@@ -346,6 +347,9 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
     monkeypatch.setattr(agent, "read_crop_png", lambda crop: {"text": "partial transcription"})
 
     async def incomplete(transcriptions, instruction):
+        if rebind:
+            from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+            monkeypatch.setattr(sources, "_source_world_binding", lambda *_: object())
         return extraction.StatblockExtractionOutput(
             status="incomplete", definition=None, missing_details=["Hit Points", "ability scores"],
         )
@@ -363,6 +367,11 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch):
         agent.post_extract_pdf_statblock_review(
             "world-a", review_id, {"regions": [locator], "instruction": ""}, Request(),
         )
+    if rebind:
+        assert response.value.status_code == 409
+        assert "Hit Points" not in str(response.value.detail)
+        assert writes == []
+        return
     assert response.value.status_code == 422
     assert response.value.detail == {
         "code": "pdf_statblock_extraction_incomplete", "missing_details": ["Hit Points", "ability scores"],

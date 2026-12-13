@@ -3152,6 +3152,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
         status_code = 502 if exc.code == "pdf_statblock_output_invalid" else 503
         raise HTTPException(status_code=status_code, detail={"code": exc.code}) from exc
     if extracted.status == "incomplete":
+        check_extraction_access()
         raise HTTPException(status_code=422, detail={
             "code": "pdf_statblock_extraction_incomplete",
             "missing_details": extracted.missing_details,

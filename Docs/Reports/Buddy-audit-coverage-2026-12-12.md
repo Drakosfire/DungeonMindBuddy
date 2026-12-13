@@ -575,3 +575,5 @@ Reviewed apps/live_control_server/routes/agent.py 2774–2785, 2871–2934, 3015
 ### Fresh PDF extraction at 942ed2314e4
 
 Reviewed apps/live_control_server/routes/agent.py 3071–3169, services/build_pdf_ocr.py 68–86 under that server, tests/test_build_pdf_statblock_extraction.py 169–399 and tests/test_build_pdf_source_routes.py 236–325. OCR can be remote. Preserve one binding through fresh extraction, rechecking after rendering before OCR, before generation and before writing. Four injected interruptions failed before the change. The fix avoids a stale OCR call, a generation call after revocation or rebinding, and a stale draft write. Stable requests add two binding reads and access checks before OCR and generation. No elapsed-time improvement claimed. 69 focused tests passed and the added between-crop drift integration case passed on rerun with one native read. Providers were stubbed.
+
+Independent review also identified the incomplete model response path. Check access before returning missing details. All 70 focused tests passed including rebinding on incomplete output.
