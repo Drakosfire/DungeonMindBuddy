@@ -67,3 +67,19 @@ it('preserves an unaligned historical reply and exposes sources without false in
  expect(screen.getByText('A differently formatted retained reply.')).toBeInTheDocument();expect(screen.getByLabelText('Sources for this reply').querySelectorAll('button')).toHaveLength(3);
  expect(screen.queryByText(props.completion.answer_segments[0]!.text)).toBeNull();
 });
+
+it('shares pinned section and passage reads in active chat but leaves full pages on demand',async()=>{
+ const {props}=fixture();
+ render(<SourceCitedAnswer {...props} evidenceScope="alice/chat" warmFirst/>);
+ await waitFor(()=>expect(getAgentSavedSection).toHaveBeenCalledTimes(1));
+ expect(getAgentRelatedPage).not.toHaveBeenCalled();
+ expect(getAgentSourcePassage).not.toHaveBeenCalled();
+ for(let i=0;i<2;i++){
+  fireEvent.click(screen.getByRole('button',{name:'Read World record · lines 1–1'}));
+  await screen.findByText(world);
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Workshop · saved revision 3'}));
+  await screen.findByText(related);
+ }
+ expect(getAgentSourcePassage).toHaveBeenCalledTimes(1);
+ expect(getAgentRelatedPage).toHaveBeenCalledTimes(2);
+});

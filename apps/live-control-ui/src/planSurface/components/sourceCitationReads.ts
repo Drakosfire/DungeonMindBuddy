@@ -87,7 +87,7 @@ export function passageChoices(completion:PassageCompletion,worldId:string,turnI
     const key=canonical([citation.segment_index,r.source_artifact_id,r.source_revision_id,r.content_sha256,r.line_start,r.line_end]);
     if(seen.has(key))return [];seen.add(key);
     const title='source_name' in citation ? `${citation.source_name} · ${r.line_start===null ? 'passage' : `lines ${r.line_start}–${r.line_end}`}` : `Passage ${index+1}`;
-    return [{key:`passage:${index}`,number:index+1,segmentIndex:citation.segment_index,title,label:'source_name' in citation ? `Read ${title}` : `Read passage ${index+1}`,kind:'passage' as const,
+    return [{key:`passage:${index}`,retainText:true,number:index+1,segmentIndex:citation.segment_index,title,label:'source_name' in citation ? `Read ${title}` : `Read passage ${index+1}`,kind:'passage' as const,
       savedReferenceMarkdown:savedTextReference('passage',turnId,index),load:async()=>{
       const result=await getAgentSourcePassage(worldId,turnId,index);
       if(!exact(result,['schema','target','citation','content']) || result.schema!=='dmb_agent_source_passage_read_v1'
@@ -111,7 +111,7 @@ export function relatedPageChoice(segment:Extract<import('../../api/types').Worl
     const title=`${page.title} · saved revision ${page.registry_revision}`;
     const passages=segment.passages ?? [];
     const refId = `related_${turnId}_${segment.read_id}_${index}`;
-    return {key:`related:${segment.read_id}:${index}`,number:index+1,segmentIndex:index,
+    return {key:`related:${segment.read_id}:${index}`,retainText:passages.length>0,number:index+1,segmentIndex:index,
       savedReferenceMarkdown: passages.length && parseSavedTextCitationId(refId)
         ? `[Read supporting passage](#dmb-ref:citation:${refId})` : undefined,
       title,label:`${passages.length ? 'Read supporting passage' : 'Read full document'} · ${title}`,
@@ -200,7 +200,7 @@ export function nativeSavedChoices(completion:{surface_id:string;answer_segments
   basis:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'],worldId:string,turnId:string,segmentIndex:number):CitationChoice[] {
   if(basis.world_id!==worldId||completion.surface_id!=='build')return [];
   return completion.saved_source_citations.filter(c=>c.segment_index===segmentIndex).flatMap(c=>c.section_event_ids.map(id=>({
-    key:`saved-native:${segmentIndex}:${id}`,number:0,title:`Saved authored page · revision ${basis.registry_revision}`,
+    key:`saved-native:${segmentIndex}:${id}`,retainText:true,number:0,title:`Saved authored page · revision ${basis.registry_revision}`,
     label:'Read saved page source',kind:'section' as const,load:async()=>{
       if(await hash(completion.answer_segments[segmentIndex]!.text)!==c.text_sha256)throw new Error('Saved claim differs');
       const result=await getAgentSavedSection({world_id:worldId,turn_id:turnId,segment_index:segmentIndex,section_event_id:id});

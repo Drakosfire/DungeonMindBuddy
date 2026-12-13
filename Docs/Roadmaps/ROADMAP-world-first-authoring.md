@@ -640,3 +640,31 @@ Measure from activation to readable content. Separate first open, reload,
 switch and repeat. A click that beats preparation joins the existing request
 and still waits for verification. Keep authorization and exact byte checks
 in the reader. See CitationLatency.test.tsx for request counts and invalidation.
+
+#### Signed-in checks for #6916 and #6917
+
+In the disposable Graph Corpus World on 2026-12-12, blank Build and blank
+Adventure showed a first recorded hop at 2.36 s and 2.33 s for the same
+Prior Neris Vale question. Previously neither showed one. Saved Build showed
+a hop at 5.57 s for the Tamsin Reedvale question. Answer timing varied with
+retrieval and model choices. The stream adds no second discovery request.
+
+For the same older Build replies, native click to rendered excerpt in ms
+(including input dispatch and observation) was measured on each marker,
+then on returning to the first marker and reopening it.
+
+| Evidence | First and switch before | First and switch after, no hover | Repeat before | Repeat after |
+| --- | --- | --- | --- | --- |
+| Graph | 651, 634 | 604, 603 | 550, 610 | 33, 33 |
+| Text | 759, 1271 | 717, 751 | 1141, 1227 | 22, 35 |
+
+Fresh first Graph opens took 33 ms in Build and 32 ms in Adventure.
+First opens after reload took 30 ms for Graph and 34 ms for text. A prepared
+second Graph marker took 31 ms. Older direct taps can still exceed 500 ms.
+Avoid loading every answer to hide that cost.
+
+Saved Adventure also produced a pinned related-page passage. Include exact
+saved sections, source passages and verified related-page excerpts in the
+same scoped reuse. Verify the page revision and excerpt hashes before display.
+Keep full related-page reads on demand. SourceCitedAnswer and SavedCitationAnswer
+tests check read counts, byte mismatch and excerpt boundaries.

@@ -163,10 +163,18 @@ it.each([true,false])('opens only the pinned saved passage when its digest is va
   }]}];
   const parsed=readSavedCitationPreview(preview,'world','plan',answer);
   expect(parsed?.status).toBe('ready');
-  vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue({...result,page,markdown});
-  render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'}));
-  if (valid) expect(await screen.findByText(passage)).toBeVisible();
+  const read=vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue({...result,page,markdown});
+  render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn" evidenceScope="alice/chat" warmFirst/>);
+  await waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
+  const marker=screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'});
+  fireEvent.click(marker);
+  if (valid) {
+    expect(await screen.findByText(passage)).toBeVisible();
+    fireEvent.click(marker);
+    fireEvent.click(marker);
+    expect(await screen.findByText(passage)).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(1);
+  }
   else expect(await screen.findByText(/exact cited passage is unavailable/)).toBeVisible();
   expect(screen.queryByText('Unrelated notes.')).toBeNull();
 });
