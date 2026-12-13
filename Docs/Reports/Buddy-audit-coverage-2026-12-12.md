@@ -673,3 +673,9 @@ Under apps/live-control-ui/src/playSurface reviewed PlaySurfacePage.tsx 1236–1
 Reviewed apps/live_control_server/services/native_pdf_evidence.py and build_pdf_region_render.py in full, native_threat_creation.py 151–219 and tests/test_native_threat_creation.py 226–356 and 392–465. Reuse the extraction reader within one creature review. Continue authorizing and reopening each crop before reader reuse. Empty selections need no tools. Keep separate receipts for distinct regions and preserve source withdrawal checks. Event first publication remains separate under DungeonOverMind #119.
 
 Two crops in two reviews yielded four reader constructions before and two after, with four opens. Eleven focused checks passed, including both signed review HTTP paths with loopback available. PostgreSQL readback was not rerun. Local text extraction on pages 1–10 of a synthetic blank 800-page PDF (400 by 600 points, full page, three runs with pdftotext) fell from a median 210 ms to 71 ms. This excludes authorization, source loading, persistence and rendering.
+
+### Build PDF repeat capture at 8b90ef473e5
+
+Under apps/live-control-ui/src/buildSurface reviewed BuildPdfPreview.tsx 116–467 and BuildPdfCaptureReview.test.tsx 87–158. Drawing already requests only the selected page. Keep its natural viewport and lazily share the PDF.js text request until navigation. Recalculate bounds per crop, discard cancelled work and clear rejected reads for retry. Gate restored selections on render completion. No text work on open. Two captures went from two text reads to one. 23 focused tests and TypeScript passed, including page change, retry and World isolation.
+
+In the local PdfPages browser fixture with real PDF.js, dragging over two separate lines on page one returned First north then First south. Next page cleared the crop and the top selection returned Second north. The toolbar kept Capture and Next page accessible.

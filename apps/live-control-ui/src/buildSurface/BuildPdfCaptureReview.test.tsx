@@ -89,13 +89,14 @@ vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }))
 it("validates a repeat capture without reloading PDF.js", async () => {
   const {getDocument} = await import("pdfjs-dist");
   const load = vi.mocked(getDocument);
+  const getTextContent = vi.fn(async () => ({items: []}));
   load.mockReturnValue({
     promise: Promise.resolve({
-      numPages: 1,
+      numPages: 2,
       getPage: async () => ({
         getViewport: () => ({width: 100, height: 100}),
         render: () => ({promise: Promise.resolve(), cancel: vi.fn()}),
-        getTextContent: async () => ({items: []}),
+        getTextContent,
       }),
     }),
     destroy: async () => {},
@@ -113,7 +114,8 @@ it("validates a repeat capture without reloading PDF.js", async () => {
   });
   const createUrl = vi.fn()
     .mockReturnValueOnce("blob:fixture")
-    .mockReturnValueOnce("blob:recapture");
+    .mockReturnValueOnce("blob:recapture")
+    .mockReturnValue("blob:page-two");
   const revokeUrl = vi.fn();
   vi.stubGlobal("URL", class extends URL {
     static createObjectURL = createUrl;
@@ -121,19 +123,23 @@ it("validates a repeat capture without reloading PDF.js", async () => {
   });
   try {
     const view = render(<BuildPdfPreview worldId="repeat-fixture" initialFile={file} />);
-    const canvas = await screen.findByLabelText("PDF page 1");
-    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
-    Object.defineProperty(canvas, "setPointerCapture", {value: vi.fn()});
-    function point(type: string, x: number) {
-      const event = new MouseEvent(type, {bubbles: true, clientX: x, clientY: x});
-      Object.defineProperty(event, "pointerId", {value: 1});
-      fireEvent(canvas, event);
+    async function selectCrop(page: number) {
+      const canvas = await screen.findByLabelText(`PDF page ${page}`);
+      canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+      Object.defineProperty(canvas, "setPointerCapture", {value: vi.fn()});
+      function point(type: string, x: number) {
+        const event = new MouseEvent(type, {bubbles: true, clientX: x, clientY: x});
+        Object.defineProperty(event, "pointerId", {value: 1});
+        fireEvent(canvas, event);
+      }
+      await waitFor(() => {
+        point("pointerdown", 10);
+        point("pointerup", 60);
+        expect(screen.getByRole("button", {name: "Capture region"})).toBeEnabled();
+      });
     }
-    await waitFor(() => {
-      point("pointerdown", 10);
-      point("pointerup", 60);
-      expect(screen.getByRole("button", {name: "Capture region"})).toBeEnabled();
-    });
+    await selectCrop(1);
+    expect(getTextContent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
     fireEvent.click(screen.getByRole("button", {name: "Retain PDF source", hidden: true}));
     const validate = await screen.findByRole("button", {name: "Reopen retained region", hidden: true});
@@ -145,6 +151,17 @@ it("validates a repeat capture without reloading PDF.js", async () => {
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
     expect(await screen.findByRole("img", {name: "Captured region of page 1"})).toHaveAttribute("src", "blob:recapture");
     expect(revokeUrl).toHaveBeenCalledWith("blob:fixture");
+    await screen.findByText(/No PDF text runs were selected/);
+    expect(getTextContent).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", {name: "Next page"}));
+    await selectCrop(2);
+    getTextContent.mockRejectedValueOnce(new Error("read failed"));
+    fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
+    await screen.findByText("The PDF text layer could not be read.");
+    fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
+    await screen.findByText(/No PDF text runs were selected/);
+    expect(getTextContent).toHaveBeenCalledTimes(3);
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith("blob:recapture");
   } finally {
