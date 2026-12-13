@@ -3112,9 +3112,18 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
     embedded_texts = []
     authorized_regions = []
     render_page, read_region_text = request_pdf_tools()
+    binding = None
+
+    def check_extraction_access():
+        require_build_pdf_access(request, world_id)
+        _recheck_pdf_binding(world_id, binding)
+
     for locator in regions_body:
-        pdf, region = _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
+        pdf, region, _, binding = _read_build_pdf(
+            world_id, locator, request, hosted_read=True, expected_binding=binding,
+        )
         png = _render_build_pdf_region(pdf, region, render_page=render_page)
+        check_extraction_access()
         transcription = read_crop_png(png, allow_empty=True) if whole_pdf else read_crop_png(png)
         text = transcription.get("text") if isinstance(transcription, dict) else None
         authorized_regions.append(region.model_dump(mode="json"))
@@ -3137,6 +3146,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
             options["edition"] = edition
         if any(embedded_texts):
             options["embedded_texts"] = embedded_texts
+        check_extraction_access()
         extracted = run_awaitable_sync(lambda: extract_statblock(transcriptions, instruction, **options))
     except StatblockExtractionError as exc:
         status_code = 502 if exc.code == "pdf_statblock_output_invalid" else 503
@@ -3154,7 +3164,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
                 and extracted.definition.challenge.proficiency_bonus is not None):
             candidate = ValidateDefinitionBuddyRequestV1.model_validate({"definition": definition})
             definition = candidate.definition.model_dump(mode="json", by_alias=True)
-        require_build_pdf_access(request, world_id)
+        check_extraction_access()
         saved = save_review(
             world_id=verified_world, review_id=review_id, expected_revision=0,
             definition=definition, regions=authorized_regions,
