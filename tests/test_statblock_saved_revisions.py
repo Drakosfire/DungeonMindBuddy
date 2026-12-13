@@ -608,3 +608,28 @@ def test_saved_inventory_reads_each_draft_once_and_rechecks_proof(revision_case,
     monkeypatch.setattr(service, "list_acceptance_operations_for_draft", lambda *a, **kw: [])
     with pytest.raises(service.ApplicationStateIntegrityError, match="unique acceptance proof"):
         list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))
+
+
+def test_history_page_includes_pending_beyond_page_without_empty_continuation(revision_case):
+    from application_state.storage_observation import observe_storage
+
+    p = revision_case
+    saved = p.client.post(p.url, json=p.request).json()
+    assert saved["state"] == "committed"
+    params = {"world_id": p.draft.world_id, "limit": 1}
+    p.manual.timeout = True
+    second = deepcopy(p.request)
+    second.update(operation_id=str(uuid4()), base=saved["result"])
+    second["definition"]["identity"]["name"] = "Another keeper"
+    pending = p.client.post(p.url, json=second).json()
+    assert pending["state"] == "outcome_unknown"
+
+    with observe_storage() as counters:
+        first = service.list_versions(p.root, draft_id=p.draft.draft_id, **params)
+    assert first["next_offset"] == 1
+    assert [row["operation_id"] for row in first["operations"]] == [saved["operation_id"]]
+    assert first["pending"]["operation_id"] == second["operation_id"]
+    last = p.client.get(p.url, params={**params, "offset": 1}).json()
+    assert last["operations"] == [first["pending"]]
+    assert last["next_offset"] is None
+    assert counters["connection"].count == 1
