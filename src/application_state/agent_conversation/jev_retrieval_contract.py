@@ -284,6 +284,14 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                   "Ending retrieval does not assert evidence sufficiency; the final writer must preserve actual gaps. "
                   "If discovery is unavailable, finish_with_gaps explicitly ends retrieval with unresolved questions. "
                   "This independent fallback never selects candidates or answers the user."))]
+    if (type(request) is NativeRetrievalDecisionInputV2 and not request.candidates
+            and request.allowed_operations == ("discover_more", "finish_retrieval")):
+        questions[0] = ChoiceDecisionQuestion(name="operation", options=fallback_options(request),
+            question=("Does the request need evidence from this World? Choose discover_more for questions "
+                      "about existing lore, people, events, sources, rules or their connections, including "
+                      "follow-ups. Dialogue helps identify the subject but is never evidence. Choose "
+                      "finish_retrieval for ordinary conversation, clarification, or creative drafting "
+                      "and rewriting that need no facts from the World. Always finish when asked to avoid lookup."))
     if _planned_input(request):
         questions.append(ChoiceDecisionQuestion(name='post_read_plan',
             options=('review_after_reads', 'finish_if_selected_reads_succeed'),

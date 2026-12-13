@@ -61,7 +61,8 @@ export function isSurfaceNativeReceipt(v:unknown,validateWork:(work:unknown)=>wo
       && text(q.question) && isNativePlanRequestAdmission(v.assembled_input);
   }
   if (exact(a, ['schema', 'managed_world_id', 'question']) && a.schema === 'dmb_native_play_world_pending_v1') {
-    return v.work_context.surface_id === 'play' && a.managed_world_id === world && text(a.question)
+    return (v.work_context.surface_id === 'play' || v.work_context.surface_id === 'world')
+      && a.managed_world_id === world && text(a.question)
       && exact(q, ['schema', 'managed_world_id', 'question']) && q.schema === a.schema
       && q.managed_world_id === world && q.question === a.question
       && isNativeProviderInput(v.assembled_input, 'surface_native_initial_v1');

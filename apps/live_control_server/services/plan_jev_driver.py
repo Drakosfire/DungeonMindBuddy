@@ -291,7 +291,7 @@ class PlanJevDriver:
             self._refresh_related_catalog()  # Actual work now narrows conditional metadata.
         return self._apply_admitted(dispatch, event)
 
-    def _prepare_play_source(self, intent):
+    def _prepare_discussion_source(self, intent):
         from uuid import uuid4
 
         from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
@@ -304,7 +304,7 @@ class PlanJevDriver:
         adapter = self.adapter
         fence = adapter.fence
         pending = fence.turn.graph_context_receipt.native_query
-        if type(pending) is not NativePlayWorldPendingV1 or intent.defers_source_reads:
+        if type(pending) is not NativePlayWorldPendingV1 or (not adapter.request.world_question and intent.defers_source_reads):
             return
         execution = adapter._broker_execution()
         start = NativePlaySourceStartedV1(
@@ -314,13 +314,13 @@ class PlanJevDriver:
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", start))
         from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
-        if retrieval_sink.get() is not None:
+        if not adapter.request.world_question and retrieval_sink.get() is not None:
             from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
             observe_retrieval({'stage': 'intent', 'options': list(opening_action_menu('play')),
                                'selected': intent.requested_work})
             observe_retrieval({'stage': 'native_retrieval'})
-        context, query, source, authority = adapter.prepare_deferred_play_query()
+        context, query, source, authority = adapter.prepare_deferred_discussion_query()
         execution = adapter._broker_execution()
         settlement = NativePlaySourceSettledV1(
             event_id=uuid4(), sequence=len(execution.events), started_event_id=start.event_id,
@@ -328,7 +328,7 @@ class PlanJevDriver:
         )
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
-        observe_native_discovery(query, context=context)
+        observe_native_discovery(query, context=context, start_trail=adapter.request.world_question)
         publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
 
     def _apply_admitted(self, dispatch, selected):
@@ -374,8 +374,11 @@ class PlanJevDriver:
         if selected.operation == "discover_more":
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
-            if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
-                self._prepare_play_source(admitted)
+            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+
+            if (type(dispatch.parent) is NativePlayIntentDecisionInputV1
+                    or type(self.adapter.native_query) is NativePlayWorldPendingV1):
+                self._prepare_discussion_source(admitted)
                 self.adapter.turn = self.adapter.fence.finish_shared_opening()
                 return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
@@ -884,6 +887,10 @@ class PlanJevDriver:
 
     def decision_arguments(self):
         """One actual catalog producer for opening and subsequent decisions."""
+        from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+        if self.adapter.request.world_question and type(self.adapter.native_query) is NativePlayWorldPendingV1:
+            return dict(candidates=(), dialogue=self.dialogue, examined_candidates=(),
+                        allowed_operations=("discover_more", "finish_retrieval"))
         if (self.adapter.request.surface.surface_id == "play"
                 and self.adapter.fence is None
                 and self.adapter.native_source_authority is not None):

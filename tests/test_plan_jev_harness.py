@@ -297,7 +297,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["graph", "reclaim", "source", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -308,7 +308,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from tests.test_native_plan_statements import query as prepare_query
     from tests.test_native_corpus_source_access import GM
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
-    published = evidence == "graph"
+    reclaim = evidence == "reclaim"
+    published = evidence == "graph" or reclaim
     source = evidence == "source"
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
@@ -337,7 +338,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
+        message="No lookup. Say hello." if evidence == "direct" else
+                "Can you clarify what you need from me?" if evidence == "clarify" else
+                "Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
                 "Add a section about dusk to this page." if evidence == "section" else
                 "Replace the selected text with dusk." if evidence == "replace_selection" else
                 "Start this page with a sentence about dusk." if evidence == "opening" else
@@ -348,11 +351,16 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
+    research = published or source or evidence == "unavailable"
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
             response = await super().handle_async_request(req)
             answer = response.json()
+            if research and len(wire.calls) == len(preparations):
+                assert len(queries) == len(wire.calls)
+                answer["answers"]["operation"].update(choice="discover_more",
+                    probabilities={"discover_more": 1.0, "finish_retrieval": 0.0})
             for name, item in answer["answers"].items():
                 if name.startswith("candidate_"):
                     candidate = body["state"]["candidates"][int(name.split("_")[1])]
@@ -496,6 +504,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    if reclaim:
+        from tests.test_plan_jev_writer import interrupt_unstarted_writer
+
+        # Freeze the same streaming wire on both attempts. Let the synthetic
+        # worker loss propagate directly outside the HTTP stream wrapper.
+        from apps.live_control_server.services.build_construction_stream import reply_sink
+        token = reply_sink.set(lambda *_: None)
+        try:
+            interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+        finally:
+            reply_sink.reset(token)
+        assert len(queries) == 1 and not wire.calls
+        history.reset_mock()
     first = asyncio.run(post(stream=True))
     assert first.status_code == 200, first.text[:500]
     events = [json.loads(line[5:]) for line in first.text.splitlines() if line.startswith("data:")]
@@ -506,6 +527,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     recorded = getattr(wire.adapter.native_query, "discovery_hops", ())
     if published:
         assert recorded
+    if reclaim:
+        assert not any(event["kind"] == "retrieval_trail" for event in events)
+        recorded = ()
     trail = [frame for event in events if event["kind"] == "retrieval_trail" for frame in event["frames"]]
     assert [(f["from_id"], f["to_id"]) for f in trail if f["stage"] == "hop"] == [
         (hop.from_node_id, hop.to_node_id) for hop in recorded]
@@ -529,8 +553,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     replay = replay_events[-1]["response"]
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
-    assert len(queries) == len(wire.calls) == 1
-    assert len(decisions.calls) == (2 if published or source else 1)
+    assert len(queries) == int(research) and len(wire.calls) == 1
+    assert len(decisions.calls) == int(research) + (2 if published or source else 1)
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     assert turn.provenance.primary_work.resolution == "absent"
     assert turn.graph_context_execution.policy.action.intent.surface_id == surface
@@ -546,7 +570,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert not can_resume(0)
     assert can_resume(start) and can_resume(start + 1)
     assert not can_resume(start + 2)
-    assert preparations == [world]
+    assert preparations == [world] * int(research)
     assert bool(turn.completion.native_assertion_citations) == published
     assert bool(turn.completion.native_body_citations) == source
     assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source

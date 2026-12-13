@@ -2511,7 +2511,7 @@ class _PolicyExecutionAdapter:
                 list(receipt.assembled_input.dispatched_relationship_ids),
                 list(receipt.assembled_input.dispatched_evidence_ref_ids),
             )
-        fresh_world_query = self.turn is None and self.request.world_question
+
         if self.turn is None:
             measure_receipt = getattr(self.trace, "measure_host_work", nullcontext)
             with measure_receipt("turn_admission_receipt_preparation"):
@@ -2723,9 +2723,10 @@ class _PolicyExecutionAdapter:
                 provider_dispatched=False,
             )
         self.turn = claim.turn
-        # World discussion resolves discovery before admission. Only the winning
-        # claim may show those hops. Resuming a turn is not another traversal.
-        if fresh_world_query:
+        # Only fresh eager retries have a new traversal here. Reclaimed writer
+        # handoffs already have their evidence and must not replay live hops.
+        if (self.request.world_question and not resume_capture
+                and type(self.native_query) is not NativePlayWorldPendingV1):
             from .build_construction_stream import observe_native_discovery
             observe_native_discovery(self.native_query, context=self.native_query_context, start_trail=True)
         if self.trace is not None:
@@ -7943,7 +7944,7 @@ def execute_agent_turn(
                 code='turn_already_authorized', status_code=409, provider_dispatched=None)
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
-    prepare_deferred_play_query = None
+    prepare_deferred_discussion_query = None
     retained_pending = getattr(getattr(durable_turn, "graph_context_receipt", None), "native_query", None)
     resumes_deferred = isinstance(retained_pending, NativeBuildQueryPendingV1)
     selected_knowledge_context = None
@@ -8400,7 +8401,7 @@ def execute_agent_turn(
         from application_state.agent_conversation.native_context import (
             NativePlanGraphQueryPendingV1, NativePlanSourcePendingV1, NativePlayWorldPendingV1,
         )
-        defer_play = (request.surface.surface_id == 'play' and (
+        defer_discussion = ((request.surface.surface_id == 'play' or request.world_question) and (
             durable_turn is None and request.retry_of is None and request.authored_references is None
             or type(retained_pending) is NativePlayWorldPendingV1
         ))
@@ -8422,12 +8423,12 @@ def execute_agent_turn(
                 lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                 revision_id=source_revision, phase=trace.phase,
             )
-        if defer_play:
+        if defer_discussion:
             native_query = native_source_authority = NativePlayWorldPendingV1(
                 managed_world_id=canonical_world_id, question=request.message,
             )
 
-            def prepare_deferred_play_query():
+            def prepare_deferred_discussion_query():
                 if not callable(native_graph_query_resolver):
                     raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                         code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
@@ -8435,8 +8436,8 @@ def execute_agent_turn(
                     canonical_world_id, native_principal,
                     revision_id=getattr(request.graph_request, "revision_pin", None),
                     resolve_query=lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
-                    phase=trace.phase, source_phase="play_native_source_authority",
-                    query_phase="play_native_statement_query",
+                    phase=trace.phase, source_phase="world_native_source_authority" if request.world_question else "play_native_source_authority",
+                    query_phase="world_native_statement_query" if request.world_question else "play_native_statement_query",
                     allow_selective=(durable_turn is None and request.retry_of is None
                         and request.authored_references is None and request.graph_selection is None
                         and request.selected_knowledge is None),
@@ -8476,14 +8477,14 @@ def execute_agent_turn(
         # The source owner is established first. A provisioning-only World has
         # no Graph capability; missing Graph cannot suppress source/Rules work.
         frozen_graph = frozen.graph_capability if isinstance(frozen, graph_types.PlanSourceContextReceiptV1) else None
-        if (not defer_play and native_graph_query_resolver is None and
+        if (not defer_discussion and native_graph_query_resolver is None and
                 (request.world_question or _governed_build_turn(request) or request.surface.surface_id == "play"
                  or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2))):
             raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                 code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
         # The ordinary request explicitly selects its Graph source. Retained
         # receipts pin that source; no empty-result or error-based fallback.
-        if (not defer_play and native_graph_query_resolver is not None and (
+        if (not defer_discussion and native_graph_query_resolver is not None and (
                 isinstance(frozen, (graph_types.PlanNativeContextReceiptV1,graph_types.SurfaceNativeContextReceiptV1))
                 or frozen is None and (request.world_question or _governed_build_turn(request) or request.surface.surface_id=='play' or isinstance(request.plan_context_policy, graph_types.PlanContextPolicyV2)))):
             from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
@@ -9045,7 +9046,7 @@ def execute_agent_turn(
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
         if isinstance(selected_runtime, PlanJevHarness):
-            adapter.prepare_deferred_play_query = prepare_deferred_play_query
+            adapter.prepare_deferred_discussion_query = prepare_deferred_discussion_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
             # Jev has no Hermes session memory. Read the canonical conversation
             # once, then share the same reference-only snapshot with every

@@ -61,6 +61,12 @@ The opening now distinguishes evidence needs from the destination of the answer 
 
 [Decision results](../../evals/right-action-intent.md#saved-prep-evidence-and-destination) cover the 15 questions, eight registered Plan actions, ten contrasts and ten unseen requests. Six authoring controls, eight native Plan checks, five opening checks and three two-column controls passed. The two-column discussion retained the selection and unsaved draft without an insertion target or proposal. The original R1 fixtures also reproduced the missing-draft failure and outdated source decision assumptions. R2b still needs to defer eager World preparation. E2 must prove end-to-end coverage, final citations and latency. Opening votes alone cannot establish those results.
 
+### R2b · World discussion on either surface
+
+[R2a](https://github.com/Drakosfire/DungeonMindBuddy/pull/6932) landed at `ee395415291`. Saved Prep Q01, Q09 and Q15 reached the writer with 17/18 witnesses and 882/882 exact reopens. Q09 missed continued prison distribution. Check this in R3.
+
+Unbound Build and Prep now start with the existing retrieval decision over question and dialogue. No catalogue or Graph traversal precedes it. A research choice uses the same recorded source preparation as Run, with World authority and origin preserved. Direct replies and drafting skip those reads entirely. The trail comes from the committed discovery. Tests exercise denial, recovery after lost delivery, citation replay, follow-up history, unavailable evidence and draft placement. The isolated writer-off Jev 1.14.0 opening selected research for 15/15 cohort questions and honored both explicit no-search controls. The ordinary World-only Prep sample Q01, Q09 and Q15 recovered 18/18 witnesses and reopened 1,212/1,212 options exactly. Median dispatch was 300.5 ms. Median writer readiness was still 17.72 s across 20 Jev calls in three turns. The sample qualifies the opening only. Full route precision and execution cost remain open through E2.
+
 ### Before and after
 
 - Run the [registered cohort](ROADMAP-graph-retrieval-cleanup.md#fresh-snapshot-qualification-result)
