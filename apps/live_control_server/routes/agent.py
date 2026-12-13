@@ -2623,6 +2623,17 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
         if prefer_saved_turn and body.conversation_baseline is None:
             raise HTTPException(422, detail="Saved turn submission requires its captured World conversation baseline")
 
+        service = _conversation_service(request)
+        if body.continuation is not None:
+            from application_state.agent_conversation.service import TurnContinuation
+
+            if body.owner_scope is None or body.owner_scope.kind != "world":
+                raise HTTPException(422, detail="Continuation requires a World")
+            if principal.role != "gm" or getattr(request.state, "guest_conversation_world", None) is not None:
+                raise HTTPException(403, detail="Continuation requires a signed-in World owner")
+            service = service.for_continuation(TurnContinuation(
+                body.continuation.conversation_id, body.continuation.turn_id, body.continuation.revision, body.turn_id,
+            ))
         result = execute_agent_turn(
             body,
             root=repo_root(),
@@ -2641,7 +2652,7 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
             runtime_factory=lambda: getattr(
                 request.app.state, "agent_turn_runtime", None
             ),
-            conversation_service=_conversation_service(request),
+            conversation_service=service,
             build_runtime_factory=getattr(getattr(request.app, "state", None), "build_jev_runtime_factory", None),
             trace_builder=trace,
             operator_subject=principal.subject,

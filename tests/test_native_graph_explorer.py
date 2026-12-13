@@ -1785,6 +1785,8 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     target = next(node for node in before["nodes"] if node["kind"] == "location")
     command = chat.CreateAndConnectCommand("person", "Chat Witness", target["name"], "source", "located_in")
     turn = dict(principal=x.principal, world_id="managed", turn_id=str(uuid4()))
+    with pytest.raises(chat.GraphWriteUnverified):
+        chat.recover_committed(command, **turn)
     real_confirm = service.confirm
 
     def lose_commit_response(*args, **kwargs):
@@ -1794,7 +1796,7 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     monkeypatch.setattr(service, "confirm", lose_commit_response)
     with pytest.raises(chat.GraphWriteUnverified):
         chat.execute(command, **turn)
-    reply = chat.execute(command, **turn)
+    reply = chat.recover_committed(command, **turn)
     assert isinstance(reply, chat.CommittedGraphWrite)
     assert "in one Graph commit" in reply.text
     after = service.graph(read, x.principal)["graph"]

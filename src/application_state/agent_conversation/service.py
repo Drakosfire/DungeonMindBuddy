@@ -662,8 +662,56 @@ def _retained_authored_authorizer(conn, world_id):
     return authorize_authored
 
 
+@dataclass(frozen=True)
+class TurnContinuation:
+    conversation_id: UUID
+    turn_id: UUID
+    revision: int
+    client_turn_id: str
+
+    def verify(self, conn, turn):
+        from psycopg.errors import LockNotAvailable
+
+        try:
+            self._verify(conn, turn)
+        except LockNotAvailable as exc:
+            raise ApplicationStateConflictError("The original request is changing") from exc
+
+    def _verify(self, conn, turn):
+        if turn is None:
+            raise ApplicationStateConflictError("The original request is unavailable")
+        meta = getattr(turn, "envelope", turn)
+        if (meta.turn_id, meta.conversation_id) != (self.turn_id, self.conversation_id):
+            raise ApplicationStateConflictError("The original request identity changed")
+        row = repo.turn_delivery_status(conn, meta.world_id, meta.idempotency_key)
+        if not row or row["client_turn_id"] != self.client_turn_id or row["turn_id"] != self.turn_id:
+            raise ApplicationStateConflictError("The original client identity is unavailable")
+        if meta.status == "completed":
+            return
+        if (meta.revision != self.revision or row["revision"] != self.revision
+                or row["status"] not in ("expired", "effect_uncertain", "abandoned")):
+            raise ApplicationStateConflictError("This revision cannot be continued")
+        if not conn.execute(
+            "SELECT 1 FROM agent.world_state w JOIN agent.conversation c "
+            "ON c.world_id=w.world_id AND c.conversation_id=w.active_conversation_id "
+            "WHERE w.world_id=%s AND c.conversation_id=%s AND c.status='active' "
+            "AND c.next_turn_sequence=%s FOR SHARE OF w,c NOWAIT",
+            (meta.world_id, self.conversation_id, meta.sequence + 1),
+        ).fetchone():
+            raise ApplicationStateConflictError("The active conversation has moved on")
+
+
 class AgentConversationService:
     """Stateless storage boundary. World verification belongs to the caller."""
+
+    continuation: TurnContinuation | None = None
+
+    def for_continuation(self, fence: TurnContinuation):
+        from copy import copy
+
+        scoped = copy(self)
+        scoped.continuation = fence
+        return scoped
 
     def __init__(self, *, authorize_transaction=None, authorize_new_conversation=None,
                  authorize_new_turn=None, validate_transaction=None):
@@ -1296,6 +1344,8 @@ class AgentConversationService:
     def accept_turn(
         self, submission: TurnSubmission, *, build_retry_capability: BuildWriteCapability | None = None
     ) -> TurnReadModel:
+        if self.continuation is not None:
+            raise ApplicationStateConflictError("Continuation cannot create a turn")
         # StrictModel/model_copy is mutable. Re-run the submission owner before
         # fingerprints, idempotent replay or any database mutation. JSON mode
         # also checks copied dictionary fields through their actual wire codecs.
@@ -1520,6 +1570,8 @@ class AgentConversationService:
         dsn = _ready_dsn()
         with self._transaction(dsn) as conn:
             existing = repo.get_turn_by_world_key(conn, world_id, idempotency_key)
+            if self.continuation is not None:
+                self.continuation.verify(conn, existing[0] if existing else None)
             if existing is None:
                 return None
             turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
@@ -1943,6 +1995,10 @@ class AgentConversationService:
                     (turn.turn_id, turn.attempt),
                 ).fetchone()
                 resume_attempt = trace == ('recording', None)
+            if self.continuation is not None:
+                self.continuation.verify(conn, turn)
+                if not (resume_attempt or turn.provenance.direct_graph_write):
+                    raise ApplicationStateConflictError("No verified checkpoint for this continuation")
             if (turn.graph_context_execution is not None and any(
                 isinstance(event, ProviderAttemptAuthorizedEventV1)
                 for event in turn.graph_context_execution.events
@@ -6074,6 +6130,8 @@ class AgentConversationService:
                 turn = _ordinary_mutation_turn(turn, result.conversation_id)
                 if turn is None or turn.conversation_id != result.conversation_id:
                     raise ApplicationStateNotFoundError("turn not found in verified World conversation")
+                if prepared_recovery and self.continuation is not None:
+                    self.continuation.verify(conn, turn)
                 _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
                 validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
                 if turn.status == "completed":

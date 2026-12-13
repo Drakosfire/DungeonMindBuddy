@@ -7865,6 +7865,17 @@ def execute_agent_turn(
             if (original_graph_turn is not None
                     and original_graph_turn.conversation_id != local_turn.conversation_id):
                 raise ApplicationStateConflictError("The retry does not match the original Graph conversation")
+            verified_reply = graph_command if isinstance(graph_command, str) else None
+            if getattr(conversation_service, "continuation", None) is not None:
+                if isinstance(graph_command, str) or not local_turn.provenance.direct_graph_write:
+                    raise ApplicationStateConflictError("No Graph operation to reconcile")
+                try:
+                    verified_reply = conversation_graph_write.recover_committed(
+                        graph_command, principal=native_principal, world_id=canonical_world_id,
+                        turn_id=str(local_turn.provenance.graph_write_root_turn_id or local_turn.turn_id),
+                    )
+                except conversation_graph_write.GraphWriteUnverified as exc:
+                    raise ApplicationStateConflictError("Graph outcome is still unconfirmed") from exc
             claim = conversation_service.claim_turn(
                 local_turn.world_id, local_turn.conversation_id, local_turn.turn_id,
                 expected_revision=local_turn.revision, lease_seconds=120,
@@ -7879,7 +7890,7 @@ def execute_agent_turn(
                 if isinstance(current, Turn) else None
             ) or graph_write_root_turn_id or local_turn.turn_id
             try:
-                reply = graph_command if isinstance(graph_command, str) else conversation_graph_write.execute(
+                reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
                     graph_command, principal=native_principal, world_id=canonical_world_id,
                     turn_id=str(graph_action_turn_id),
                 )
@@ -7935,6 +7946,13 @@ def execute_agent_turn(
     resume_anchored_references = (durable_turn is not None
         and safe_reclaimable_anchored_references(durable_turn))
     resume_writer_handoff = durable_turn is not None and recoverable_writer_handoff(durable_turn)
+    if getattr(conversation_service, "continuation", None) is not None and not (
+        resume_writer_handoff or resume_anchored_references
+    ):
+        raise AgentTurnServiceError(
+            "No verified checkpoint for this continuation.",
+            code="turn_continuation_unavailable", status_code=409, provider_dispatched=False,
+        )
     if durable_turn is not None and not resume_writer_handoff:
         from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
 

@@ -258,6 +258,13 @@ from application_state.agent_conversation.plan_placement import PlanPlacementCat
 from application_state.agent_conversation.plan_authoring import PlanAuthoringComposedSnapshotV1, PlanAuthoringOpeningCapture
 from application_state.agent_conversation.plan_composed_targeting import ComposedPlanPlacementCatalogV1
 
+class TurnContinuationReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    conversation_id: UUID
+    turn_id: UUID
+    revision: int = Field(strict=True, ge=1)
+
+
 class AgentTurnRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -265,6 +272,7 @@ class AgentTurnRequest(BaseModel):
     client_thread_id: str = Field(min_length=1, max_length=128)
     turn_id: str = Field(min_length=1, max_length=128)
     conversation_baseline: ConversationBaseline | None = Field(default=None, exclude=True)
+    continuation: TurnContinuationReference | None = Field(default=None, exclude=True)
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None

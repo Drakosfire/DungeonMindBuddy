@@ -4735,6 +4735,21 @@ def test_hosted_chat_turn_reaches_executor_with_exact_world_principal(hosted, mo
     assert principal.managed_world_id == "managed"
     assert principal.subject == execute.call_args.kwargs["operator_subject"]
 
+    from application_state.agent_conversation import AgentConversationService
+
+    service = AgentConversationService()
+    monkeypatch.setattr(agent, "_conversation_service", lambda request: service)
+    reference = dict(conversation_id=str(uuid4()), turn_id=str(uuid4()), revision=4)
+    body["continuation"] = reference
+    assert hosted.client.request("POST", path, session="other-session", json=body).status_code == 403
+    assert execute.call_count == 1
+    assert hosted.client.request("POST", path, json=body).status_code == 200
+    scoped = execute.call_args.kwargs["conversation_service"]
+    assert scoped.continuation.client_turn_id == body["turn_id"]
+    assert str(scoped.continuation.turn_id) == reference["turn_id"]
+    assert service.continuation is None
+    assert "continuation" not in execute.call_args.args[0].model_dump()
+
 
 def test_hosted_native_excerpt_passes_exact_world_principal(hosted, monkeypatch):
     from unittest.mock import Mock
