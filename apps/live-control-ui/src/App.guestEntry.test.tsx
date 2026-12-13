@@ -48,9 +48,10 @@ vi.mock("./localWorld/indexedDbLocalWorldRepository", async (importOriginal) => 
   };
 });
 
-vi.mock("./tiptap/MarkdownEditorCore", async () => {
+vi.mock("./tiptap/MarkdownEditorCore", async importOriginal => {
   const React = await import("react");
   return {
+    blankPage: (await importOriginal<typeof import("./tiptap/MarkdownEditorCore")>()).blankPage,
     MarkdownEditorCore: ({ content, editable, onUpdate, dataTestId }: {
       content: { content?: readonly { content?: readonly { text?: string }[] }[] };
       editable?: boolean;
@@ -1372,7 +1373,11 @@ describe("canonical local guest entry", () => {
     const fetchMock = managedServerFetch({ authStatus: "authenticated" });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
-    expect(await screen.findByTestId("build-starter-editor")).toBeEnabled();
+    const editor = await screen.findByTestId("build-starter-editor");
+    expect(editor).toBeEnabled();
+    expect(editor).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Save page" })).toBeDisabled();
+    await userEvent.setup().type(editor, "A first clue.");
     await userEvent.setup().click(screen.getByRole("button", { name: "Save page", exact: true }));
     expect(await screen.findByRole("option", { name: "World A" })).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "World B" })).toBeInTheDocument();
