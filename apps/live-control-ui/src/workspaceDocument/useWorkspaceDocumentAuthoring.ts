@@ -18,7 +18,7 @@ import type {
   WorkspaceDocumentSnapshot,
 } from "../api/types";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
-import { hasBlockingMarkdownImportDiagnostics, markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
+import { hasBlockingMarkdownImportDiagnostics, hasImportWarnings, markdownToTiptapDoc, type MarkdownImportResult } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
 import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import {
@@ -532,19 +532,18 @@ export function useWorkspaceDocumentAuthoring(
       assertPersistedDraft(storage, current)]);
   }, [args.documentId, editor, machine.phase, storage]);
 
-  const currentPageRecovery = useCallback((allowSpacerNormalization = false) => {
-    const current = localStateRef.current;
+  const currentPageRecovery = useCallback((source: string, preserved: MarkdownImportResult, allowSpacerNormalization: boolean) => {
     const snap = snapshotRef.current;
-    if (!current || !snap || !editor?.schema) throw new Error("The current page is still loading.");
-    if (hasBlockingMarkdownImportDiagnostics(current.exported_markdown) || hasBlockingMarkdownImportDiagnostics(snap.markdown)) {
+    if (!snap || !editor?.schema) throw new Error("The current page is still loading.");
+    if (hasImportWarnings(preserved) || (source !== snap.markdown && hasBlockingMarkdownImportDiagnostics(snap.markdown))) {
       throw new Error("The preserved source still contains unsupported Markdown. Keep both copies until it can be preserved safely.");
     }
     const doc = editor.getJSON();
     const issues = semanticMarkdownSerializationDiagnostics(doc);
     if (issues.length) throw new Error(issues[0].message);
-    const markdown = preserveLeadingYamlFrontmatter(current.exported_markdown, tiptapJsonToSemanticMarkdown(doc));
-    const imported = markdownToTiptapDoc(markdown);
-    if (imported.diagnostics.some(issue => issue.level === "warning")) throw new Error("The current page cannot yet be reloaded without changes.");
+    const markdown = preserveLeadingYamlFrontmatter(source, tiptapJsonToSemanticMarkdown(doc));
+    const imported = markdown === source ? preserved : markdownToTiptapDoc(markdown);
+    if (hasImportWarnings(imported)) throw new Error("The current page cannot yet be reloaded without changes.");
     const normalized = editor.schema.nodeFromJSON(imported.doc).toJSON();
     const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
       : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)])) : value;
@@ -566,12 +565,13 @@ export function useWorkspaceDocumentAuthoring(
     const current = localStateRef.current;
     if (!current?.exported_markdown_authoritative) throw new Error("This draft does not require source recovery.");
     const fence = recoveryFence();
+    const preserved = markdownToTiptapDoc(current.exported_markdown);
     let currentPageIssue: string | null = null;
     let removedSpacers = 0;
-    try { removedSpacers = currentPageRecovery(true).removedSpacers; } catch (reason) { currentPageIssue = reason instanceof Error ? reason.message : "The current page cannot be safely saved yet."; }
+    try { removedSpacers = currentPageRecovery(current.exported_markdown, preserved, true).removedSpacers; } catch (reason) { currentPageIssue = reason instanceof Error ? reason.message : "The current page cannot be safely saved yet."; }
     return { documentId: args.documentId, fence, canKeepCurrent: currentPageIssue == null && removedSpacers === 0, currentPageIssue,
       canNormalizeCurrent: currentPageIssue == null && removedSpacers > 0, removedSpacers,
-      canUsePreserved: !hasBlockingMarkdownImportDiagnostics(current.exported_markdown),
+      canUsePreserved: !hasImportWarnings(preserved),
       preservedMarkdown: current.exported_markdown,
       editorText: editor?.getText?.() ?? "Preview unavailable. Your full editor data will be preserved." };
   }, [args.documentId, editor, recoveryFence, currentPageRecovery,draftWriter]);
@@ -581,12 +581,12 @@ export function useWorkspaceDocumentAuthoring(
       throw new Error("The draft changed after review. Review it again before replacing it.");
     }
     const current = localStateRef.current!;
-    if (!current.exported_markdown_authoritative || hasBlockingMarkdownImportDiagnostics(current.exported_markdown)) {
+    const imported = current.exported_markdown_authoritative ? markdownToTiptapDoc(current.exported_markdown) : null;
+    if (!imported || hasImportWarnings(imported)) {
       throw new Error("The preserved Markdown still cannot be safely imported. Both versions remain unchanged.");
     }
-    const imported = markdownToTiptapDoc(current.exported_markdown);
     if (semanticMarkdownSerializationDiagnostics(imported.doc).length) throw new Error("The preserved source is still unsupported.");
-    const kept = mode === "source" ? null : currentPageRecovery(mode === "normalize");
+    const kept = mode === "source" ? null : currentPageRecovery(current.exported_markdown, imported, mode === "normalize");
     let normalizedDoc = kept?.doc ?? (editor?.schema ? editor.schema.nodeFromJSON(imported.doc).toJSON() : imported.doc);
     let markdown = kept?.markdown ?? preserveLeadingYamlFrontmatter(current.exported_markdown, tiptapJsonToSemanticMarkdown(normalizedDoc));
     // Source recovery is explicit: restore the last valid source AND its layout,

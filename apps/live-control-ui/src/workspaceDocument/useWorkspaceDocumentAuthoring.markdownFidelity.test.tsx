@@ -1,3 +1,4 @@
+import * as admission from "../tiptap/markdown/markdownAdmission";
 import { StrictMode, useState } from "react";
 import type { Content } from "@tiptap/react";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -751,6 +752,47 @@ describe("verified protected draft recovery", () => {
     }));
   }
   beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); });
+  it.each(["current", "source"] as const)("parses identical protected and saved text once per %s recovery step", async mode => {
+    const preserved = "Preserved wording.\n";
+    seed(preserved);
+    const { result } = renderHook(() => useWorkspaceDocumentAuthoring({documentId:DOC_ID,surface:"build",kind:"worldbuilding_source"}));
+    await waitFor(() => expect(result.current.phase).toBe("ready_dirty"));
+    const editor = new TiptapEditor({extensions: DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, content: projection});
+    act(() => result.current.setEditor(editor));
+    const analyze = vi.spyOn(admission, "analyzeMarkdownBody");
+    const count = () => analyze.mock.calls.filter(([body]) => body === preserved).length;
+    try {
+      const review = result.current.prepareDraftRecovery();
+      const reviewCount = count();
+      analyze.mockClear();
+      let confirmCount = 0;
+      await act(async () => {
+        const confirmed = result.current.confirmDraftRecovery(review, mode);
+        confirmCount = count();
+        await confirmed;
+      });
+      expect([reviewCount, confirmCount]).toEqual([1, 1]);
+      expect(result.current.exportedMarkdownAuthoritative).toBe(false);
+    } finally { analyze.mockRestore(); editor.destroy(); }
+  });
+
+  it("checks distinct saved Markdown even when the protected draft is importable", async () => {
+    seed("Safe local text.\n");
+    vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot("<div>Unsupported server HTML</div>\n"));
+    const { result } = renderHook(() => useWorkspaceDocumentAuthoring({documentId:DOC_ID,surface:"build",kind:"worldbuilding_source"}));
+    await waitFor(() => expect(result.current.phase).toBe("ready_dirty"));
+    const editor = new TiptapEditor({extensions: DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, content: projection});
+    try {
+      act(() => result.current.setEditor(editor));
+      const review = result.current.prepareDraftRecovery();
+      expect(review.canUsePreserved).toBe(true);
+      expect(review.canKeepCurrent).toBe(false);
+      expect(() => result.current.confirmDraftRecovery(review, "current")).toThrow(/unsupported Markdown/);
+      expect(result.current.exportedMarkdownAuthoritative).toBe(true);
+      expect(localStorage.getItem(key)).toBeNull();
+    } finally { editor.destroy(); }
+  });
+
   it.each(["current", "source"] as const)("recovers Setext source through the actual %s control while retaining both copies", async mode => {
     const rawSource = "Original **heading**\n===\n\nSource section\n---\n\nOriginal wording.\n";
     seed(rawSource);
