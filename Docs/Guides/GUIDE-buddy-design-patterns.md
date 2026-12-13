@@ -27,6 +27,8 @@ locates its entry points.
   Adventures use the same check and confirmation as sessions. Keep an open
   Adventure, saved sessions and encounter templates safe by blocking removal
   while linked. Deleting an Adventure removes its draft and saved revisions.
+  Recheck the active route, pending imports and local Adventure edits at preview
+  and confirmation. Discard confirmation if the selected item becomes active.
   For sessions, check the selected version before enabling confirmation.
   Leave the source Adventure intact. Block removal of open sessions and
   sessions with combat, saved rolls or pending edits.

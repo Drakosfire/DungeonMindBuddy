@@ -625,3 +625,9 @@ Reviewed apps/live_control_server/routes/world_mechanics_associations.py 1–59,
 The single publication in test_http_exact_proof_append_replay_and_reopen measured 1,529 bytes for the full JSON and 55 for the picker before compression. This saves transfer and parsing. SQL still loads full records and the picker adds a final ownership check. No wall-clock speedup claimed. 20 focused backend and 223 UI tests passed, plus tsc -b. The first database fixture had an expired ownership receipt. Used the current owned disposable workstream.
 
 Review added liveApi.ts 1252–1257 and liveApi.nativeGraphExplorerAuth.test.ts 496–509. Hosted admission initially rejected the picker before fetch. Verified the exact GET with session cookies, no bearer and no caching. Extra selectors fail before fetch.
+
+### World library confirmation at e469cdadd18
+
+Reviewed UI workspaceLifecycle/worldLibrary.ts in full, WorldLibrary.tsx 1–38 and 100–end, WorldLibrary.test.tsx 1–39, 71–180 and 202–239, workspaceInventoryChange.ts in full and BuildDocumentSelector.tsx 411–414. The tree offers permanent removal for Pages, Adventures, sessions and saved statblocks. Existing Trash recovery and Build Page trashing remain separate. PDFs have links only and the World itself has no purge control. Native release gates remain open.
+
+Use one local check at preview and confirmation for pending imports, Adventure edits and route changes. In three simulated history changes the old code sent a second request to commit after the selected item became active. Each now stops at one preview and clears confirmation. This guard covers this tab only. Server ownership, dependencies, versions and uncertain outcomes remain authoritative. 20 focused library cases and tsc -b passed.

@@ -1,5 +1,5 @@
 import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/liveApi";
 import WorldLibrary from "./WorldLibrary";
@@ -13,7 +13,10 @@ vi.mock("../api/liveApi", () => ({
 const world = { world_id: "w", name: "Willow", created_at: "2026-12-08", source_root_relpath: "w", schema_version: "dmb_world_container_record_v1" } as const;
 const record = {world_id:"w", title:"Brook", status:"active", document_id:"a", kind:"worldbuilding_source"};
 const page = {records:[record], next_before_document_id:null, next_before_updated_at:null};
-const click = async (name:string) => fireEvent.click(await screen.findByRole("button",{name}));
+const click = async (name: string | RegExp) => {
+  const button = await screen.findByRole("button", {name});
+  await act(async () => { fireEvent.click(button); });
+};
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -111,7 +114,7 @@ async function selectSession() {
   ]} as never);
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Sessions");
-  fireEvent.click(await screen.findByRole("button",{name:/Delete Session/}));
+  await click(/Delete Session/);
 }
 
 it("requires a session preview and sends its exact confirmation only on approval", async () => {
@@ -259,4 +262,36 @@ it("renders the first 100 PDFs without requesting the next page and retries only
   expect(screen.getAllByText(/^PDF ·/)).toHaveLength(101);
   expect(fetch.mock.calls.map(([path]) => path.split("?")[1])).toEqual(["after=", "after=rev-099","after=rev-099"]);
   expect(screen.queryByText("Load more")).toBeNull();
+});
+
+it.each([
+  ["Pages", "/build?world=w&documentId=a", "Page"],
+  ["Adventures", "/adventure?world=w&mode=run&plan=%20A%20", "Adventure"],
+  ["Sessions", "/adventure?world=w&run=s", "session"],
+])("rechecks the open route before committing deletion from %s", async (folder, route, label) => {
+  const previous = window.location.href;
+  vi.mocked(api.workspaceDeletion).mockResolvedValue("stamp");
+  try {
+    if (folder === "Sessions") {
+      await selectSession();
+    } else {
+      const pages = folder === "Pages";
+      const inventory = pages ? api.listWorkspacePageInventory : api.listWorldPlanInventoryPage;
+      vi.mocked(inventory).mockResolvedValue({ ...page, records: [
+        { ...record, kind: pages ? "worldbuilding_source" : "plan", revision: 5 },
+      ] } as never);
+      render(<WorldLibrary current="w" close={vi.fn()} />);
+      await click(folder);
+      await click("Delete Brook");
+    }
+    const button = screen.getByText("Delete permanently");
+    await waitFor(() => expect(button).toBeEnabled());
+    history.replaceState(null, "", route);
+    fireEvent.click(button);
+    expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(`Leave this ${label} before deleting it.`)).toBeVisible();
+    expect(button).toBeDisabled();
+  } finally {
+    history.replaceState(null, "", previous);
+  }
 });
