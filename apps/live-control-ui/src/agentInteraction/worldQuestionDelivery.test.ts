@@ -232,7 +232,8 @@ it('bounds uncertain reads, pauses offline and resumes without resending',async(
     await act(async()=>{window.dispatchEvent(new Event('online'));});
     for (let i=0;i<15;i++) await act(()=>vi.advanceTimersByTimeAsync(16000));
     expect(hook.result.current.paused).toBe(true);
-    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(14);
+    // One initial read plus twelve checks including the reconnect.
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(13);
     expect(refresh).not.toHaveBeenCalled();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(1);
