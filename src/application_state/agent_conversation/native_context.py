@@ -154,7 +154,7 @@ class NativePlanGraphQueryPendingV1(Strict):
 
 
 class NativePlayWorldPendingV1(Strict):
-    """An admitted Play question before Core source resolution."""
+    """Pending World or Run discussion. Keep the stored Run discriminator."""
     schema_: Literal["dmb_native_play_world_pending_v1"] = Field(
         default="dmb_native_play_world_pending_v1", alias="schema")
     managed_world_id: str = Field(min_length=1)
@@ -201,11 +201,11 @@ class SurfaceNativeContextReceiptV1(Strict):
             raise ValueError('Plan request admission requires actual Plan work')
         query = self.native_query
         if type(query) is NativePlayWorldPendingV1 or type(self.source_authority) is NativePlayWorldPendingV1:
-            if (type(self.work_context) is not PlayWorkContextV1
+            if (type(self.work_context) not in (PlayWorkContextV1, WorldDiscussionContextV1)
                     or type(self.assembled_input) is not NativeProviderInputV1
                     or type(query) is not NativePlayWorldPendingV1
                     or query != self.source_authority or query.managed_world_id != world):
-                raise ValueError("Pending Play source requires the exact admitted Run question")
+                raise ValueError("Pending source requires an admitted World or Run question")
             return self._verify_digest()
         if (type(query) is NativeBuildRequestQueryV1
                 or type(self.source_authority) is BuildSourceObservationV1

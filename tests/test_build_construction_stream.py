@@ -734,16 +734,16 @@ def test_play_trail_observes_the_actual_source_owner(monkeypatch, mode):
         assert [frame['stage'] for frame in frames] == ['intent', 'native_retrieval']
         return None, receipt.native_query, None, receipt.source_authority
 
-    adapter = Row(fence=fence, _broker_execution=lambda: Row(events=events), prepare_deferred_play_query=acquire)
+    adapter = Row(fence=fence, _broker_execution=lambda: Row(events=events), request=Row(world_question=False), prepare_deferred_discussion_query=acquire)
     intent = Row(event_id=uuid4(), requested_work='clarify_request' if mode == 'clarify_request' else 'read_source',
                  defers_source_reads=mode == 'clarify_request')
     token = stream.retrieval_sink.set(frames.append)
     try:
         if mode == 'rejected_start':
             with pytest.raises(ValueError, match='Rejected start'):
-                PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+                PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent)
         else:
-            PlanJevDriver._prepare_play_source(Row(adapter=adapter), intent)
+            PlanJevDriver._prepare_discussion_source(Row(adapter=adapter), intent)
     finally:
         stream.retrieval_sink.reset(token)
 

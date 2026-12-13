@@ -325,6 +325,13 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
     from .native_execution import uses_build_source_observation
+    from .native_context import NativePlayWorldPendingV1
+    if (execution.policy.action.surface_id == "world" and type(receipt.native_query) is NativePlayWorldPendingV1
+            and not any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
+                        for event in execution.events[:auth.sequence])):
+        if (parent.candidates or parent.examined_candidates
+                or parent.allowed_operations != ("discover_more", "finish_retrieval")):
+            raise ValueError("Pending World discussion requires a source decision before discovery")
     if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":
         from .build_related_pages import plan_handle
         from .build_source_free import shared_build_page_catalog

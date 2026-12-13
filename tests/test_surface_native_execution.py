@@ -837,7 +837,7 @@ def test_pending_play_world_resolution_follows_actual_intent(mode):
         with pytest.raises(ValueError, match="differs from its pending World question"):
             effective_native_query(context, stored)
     elif mode in {"wrong_start", "early_ballot"}:
-        with pytest.raises(ValueError, match="Play source preparation|Play retrieval requires settled"):
+        with pytest.raises(ValueError, match="Discussion source preparation|Discussion retrieval requires settled"):
             validate_context_binding(context, stored)
     else:
         read_back = type(stored).model_validate_json(stored.model_dump_json(by_alias=True))
