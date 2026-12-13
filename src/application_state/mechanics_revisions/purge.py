@@ -6,9 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from application_state.errors import ApplicationStateConflictError
-from application_state.unit_of_work import unit_of_work
-
-from .service import _dsn
+from application_state.unit_of_work import checked_unit_of_work
 
 
 @dataclass(frozen=True)
@@ -28,7 +26,7 @@ class PurgeTarget:
 
 def find_receipt(*, world_id: str, draft_id: UUID) -> tuple[PurgeTarget, bool] | None:
     """Read the exact retry target after the draft has left the store."""
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         row = conn.execute(
             """SELECT statblock_id, world_id, draft_id, draft_version, expected_revision_id, complete
                FROM mechanics_revision.purge WHERE world_id=%s AND draft_id=%s""",
@@ -42,7 +40,7 @@ def find_receipt(*, world_id: str, draft_id: UUID) -> tuple[PurgeTarget, bool] |
 
 def assert_draft_writable(*, draft_id: UUID, statblock_id: str | None) -> None:
     """Use the durable receipt to exclude draft updates and new claims of its mechanics."""
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         blocked = conn.execute(
             """SELECT 1 FROM mechanics_revision.purge
                WHERE draft_id=%s OR statblock_id=%s LIMIT 1""",
@@ -79,7 +77,7 @@ def claim(target: PurgeTarget, *, authorize) -> bool:
     through the claim. Authorization runs before acquiring APP locks.
     """
     authorize()
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         _lock(conn, target.statblock_id)
         complete = _receipt(conn, target)
         if complete is not None:
@@ -157,7 +155,7 @@ def remove_current_combat_copies(target: PurgeTarget) -> None:
     from application_state.combat_encounters.scene_templates import redact_saved_versions
     from application_state.errors import ApplicationStateIntegrityError
 
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         _lock(conn, target.statblock_id)
         if _receipt(conn, target) is None:
             raise ApplicationStateConflictError("Deletion has not been claimed")
@@ -179,7 +177,7 @@ def remove_current_combat_copies(target: PurgeTarget) -> None:
 def settle_after_cleanup(target: PurgeTarget, *, authorize) -> None:
     """Drop local revision request copies after downstream cleanup is verified."""
     authorize()
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         _lock(conn, target.statblock_id)
         if _receipt(conn, target) is None:
             raise ApplicationStateConflictError("Deletion has not been claimed")
