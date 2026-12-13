@@ -30,6 +30,7 @@ export type WorkspaceDocumentCreateIntent =
       campaignId: string;
       title: string;
       worldId?: string;
+      firstSaveId?: string;
       documentClass: string;
       authorityState: WorldbuildingAuthorityState;
       visibilityState: WorldbuildingVisibilityState;
@@ -91,6 +92,7 @@ export function createWorkspaceDocumentRequestFromIntent(
       authority_state: intent.authorityState,
       visibility_state: intent.visibilityState,
     };
+    if (intent.firstSaveId) request.first_save_id = intent.firstSaveId;
     if (intent.worldId) {
       request.world_id = intent.worldId;
     }

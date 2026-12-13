@@ -163,7 +163,7 @@ export function BuildSurfacePage() {
         <>
           <BuildSurfaceContext {...controller} draftActionsRef={setDraftActionsHost} />
           {selectedWorld.kind !== "loading" && selectedWorld.kind !== "error" && <BuildEmptyLanding key={draftKey} draftScope={draftKey} worldId={worldId} unassignedKey={unassignedKey} focusTitle={Boolean(localDraftId)} actionsHost={draftActionsHost}
-            loadStatus={controller.loadStatus} saving={controller.creating || controller.switching} />}
+            loadStatus={controller.loadStatus} saveError={controller.createError ?? controller.activationError} saving={controller.creating || controller.switching} />}
           <BuildReferenceCapability documentId={null} />
         </>
       )}

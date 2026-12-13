@@ -1,7 +1,8 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { graphTagFromFragment } from "../documentReference/documentReference";
 import {useTourNavigationRegistry} from '../guidedTour/Navigation';
-import { belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
+import { useBindComposerDraft } from "../agentInteraction/conversationComposerDrafts";
+import { readStoredBuildStarter, readBuildDraft, belongsToBuildScope, buildDraftScope, buildStarterTransferKey } from "./buildStudioActions";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -320,6 +321,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   }, []);
   const importCommittedRef = useRef(false);
 
+  const bindComposer = useBindComposerDraft(selectedWorldId);
   const createControllerRef = useRef(createWorkspaceDocumentCreationController());
   const activeRecordRef = useRef<WorkspaceDocumentRecord | null>(null);
   activeRecordRef.current = activeRecord;
@@ -375,6 +377,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       purpose: "default" | "create_activate" | "resume" = "default",
       isCurrent:()=>boolean = ()=>true,
       expectedSnapshot?:{worldId:string;revision:number;digest:string},
+      bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void,
     ): Promise<boolean> => {
       if(!isCurrent())return false;
       const generation = ++documentLoadGenerationRef.current;
@@ -408,7 +411,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       try {
-        const useEditorSnapshot = !expected && purpose !== "create_activate";
+        const useEditorSnapshot = !!bindDraft || (!expected && purpose !== "create_activate");
         const snapshot = await (useEditorSnapshot
           ? getWorkspaceDocumentSnapshot(requestedId)
           : getCommittedPageSnapshot(requestedId));
@@ -421,6 +424,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           setSwitchError('Guided selection canceled. The current page and its draft are retained.');return false;
         }
         if(expected&&(record.world_id!==expected.worldId||snapshot.loaded_revision!==expected.revision||record.revision!==expected.revision||snapshot.content_sha256!==expected.digest))throw new Error('The bound saved source version is unavailable. The current page and draft were retained.');
+        bindDraft?.(snapshot);
         destination?.complete();
         setActiveRecord(record);
         setInitialEditorSnapshot(useEditorSnapshot ? snapshot : null);
@@ -537,6 +541,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
     window.addEventListener("popstate", syncHistory);
     return () => {
       historyOpen += 1;
+      createControllerRef.current.supersedePendingCreateIntent();
       window.removeEventListener("popstate", syncHistory);
       documentLoadGenerationRef.current += 1;
       selectorListGenerationRef.current += 1;
@@ -575,7 +580,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   );
 
   const activateCreatedRecord = useCallback(
-    async (record: WorkspaceDocumentRecord): Promise<boolean> => {
+    async (record: WorkspaceDocumentRecord, bindDraft?: (snapshot: WorkspaceDocumentSnapshot) => void): Promise<boolean> => {
       if (typeof window === "undefined") return false;
       const search = buildDocumentSelectionSearch(
         window.location.search,
@@ -612,7 +617,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           createState.phase === "activated");
 
       if (!canUseCreateControllerActivate) {
-        const applied = await loadBuildDocument(search, { mode: "push", search }, "create_activate");
+        const applied = await loadBuildDocument(search, { mode: "push", search }, "create_activate", undefined, undefined, bindDraft);
         if (applied) {
           setActivationError(null);
           persistPendingImportDocumentId(null);
@@ -622,7 +627,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       }
 
       const { applied } = await createControllerRef.current.activate(async () =>
-        loadBuildDocument(search, { mode: "push", search }, "create_activate"),
+        loadBuildDocument(search, { mode: "push", search }, "create_activate", undefined, undefined, bindDraft),
       );
       if (applied) {
         setActivationError(null);
@@ -782,16 +787,22 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
             return;
           }
         }
-        if (starterDraft && pendingImportDocumentIdRef.current) createControllerRef.current.supersedePendingCreateIntent();
+        const allocation = starterDraft?.allocation;
+        const origin = window.location.href;
+        const current = () => !allocation || window.location.href === origin;
+        if (allocation && allocation.title !== title) throw new Error("Reopen the draft to retry its original title.");
+        if (allocation || (starterDraft && pendingImportDocumentIdRef.current)) createControllerRef.current.supersedePendingCreateIntent();
         persistPendingImportDocumentId(null);
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
         void refreshManagedWorlds();
-        const created = await createControllerRef.current.create(
-          buildWorldbuildingCreateIntent(title, scope.campaignId, scope.worldId),
-        );
+        if (!current()) return;
+        const created = await createControllerRef.current.create({
+          ...buildWorldbuildingCreateIntent(title, scope.campaignId, scope.worldId),
+          firstSaveId: allocation?.id,
+        });
         void refreshDocuments();
-        if (!created.intentCurrent) {
+        if (!created.intentCurrent || !current()) {
           return;
         }
         if (starterDraft) {
@@ -799,16 +810,28 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
             setCreateError("The created page could not be verified. Your starter draft is still on this device.");
             return;
           }
-          try {
-            const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
-            sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(starterDraft));
-          } catch {
-            setCreateError("The browser couldn’t transfer your draft. Your text is still on the starting page.");
-            return;
-          }
         }
+        const transfer = (snapshot?: WorkspaceDocumentSnapshot) => {
+          if (!starterDraft) return;
+          let draft = starterDraft;
+          if (allocation) {
+            const latest = readStoredBuildStarter(readBuildDraft(draft.storageKey));
+            if (!current() || latest?.storageKey !== draft.storageKey || latest.allocation?.id !== allocation.id
+              || (latest.generation ?? 0) < (draft.generation ?? 0) || latest.title !== draft.title
+              || snapshot?.loaded_revision !== 1 || snapshot.record.revision !== 1 || snapshot.record.title !== title
+              || snapshot.record.content_status !== "draft" || snapshot.markdown || snapshot.committed_markdown != null) {
+              throw new Error("The draft or saved page changed. Your local text has been kept.");
+            }
+            // Allocation confirms the title only. Carry any newer body as unsaved text.
+            draft = latest;
+          }
+          const scopeKey = buildDraftScope(authStatus, subject, scope.worldId);
+          sessionStorage.setItem(buildStarterTransferKey(created.record.document_id, scopeKey), JSON.stringify(draft));
+          if (allocation) bindComposer("build:" + draft.storageKey, "build:" + created.record.document_id);
+        };
         try {
-          await activateCreatedRecord(created.record);
+          if (!allocation) transfer();
+          await activateCreatedRecord(created.record, allocation ? transfer : undefined);
         } catch (error) {
           const message =
             error instanceof WorkspaceDocumentCreationError
@@ -840,7 +863,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         setCreating(false);
       }
     },
-    [activateCreatedRecord, authStatus, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, selectedWorldId, subject],
+    [activateCreatedRecord, authStatus, bindComposer, persistPendingImportDocumentId, refreshDocuments, refreshManagedWorlds, selectedWorldId, subject],
   );
 
   const importSourceDocument = useCallback(
@@ -898,6 +921,8 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           }
         } else {
           importCommittedRef.current = false;
+          // Only the persisted pending import above may reuse a document.
+          createControllerRef.current.supersedePendingCreateIntent();
           const created = await createControllerRef.current.create(
             buildWorldbuildingCreateIntent(title, campaign, worldId),
           );

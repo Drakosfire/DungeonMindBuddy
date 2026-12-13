@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A2a live, A2b allocation in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A2b allocation live, Build in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -322,7 +322,18 @@ in separate PRs, each with first-save, late reply and composer checks.
 Nine focused service cases passed, including concurrent allocation,
 changed inputs, padded World IDs, owner denial, retries after rename or
 deletion, ordinary creation and
-connected-page controls. The browser does not supply a key until adoption.
+connected-page controls. Two fingerprint controls passed.
+[#6872](https://github.com/Drakosfire/DungeonMindBuddy/pull/6872) and
+[#6874](https://github.com/Drakosfire/DungeonMindBuddy/pull/6874) shipped
+APP 0244 at `2973a58ef5b` in [49042933350](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49042933350).
+Restore rehearsal, readiness and retention passed. Temporary secret removed and checked.
+
+Build replaces the locked body and duplicate destination dialog on retry
+with an editable draft and one verified editor snapshot. Fourteen focused cases
+and TypeScript passed, including lost response, reload, newer typing,
+composer isolation, switching drafts, a changed destination and fresh
+import after failed activation. Signed-in
+verification pending.
 
 ## Evidence and closeout
 
@@ -352,7 +363,7 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Pointer retest passed. | A2a |
 | 2026-12-12 | A2a | [Scoped targets](#a2a-scoped-targets) verified. | Saved Build isolation |
 | 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation) verified. | A2b |
-| 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save). Release pending. | A2b Build |
+| 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) live. Build in verification. | A2b Build |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

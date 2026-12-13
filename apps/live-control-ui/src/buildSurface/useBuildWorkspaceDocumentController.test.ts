@@ -501,6 +501,22 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(result.current.suggestedCreateCampaignId).toBeNull();
   });
 
+  it("allocates a separate document for a fresh import after page activation failed", async () => {
+    const destination = {kind:"campaign" as const,campaignId:"longmont-c2"};
+    const create = vi.mocked(liveApi.createWorkspaceDocument)
+      .mockResolvedValueOnce(buildRecord(DOC_A,{title:"Keeper",campaign_id:"longmont-c2"}))
+      .mockResolvedValueOnce(buildRecord(DOC_B,{title:"Imported",campaign_id:"longmont-c2"}));
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockRejectedValueOnce(new Error("activation failed"));
+    vi.mocked(liveApi.prepareTiptapMarkdownWrite).mockRejectedValueOnce(new Error("stop after prepare"));
+    const {result} = renderHook(()=>useBuildWorkspaceDocumentController());
+    await waitFor(()=>expect(result.current.listStatus).toBe("ready"));
+    await act(async()=>result.current.createDocument({title:"Keeper",destination}));
+    await waitFor(()=>expect(result.current.activationError).toMatch(/activation failed/));
+    await act(async()=>result.current.importSourceDocument({title:"Imported",destination,markdown:"New notes"}));
+    await waitFor(()=>expect(create).toHaveBeenCalledTimes(2));
+    expect(liveApi.prepareTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({document_id:DOC_B}));
+  });
+
   it("activation failure retains A; Retry Open B does not POST again", async () => {
     let bAttempts = 0;
     vi.mocked(liveApi.createWorkspaceDocument).mockResolvedValue(

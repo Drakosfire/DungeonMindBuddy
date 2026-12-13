@@ -184,16 +184,17 @@ function BuildPresentableSourceView({
   </div>;
 }
 
-function BuildConversationBinding({ source, hosts, composeBridge, readWorkingTarget }: { readWorkingTarget: ReadWorkingTarget; source: SavedWorldBuildConversationContext | null; hosts: PlanConversationPresentationHosts; composeBridge?: BuildComposeBridge }) {
-  usePublishWorldBuildConversation(source, hosts, composeBridge, readWorkingTarget);
+function BuildConversationBinding({ source, hosts, composeBridge, readWorkingTarget, localDraftKey }: { localDraftKey?: string; readWorkingTarget: ReadWorkingTarget; source: SavedWorldBuildConversationContext | null; hosts: PlanConversationPresentationHosts; composeBridge?: BuildComposeBridge }) {
+  usePublishWorldBuildConversation(source, hosts, composeBridge, readWorkingTarget, localDraftKey);
   const session=useOptionalMarkdownCanvasSession();
   return <BuildTourObservations source={source} session={session}/>;
 }
 
 /** An editable local draft until the creator chooses to save it in a World. */
-export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, unassignedKey, focusTitle = false, actionsHost }: {
+export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draftScope, unassignedKey, focusTitle = false, actionsHost }: {
   loadStatus: "idle" | "loading" | "ready" | "empty" | "error";
   saving: boolean;
+  saveError?: string | null;
   worldId: string | null;
   draftScope: string;
   unassignedKey?: string | null;
@@ -271,16 +272,33 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, una
       <main className="build-surface-shell build-empty-landing" data-testid="build-surface-empty"
         aria-label="New Build page" aria-busy={saving}>
         {loadStatus === "error" && <p role="alert">The requested page couldn’t open. You can write a new page or open a saved one.</p>}
+        {draft.allocation && !saving && <p role="alert">
+          {saveError ?? "First save interrupted."} Your draft is here. Choose Save page to retry with the same title.
+        </p>}
         <form id={formId} className="build-starter-form" onSubmit={event => {
           event.preventDefault();
-          if (canSave && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
+          if (!canSave || saving) return;
+          let current = draftRef.current;
+          if (worldId && !guestBuildActive()) {
+            if (!current.allocation) {
+              current = { ...current, allocation: { id: crypto.randomUUID(), title: current.title.trim() || "Untitled page" } };
+            }
+            if (!retainBuildDraft(current)) {
+              setBrowserStorageUnavailable(true);
+              return;
+            }
+            draftRef.current = current;
+            setDraft(current);
+            setBrowserStorageUnavailable(false);
+          }
+          requestBuildStudioAction({ kind: "save-draft", draft: current, worldId });
         }}>
           <input type="text" aria-label="Page title" className="build-starter-title"
-            placeholder="Give this page a title" value={draft.title} disabled={saving} autoFocus={focusTitle}
+            placeholder="Give this page a title" value={draft.title} disabled={saving || !!draft.allocation} autoFocus={focusTitle}
             onChange={event => updateDraft({ title: event.target.value })} />
           <div className="build-starter-body" data-empty={!hasBody}>
             {!hasBody && <span aria-hidden="true">Start with a spark. What does the party notice first?</span>}
-            <MarkdownEditorCore onEditorChange={setEditor} content={draft.content} documentKey={resetGeneration} editable={!saving}
+            <MarkdownEditorCore onEditorChange={setEditor} content={draft.content} documentKey={resetGeneration} editable={!saving || !!draft.allocation}
               className="build-surface-editor tiptap-spike-editor" dataTestId="build-starter-editor"
               ariaLabel="Page text"
               onUpdate={(content: JSONContent, _editor, meta) => {
@@ -306,7 +324,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, una
         {discardError && <SurfaceContextStatus tone="error"><span role="alert">The browser couldn’t delete this draft. Your text is still here.</span></SurfaceContextStatus>}
       </>, actionsHost)}
       <DocumentConversationDock surface="build" contextLabel="Worldbuilding source" reader={reader}>
-        {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} source={null} hosts={hosts} />}
+        {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} localDraftKey={storageKey} source={null} hosts={hosts} />}
       </DocumentConversationDock>
     </div>
   );

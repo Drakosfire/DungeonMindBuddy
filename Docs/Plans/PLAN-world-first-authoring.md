@@ -216,6 +216,12 @@ timeout. Content serializes matching requests and returns the untouched
 allocation only. APP 0244 retains the consumed UUID across deletion.
 A conflicting or deleted allocation requires recovery, never overwrite.
 
+Build stores the attempt and original title with the World draft before
+sending. Keep body editing available during Save. At activation, verify the
+same draft and attempt, open one untouched editor snapshot and hand over
+the latest body as dirty text. Scope chat text to the local draft. Move it only into an empty
+destination. Retry from the draft directly, without the destination picker.
+
 Record the draft generation submitted for first save. Bind only the matching
 acknowledgment and preserve newer edits as dirty. Clear only the acknowledged
 draft copy after durable content is verified. A late acknowledgment cannot
