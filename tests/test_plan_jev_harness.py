@@ -297,7 +297,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable"])
+@pytest.mark.parametrize("evidence", ["graph", "source", "unavailable", "opening"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -319,7 +319,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     preparations = []
     def prepare(world_id, *args, **kwargs):
         preparations.append(world_id)
-        if evidence == "unavailable":
+        if evidence in ("unavailable", "opening"):
             from application_state.agent_conversation.types import NativeCorpusUnavailableV1
             return None, NativeCorpusUnavailableV1(managed_world_id=world_id, failure_code="native_source_head_unavailable")
         core = native_corpus_source.prepare_native_source_context(
@@ -330,10 +330,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
     draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else None
+    if evidence == "opening":
+        draft = dict(title="", text="", selection="", truncated=False, requested_change="opening")
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="Read the full source. What did Éphanna hear?" if source else "What did B do?",
+        message="Start this page with a sentence about dusk." if evidence == "opening" else
+                "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None, client_work_state="new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
                            focus=dict(kind="none", campaign_id=None, session_id=None)), graph_selection=None))
@@ -369,6 +372,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                                assertion_handles=[assertion["assertion_handle"]])
             else:
                 segment = dict(kind="discussion", text="I could not find evidence in this World.")
+                if evidence == "opening":
+                    assert "only the requested text" in json.loads(req.content)["instructions"]
+                    segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[segment],
                                         limitations=[], requested_detail_gaps=[]))
             response = await super().handle_async_request(req)
@@ -508,6 +514,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
     assert work.get("current_draft") == draft
+    if evidence == "opening":
+        assert result["plan_context"]["completion"]["answer_segments"][0]["text"] == "Dusk settled over the wall."
+        assert result["plan_context"]["completion"]["answer_segments"][0]["kind"] == "proposal"
     assert all(b"Provisional note" not in row.content for row in decisions.calls)
     assert "Provisional note" not in json.dumps([saved, result])
     assert "dmb_world_discussion_v1" not in wire.calls[0].content.decode()

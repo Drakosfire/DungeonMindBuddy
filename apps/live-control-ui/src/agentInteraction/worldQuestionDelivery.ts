@@ -48,6 +48,7 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
     return {conversationId, answer};
   }
   const valid = (value: unknown) => isSurfaceNativeContext(value, work, isWorldPlanGraphExecution);
+  let proposal: string | undefined;
   let context: unknown;
   if (reply.schema === 'dmb_agent_rules_turn_response_v1') {
     const rules = reply.rules_context;
@@ -60,6 +61,11 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
     if (reply.schema !== 'dmb_agent_turn_response_v2' || !valid(reply.plan_context)
         || reply.plan_context.completion?.schema !== 'dmb_surface_native_completion_v1'
         || reply.plan_context.completion.answer_segments.map(s => s.text).join('\n') !== answer) return null;
+    const segments = reply.plan_context.completion.answer_segments;
+    const first = segments[0];
+    if (!reply.plan_context.delivery_replay && segments.slice(1).every(s => s.kind === "limitation" && s.code === "partial_retrieval")
+        && first?.kind === "proposal"
+        && first.label === "invented_idea") proposal = first.text;
     context = reply.plan_context;
   }
   if (!record(context) || !record(context.receipt)) return null;
@@ -67,7 +73,7 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
   const query = payload.native_query;
   if (!record(query) || (query.schema !== 'dmb_native_plan_query_unavailable_v1' && query.question !== request.message)
       || await nativeTextDigest(canonical(payload)) !== context_receipt_sha256) return null;
-  return {conversationId, answer};
+  return {conversationId, answer, proposal};
 }
 
 // Retain the message and recovery keys, excluding the private draft excerpt, per signed-in World until delivery or readback.

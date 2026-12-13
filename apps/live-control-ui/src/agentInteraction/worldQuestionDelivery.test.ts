@@ -149,3 +149,15 @@ it('pins the first conversation and operation when retrying a Graph change', asy
   await retryWorldGraphCommand('gm',retry);
   expect(localStorage.length).toBe(0);
 });
+
+it('offers only fresh creative text to the draft transaction', async () => {
+  const reply = await terminal('build');
+  const text = 'Dusk fell.';
+  const proposal = {kind:'proposal',label:'invented_idea',text};
+  const limitation = {kind:'limitation',code:'partial_retrieval',text:'Partial retrieval.',question_phrase:null};
+  Object.assign(reply.plan_context.completion, {answer_segments:[proposal,limitation],answer_context_status:'creative_proposal'});
+  reply.answer.text = text + '\n' + limitation.text;
+  expect(await checkedWorldReply(request,reply)).toMatchObject({proposal:text});
+  reply.plan_context.delivery_replay=true;
+  expect(await checkedWorldReply(request,reply)).toMatchObject({proposal:undefined});
+});

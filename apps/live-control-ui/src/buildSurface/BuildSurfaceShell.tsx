@@ -221,6 +221,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
     return { title: "", content: blankPage, storageKey };
   });
   const draftRef = useRef(draft);
+  const titleInput = useRef<HTMLInputElement>(null);
   const [editor, setEditor] = useState<import("@tiptap/core").Editor | null>(null);
   const [unassigned] = useState(() => {
     if (!unassignedKey) return null;
@@ -246,7 +247,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
   const changed = canSave || !!draft.allocation;
 
   const readWorkingTarget = useWorkingTarget({
-    editor, title: draft.title, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
+    editor, titleInput, title: draft.title, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
     editable: !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable,
     populated: canSave, documentId: null, revision: null, dirty: changed,
   });
@@ -300,7 +301,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
           }
           requestBuildStudioAction({ kind: "save-draft", draft: current, worldId });
         }}>
-          <input type="text" aria-label="Page title" className="build-starter-title"
+          <input ref={titleInput} type="text" aria-label="Page title" className="build-starter-title"
             placeholder="Give this page a title" value={draft.title} disabled={saving || !!draft.allocation} autoFocus={focusTitle}
             onChange={event => updateDraft({ title: event.target.value })} />
           <div className="build-starter-body" data-empty={!hasBody}>

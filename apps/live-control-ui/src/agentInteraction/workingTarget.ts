@@ -1,3 +1,4 @@
+import {admitMarkdownInsertion, insertReviewedMarkdownAtAnchor} from "../documentEditing/markdownInsertion";
 import type {Editor} from "@tiptap/core";
 import type {WorldQuestionRequest} from "../api/types";
 import {useLayoutEffect, useMemo, useRef} from "react";
@@ -8,6 +9,7 @@ type Workspace = "build" | "plan";
 type WorkingCopy = {
   editor: Editor | null;
   title: string;
+  titleInput?: React.RefObject<HTMLInputElement | null>;
   surface: Workspace;
   worldId: string | null;
   localId: string;
@@ -39,7 +41,33 @@ type Excerpt = NonNullable<WorldQuestionRequest["working_text"]>;
 export type ReadWorkingTarget = {
   (): ReturnType<typeof workingTarget>;
   excerpt(): Excerpt | undefined;
+  prepare(change: Change): ((text: string) => boolean) | undefined;
 };
+
+type Change = NonNullable<Excerpt["requested_change"]>;
+
+function requestedChange(message: string): Change | undefined {
+  const instruction = message.trim().replace(/^please\s+/i, "");
+  if (/\?|\b(?:suggest|brainstorm|options|ideas|instead|without|do not|don['’]t)\b/i.test(instruction)) return;
+  if (/^(?:(?:title|name|call) (?:this|the|my) (?:page|draft|adventure|plan)|set (?:the |this |my )?(?:page |plan )?title to)\b/i.test(instruction)) return "title";
+  if (/^(?:start|begin|open) (?:this|the|my) (?:page|draft|adventure|plan) with\b/i.test(instruction)
+      || /^(?:put|write|add|insert) .+\b(?:on|to|into|in) (?:this|the|my) (?:page|draft|adventure|plan)\b/i.test(instruction)) return "opening";
+}
+
+export function prepareDraftTurn(read: ReadWorkingTarget | undefined, message: string,
+  account: string, world: string, surface: Workspace) {
+  const change = requestedChange(message);
+  if (change && read) {
+    const target = read();
+    if (target?.account === account && target.worldId === world && target.surface === surface
+        && target.documentId === null) {
+      const apply = read.prepare(change);
+      const content = apply && read.excerpt();
+      if (apply && content) return {content:{...content, requested_change:change}, apply};
+    }
+  }
+  return {content:discussionExcerpt(read, message, account, world, surface)};
+}
 
 // Only an explicit reference to the open draft opts into sharing editor text.
 export function discussionExcerpt(read: ReadWorkingTarget | undefined, message: string,
@@ -79,10 +107,40 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
     current.current = target;
     return () => { current.current = null; };
   }, [target]);
+  const titleInput = copy.titleInput;
   return useMemo(() => {
     const read = () => current.current === target ? target : null;
     return Object.assign(read, {
+      prepare(change: Change) {
+        if (!read() || !editor?.isEditable || editor.isDestroyed || documentId !== null) return;
+        const input = titleInput?.current;
+        if (change === "title" ? !input || input.disabled || (title.trim() && !(surface === "plan" && title === "Plan"))
+          : !editor.isEmpty) return;
+        const doc = editor.state.doc;
+        let consumed = false;
+        return (text: string) => {
+          if (consumed || !read() || editor.isDestroyed || !editor.isEditable || editor.state.doc !== doc
+              || !text.trim() || text.length > 8000) return false;
+          consumed = true;
+          if (change === "title") {
+            if (!input?.isConnected || input !== titleInput?.current || input.disabled || input.value !== title
+                || /[\r\n]/.test(text) || text.length > 200) return false;
+            // Use the text field's native undo stack and the same input handler as typing.
+            input.focus();
+            input.select();
+            return read() !== null && input.ownerDocument.execCommand("insertText", false, text.trim())
+              && input.value === text.trim();
+          }
+          const {content} = admitMarkdownInsertion(text);
+          if (!content.length || content.some(block => block.type !== "paragraph"
+              || block.content?.some(node => node.type !== "text" || node.marks?.length))) return false;
+          if (!read() || editor.state.doc !== doc || !editor.isEmpty) return false;
+          insertReviewedMarkdownAtAnchor(editor, 1, content, JSON.stringify(editor.getJSON()));
+          editor.commands.focus("end");
+          return true;
+        };
+      },
       excerpt: () => read() && editor?.isEditable && !editor.isDestroyed ? excerpt(editor, title) : undefined,
     });
-  }, [target, editor, title]);
+  }, [target, editor, title, titleInput, documentId, surface]);
 }

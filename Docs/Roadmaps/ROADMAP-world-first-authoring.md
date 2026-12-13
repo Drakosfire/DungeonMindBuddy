@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A3 live, A4 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A4 live, A5a in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -371,7 +371,20 @@ table. One undo returned to empty. Reload kept the empty page and disabled Save.
 Removed the blanket exclusion of unsaved text. Explicit draft questions
 share a bounded excerpt with the writer. Ordinary questions skip capture.
 Twelve route and service cases and eleven UI cases passed with TypeScript.
-Verify a conflicting draft and cited World fact live before A5a.
+[PR 6885](https://github.com/Drakosfire/DungeonMindBuddy/pull/6885)
+shipped in [49047751103](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49047751103).
+In Build, Buddy identified a violet sundial as my selected draft text.
+Citation five opened the session-one recap and confirmed Tamsin carried a
+red ledger. The paragraph and local URL stayed unchanged. One comparison
+used 24,120 input and 4,119 output tokens, $0.000877 partial list cost.
+Dispatch took 55.5 ms, validation 17,381.6 ms. First render was unobserved.
+
+### A5a first passage
+
+An explicit instruction can fill an empty title or body through the original
+editor. Removed the discussion-only restriction on these two local operations.
+Eight service and fourteen UI cases plus TypeScript passed. Verify title and
+body undo, redo, recovery and superseded replies in the browser.
 
 ## Evidence and closeout
 
@@ -403,7 +416,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation) verified. | A2b |
 | 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) and Build verified. Adventure verified. | A3 |
 | 2026-12-12 | A3 | [Blank start](#a3-blank-start) verified. | A4 |
-| 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) in verification. | A5a |
+| 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) verified. | A5a |
+| 2026-12-12 | A5a | [First passage](#a5a-first-passage) in verification. | A5b |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

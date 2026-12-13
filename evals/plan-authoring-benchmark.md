@@ -21,6 +21,11 @@ Ask how a selected draft passage conflicts with a named World fact. Attribute
 the passage to the draft and cite only the saved fact. Inspect the writer
 request and verify no excerpt reaches retrieval or a subsequent ordinary turn.
 
+On blank Build and Adventure, ask for opening ideas and check chat only.
+Then ask to put one on the page. Verify one editable passage, undo and redo.
+Repeat with typing during delivery. The newer text must win. On a new draft
+ask for a title, then verify it survives reload without placeholder creation.
+
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
 A valid edit target does not make a stale evidence request valid. Opening

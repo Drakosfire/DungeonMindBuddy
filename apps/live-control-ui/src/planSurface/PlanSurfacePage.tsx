@@ -2334,8 +2334,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     && (markdown !== serverMarkdownRef.current || title !== serverTitleRef.current);
   const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
     || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)));
+  const titleInput = useRef<HTMLInputElement>(null);
   const readWorkingTarget = useWorkingTarget({
-    editor, title, surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
+    editor, titleInput, title, surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
     editable: status === "ready" && !!editor?.isEditable && !sourceEditing && !composing
       && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving,
     populated: !!markdown.trim() || (!!title.trim() && title !== "Plan"),
@@ -2862,7 +2863,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           {cardsViewActive && focusedCardEditable && <CardSceneNavigation
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
           {status === "ready" && <PlanDocumentNavbarControls
-            title={title} titleDisabled={fidelityBlocked} saving={saving}
+            titleInput={titleInput} title={title} titleDisabled={fidelityBlocked} saving={saving}
             saveDisabled={!canSavePlan}
             onTitleChange={documentActions.onTitleChange}
             saved={durableSaveState === "saved"} savedAt={lastSavedAt} retry={canRetrySave}

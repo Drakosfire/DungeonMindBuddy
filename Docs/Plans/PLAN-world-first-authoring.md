@@ -246,7 +246,12 @@ unsaved text exists on another device.
 
 **Meaning and persistence.** A suggestion stays in chat. An instruction to
 write into the draft produces an undoable local change without routine review.
-A document save follows the owning surface's existing persistence policy.
+“Title this page …” and “Start this page with …” capture one local
+destination. Only a fresh verified creative proposal can fill it. Leave
+retrieval warnings in chat. Reject changed targets, generations and content.
+Reuse the title field’s native undo history and the existing Markdown
+admission and editor transaction for plain paragraphs. A recovered turn is
+read-only. A document save follows the owning surface's persistence policy.
 Eligible lore, tags, imports and recaps follow [automatic ingestion](PLAN-automatic-corpus.md).
 A saved Adventure is preparation. Conditional scenes cannot become played
 events through autosave, retrieval or publication. An explicit supported

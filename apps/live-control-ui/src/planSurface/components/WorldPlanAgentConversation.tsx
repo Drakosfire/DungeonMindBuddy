@@ -1,5 +1,5 @@
 import {conversationAccount} from "../../agentInteraction/workingTarget";
-import {discussionExcerpt} from "../../agentInteraction/workingTarget";
+import {prepareDraftTurn} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -5953,7 +5953,9 @@ export function WorldPlanAgentConversation({
     const observer = observeReplyTransport(timing);
     let delivered = false;
     try {
-      const workingText = discussionExcerpt(readWorkingTarget, message, account, worldId, surface);
+      setConversationNotice(null);
+      const draft = prepareDraftTurn(readWorkingTarget, message, account, worldId, surface);
+      const workingText = draft.content;
       timing.correlation = worldTurnIdempotencyKey(worldId, turn);
       timing.idempotencyKey = await timing.correlation;
       if (!current()) return;
@@ -5983,6 +5985,14 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       timing.conversationId = result.conversationId;
       timing.mark("reply-validated");
+      if (draft.apply && presenting()) {
+        let applied = false;
+        try {
+          if ("proposal" in result && result.proposal) applied = draft.apply(result.proposal);
+        } catch { /* Retain the delivered answer even if the editor rejects the insertion. */ }
+        setConversationNotice(applied ? "Added to your draft. Undo in the editor."
+          : "Your page was left unchanged. The reply is in chat.");
+      }
       refreshWorldHistory();
     } catch {
       if (!current()) return;
@@ -9152,7 +9162,7 @@ export function WorldPlanAgentConversation({
           }}
           onKeyDown={handleComposerKeyDown}
           disabled={availability.context !== null}
-          placeholder={worldOnly ? "Ask about your World…" : isReadOnly ? (isBuild ? "Ask about your World, or ask me to add something to this page…" : playEditMode ? "Tell Buddy what to change in this scene…" : "Ask about this Run…") : "Ask Buddy, or tell it what to change…"}
+          placeholder={worldOnly ? "Ask about your World or start this page…" : isReadOnly ? (isBuild ? "Ask about your World, or ask me to add something to this page…" : playEditMode ? "Tell Buddy what to change in this scene…" : "Ask about this Run…") : "Ask Buddy, or tell it what to change…"}
           aria-describedby="world-plan-agent-composer-hint"
         />
         {referenceWorld&&referencePage&&<>
