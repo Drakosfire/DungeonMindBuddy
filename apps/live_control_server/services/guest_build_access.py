@@ -364,7 +364,9 @@ async def admit_guest_build_request(request: Request) -> str:
             if kind == "plan": request.state.hosted_plan_context_world = world_id
         else:
             match = _DOCUMENT.fullmatch(path)
-            if match is None or (query and not (match.group(2) and query == [("view", "committed")])) or await request.body():
+            if match is None or await request.body():
+                raise HTTPException(403, detail={"code": "guest_document_forbidden"})
+            if query and (not match.group(2) or query not in ([("view", "committed")], [("view", "passage")])):
                 raise HTTPException(403, detail={"code": "guest_document_forbidden"})
             document_world, kind = await run_in_threadpool(_document_world, match.group(1))
             if document_world != world_id: raise HTTPException(403, detail={"code": "guest_document_forbidden"})

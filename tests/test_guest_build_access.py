@@ -1673,6 +1673,10 @@ def test_guest_create_save_and_reopen_isolated_document(guests, monkeypatch):
                              "writer_confirm_token": receipt["writer_confirm_token"], "expected_revision": receipt["registry_revision"]}).status_code == 403
     assert repo.get_head(source["world_id"]).head_revision_id == source["revision_id"]
 
+    passage = f"/api/live/workspace-documents/{doc}/snapshot?view=passage"
+    assert first.get(passage).json()["committed_markdown"] == opened.json()["markdown"]
+    assert second.get(passage).status_code == 403
+    assert first.get(passage + "&view=editor").status_code == 400
     read = workspace_documents.get_committed_page_snapshot
 
     def reset_after_read(*args, **kwargs):
