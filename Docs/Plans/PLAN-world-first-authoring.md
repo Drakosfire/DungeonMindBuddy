@@ -267,6 +267,13 @@ document ID and revision, while the writer receives no saved work authority
 a moved selection. Preserve explicit reference and playable operations on
 their existing verified paths.
 
+“Draft three scenes in this adventure with combat only if talks fail”
+targets a blank Adventure body. The writer supplies prose. Adventure
+assigns identities and connects the opening to two optional scenes in one
+undoable transaction. A conditional encounter here is a scene with a cue.
+Preparing a combat roster remains a separate operation. Start Play still
+requires the saved, verified edition.
+
 Eligible lore, tags, imports and recaps follow [automatic ingestion](PLAN-automatic-corpus.md).
 A saved Adventure is preparation. Conditional scenes cannot become played
 events through autosave, retrieval or publication. An explicit supported

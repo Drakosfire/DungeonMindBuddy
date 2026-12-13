@@ -6,7 +6,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { createAdventureBranch, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='', cardEditing = false) {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:cardEditing ? [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing] : DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -613,4 +613,27 @@ it("keeps an explicit Relevant card entry removable without treating nearby pros
     { role: "Relevant", nodeId: "ent:edge", label: "Edge", explicit: true },
   ]);
   expect(worldContextReferences([prose])).toEqual([{ role: "Relevant", nodeId: "ent:edge", label: "Edge" }]);
+});
+
+it("turns three scenes into one undoable fork with two distinct destinations", () => {
+  mount("", true);
+  editor.commands.clearContent();
+  const blank = editor.getJSON();
+  const text = "## Gate\n\nMake an offer.\n\n## If accepted\n\nEnter.\n\n## If refused\n\nFace the guard.";
+  for (const bad of [text.replace("refused", "accepted"), text.replace("If refused", "Next"),
+    text.replace("Enter.", "[Enter](https://example.org)"), text + "\n\n## Also"]) {
+    expect(createAdventureBranch(editor, bad)).toBe(false);
+    expect(editor.getJSON()).toEqual(blank);
+  }
+  expect(createAdventureBranch(editor, text)).toBe(true);
+  const restored = markdownToTiptapDoc(tiptapJsonToSemanticMarkdown(editor.getJSON())).doc;
+  const result = indexPlayableStructureV2(restored);
+  if (result.status !== "ready") throw new Error("Expected playable fork");
+  const { scenes, options, choices } = result.index;
+  expect(scenes).toHaveLength(3);
+  expect(choices.map(item => item.sceneId)).toEqual([scenes[0].sceneId]);
+  expect(options.map(item => item.activates)).toEqual([[scenes[1].sceneId], [scenes[2].sceneId]]);
+  expect(createAdventureBranch(editor, text)).toBe(false);
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(blank);
 });

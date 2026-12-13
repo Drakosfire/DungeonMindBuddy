@@ -35,6 +35,11 @@ Ask Build to add a section to this page. Reject links or a second heading.
 Tag a location in Document context. Save, reopen the tag and check the
 object’s related documents. A suggestion in chat creates no tag.
 
+Ask for three scenes in this Adventure with a fight only if talks fail.
+After reload, verify two independent destinations from one decision. Undo
+before saving must remove the entire fork. A fresh question about the last
+session should cite the recap and exclude both hypothetical outcomes.
+
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
 A valid edit target does not make a stale evidence request valid. Opening
