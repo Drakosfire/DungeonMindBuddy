@@ -49,7 +49,7 @@ export function savedSectionChoices({targets,basis,segments,worldId,turnId,sourc
   if(worldId!==basis.world_id || !isSavedSectionTargets(targets,basis,{answer_segments:segments})
     || !targets.every(t=>t.turn_id===turnId))return [];
   return targets.map((target,index)=>({
-    key:`saved:${target.segment_index}:${target.section_event_id}`,number:index+1,segmentIndex:target.segment_index,
+    key:`saved:${target.segment_index}:${target.section_event_id}`,retainText:true,number:index+1,segmentIndex:target.segment_index,
     title:`${sourceName ?? "Source name unavailable"} · saved revision ${basis.registry_revision} · lines ${target.line_start}–${target.line_end}`,
     label:sourceName ? `Read ${sourceName} · lines ${target.line_start}–${target.line_end}` : `Read saved lines ${target.line_start}–${target.line_end}`,
     kind:'section',load:async()=>{

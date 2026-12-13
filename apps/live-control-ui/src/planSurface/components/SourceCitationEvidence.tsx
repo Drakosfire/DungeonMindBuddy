@@ -49,16 +49,15 @@ function CitationEvidenceInner({identity,warmed,evidenceScope,warmFirst,statemen
     const cache=reads.current;
     const existing=cache.get(choice.key);
     if(existing)return existing;
+    if(!(prefetchTitles && choice.resolveTitle) && !(evidenceScope && choice.retainText))return choice.load();
     const pending=Promise.resolve().then(choice.load);
-    if((prefetchTitles && choice.resolveTitle) || (evidenceScope && choice.retainText)) {
-      cache.set(choice.key,pending);
-      const forget=()=>{if(cache.get(choice.key)===pending)cache.delete(choice.key);};
-      void pending.then(()=>{
-        if(cache.get(choice.key)!==pending)return;
-        const id=window.setTimeout(()=>{expiry.current.delete(id);forget();},60_000);
-        expiry.current.add(id);
-      },forget);
-    }
+    cache.set(choice.key,pending);
+    const forget=()=>{if(cache.get(choice.key)===pending)cache.delete(choice.key);};
+    void pending.then(()=>{
+      if(cache.get(choice.key)!==pending)return;
+      const id=window.setTimeout(()=>{expiry.current.delete(id);forget();},60_000);
+      expiry.current.add(id);
+    },forget);
     return pending;
   }
   function prepare(choice:CitationChoice) {
