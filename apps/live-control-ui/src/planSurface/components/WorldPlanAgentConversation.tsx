@@ -1,4 +1,5 @@
 import {conversationAccount} from "../../agentInteraction/workingTarget";
+import {discussionExcerpt} from "../../agentInteraction/workingTarget";
 import {deliverWorldQuestion, worldDiscussionWork} from "../../agentInteraction/worldQuestionDelivery";
 import {useWorldQuestionRecovery} from "../../agentInteraction/useWorldQuestionRecovery";
 import { conversationAvailability } from "../../agentInteraction/conversationAvailability";
@@ -5952,11 +5953,13 @@ export function WorldPlanAgentConversation({
     const observer = observeReplyTransport(timing);
     let delivered = false;
     try {
+      const workingText = discussionExcerpt(readWorkingTarget, message, account, worldId, surface);
       timing.correlation = worldTurnIdempotencyKey(worldId, turn);
       timing.idempotencyKey = await timing.correlation;
       if (!current()) return;
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       const result = await deliverWorldQuestion(account, {
+        ...(workingText && {working_text: workingText}),
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
         // A discussion is bound to this turn. Local editor keys can exceed the transport limit.
@@ -8524,7 +8527,7 @@ export function WorldPlanAgentConversation({
   const hasDraft = working && working.worldId === verifiedWorldId && working.account === account
     && working.surface === (isBuild ? "build" : "plan") && working.state === "populated";
   const contextDetails = worldOnly ? <><LoadedWorldGraphExplorer />
-    <p>Buddy can use {worldName} lore and conversation history. {hasDraft || !readWorkingTarget ? "Your unsaved text stays in the editor." : "No page text is included."}</p></> : isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
+    <p>Buddy can use {worldName} lore and conversation history. {hasDraft ? "Mention this draft or the selected text to include an excerpt in your question." : "No page text is included."}</p></> : isBuild ? buildContextDetails : isReadOnly ? playContextDetails : (
     <div className="world-plan-agent-conversation__header-context" role="group" aria-label="What Buddy uses and where changes go">
           <section className="world-plan-agent-conversation__context-section" aria-label="Question sources">
             <LoadedWorldGraphExplorer />

@@ -900,7 +900,16 @@ from .authored_graph_references import AuthoredReferencesV2
 from .play_authored_sources import PlayAuthoredSourceContextV1
 
 
+class WorkingText(StrictModel):
+    """Untrusted excerpt supplied for one discussion. No source or edit authority."""
+    title: str = Field(max_length=512)
+    text: str = Field(max_length=8000)
+    selection: str = Field(max_length=4000)
+    truncated: bool = Field(strict=True)
+
+
 class WorldQuestionIntentV1(SubmittedTurnIntentV1):
+    working_text: WorkingText | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_world_question_intent_v1"] = Field(default="dmb_world_question_intent_v1", alias="schema")
     surface_id: Literal["build", "plan"]
     client_work_state: Literal["none", "new_unsaved"]
@@ -913,6 +922,8 @@ class WorldQuestionIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def current_world_only(self):
+        if self.working_text is not None and self.client_work_state != "new_unsaved":
+            raise ValueError("Working text requires an active draft")
         graph = self.graph_request
         if (graph.mode != "world" or graph.campaign_id is not None or graph.revision_pin is not None
                 or graph.focus is None or graph.focus.kind != "none"):

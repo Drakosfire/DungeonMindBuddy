@@ -5979,7 +5979,7 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common)
+        return WorldQuestionIntentV1(**common, working_text=request.working_text)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -7693,7 +7693,7 @@ def execute_agent_turn(
     # and Run operations keep their separate execution contracts.
     graph_command = (
         conversation_graph_write.parse_command(request.message)
-        if request.world_question or request.surface.surface_id in {"build", "index"} else None
+        if request.working_text is None and (request.world_question or request.surface.surface_id in {"build", "index"}) else None
     )
     if graph_command is not None:
         if (conversation_service is None or native_principal is None or native_principal.role != "gm"

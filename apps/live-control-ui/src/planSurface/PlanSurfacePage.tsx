@@ -2335,7 +2335,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
     || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)));
   const readWorkingTarget = useWorkingTarget({
-    editor, surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
+    editor, title, surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
     editable: status === "ready" && !!editor?.isEditable && !sourceEditing && !composing
       && !recoveryConflict && !fidelityBlocked && !createUncertain && !saving,
     populated: !!markdown.trim() || (!!title.trim() && title !== "Plan"),

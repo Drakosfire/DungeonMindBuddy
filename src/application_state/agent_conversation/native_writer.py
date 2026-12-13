@@ -301,7 +301,10 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
                 or not isinstance(work_proof["dialogue"], (tuple, list))):
             raise ValueError("World discussion only accepts conversation history")
         dialogue = [RetrievalDialogue.model_validate(row).model_dump() for row in work_proof["dialogue"]]
-        return dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        frame = dict(schema="dmb_world_discussion_v1", requested_work="discuss", dialogue_reference=dialogue)
+        if action.intent.working_text is not None:
+            frame["current_draft"] = action.intent.working_text.model_dump()
+        return frame
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
         from .build_draft_context import context_record, validate_native_record
@@ -435,7 +438,10 @@ def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=No
                     for row in messages):
                 raise ValueError("World discussion requires only conversation, rules and evidence")
             work = strict_json(messages[0]["content"])
-            if not isinstance(work, dict) or set(work) != {"requested_work", "dialogue_reference"}:
+            keys = {"requested_work", "dialogue_reference"}
+            if execution.policy.action.intent.working_text is not None:
+                keys.add("current_draft")
+            if not isinstance(work, dict) or set(work) != keys:
                 raise ValueError("World discussion requires its exact conversation frame")
         elif work_schema == PLAY_WORK_SCHEMA:
             from .native_play_work import frame_in_request as play_frame

@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A2b live, A3 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A3 live, A4 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -360,7 +360,18 @@ Build starts and resets to one empty paragraph. The mill is parsed only
 on **Use mill example** and can be undone. Retained content is never matched
 against the example. Title-only transfer skips the empty body write.
 Adventure already starts empty. Fifteen focused tests and TypeScript passed.
-Verify both layouts and reload in the signed-in browser.
+[PR 6882](https://github.com/Drakosfire/DungeonMindBuddy/pull/6882)
+shipped in [49046771030](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49046771030).
+Signed in at 1280 and 390 pixels, the example fit without horizontal overflow.
+At narrow width the command inserted the image, read-aloud block and clue
+table. One undo returned to empty. Reload kept the empty page and disabled Save.
+
+### A4 draft discussion
+
+Removed the blanket exclusion of unsaved text. Explicit draft questions
+share a bounded excerpt with the writer. Ordinary questions skip capture.
+Eight route and service cases and eleven UI cases passed with TypeScript.
+Verify a conflicting draft and cited World fact live before A5a.
 
 ## Evidence and closeout
 
@@ -391,7 +402,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A2a | [Scoped targets](#a2a-scoped-targets) verified. | Saved Build isolation |
 | 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation) verified. | A2b |
 | 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) and Build verified. Adventure verified. | A3 |
-| 2026-12-12 | A3 | [Blank start](#a3-blank-start) in verification. | A4 |
+| 2026-12-12 | A3 | [Blank start](#a3-blank-start) verified. | A4 |
+| 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) in verification. | A5a |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

@@ -199,7 +199,9 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
 
 - Keep the same composer available on unsaved Build and Adventure pages.
   Show the scope in **Show context**. A World question needs no source picker
-  or save prompt. Keep page-specific actions scoped to an eligible target.
+  or save prompt. For populated drafts, explain how to include an excerpt
+  by mentioning this draft or the selected text. Keep page-specific actions
+  scoped to an eligible target.
 
 - In Adventure, keep Send beside the message field. Put evidence requests on
   a separate wrapping row so each action has its own click target. Enter activates

@@ -611,7 +611,7 @@ class PlanJevWriter:
         if task is not None:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             prompt = compose_response_prompt(
-                task=task,
+                task=task, current_draft="current_draft" in self.provider_work,
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
                 related_page_instructions=RELATED_PAGE_RESPONSE
                     if self.provider_work.get('related_authored_pages', {}).get('pages') else None,

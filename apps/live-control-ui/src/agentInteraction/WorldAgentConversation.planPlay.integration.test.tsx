@@ -1,4 +1,4 @@
-import {useWorkingTarget} from "./workingTarget";
+import {discussionExcerpt, useWorkingTarget} from "./workingTarget";
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
 import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -4464,7 +4464,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByTestId("build-surface-empty");
     openConversationOptions();
     fireEvent.click(screen.getByRole("button", { name: "Show context" }));
-    expect(await screen.findByText(/Your unsaved text stays in the editor/)).toBeVisible();
+    expect(await screen.findByText(/No page text is included/)).toBeVisible();
     expect(screen.queryByText(/Buddy uses the saved source “City of Mirathorn”/)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled();
     expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
@@ -6462,22 +6462,34 @@ it.each(["build","plan"] as const)("invalidates stale %s editor registrations an
   });
   try {
     const initialProps: Parameters<typeof useWorkingTarget>[0] = {
-      editor:{},surface,worldId:WORLD,localId:"local",generation:0,editable:true,populated:false,
+      title:"Keeper",editor: {isEditable:true, state:{doc:{content:{size:12000},
+        textBetween:vi.fn((a:number,b:number) => a + "-" + b)},selection:{from:9000,to:9005}}} as unknown as import("@tiptap/core").Editor,
+      surface,worldId:WORLD,localId:"local",generation:0,editable:true,populated:false,
       documentId:null,revision:null,dirty:false,
     };
     const hook = renderHook(useWorkingTarget,{initialProps});
     const empty = hook.result.current;
     expect(empty()).toEqual({state:"empty",account:"user:gm",surface,worldId:WORLD,localId:"local",
       documentId:null,revision:null,generation:0});
-    hook.rerender({...initialProps,editor:{}});
+    hook.rerender({...initialProps,editor:{...initialProps.editor} as import("@tiptap/core").Editor});
     expect(empty()).toBeNull();
     expect(hook.result.current()?.state).toBe("empty");
     hook.rerender({...initialProps,populated:true,generation:1});
     const populated = hook.result.current;
     expect(populated()?.state).toBe("populated");
+    const ask = (message:string, world= WORLD, account="user:gm") =>
+      discussionExcerpt(populated, message, account, world, surface);
+    expect(ask("Who guards the keep?")).toBeUndefined();
+    expect(ask("Read this draft", "other")).toBeUndefined();
+    expect(ask("Read this draft", WORLD, "other")).toBeUndefined();
+    expect(initialProps.editor!.state.doc.textBetween).not.toHaveBeenCalled();
+    expect(ask("Compare the selected text to the recap")).toEqual({
+      title:"Keeper",text:"0-8000",selection:"9000-9005",truncated:true,
+    });
     const saved = {...initialProps,generation:1,documentId:"saved",revision:1};
     hook.rerender(saved);
     expect(populated()).toBeNull();
+    expect(ask("Read this draft")).toBeUndefined();
     expect(hook.result.current()?.state).toBe("saved");
     hook.rerender({...saved,dirty:true,generation:2});
     expect(hook.result.current()?.state).toBe("dirty");
