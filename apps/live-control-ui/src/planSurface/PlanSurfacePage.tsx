@@ -3051,7 +3051,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             setPaneOpen(true);
           }}>Ask Buddy for sources</button>}
           {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={cardScopeKey}
-            worldId={worldId} target={sceneCitationTarget} inline />}
+            worldId={worldId} target={sceneCitationTarget} />}
           {(!sceneEncounterContext || (!askSlot && (!sceneCitationTarget || guestBuildActive()))) &&
             <p>Open an editable scene to add source passages.</p>}
         </section>, sourcesSlot)}
