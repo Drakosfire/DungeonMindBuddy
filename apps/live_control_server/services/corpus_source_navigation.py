@@ -399,12 +399,17 @@ class NativeBodyNavigation:
         return keyword_catalog_for_turn(turn, scope if scope is not None else scope_digest(turn))
 
     def _keyword_offers(self, view):
-        from application_state.agent_conversation.native_retrieval import native_selection_types
+        from application_state.agent_conversation.native_retrieval import eligible_offer_sha256, native_selection_types
         from application_state.agent_conversation.native_source_keywords import KEYWORD_KIND
         turn = view.turn
-        if (type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) or
-                any(type(e) in native_selection_types() for e in turn.graph_context_execution.events) or
-                view.acquired):
+        # Discovery with actual choices counts as a ballot. The empty
+        # opening before source preparation could not have offered hints.
+        empty_discovery = eligible_offer_sha256((), ("discover_more", "finish_retrieval"))
+        selections = native_selection_types()
+        if (type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1)
+                or view.acquired or any(type(e) in selections and not (
+                    e.operation == "discover_more" and getattr(e, "eligible_offer_sha256", None) == empty_discovery)
+                    for e in turn.graph_context_execution.events)):
             return ()
         return tuple(RetrievalCandidate(handle=handle, label=repr(word), kind=KEYWORD_KIND)
             for handle, word in self._keyword_catalog(view).items())
