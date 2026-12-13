@@ -5926,6 +5926,15 @@ export function WorldPlanAgentConversation({
   }
 
   function submitWorkspace(event: FormEvent<HTMLFormElement>) {
+    const findSourcePassage = isEvidenceSubmit(event, "source-passage");
+    if (!isReadOnly && !worldOnly && (findSourcePassage || isSceneRulingSubmit(event))) {
+      event.preventDefault();
+      if (evidenceDisabled || guestBuildActive() || (findSourcePassage && !useWorldGraphForAsk)) return;
+      setError(null);
+      setEditError(null);
+      void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, findSourcePassage ? sceneSourcePassageRequest : sceneRulingRequest);
+      return;
+    }
     if (worldOnly || savedWorldQuestion) return submitWorldQuestion(event);
     if (unboundComposer && readWorkingTarget
         && usesLocalSavedEdit(readWorkingTarget, composerMessage, isBuild ? "build" : "plan")) {
@@ -6043,15 +6052,6 @@ export function WorldPlanAgentConversation({
   }
 
   function submitComposer(event: FormEvent<HTMLFormElement>) {
-    const findSourcePassage = isEvidenceSubmit(event, "source-passage");
-    if (findSourcePassage || isSceneRulingSubmit(event)) {
-      event.preventDefault();
-      if (evidenceDisabled || guestBuildActive() || (findSourcePassage && (isReadOnly || !useWorldGraphForAsk))) return;
-      setError(null);
-      setEditError(null);
-      void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, findSourcePassage ? sceneSourcePassageRequest : sceneRulingRequest);
-      return;
-    }
     if (sendDisabled) { event.preventDefault(); return; }
     const intent = detectedComposerIntent;
     setComposerIntent(intent);
@@ -7653,9 +7653,9 @@ export function WorldPlanAgentConversation({
     && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
     && !playableTarget && !playableEditTarget;
   const savedWorldQuestion = !worldOnly && !currentReview && !questionTargetStale && unboundComposer && asksWorldOnly(composerMessage);
-  const availability = conversationAvailability({
+  const availabilityFor = (worldRequest: boolean) => conversationAvailability({
     world: worldId, verifiedWorld: verifiedWorldId,
-    surface: worldOnly || savedWorldQuestion ? {kind: "world", authorized: !!account} : isReadOnly ? {
+    surface: worldRequest ? {kind: "world", authorized: !!account} : isReadOnly ? {
       kind: isBuild ? "build" : "play", workWorld: currentReadOnlyContext?.worldId,
     } : {
       kind: "plan", scopeMatches, saving: saveInFlight, reviewing: currentReview !== null,
@@ -7668,10 +7668,12 @@ export function WorldPlanAgentConversation({
     recovering: Boolean((authoringWorkspace && questionRecovery.pending) || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || pendingPlayRecoveryHydrating),
     history: historyError ? "failed" : historyLoading || !history ? "loading" : "ready",
   });
+  const workspaceAvailability = availabilityFor(worldOnly);
+  const availability = savedWorldQuestion ? availabilityFor(true) : workspaceAvailability;
   const { intentBusy } = availability;
   const composerBusy = availability.blocked !== null;
   const sendDisabled = !availability.sendReady || !composerMessage.trim();
-  const evidenceDisabled = !availability.questionReady || !composerMessage.trim();
+  const evidenceDisabled = !workspaceAvailability.questionReady || !composerMessage.trim();
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -9216,7 +9218,7 @@ export function WorldPlanAgentConversation({
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
             disabled={sendDisabled}
           >
-            {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
+            {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight && !savedWorldQuestion ? "Saving…" : "Send"}
           </button>
           {!worldOnly && !guestBuildActive() && (showRuling || !isReadOnly) && (
             <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">

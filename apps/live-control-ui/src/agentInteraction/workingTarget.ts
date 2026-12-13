@@ -65,7 +65,7 @@ export function requestedChange(message: string): Change | undefined {
 export function asksWorldOnly(message: string) {
   const question = message.trim();
   if (!/^(?:who|what|when|where|why|which|how|did|does|is|are|tell me about)\b/i.test(question)
-      || /\b(?:this|here|current|open|page|draft|document|plan|adventure|scene|card|selection|selected|passage|paragraph|notes|write|add|edit|create|insert|connect|append|replace|update|rewrite|change|revise|summarize)\b/i.test(question)) return false;
+      || /\b(?:it|its|that|him|her|them|these|those|this|here|current|open|page|draft|document|plan|adventure|scene|card|selection|selected|passage|paragraph|notes|write|add|edit|create|insert|connect|append|replace|update|rewrite|change|revise|summarize)\b/i.test(question)) return false;
   return /\b(?:world|lore|graph|recaps?|sessions?|campaign|canon)\b/i.test(question)
     || /^(?:what do we know about|who lives in|who rules|where is|tell me about)\s+\S/i.test(question);
 }

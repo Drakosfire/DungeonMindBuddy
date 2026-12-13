@@ -4257,7 +4257,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it("keeps document questions and mixed edits on the saved path", () => {
-    for (const text of ["What does this page say about session one?", "Where is the selected passage?",
+    for (const text of ["Where is it?", "Tell me about him", "What does this page say about session one?", "Where is the selected passage?",
       "Who lives in the city? Add a section to my draft.", "What happened here last session?"]) {
       expect(asksWorldOnly(text)).toBe(false);
     }
@@ -5874,7 +5874,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each([["plan", "passage"], ["plan", "ruling"], ["play", "ruling"], ["plan", "ordinary"], ["play", "ordinary"], ["plan", "click"], ["play", "click"]] as const)
   ("uses the existing %s request owner for a %s composer send", async (surface, route) => {
-    const question = "Can I willingly end movement in another creature’s space?";
+    const question = route === "passage" || route === "ruling" ? "What do we know about Mirathorn?"
+      : "Can I willingly end movement in another creature’s space?";
     vi.mocked(postWorldPlanAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
     vi.mocked(postWorldPlayAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
     render(<Harness initial={surface} />);
