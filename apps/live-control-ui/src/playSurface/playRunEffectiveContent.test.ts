@@ -1,5 +1,6 @@
 import { webcrypto, createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as admission from "../tiptap/markdown/markdownAdmission";
 import type { PlayRunContent } from "./playRunContentTypes";
 import type { WorldPlayRunRecordV2, WorldOwnedCommittedRevisionV2, PlayRunReferenceManifestV2 } from "../api/types";
 import { admitNativeRunbook, isNativeRunbookReadyV2, overlayRuntimeOnV2Ready } from "./runbook/nativeRunbookProjection";
@@ -32,6 +33,21 @@ function fixture() {
 }
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 describe("effective session content admission", () => {
+  it("parses each source once and still rejects lossy session edits", async () => {
+    const analyze = vi.spyOn(admission, "analyzeMarkdownBody");
+    try {
+      const { admitted, content } = fixture();
+      await admitEffectivePlayRunContent(admitted, content);
+      expect(analyze.mock.calls.map(([body]) => body)).toEqual([markdown, content.markdown]);
+      const lossy = content.markdown.replace("| --- | --- |", "| :--- | ---: |");
+      await expect(admitEffectivePlayRunContent(admitted, {
+        ...content, markdown: lossy, content_sha256: sha(lossy),
+      })).rejects.toThrow("renderability");
+    } finally {
+      analyze.mockRestore();
+    }
+  });
+
   it("uses effective text and native body nodes while retaining actual origin and note identity", async () => {
     const { admitted, content } = fixture();
     const projected = await admitEffectivePlayRunContent(admitted, content);

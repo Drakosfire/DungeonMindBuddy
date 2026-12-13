@@ -15,7 +15,7 @@ import type {
   WorldOwnedRunbookCommittedRevisionV2,
 } from "../../api/types";
 import {
-  hasBlockingMarkdownImportDiagnostics,
+  hasImportWarnings,
   markdownToTiptapDoc,
 } from "../../tiptap/markdown/markdownToTiptap";
 import { isTableCaptionAt } from "../../tiptap/markdown/tableCaption";
@@ -776,11 +776,11 @@ export function preflightV2Authority(input: {
   const manifestFailure = bindingMismatch(run, manifest);
   if (manifestFailure) return failed("integrity_failure", manifestFailure);
 
-  if (hasBlockingMarkdownImportDiagnostics(committed.markdown)) {
+  const imported = markdownToTiptapDoc(committed.markdown);
+  if (hasImportWarnings(imported)) {
     return failed("integrity_failure", "bound Runbook Markdown failed P1 admission");
   }
 
-  const imported = markdownToTiptapDoc(committed.markdown);
   const indexed = indexPlayableStructureV2(imported.doc);
   if (indexed.status === "blocked") {
     return failed("integrity_failure", "bound Runbook failed v2 Playable structure indexing");
@@ -860,8 +860,8 @@ function admitNativeRunbookV2(input: {
 
 /** Project Play-owned text without constructing a fictitious committed WorkRevision. */
 export function projectEffectiveV2Content(original: NativeRunbookReadyV2, content: PlayRunContent): NativeRunbookReadyV2 | null {
-  if (hasBlockingMarkdownImportDiagnostics(content.markdown)) return null;
   const imported = markdownToTiptapDoc(content.markdown);
+  if (hasImportWarnings(imported)) return null;
   const indexed = indexPlayableStructureV2(imported.doc);
   if (indexed.status !== "ready" || compareV2Membership(indexed.index, original.manifest)
     || JSON.stringify(indexed.index) !== JSON.stringify(original.structure)) return null;
@@ -946,11 +946,11 @@ export function admitNativeRunbook(input: {
     return failed("integrity_failure", "sealed reference manifest is malformed");
   }
 
-  if (hasBlockingMarkdownImportDiagnostics(committed.markdown)) {
+  const imported = markdownToTiptapDoc(committed.markdown);
+  if (hasImportWarnings(imported)) {
     return failed("integrity_failure", "bound Runbook Markdown failed P1 admission");
   }
 
-  const imported = markdownToTiptapDoc(committed.markdown);
   const indexed = indexPlayableStructure(imported.doc);
   if (indexed.status === "blocked") {
     return failed("integrity_failure", "bound Runbook failed P1 Playable structure indexing");
