@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**Proposed · implementation paused.** A GM asking the same World question in
+**R1 measured · R2 next.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -48,6 +48,12 @@ remaining misses here as each lands. Keep previous release receipts below.
 | R3 · One acquisition and evidence path | Share batch closure, passage selection and citation binding. Delete route-specific whole-read forwarding and redundant acquisition loops. | Reopen exact passages and Graph support. Test partial reads, missing evidence, mixed sources, stale access and resume. Compare both routes on the same broad sources. |
 | E1 · Proportional persistence | Use R1 measurements to remove duplicate decoding, reconstruction and writes on the active attempt. Keep required durable boundaries. | Compare event counts, bytes, reads, commits and time on short and long attempts. Prove interruption, competing claims, revocation and retry safety. |
 | E2 · Integrated qualification | Remove remaining superseded entry points and tests. Publish the paired results and explain retained differences. | Repeat the complete matrix and action gates, deploy and verify real Sends, citations and recovery in signed-in Build and Adventure. Clean up owned fixtures and chats. |
+
+### R1 baseline
+
+The [four-route report](../Reports/REPORT-world-first-retrieval-baseline.md) records 60 writer-ready packets, exact citation readback, overlap, controller usage, action controls and timing. The harness now accepts ordinary unbound Build and Prep requests directly, checks actual origin and saved revision, and scores selected passage boundaries. Retire the diagnostic request rewrites and enclosing-read comparisons.
+
+R2 must address both eager World startup and premature saved Prep closure. Seven saved Prep turns skipped required World evidence, reducing coverage to 32/72. The other three routes scored 71/72. Both World-only routes exceeded 17 seconds median and offered unrequested whole documents. Keep those failures open through R3 and E1. Recheck the retired Plan controls against current admission during the opening replacement.
 
 ### Before and after
 

@@ -230,6 +230,10 @@ Erroneous context is unknown without semantic assessment.
 
 ### Ordinary retrieval benchmarks
 
+For the [four-route comparison](../Docs/Reports/REPORT-world-first-retrieval-baseline.md), use context-only capture with writer transport interception. Keep the saved Build and Prep templates pinned. For World-only cases use a fresh conversation per case, a Build or Plan surface, explicit null primary work and Graph selection, and work state `none` or `new_unsaved`. Send ordinary World scope with no campaign, focus target, revision pin or Plan policy. Never attach an editor snapshot to that arm. Verify the actual origin on the durable World receipt.
+
+Before continuing a cohort check the first transport body and reopen the offered support. Keep an empty evidence packet as a coverage miss. For Plan prose reconstruct the authorized evidence frame and compare its digest. Match each body handle to the selected passage bytes and line-derived offsets even when the acquired read covers a larger region.
+
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) defines when these benchmarks apply to ordinary turns.
 For Plan, verify the [opening scope controls](plan-authoring-benchmark.md#plan-authoring-and-conversation-only-cohort)
 before treating a corpus or Graph acquisition as justified.

@@ -27,6 +27,33 @@ class WriterIODenied(BaseException):
     """The intended boundary was missed; context capture must fail closed."""
 
 
+def require_route(work, surface, world_only):
+    expected = "world" if world_only else surface
+    if (surface not in {"build", "plan"} or work.surface_id != expected
+            or world_only and getattr(work, "origin_surface_id", None) != surface):
+        raise ValueError("Context packet differs from its captured surface or World origin")
+
+
+def require_requested_work(work, request):
+    """Bind the observed route to the actual editor pins, including World-only origins."""
+    surface = request["surface"]["surface_id"]
+    target = request["primary_work"]
+    require_route(work, surface, target is None)
+    world = request["owner_scope"]["world_id"]
+    if target is None:
+        if work.world_id != world:
+            raise ValueError("World capture belongs to a different World")
+        return
+    basis = work.source_basis if surface == "build" else work.plan_basis
+    revision = basis.registry_revision if surface == "build" else basis.object_revision
+    if (basis.world_id != world or target.get("kind") != surface
+            or str(basis.document_id) != target.get("object_id")
+            or revision != target.get("expected_revision")
+            or basis.content_sha256 != target.get("expected_content_sha256")
+            or surface == "plan" and basis.revision_n != target.get("expected_revision_n")):
+        raise ValueError("Saved capture differs from the requested work revision")
+
+
 def validate_context_packet(ready, request, terminal, *, writer_transport=None):
     """Join exact prepared bytes to the final, normally interrupted APP turn."""
     from application_state.agent_conversation import types as t
@@ -54,8 +81,9 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
             or (str(turn.turn_id), str(turn.conversation_id), turn.world_id, turn.attempt)
             != (ready["turn_id"], ready["conversation_id"], ready["world_id"], ready["attempt"])):
         raise ValueError("Context capture did not retain its interrupted, response-free turn")
-    if turn.graph_context_receipt.work_context.surface_id != ready.get("surface_id", "plan"):
-        raise ValueError("Context packet differs from its captured surface")
+    surface = ready.get("surface_id", "plan")
+    require_route(turn.graph_context_receipt.work_context,
+                  ready.get("origin_surface_id") if surface == "world" else surface, surface == "world")
     events = [event for event in execution.events
               if isinstance(event, NativeWriterAuthorizedV1)]
     if len(events) != 1:
@@ -132,11 +160,12 @@ def summarize_host_trace(detail, ready, terminal):
 
 
 class ContextCapture:
-    def __init__(self, directory, *, writer_transport=False, detailed_trace=False, surface_id="plan"):
+    def __init__(self, directory, *, writer_transport=False, detailed_trace=False, surface_id="plan", world_only=False):
         if surface_id not in {"build", "plan"}:
             raise ValueError("Context capture requires a shared Build or Plan writer")
         self.directory = Path(directory)
         self.surface_id = surface_id
+        self.world_only = world_only
         self.writer_transport = writer_transport
         self.detailed_trace = detailed_trace
         self.host_intervals = []
@@ -185,8 +214,10 @@ class ContextCapture:
             owner.authorization_calls += 1
             if owner.authorization_calls != 1 or not writer.shared:
                 raise ContextReadyStop("Context capture requires one shared native writer")
-            if writer.adapter.turn.graph_context_receipt.work_context.surface_id != owner.surface_id:
-                raise ContextReadyStop("Context capture requires its pinned surface")
+            try:
+                require_route(writer.adapter.turn.graph_context_receipt.work_context, owner.surface_id, owner.world_only)
+            except ValueError as exc:
+                raise ContextReadyStop("Context capture requires its pinned surface") from exc
             if original_authorize(writer, prepared) is not True:
                 return False
             # Original authorization has populated writer.record's lifecycle
@@ -198,7 +229,8 @@ class ContextCapture:
             trace = getattr(writer.adapter, "trace", None)
             owner.ready = {
                 "schema": "dmb_benchmark_context_ready_v1", "world_id": turn.world_id,
-                "surface_id": owner.surface_id,
+                "surface_id": "world" if owner.world_only else owner.surface_id,
+                **({"origin_surface_id": owner.surface_id} if owner.world_only else {}),
                 "conversation_id": str(turn.conversation_id), "turn_id": str(turn.turn_id),
                 "attempt": turn.attempt, "authorization_event_id": str(event.event_id),
                 "provider_attempt_id": str(event.provider_attempt_id),

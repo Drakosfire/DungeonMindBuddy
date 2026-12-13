@@ -1390,12 +1390,13 @@ def _ordinary_native_case(
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
         if failure == 'opening_timeout':
-            from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
-            from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
+            from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
             events = failed.graph_context_execution.events
             assert len(decision_requests) == 1 and not wire.calls
-            assert len([e for e in events if type(e) is NativePlanOpeningAuthorizedV1]) == 1
-            assert not any(type(e) in (NativePlanOpeningSelectedV1, NativeWriterAuthorizedV1) for e in events)
+            opening, = (e for e in events if type(e) is NativePlanAuthorScopeAuthorizedV1)
+            assert opening.intent_opening
+            assert not any(type(e) in (NativePlanAuthorScopeObservedV1, NativeWriterAuthorizedV1) for e in events)
             replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
             assert replay.status_code == 409
             assert len(decision_requests) == 1 and not wire.calls
