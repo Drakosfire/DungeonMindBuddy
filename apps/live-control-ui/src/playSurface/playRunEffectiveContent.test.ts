@@ -58,6 +58,8 @@ describe("effective session content admission", () => {
     expect(JSON.stringify(projected.beats[0].scenes[0].bodyContent)).toContain("table");
     const overlaid = overlayRuntimeOnV2Ready(projected, { ...admitted.run, run_revision: 4,
       progress: { ...admitted.run.progress, notes_by_element_id: { "scene:one": "New note" } } });
+    expect(overlaid?.beats).toBe(projected.beats);
+    expect(overlaid?.run.progress.notes_by_element_id["scene:one"]).toBe("New note");
     expect(overlaid?.effectiveContent).toBe(projected.effectiveContent);
     expect(overlaid?.beats[0].scenes[0].bodyText).toContain("Session café");
     expect(overlaid?.run.playable_work_revision_id).toBe(workId);
