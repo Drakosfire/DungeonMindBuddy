@@ -48,7 +48,7 @@ type Change = NonNullable<Excerpt["requested_change"]>;
 
 function requestedChange(message: string): Change | undefined {
   const instruction = message.trim().replace(/^please\s+/i, "");
-  if (/\?|\b(?:chat|conversation|suggest|brainstorm|options|ideas|instead|without|based on|set in|do not|don['’]t)\b/i.test(instruction)) return;
+  if (/\?|\b(?:chat|conversation|suggest|brainstorm|options|ideas|instead|without|based on|do not|don['’]t)\b/i.test(instruction)) return;
   if (/^(?:(?:title|name|call) (?:this|the|my) (?:page|draft|adventure|plan)|set (?:the |this |my )?(?:page |plan )?title to)\b/i.test(instruction)) return "title";
   if (/^(?:start|begin|open) (?:this|the|my) (?:page|draft|adventure|plan) with\b/i.test(instruction)
       || /^(?:(?:put|write|insert) .+ (?:on|into)|add .+ to) (?:this|the|my) (?:page|draft|plan)[.!]?$/i.test(instruction)) return "opening";

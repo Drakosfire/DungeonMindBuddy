@@ -6535,7 +6535,8 @@ it.each(["build","plan"] as const)("writes once to the original empty %s editor 
     const focus = vi.spyOn(input, "focus").mockImplementation(() => undefined);
     expect(prepare("Title this page Dusk").apply?.("Dusk")).toBe(false);
     focus.mockRestore();
-    const switched = prepare();
+    const switched = prepare("Start this page with a scene set in Harrow Gate.");
+    expect(switched.apply).toBeDefined();
     hook.rerender({...initialProps,localId:"other"});
     expect(switched.apply?.("Never here")).toBe(false);
     const stale = prepare();
