@@ -567,3 +567,7 @@ ownership changed during binding revalidation. Check ownership last on list
 and open. Both new tests now return 403. Final run passed 65 checks plus
 the probe, nine statements and 36.45 ms median. No latency improvement
 established. Separate checks do not lock the World through HTTP delivery.
+
+### Saved PDF review consistency at 8fd4d0cb5e9
+
+Reviewed apps/live_control_server/routes/agent.py 2774–2785, 2871–2934, 3015–3019, 3076–3090 and 3200–3212 plus tests/test_build_pdf_source_routes.py 238–305 and tests/test_build_pdf_statblock_extraction.py 176–279. Opening a review across two binding versions returned 200 in the regression fixture. Require one binding across open, replay, validation and save. Retain per-crop access and native reads for withdrawal and integrity. Two crops now take three binding reads instead of four (N+1 instead of 2N). 65 focused tests passed. Added and reran the early switch case verifying 409 before the second native read. Fresh extraction across OCR and provider calls remains separate.

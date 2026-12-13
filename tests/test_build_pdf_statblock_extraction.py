@@ -271,6 +271,11 @@ def test_pdf_regions_create_only_a_source_linked_review_draft(monkeypatch, unres
     assert calls[4] == ("extract", ["OCR for region 2", "OCR for region 4"],
                         "Keep the printed names.")
     assert len(saved) == 1
+    from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+
+    binding = object()
+    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: binding)
+    monkeypatch.setattr(agent, "_read_build_pdf", lambda *a, **kw: (*open_region(*a, **kw), None, binding))
     repeated = agent.post_extract_pdf_statblock_review(
         "world-a", UUID(review_id), payload, Request("Bearer fixture"),
     )

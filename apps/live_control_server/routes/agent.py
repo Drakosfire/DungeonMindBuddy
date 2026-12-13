@@ -2780,7 +2780,11 @@ def _recheck_pdf_binding(world_id, binding):
         current = _source_world_binding(None, world_id)
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
-    if current != binding:
+    _require_same_pdf_binding(current, binding)
+
+
+def _require_same_pdf_binding(current, expected):
+    if current != expected:
         raise HTTPException(status_code=409, detail="The World changed. Open the PDF again.")
 
 
@@ -2874,7 +2878,24 @@ def _authorized_build_pdf_region(world_id: str, body: dict, request: Request, *,
     return pdf, region
 
 
-def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read: bool, allow_document=False):
+def _review_pdf_regions(world_id, locators, request):
+    """Each crop gets fresh authorization. The whole review must use one binding."""
+    binding = None
+    regions = []
+    for locator in locators:
+        _, region, _, binding = _read_build_pdf(
+            world_id, locator, request, hosted_read=True, expected_binding=binding,
+        )
+        regions.append(region)
+    if binding is not None:
+        _recheck_pdf_binding(world_id, binding)
+    return regions
+
+
+def _read_build_pdf(
+    world_id: str, body: dict, request: Request, *, hosted_read: bool,
+    allow_document=False, expected_binding=None,
+):
     from functools import lru_cache
 
     from dungeonmind.application.vnext.native_pdf_access import open_native_pdf_region
@@ -2891,6 +2912,8 @@ def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read:
         enforce_native_graph_gm(request)
     try:
         binding = _source_world_binding(None, world_id)
+        if expected_binding is not None:
+            _require_same_pdf_binding(binding, expected_binding)
         revision = None
         if allow_document and set(body) in ({"document_revision_id"}, {"document_revision_id", "shortcut"}):
             revision_id = body["document_revision_id"]
@@ -3012,11 +3035,8 @@ def _authorized_pdf_statblock(world_id: str, body: dict, request: Request, *, al
     except ValidationError as exc:
         raise HTTPException(status_code=422, detail={"code": "invalid_statblock_definition"}) from exc
 
-    authorized_regions = []
-    for locator in regions:
-        _, region = _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
-        authorized_regions.append(region.model_dump(mode="json"))
-    return candidate, authorized_regions
+    authorized = _review_pdf_regions(world_id, regions, request)
+    return candidate, [region.model_dump(mode="json") for region in authorized]
 
 
 @router.put("/worlds/{world_id}/build-pdf-sources/statblock-reviews/{review_id}")
@@ -3077,8 +3097,8 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
     existing = read_review(world_id=verified_world, review_id=review_id)
     if existing is not None:
         authorized_regions = [
-            _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)[1].model_dump(mode="json")
-            for locator in regions_body
+            region.model_dump(mode="json")
+            for region in _review_pdf_regions(world_id, regions_body, request)
         ]
         if authorized_regions == existing["regions"] and (
             edition is None or existing["definition"]["ruleset"]["edition"] == edition
@@ -3206,8 +3226,7 @@ def get_pdf_statblock_review(world_id: str, review_id: UUID, request: Request):
     review = read_review(world_id=_verified_world_id(world_id), review_id=review_id)
     if review is None:
         raise HTTPException(status_code=404, detail={"code": "pdf_statblock_review_not_found"})
-    for locator in review["regions"]:
-        _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
+    _review_pdf_regions(world_id, review["regions"], request)
     require_build_pdf_access(request, world_id)
     return review
 
