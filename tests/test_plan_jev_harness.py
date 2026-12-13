@@ -360,6 +360,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     research = published or source or evidence == "unavailable"
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
+            fence = wire.adapter.fence
+            turn = fence.turn
+            assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
             body = json.loads(req.content)
             response = await super().handle_async_request(req)
             answer = response.json()

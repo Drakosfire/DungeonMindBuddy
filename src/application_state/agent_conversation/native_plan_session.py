@@ -143,7 +143,7 @@ def eligible_opening(turn):
 def eligible_fresh_opening(turn):
     from .authored_graph_references import native_references
     from .native_context import NativeBuildQueryPendingV1, NativeBuildRequestQueryV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
-    from .native_execution import NativeBuildActionV1, NativePlayActionV1
+    from .native_execution import NativeBuildActionV1, NativePlayActionV1, NativeWorldActionV1
     from .types import BuildDraftContextCapturedV1
 
     execution = turn.graph_context_execution
@@ -158,7 +158,7 @@ def eligible_fresh_opening(turn):
     if not (
         type(action) in (NativePlanActionV2, NativePlanActionV3) and type(query) is NativePlanGraphQueryPendingV1
             and not execution.events
-        or type(action) is NativePlayActionV1 and type(query) is NativePlayWorldPendingV1 and not execution.events
+        or type(action) in (NativePlayActionV1, NativeWorldActionV1) and type(query) is NativePlayWorldPendingV1 and not execution.events
         or type(action) is NativeBuildActionV1 and type(query) is NativeBuildRequestQueryV1
             and execution.policy.build_request_opening is True
             and tuple(map(type, execution.events)) in ((), (BuildDraftContextCapturedV1,))
@@ -343,6 +343,10 @@ class NativePlanSession:
             self._checkpoint_base_count = checkpoint.base_count
             self._opening_view = expected
             self._opening_checkpoint = checkpoint
+            # A World discussion is already read-only at admission. Keep its
+            # verified prefix through the writer without a second work decision.
+            if current.graph_context_execution.policy.action.surface_id == "world":
+                self.opening = False
             return
         with self._transaction(_ready_dsn()) as conn:
             image = repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id)
@@ -613,7 +617,8 @@ class NativePlanSession:
                         return self._opening_view, fresh, page_failure
                     if build_prompt:
                         return self._opening_view, fresh, trace
-                    return self._opening_view, fresh
+                    if export_ids is None and not export_claim:
+                        return self._opening_view, fresh
                 if export_ids is not None:
                     committed = self._committed
                     from .native_reads import committed_source_events

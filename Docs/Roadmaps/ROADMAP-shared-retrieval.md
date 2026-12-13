@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**R1 and R2 merged · R3 in progress.** A GM asking the same World question in
+**R1–R3 merged · E1 in progress.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -84,6 +84,22 @@ Both authoring origins exercise a direct read, a narrower selection from the sam
 Saved Build distinguishes opening a whole saved page from researching its topic. Asking for an explicitly named verified recap can now go straight to passage nomination while retaining lexical search as an option. Broad questions may still benefit from initial lexical discovery. The five prior controls used an unnamed question to demand direct navigation, missing recap geometry, or a recap to test full Worldbuilding reads. Direct controls now name the recap and retain the no-scan check. The combined read uses a Worldbuilding source and the current selection family. The broad and lexical routes remain separate controls.
 
 The [optional-page decision experiment](../../evals/right-action-intent.md#optional-saved-pages) isolates page selection. Recheck all actual mixed ballots and writer bytes in E2.
+
+### E1 · Carry the committed World execution
+
+[R3c](https://github.com/Drakosfire/DungeonMindBuddy/pull/6936) landed at `181b12ff1a9`. All 23 mixed, seven optional-page and four direct-reader checks passed.
+
+World discussion now keeps the existing verified session through source settlement and writing. Removed the World handoff to full Turn reconstruction after discovery. Run intent still hands off. Source operations return committed events even when a detached opening view exists. 24 World controls and ten transaction, renewal and claim controls passed.
+
+World-only Prep Q01/Q09/Q15 compared with R2b, including R3 changes, retained 18/18 required items. All 378 options reopened. Median dispatch fell from 301 to 195 ms and writer-ready from 17.72 to 4.32 s. Jev used 14 calls, 147,290 input and 29,163 output tokens. Cost unavailable. Writer disabled.
+
+| Question | Events | Event bytes | Append ms | Turn decodes | SQL selects | Commits |
+| --- | --- | --- | --- | --- | --- | --- |
+| Q01 | 111 → 58 | 1,328,710 → 1,235,539 | 6,186 → 698 | 87 → 7 | 453 → 433 | 77 → 47 |
+| Q09 | 165 → 175 | 1,888,977 → 1,796,212 | 8,577 → 729 | 115 → 7 | 589 → 901 | 99 → 91 |
+| Q15 | 69 → 37 | 3,486,868 → 2,624,851 | 12,669 → 996 | 93 → 7 | 477 → 490 | 80 → 54 |
+
+Reads still vary with acquisition and permission checks. E2 must repeat all four arms.
 
 ### Before and after
 
