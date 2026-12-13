@@ -29,10 +29,9 @@ def test_internal_page_can_be_selected_for_private_review(monkeypatch):
 
 def _fake_page(monkeypatch, markdown, visibility):
     @contextmanager
-    def unit(_):
+    def unit():
         yield SimpleNamespace(execute=lambda *_: SimpleNamespace(fetchone=lambda: (0, 0)))
-    monkeypatch.setattr(source, "unit_of_work", unit)
-    monkeypatch.setattr(source.pages, "_dsn", lambda: "synthetic")
+    monkeypatch.setattr(source.pages, "page_read_snapshot", unit)
     monkeypatch.setattr(source.pages, "_state", lambda *a, **k: SimpleNamespace(
         page=SimpleNamespace(status="active", work_object_id="id", current_revision_id="revision-id", object_revision=8),
         metadata=SimpleNamespace(visibility_state=visibility)))

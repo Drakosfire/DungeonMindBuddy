@@ -1431,3 +1431,24 @@ def test_page_inventory_limits_label_reads_to_requested_world_pages(world, monke
     ) == [selected]
     assert len(checked) == 1
     assert pages.page_inventory(world_id=world, page_ids=set()) == []
+
+
+def test_page_transaction_per_draft_snapshot_commit_and_revision(world):
+    from application_state.storage_observation import observe_storage
+
+    page = pages.create_page(world_id=world, title="Connection checks")
+    key = ident(page)
+    with observe_storage() as counters:
+        saved = pages.save_draft(
+            key, "A lantern", world_id=world, expected_revision=page.page.object_revision,
+            expected_working_copy_revision=None,
+        )
+        snapshot = pages.snapshot_page(key, world_id=world)
+        _, revision = pages.commit_page(
+            key, snapshot.markdown, world_id=world, expected_revision=saved.page.object_revision,
+            expected_working_copy_revision=snapshot.working_copy_revision,
+        )
+        assert pages.read_revision(
+            key, world_id=world, revision_n=1, expected_sha256=revision.content_sha256,
+        ) == revision
+    assert counters["connection"].count == 4
