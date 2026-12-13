@@ -119,6 +119,15 @@ placement, default state, or narrow behavior is unclear or conflicts with
 an existing pattern, bring the specific question to design discussion and
 resolve it before implementing the shared interaction.
 
+### Empty authoring surfaces
+
+Keep the body empty in Build and Adventure. Hints stay outside editor
+content. Build offers **Use mill example** beside Save page in the local
+draft toolbar, including on narrow screens. It appears only with an empty
+body before first save. Insert the example in the current editor and return
+focus there. Keep any title and let the user undo the insertion. Never
+identify a draft as disposable by comparing its content to an example.
+
 ## Context and progressive disclosure
 
 - Place **Context** in the same position in the workspace toolbar on Build,
