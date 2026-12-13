@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A5a live, A5b in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A5b live, A6a in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -403,18 +403,31 @@ Night Ferry autosaved its opening. Undo removed the sentence, Redo
 restored it and reload kept the paragraph and same ID. The turn reported
 7,564 input and 1,210 output tokens and $0.000249 partial list cost.
 
-### A5b revise and append
-
-Removed the first-passage restriction on local prose edits. Reuse editor
-transactions on both sides of first save. A readback never inserts text.
-Twelve service and twenty-four UI checks passed. Verify both editors live.
-
 | First live sample | Input / output | Partial list cost | Validated |
 | --- | ---: | ---: | ---: |
 | Build title | 18,395 / 3,060 | $0.000662 | 12,108 ms |
 | Build opening | 7,167 / 1,234 | $0.000238 | 7,654 ms |
 | Adventure title | 7,097 / 1,172 | $0.000234 | 6,182 ms |
 | Adventure opening before repair | 7,351 / 1,249 | $0.000243 | 6,890 ms |
+
+### A5b revise and append
+
+Removed the first-passage restriction on local prose edits. Reuse editor
+transactions on both sides of first save. A readback never inserts text.
+Twelve service and twenty-four UI checks passed. [#6897](https://github.com/Drakosfire/DungeonMindBuddy/pull/6897)
+served `5da98649fdf` in 49051682844. Night Ferry retained the bronze bell
+and paper boat after reload. In Build, moving the selection kept the first
+answer in chat. One early retry stayed unsent. Reselecting applied the word
+once. Undo removed only the owl paragraph and redo survived reload.
+Five turns used 39,203 input and 6,101 output tokens ($0.001278 partial
+list cost excluding writer).
+
+### A6a Build tools
+
+One Document context picker now serves a signed-in local draft and a saved
+page. Removed the empty registration outside the editor. A section uses
+the existing insertion and undo path. Eleven UI and fourteen service checks
+and type checking passed. Verify the section, reference and related context live.
 
 ## Evidence and closeout
 
@@ -448,7 +461,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A3 | [Blank start](#a3-blank-start) verified. | A4 |
 | 2026-12-12 | A4 | [Draft discussion](#a4-draft-discussion) verified. | A5a |
 | 2026-12-12 | A5a | [First passage](#a5a-first-passage) verified. | A5b |
-| 2026-12-12 | A5b | [Revise and append](#a5b-revise-and-append) in verification. | A6a |
+| 2026-12-12 | A5b | [Revise and append](#a5b-revise-and-append) verified. | A6a |
+| 2026-12-12 | A6a | [Build tools](#a6a-build-tools) in verification. | A6b |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

@@ -50,6 +50,7 @@ export function requestedChange(message: string): Change | undefined {
   const instruction = message.trim().replace(/^please\s+/i, "");
   if (/\?|\b(?:chat|conversation|suggest|brainstorm|options|ideas|instead|without|based on|do not|don['’]t)\b/i.test(instruction)) return;
   if (/^(?:replace|revise|rewrite|shorten|expand) (?:the |this |my )?(?:selection|selected (?:text|passage|paragraph|sentence|words?))\b/i.test(instruction)) return "replace_selection";
+  if (/^(?:add|append) (?:a |one )?(?:new )?section .+ to (?:this|the|my) (?:page|draft)[.!]?$/i.test(instruction)) return "section";
   if (/^append (?:to (?:this|the|my) (?:page|draft|plan|adventure)\b|.+ to (?:this|the|my) (?:page|draft|plan|adventure)[.!]?$)/i.test(instruction)) return "append";
   if (/^(?:(?:title|name|call) (?:this|the|my) (?:page|draft|adventure|plan)|set (?:the |this |my )?(?:page |plan )?title to)\b/i.test(instruction)) return "title";
   if (/^(?:start|begin|open) (?:this|the|my) (?:page|draft|adventure|plan) with\b/i.test(instruction)
@@ -118,12 +119,13 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
       prepare(change: Change) {
         if (!read() || !editor?.isEditable || editor.isDestroyed) return;
         if (documentId && (change === "opening" || change === "title")) return;
+        if (change === "section" && surface !== "build") return;
         const input = titleInput?.current;
         if (change === "title" && (!input || input.disabled || (title.trim() && !(surface === "plan" && title === "Plan")))) return;
         if (change === "opening" && !editor.isEmpty) return;
         const {doc, selection} = editor.state;
         const {from, to, $from, $to} = selection;
-        let anchor: number | {from: number; to: number} = change === "append" ? doc.content.size : 1;
+        let anchor: number | {from: number; to: number} = change === "append" || change === "section" ? doc.content.size : 1;
         if (change === "replace_selection") {
           if (selection.empty || to - from > 4000 || !$from.sameParent($to)
               || $from.parent.type.name !== "paragraph") return;
@@ -150,8 +152,10 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
               && input.value === text.trim();
           }
           const {content} = admitMarkdownInsertion(text);
-          if (!content.length || content.some(block => block.type !== "paragraph"
-              || block.content?.some(node => node.type !== "text" || node.marks?.length))) return false;
+          const section = change === "section";
+          if (!content.length || (section && (content.length < 2 || content[0].attrs?.level !== 2))
+              || content.some((block, index) => block.type !== (section && index === 0 ? "heading" : "paragraph")
+                || !block.content?.length || block.content.some(node => node.type !== "text" || node.marks?.length))) return false;
           if (!read() || editor.state.doc !== doc) return false;
           if (change === "replace_selection" && (editor.state.selection !== selection || content.length !== 1)) return false;
           insertReviewedMarkdownAtAnchor(editor, anchor, content, JSON.stringify(editor.getJSON()));

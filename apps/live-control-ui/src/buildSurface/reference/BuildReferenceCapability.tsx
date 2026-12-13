@@ -57,10 +57,11 @@ function ContextToolbar({ contribution }: { contribution: SurfaceContextContribu
 const unavailablePhases = new Set(['unloaded', 'loading', 'load_error', 'conflict']);
 export interface BuildReferenceCapabilityProps {
     documentId: string | null;
+    draft?: { worldId: string; editor: Editor | null; editable: boolean };
     children?: ReactNode;
 }
-/** The admitted document owns World identity. Campaign labels are not Graph scopes. */
-export function BuildReferenceCapability({ documentId, children }: BuildReferenceCapabilityProps) {
+/** Use the admitted document or the authenticated draft in the selected World. Campaign labels are not Graph scopes. */
+export function BuildReferenceCapability({ documentId, draft, children }: BuildReferenceCapabilityProps) {
     const session = useOptionalMarkdownCanvasSession();
     const selection = useSelectedWorldAdmission();
     const { registerProjectionCatalog } = useAgentInteraction();
@@ -69,11 +70,13 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
             return null;
         return { documentId, worldId: session.record.world_id?.trim() || null };
     }, [documentId, session?.documentId, session?.record?.document_id, session?.record?.world_id, session?.phase]);
+    const local = !documentId && selection.kind === "managed" && draft?.worldId === selection.worldId ? draft : null;
     const worldId = acceptedDocument?.worldId
         && selection.kind !== 'loading' && selection.kind !== 'error'
         && (selection.kind !== 'managed' || selection.worldId === acceptedDocument.worldId)
-        ? acceptedDocument.worldId : null;
-    const owner = useMemo(() => ({ documentId: acceptedDocument?.documentId ?? null, worldId, editor: session?.editor ?? null }), [acceptedDocument?.documentId, worldId, session?.editor]);
+        ? acceptedDocument.worldId : local?.worldId ?? null;
+    const editor = local ? local.editor : session?.editor ?? null;
+    const owner = useMemo(() => ({ documentId: acceptedDocument?.documentId ?? null, worldId, editor }), [acceptedDocument?.documentId, worldId, editor]);
     const live = useRef<typeof owner | null>(null);
     const contextTrigger = useRef<HTMLElement | null>(null);
     const [contextError, setContextError] = useState<string | null>(null);
@@ -86,7 +89,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
         contextTrigger.current = null;
         return () => { live.current = null; };
     }, [owner]);
-    const insertionAllowed = Boolean(owner.editor && !owner.editor.isDestroyed && session && isEditorInteractive(session.phase) && worldId);
+    const insertionAllowed = Boolean(owner.editor && !owner.editor.isDestroyed && worldId
+        && (local ? local.editable : session && isEditorInteractive(session.phase)));
     const liveInsertionAllowed = useRef(false);
     useLayoutEffect(() => { liveInsertionAllowed.current = insertionAllowed; return () => { liveInsertionAllowed.current = false; }; }, [insertionAllowed]);
     const insertChip = useCallback((pin: InspectionPin, nodeId: string, label: string) => {
@@ -97,7 +101,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     const openNode = useCallback((nodeId: string, sourceEditor?: Editor) => {
         // TipTap portals may use the module fallback runtime. Never use that fallback
         // to resolve another editor's link under this document's World authority.
-        if (live.current !== owner || !owner.worldId || !owner.documentId || !sourceEditor || sourceEditor !== owner.editor || sourceEditor.isDestroyed)
+        if (live.current !== owner || !owner.worldId || !sourceEditor || sourceEditor !== owner.editor || sourceEditor.isDestroyed)
             return;
         setPreview({owner, nodeId});
     }, [owner]);
@@ -147,7 +151,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     };
     const contextRailId = useId();
     const [contextExpanded, setContextExpanded] = useState(true);
-    const showContext = Boolean(worldId && acceptedDocument && owner.editor);
+    const showContext = Boolean(worldId && owner.editor);
     const contextToolbar = useMemo(() => showContext ? <WorldContextRailToggle expanded={contextExpanded}
         controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} /> : null,
     [showContext, contextExpanded, contextRailId]);
@@ -169,7 +173,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
   </details>}
   {children ?? null}
   </div>
-  {worldId && acceptedDocument && owner.editor && <div id={contextRailId} className="build-document-context-rail" hidden={!contextExpanded}>
+  {worldId && showContext && <div id={contextRailId} className="build-document-context-rail" hidden={!contextExpanded}>
     <RailResizeHandle label="Resize Document context" owner=".build-document-context-layout"
       property="--context-width" edge="left" min={176} />
     <WorldContextPanel title="Document context"
@@ -186,7 +190,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
             setContextError(cause instanceof Error ? cause.message : "Could not remove this reference.");
         }
     } : undefined}
-    controls={canEditContext ? <WorldContextPicker key={documentId} worldId={worldId} collapsible onAdd={(pin, nodeId, label, role) => {
+    controls={canEditContext ? <WorldContextPicker key={documentId ?? worldId} worldId={worldId} collapsible onAdd={(pin, nodeId, label, role) => {
         if (live.current !== owner || !liveInsertionAllowed.current || !owner.editor) {
             throw new Error("Reopen the intended editable document.");
         }
