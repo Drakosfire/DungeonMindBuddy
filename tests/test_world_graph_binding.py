@@ -177,7 +177,7 @@ def test_graph_binding_mutations_preserve_owner_and_access_grants(root: Path) ->
     assert active.owner_subject == "subject:owner"
     assert active.access_grants[0].subject == "subject:reader"
     assert authorize_world_access(
-        root, world.world_id, subject="subject:reader", permission="read"
+        world.world_id, subject="subject:reader", permission="read"
     ).world_id == world.world_id
 
     deactivated = deactivate_native_graph_binding(
