@@ -81,31 +81,6 @@ def world_source_root_relpath(world_id: str) -> str:
     return f"corpus/{world_id}-markdown"
 
 
-def _world_id_for_owner(
-    records: list[WorldContainerRecord], *, base_world_id: str, owner_subject: str | None,
-    compare_name: str,
-) -> str:
-    matches = [record for record in records
-               if record.owner_subject == owner_subject
-               and normalize_world_name_for_compare(record.name) == compare_name]
-    if len(matches) > 1:
-        raise ApplicationStateConflictError("World creator/name is ambiguous; retained identities require review")
-    if matches:
-        return matches[0].world_id
-    occupied = {record.world_id: record for record in records}
-    if base_world_id not in occupied:
-        return base_world_id
-    if (normalize_world_name_for_compare(occupied[base_world_id].name) != compare_name
-            or owner_subject is None):
-        raise ApplicationStateConflictError("That world already exists.")
-    # Equal display names never merge different creators. One fresh identifier;
-    # uniqueness conflicts fail closed rather than silently retrying allocation.
-    candidate = f"{base_world_id[:30].rstrip('-')}-{uuid4().hex}"
-    if candidate in occupied:
-        raise ApplicationStateConflictError("World identity allocation conflicts with retained metadata")
-    return candidate
-
-
 def _new_world_record(world_id: str, *, name: str, owner_subject: str | None) -> WorldContainerRecord:
     return WorldContainerRecord(
         world_id=world_id, name=name, owner_subject=owner_subject,
@@ -353,14 +328,29 @@ def create_world(*, name: str, owner_subject: str | None = None) -> StoredWorld:
             # matches but whose ASCII slugs differ. Serialize with all metadata
             # writers/adoption, not a separate name-lock or identity registry.
             conn.execute('LOCK TABLE workspace.managed_world IN EXCLUSIVE MODE')
-            existing = _records(conn)
-            world_id = _world_id_for_owner(
-                [row.record for row in existing], base_world_id=base_world_id,
-                owner_subject=owner_subject, compare_name=compare_name,
+            candidates = conn.execute(
+                'SELECT world_id, name, owner_subject FROM workspace.managed_world '
+                'WHERE owner_subject IS NOT DISTINCT FROM %s OR world_id = %s',
+                (owner_subject, base_world_id),
             )
-            for stored in existing:
-                if stored.record.world_id == world_id:
-                    return stored
+            match = occupied_name = None
+            for candidate_id, candidate_name, owner in candidates:
+                if candidate_id == base_world_id:
+                    occupied_name = candidate_name
+                if owner == owner_subject and normalize_world_name_for_compare(candidate_name) == compare_name:
+                    if match is not None:
+                        raise ApplicationStateConflictError(
+                            "World creator/name is ambiguous; retained identities require review"
+                        )
+                    match = candidate_id
+            if match is not None:
+                return _records(conn, world_id=match)[0]
+            world_id = base_world_id
+            if occupied_name is not None:
+                if owner_subject is None or normalize_world_name_for_compare(occupied_name) != compare_name:
+                    raise ApplicationStateConflictError("That world already exists.")
+                # A fresh ID collision fails closed at the revision-one insert.
+                world_id = f"{base_world_id[:30].rstrip('-')}-{uuid4().hex}"
             record = _validated_record(_new_world_record(world_id, name=display, owner_subject=owner_subject))
             _write(conn, record, revision=1)
     except psycopg.IntegrityError as exc:

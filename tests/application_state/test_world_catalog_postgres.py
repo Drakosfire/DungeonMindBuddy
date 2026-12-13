@@ -309,6 +309,28 @@ def test_create_equal_names_keep_owners_distinct_and_idempotent():
     assert len(service.list_worlds()) == 3
 
 
+def test_create_loads_only_an_exact_replay_and_rejects_foreign_id_collision(monkeypatch):
+    from uuid import UUID
+
+    reads = []
+    original = service._records
+
+    def track(conn, **scope):
+        reads.append(scope)
+        return original(conn, **scope)
+
+    monkeypatch.setattr(service, '_records', track)
+    first = service.create_world(name='Grove')
+    monkeypatch.setattr(service, 'uuid4', lambda: UUID(int=1))
+    second = service.create_world(name='Grove', owner_subject='subject:two')
+    with pytest.raises(ApplicationStateConflictError):
+        service.create_world(name='Grove', owner_subject='subject:three')
+    assert reads == []
+    assert service.create_world(name='GROVE', owner_subject='subject:two') == second
+    assert reads == [{'world_id': second.record.world_id}]
+    assert service.list_worlds() == [first, second]
+
+
 def test_create_different_names_with_same_slug_conflict_without_new_rows():
     first = service.create_world(name='Glass Orchard')
     with pytest.raises(ApplicationStateConflictError):

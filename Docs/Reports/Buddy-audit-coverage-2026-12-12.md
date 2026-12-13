@@ -431,3 +431,21 @@ from head and failed before exercising admission. Reuse the serial empty
 database phase to run against 0170 and its predecessor. Restore the prepared
 database on exit. No production migration changed. All 25 focused hosted
 creation PostgreSQL and HTTP checks passed, including both downgrade cases.
+
+### Local World creation at e3a9f9424455
+
+Inventory refreshed for 9,931 paths. Reviewed world_catalog/service.py
+84–108, 299–324 and 335–369, routes/world_containers.py 60–90 and
+test_world_catalog_postgres.py 269–342. Production routes to hosted creation.
+Local creation keeps the exclusive lock, compares same-owner names with
+Python case folding, and includes the base slug across owners. Only a unique
+match loads a record with grants and binding. Unrelated corrupt grants no
+longer block creation. Revision-one inserts reject generated ID collisions.
+
+With 250 unowned Worlds and nine create/replay pairs, median local service
+time fell from 12.16/10.80 to 8.16/7.54 ms. Last-pair existing records
+constructed fell from 258/259 to 0/1. Name matching still scans local names.
+18 focused database checks, one timing probe and five HTTP checks passed.
+In disposable local Buddy, Home created Glass Orchard and reopened it with
+uppercase and extra whitespace, leaving one switcher entry. Glass-Orchard
+showed the conflict and kept that entry. POST results were 200, 200, 409.
