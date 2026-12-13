@@ -1,3 +1,5 @@
+import {act, renderHook} from '@testing-library/react';
+import {useWorldQuestionRecovery} from './useWorldQuestionRecovery';
 import sharedPlan from '../test/surface-native-http.json';
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
@@ -25,6 +27,13 @@ const request: WorldQuestionRequest = {
   graph_request:{mode:'world', world_id:world, campaign_id:null,revision_pin:null,
     focus:{kind:'none',campaign_id:null,session_id:null}},
 };
+
+function observe(command:WorldQuestionRequest, durable:string, status:string, graph_write=false) {
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({
+    status, world_id:world, surface_id:command.surface.surface_id, surface_instance_id:command.surface.instance_id,
+    turn_id:durable, client_turn_id:command.turn_id, conversation_id:conversation, revision:2, graph_write,
+  });
+}
 
 async function terminal(surface: 'build'|'plan', question = request.message) {
   const pending = {schema:'dmb_native_play_world_pending_v1',managed_world_id:world,question};
@@ -108,12 +117,14 @@ it('recovers a lost terminal only for its original account, World, thread and co
     client_turn_id:'turn',client_thread_id:'thread',user_text:request.message,status:'completed',assistant_text:'Done',
     provenance:{world_id:world,surface_id:'build',surface_instance_id:'empty',primary_work:{resolution:'absent'}}};
   for (const change of [{client_thread_id:'other'},{conversation_id:id},{user_text:'other'}]) {
+    observe(request,id,'completed');
     vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{...saved,...change}});
     await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('does not match');
   }
+  observe(request,id,'completed');
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
   expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',turnId:id,answer:'Done'});
-  expect(getWorldTurnOutcome).toHaveBeenCalledWith(world,'turn',conversation);
+  expect(getWorldTurnOutcome).toHaveBeenCalledWith(world,'turn',conversation,{statusOnly:true});
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
   expect(localStorage.length).toBe(0);
 });
@@ -141,9 +152,11 @@ it('recovers an acknowledged Graph operation by its turn identity and refuses a 
       surface_instance_id:id,primary_work:{resolution:'absent'},direct_graph_write:true,graph_write_root_turn_id:conversation}};
   for (const change of [{provenance:{...saved.provenance,graph_write_root_turn_id:id}},
     {graph_write_receipt:{node_id:'witness'}}]) {
+    observe(command,conversation,'completed',true);
     vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{...saved,...change}});
     await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('Graph operation');
   }
+  observe(command,conversation,'completed',true);
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
   expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',turnId:conversation});
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
@@ -154,6 +167,7 @@ it('pins the first conversation and operation when retrying a Graph change', asy
     conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0}};
   vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('offline'));
   await expect(deliverWorldQuestion('gm',command,vi.fn())).rejects.toThrow('offline');
+  observe(command,conversation,'effect_uncertain',true);
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{
     schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,
     client_turn_id:id,user_text:command.message,status:'failed',provenance:{world_id:world,surface_id:'build',
@@ -185,4 +199,59 @@ it('offers only fresh creative text to the draft transaction', async () => {
   expect(await checkedWorldReply(request,reply)).toMatchObject({proposal:text});
   reply.plan_context.delivery_replay=true;
   expect(await checkedWorldReply(request,reply)).toMatchObject({proposal:undefined});
+});
+
+
+it.each(['abandoned','expired'])('distinguishes %s ownership without a repost or receipt read',async status=>{
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow();
+  observe({...request,turn_id:'wrong'},id,status);
+  await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('does not match');
+  observe(request,id,status);
+  expect(await recoverWorldQuestion('gm',world)).toEqual({status:'failed',request});
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(2);
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+});
+
+it('bounds uncertain reads, pauses offline and resumes without resending',async()=>{
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow();
+  const refresh = vi.fn();
+  const corr = vi.fn();
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'unseen'});
+  vi.useFakeTimers();
+  const hook = renderHook(()=>useWorldQuestionRecovery('gm',world,refresh,null,corr));
+  try {
+    await act(()=>vi.advanceTimersByTimeAsync(0));
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+    Object.assign(navigator,{onLine:false});
+    act(()=>{window.dispatchEvent(new Event('offline'));});
+    await act(()=>vi.advanceTimersByTimeAsync(60000));
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+    Object.assign(navigator,{onLine:true});
+    await act(async()=>{window.dispatchEvent(new Event('online'));});
+    for (let i=0;i<15;i++) await act(()=>vi.advanceTimersByTimeAsync(16000));
+    expect(hook.result.current.paused).toBe(true);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(14);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(postWorldQuestion).toHaveBeenCalledTimes(1);
+    expect(localStorage.length).toBe(1);
+  } finally {hook.unmount(); vi.useRealTimers();}
+});
+
+it('ignores a late response after account change and coalesces overlapping checks',async()=>{
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow();
+  let finish!: (response:unknown)=>void;
+  vi.mocked(getWorldTurnOutcome).mockReturnValueOnce(new Promise(resolve=>{finish=resolve;}));
+  const refresh=vi.fn(), corr=vi.fn();
+  const hook=renderHook((user:string)=>useWorldQuestionRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
+  await act(async()=>{void hook.result.current.check();void hook.result.current.check();});
+  expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
+  await act(async()=>{hook.rerender('other');});
+  await act(async()=>{finish({status:'unseen'});});
+  expect(hook.result.current.pending).toBeNull();
+  expect(refresh).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(1);
+  hook.unmount();
 });

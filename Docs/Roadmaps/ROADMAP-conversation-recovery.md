@@ -1,6 +1,6 @@
 # Automatic conversation recovery
 
-**In progress · 2026-12-13 · D1 server status** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**In progress · 2026-12-13 · D2 automatic reconciliation** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
@@ -38,7 +38,7 @@ flowchart TD
 
 Each slice starts from main after its predecessor merges. Include focused tests, remove the superseded behavior and update this page in each PR. Record the PR, revision, evidence, deletions and remaining gaps. Recheck [PR #3816](https://github.com/Drakosfire/DungeonMindBuddy/pull/3816) before changing the same controls.
 
-### D1 · Establish authoritative status
+### D1 · Establish authoritative status · [#6948](https://github.com/Drakosfire/DungeonMindBuddy/pull/6948) · `30fd042672d`
 
 **Browser baseline on `339023b052b`.** Repeated the remount experiment with one mocked Send, two outcome reads and two history reads. The answer was visible with one retained request and the pending banner still present 3,505 ms later. A third read via Check reply cleared it. These are component measurements. No production worker failure was inferred.
 
@@ -52,7 +52,13 @@ An unclaimed World discussion gets 60 seconds from database insertion to first c
 - Distinguish accepted but unclaimed work, a live claim, expired ownership, terminal results and uncertain effects. Define how abandoned accepted work becomes safely interrupted. Fence late workers before releasing an operation. Keep reads side-effect free. Resolve ambiguous writes through the existing operation owner.
 - Test acceptance before claim, renewal racing expiry, worker loss and restart, late completion, pointer changes and access revocation. Neither a missing row nor a browser timeout proves failure or permits a resend.
 
-### D2 · Reconcile automatically — after D1
+### D2 · Reconcile automatically
+
+**Before release.** In signed-in Elderwyld Build, the ordinary founding question rendered first prose at 12,024.5 ms and a saved answer at 14,393 ms. One active-message refresh took 150.7 ms. Reloading the follow-up after 2.875 s left the old banner visible even when the conversation library displayed the completed answer. Manual Check reply showed that answer within 486 ms. No first-render mark survived that reload.
+
+**Observer.** The existing composer notice stays above the message box in Build and Prep, hidden by default, wrapping at narrow widths without taking focus. Routine manual checks are removed. A matching saved message can retire delivery using the exact World key, conversation, originating surface, instance and message. Graph actions still need a saved receipt. A lost stream or remount checks lightweight status, with at most twelve automatic follow-up reads per active window, starting after 750 ms and capped at 15 s between attempts. Offline or hidden pages pause. Connectivity, visibility and relevant storage changes resume observation. Only a deliberate Graph retry can re-enter the command owner.
+
+**Focused checks.** The [remount case](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) now settles from history with two running observations and one Send. Immediate and delayed receipts, [bounded offline recovery and late account responses](../../apps/live-control-ui/src/agentInteraction/worldQuestionDelivery.test.ts) and the [hosted selector](../../apps/live-control-ui/src/api/liveApi.conversationLibraryAuth.test.ts) are covered. D3 owns availability while uncertain. D4 owns the integrated browser comparison.
 
 - Replace the [one-shot check](../../apps/live-control-ui/src/agentInteraction/useWorldQuestionRecovery.ts) with a shared observer. Prefer the stream and verified history. Check exact status only when uncertain. Fetch a full receipt once if still needed. Ignore stale responses after a newer result or account change.
 - Coalesce checks, back off with a finite retry budget, pause when hidden or offline and resume on visibility, connectivity or relevant tab changes. After the budget, show honest uncertainty and allow unrelated work. Never infer cancellation from elapsed time.

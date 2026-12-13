@@ -134,9 +134,11 @@ it('allows only exact hosted World question readback, with or without an active 
     expect(fetch.mock.lastCall?.[0]).toBe(path + (expected ? '&expected_conversation_id=' + id : ''));
     expect(fetch.mock.lastCall?.[1]).toMatchObject({credentials:'same-origin',redirect:'error'});
   }
-  for (const invalid of [path+'&client_turn_id=x', path+'&expected_conversation_id=x', path+'&extra=1',path.split('?')[0]]) {
+  await live.getWorldTurnOutcome('world-one',id,id,{statusOnly:true});
+  expect(fetch.mock.lastCall?.[0]).toBe(path+'&expected_conversation_id='+id+'&view=status');
+  for (const invalid of [path+'&view=anything',path+'&view=status&view=status',path+'&client_turn_id=x', path+'&expected_conversation_id=x', path+'&extra=1',path.split('?')[0]]) {
     await expect(live.authenticatedApiFetch(invalid)).rejects.toThrow(/exact same-origin HTTPS route/);
   }
   await expect(live.authenticatedApiFetch(path,{method:'POST'})).rejects.toThrow(/exact same-origin HTTPS route/);
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
 });

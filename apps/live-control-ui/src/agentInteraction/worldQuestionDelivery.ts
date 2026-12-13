@@ -78,7 +78,7 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
 
 // Retain the message and recovery keys, excluding the private draft excerpt, per signed-in World until delivery or readback.
 // This slot never grants a retry, an editor target or a document identity.
-function slot(account: string, world: string) {
+export function worldQuestionSlot(account: string, world: string) {
   if (!text(account) || !text(world)) throw new Error('A signed-in World is required.');
   return 'dmb:world-question:v1:' + encodeURIComponent(account) + ':' + encodeURIComponent(world);
 }
@@ -106,7 +106,7 @@ function isQuestion(value: unknown, world: string): value is WorldQuestionReques
 export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest,
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
-  const key = slot(account, world);
+  const key = worldQuestionSlot(account, world);
   const {working_text, ...recovery} = request;
   const bytes = JSON.stringify(recovery);
   const original: unknown = JSON.parse(bytes);
@@ -122,7 +122,7 @@ async function sendStoredQuestion(account: string, request: WorldQuestionRequest
   retry: {conversationId: string; root: string} | null, workingText: WorldQuestionRequest["working_text"],
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
-  const key = slot(account, world);
+  const key = worldQuestionSlot(account, world);
   const bytes = JSON.stringify(request);
   if (localStorage.getItem(key) !== bytes) throw new Error('The saved request changed.');
   const reply = await postWorldQuestion(workingText ? {...request, working_text: workingText} : request, ...observers);
@@ -137,17 +137,41 @@ async function sendStoredQuestion(account: string, request: WorldQuestionRequest
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 
 /** A lost acknowledgement is resolved by a read, never by a second POST. */
-export async function recoverWorldQuestion(account: string, world: string) {
-  const key = slot(account, world);
+export function storedQuestion(account: string, world: string) {
+  const key = worldQuestionSlot(account, world);
   const bytes = localStorage.getItem(key);
   if (bytes === null) return null;
   let request: unknown;
   try { request = JSON.parse(bytes); } catch { /* Preserve the unreadable copy below. */ }
   if (!isQuestion(request, world)) return {status:'unreadable', bytes} as const;
-  const result = await getWorldTurnOutcome(world, request.turn_id, request.conversation_baseline.expected_active_conversation_id);
+  return {status:'stored', request, bytes} as const;
+}
+
+export async function recoverWorldQuestion(account: string, world: string, signal?: AbortSignal) {
+  const stored = storedQuestion(account, world);
+  if (stored?.status !== 'stored') return stored;
+  const {request, bytes} = stored;
+  const key = worldQuestionSlot(account,world);
+  const conversation = request.conversation_baseline.expected_active_conversation_id;
+  const state = await getWorldTurnOutcome(world, request.turn_id, conversation, {statusOnly:true,signal});
+  if (record(state) && state.status === 'unseen') return {status:'unseen',request} as const;
+  if (!record(state) || state.world_id !== world || state.client_turn_id !== request.turn_id
+      || !sameConversation(request,state.conversation_id) || !uuid(state.turn_id)
+      || state.surface_id !== request.surface.surface_id || state.surface_instance_id !== request.surface.instance_id
+      || typeof state.graph_write !== 'boolean' || !Number.isSafeInteger(state.revision) || Number(state.revision) < 1)
+    throw new Error('The observed operation does not match this World question.');
+  if (state.status === 'accepted' || state.status === 'running')
+    return {status:'pending',request,conversationId:state.conversation_id} as const;
+  if (!state.graph_write && (state.status === 'expired' || state.status === 'abandoned'))
+    return {status:'failed',request} as const;
+  if (state.status !== 'completed' && !(state.graph_write ? state.status === 'effect_uncertain'
+      : state.status === 'failed' || state.status === 'interrupted')) throw new Error('Unknown delivery state.');
+  signal?.throwIfAborted();
+  const result = await getWorldTurnOutcome(world, request.turn_id, state.conversation_id, {signal});
   if (record(result) && result.status === 'unseen') return {status: 'unseen', request} as const;
   const turn = record(result) && result.status === 'found' ? result.saved_turn : null;
-  if (!record(turn) || turn.schema !== 'dmb_saved_turn_v1' || turn.world_id !== world
+  if (!record(turn) || turn.turn_id !== state.turn_id || turn.conversation_id !== state.conversation_id
+      || turn.schema !== 'dmb_saved_turn_v1' || turn.world_id !== world
       || !sameConversation(request, turn.conversation_id) || turn.client_turn_id !== request.turn_id
       || turn.user_text !== request.message || !uuid(turn.turn_id)
       || !record(turn.provenance) || turn.provenance.world_id !== world
@@ -155,6 +179,12 @@ export async function recoverWorldQuestion(account: string, world: string) {
       || turn.provenance.surface_instance_id !== request.surface.instance_id
       || !record(turn.provenance.primary_work) || turn.provenance.primary_work.resolution !== 'absent')
     throw new Error('The saved reply does not match this World question.');
+  if ((turn.provenance.direct_graph_write === true) !== state.graph_write)
+    throw new Error('Operation owner changed during recovery.');
+  if (turn.status === 'running' || turn.status === 'accepted') {
+    if (!state.graph_write) return {status:'pending',request,conversationId:turn.conversation_id} as const;
+    if (turn.revision !== state.revision) return {status:'pending',request,conversationId:turn.conversation_id} as const;
+  }
   if (turn.provenance.direct_graph_write === true) {
     // Local commands have no provider execution. The stored instance binds
     // the per-message client thread, and the durable turn owns both records.
@@ -168,8 +198,11 @@ export async function recoverWorldQuestion(account: string, world: string) {
     throw new Error('The saved reply does not match this World question.');
   }
   if (turn.status === 'failed' || turn.status === 'interrupted') return {status: 'failed', request} as const;
-  if (turn.status !== 'completed' || !text(turn.assistant_text)) return {status: 'pending', request} as const;
-  await withPendingTurnSlot(world, () => removeConversationRequest(localStorage, key, bytes));
+  if (turn.status !== 'completed' || !text(turn.assistant_text)) throw new Error('Incomplete saved reply.');
+  await withPendingTurnSlot(world, () => {
+    signal?.throwIfAborted();
+    return removeConversationRequest(localStorage, key, bytes);
+  });
   return {status: 'completed', conversationId: turn.conversation_id, turnId: turn.turn_id, answer: turn.assistant_text} as const;
 }
 
@@ -182,12 +215,12 @@ export async function retryWorldGraphCommand(account: string,
 export function forgetWorldQuestion(account: string, request: WorldQuestionRequest) {
   const world = request.owner_scope.world_id;
   return withPendingTurnSlot(world, () =>
-    removeConversationRequest(localStorage, slot(account, world), JSON.stringify(request)));
+    removeConversationRequest(localStorage, worldQuestionSlot(account, world), JSON.stringify(request)));
 }
 
 
 export function retainUnreadableQuestion(account: string, world: string, bytes: string) {
-  const key = slot(account, world);
+  const key = worldQuestionSlot(account, world);
   return withPendingTurnSlot(world, () => {
     if (localStorage.getItem(key) !== bytes) return false;
     saveConversationRequest(localStorage, key + ':retained:' + crypto.randomUUID(), bytes);
