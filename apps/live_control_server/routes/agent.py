@@ -2803,23 +2803,14 @@ def get_build_pdf_sources(world_id: str, request: Request, after: str = ""):
 
 @router.post("/worlds/{world_id}/build-pdf-sources")
 async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Request):
-    from datetime import datetime
-    from hashlib import sha256
-
     from starlette.concurrency import run_in_threadpool
-
-    from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
-    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
-        NativeWorldSourceAdmissionError, _source_world_binding, retain_pdf_in_bound_world,
-    )
-
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
-    require_build_pdf_access(request, world_id)
+    await run_in_threadpool(require_build_pdf_access, request, world_id)
     encodings = request.headers.getlist("content-encoding")
     if encodings and encodings != ["identity"]:
         raise HTTPException(status_code=415, detail={"code": "pdf_content_encoding_unsupported"})
-    verified = _verified_world_id(world_id)
+    verified = await run_in_threadpool(_verified_world_id, world_id)
     if request.headers.getlist("content-type") != ["application/pdf"]:
         raise HTTPException(status_code=415, detail={"code": "pdf_required"})
     body = bytearray()
@@ -2829,6 +2820,20 @@ async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Requ
         body.extend(chunk)
     raw = bytes(body)
     del body
+    return await run_in_threadpool(_retain_uploaded_pdf, request, world_id, verified, admission_id, raw)
+
+
+def _retain_uploaded_pdf(request: Request, world_id: str, verified: str, admission_id: UUID, raw: bytes):
+    from datetime import datetime
+    from hashlib import sha256
+
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfSourceAdmissionV1
+    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+        NativeWorldSourceAdmissionError, _source_world_binding, retain_pdf_in_bound_world,
+    )
+
+    from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
+
     try:
         binding = _source_world_binding(None, verified)
         command = NativePdfSourceAdmissionV1.model_validate({
@@ -2841,7 +2846,7 @@ async def post_build_pdf_source(world_id: str, admission_id: UUID, request: Requ
             "visibility": {"kind": "public"},
         })
         require_build_pdf_access(request, world_id)
-        revision = await run_in_threadpool(retain_pdf_in_bound_world, verified, binding, command, raw)
+        revision = retain_pdf_in_bound_world(verified, binding, command, raw)
     except NativeWorldSourceAdmissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code}) from exc
     except ValueError as exc:
@@ -3259,9 +3264,9 @@ def post_pdf_statblock_publication(
         _associate_for_principal, list_associations,
     )
     from apps.live_control_server.services import native_threat_creation as creature, world_creature_selection
-    from apps.live_control_server.services.hosted_native_graph_access import build_pdf_publication_principal
+    from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
-    principal = build_pdf_publication_principal(request, world_id)
+    principal = require_build_pdf_access(request, world_id)
     review = get_pdf_statblock_review(world_id, review_id, request)
     if review["revision"] != expected_revision:
         raise HTTPException(status_code=409, detail="The PDF review changed before publication")
@@ -3269,7 +3274,7 @@ def post_pdf_statblock_publication(
         current = get_pdf_statblock_review(world_id, review_id, request)
         if current["revision"] != expected_revision or current["regions"] != review["regions"]:
             raise HTTPException(status_code=409, detail="The PDF review changed before publication")
-        return build_pdf_publication_principal(request, world_id)
+        return require_build_pdf_access(request, world_id)
 
     draft_id = _pdf_review_creature_draft_id(world_id, review_id)
     draft = call(creature.owned_draft, draft_id, world_id)

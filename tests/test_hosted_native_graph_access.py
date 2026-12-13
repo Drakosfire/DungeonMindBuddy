@@ -2432,26 +2432,50 @@ def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypat
     assert "documents" not in response.json()
 
 
-@pytest.mark.parametrize("session, origin, suffix, expected", [
-    ("owner-session", FRONTEND_ORIGIN, "", 200),
-    ("other-session", FRONTEND_ORIGIN, "", 403),
-    ("owner-session", "https://outside.example", "", 403),
-    ("owner-session", FRONTEND_ORIGIN, "?world_id=foreign", 403),
-    ("owner-session", FRONTEND_ORIGIN, "/open", 403),
+@pytest.mark.parametrize("session, origin, suffix, expected, transfer", [
+    ("owner-session", FRONTEND_ORIGIN, "", 200, False),
+    ("owner-session", FRONTEND_ORIGIN, "", 403, True),
+    ("other-session", FRONTEND_ORIGIN, "", 403, False),
+    ("owner-session", "https://outside.example", "", 403, False),
+    ("owner-session", FRONTEND_ORIGIN, "?world_id=foreign", 403, False),
+    ("owner-session", FRONTEND_ORIGIN, "/open", 403, False),
 ])
-def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected):
+def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, session, origin, suffix, expected, transfer):
     from hashlib import sha256
     from apps.live_control_server.routes import agent
     from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
 
     calls = []
 
+    owner = catalog.get_world_owner
+    checks = []
+
+    def assert_worker():
+        with pytest.raises(RuntimeError, match="no running event loop"):
+            asyncio.get_running_loop()
+
+    def checked_owner(world_id):
+        assert_worker()
+        checks.append(world_id)
+        return owner(world_id)
+
+    def verified(world_id):
+        assert_worker()
+        return world_id
+
+    def binding(_, world_id):
+        assert_worker()
+        if transfer:
+            hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return SimpleNamespace(native_world_id="managed-native")
+
     def retain(command, raw):
         calls.append(raw)
         return SimpleNamespace(source_revision_id="retained", content_sha256=sha256(raw).hexdigest())
 
-    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
-    monkeypatch.setattr(sources, "_source_world_binding", lambda *_: SimpleNamespace(native_world_id="managed-native"))
+    monkeypatch.setattr(catalog, "get_world_owner", checked_owner)
+    monkeypatch.setattr(agent, "_verified_world_id", verified)
+    monkeypatch.setattr(sources, "_source_world_binding", binding)
     monkeypatch.setattr(sources, "_repository", lambda: SimpleNamespace(get_head=lambda _: object(), retain_native_pdf_source=retain))
     path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed") + suffix
     path += ("&" if "?" in path else "?") + f"admission_id={uuid4()}"
@@ -2468,6 +2492,7 @@ def test_binary_pdf_body_only_reaches_authorized_upload(hosted, monkeypatch, ses
     assert calls == ([payload] if expected == 200 else [])
     if expected == 200:
         assert response.json()["source_revision_id"] == "retained"
+        assert checks == ["managed"] * 3
 
 
 @pytest.mark.parametrize("session, suffix, expected", [
