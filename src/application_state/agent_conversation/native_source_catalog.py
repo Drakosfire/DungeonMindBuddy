@@ -16,6 +16,7 @@ from .native_source_scope import SCOPE_FIELDS, source_scope_matches
 
 SELECTOR = "markdown_sections_v1"
 RECAP_AUTHORITY_SELECTOR = "markdown_sections_v4"
+INSPECTED_SOURCE_SELECTOR = "markdown_sections_v5"
 FRONTMATTER_LABEL = "Source metadata"
 
 
@@ -83,7 +84,7 @@ def iter_section_ranges(markdown, *, selector_policy):
         starts.append(cursor)
         cursor += len(line)
     recap_selector = selector_policy == RECAP_AUTHORITY_SELECTOR
-    if selector_policy != SELECTOR and not recap_selector:
+    if selector_policy not in (SELECTOR, INSPECTED_SOURCE_SELECTOR) and not recap_selector:
         raise ValueError("Unknown native source selector policy")
     first_body = _recap_body_start(lines) if recap_selector else 0
     headings, parents, fence = [], [], None
@@ -116,7 +117,7 @@ def iter_section_ranges(markdown, *, selector_policy):
         parents.append((level, label))
         headings.append((start, " › ".join(item[1] for item in parents)))
     if not headings or (len(headings) == 1 and headings[0][0] == first_body):
-        if recap_selector and first_body < len(lines):
+        if (recap_selector or selector_policy == INSPECTED_SOURCE_SELECTOR) and first_body < len(lines):
             first_label = headings[0][1] if headings else "Passage 1"
             boundaries = [first_body]
             seen_content = False

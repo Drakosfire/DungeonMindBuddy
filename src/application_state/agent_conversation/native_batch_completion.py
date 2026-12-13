@@ -288,6 +288,10 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             and e.authorization_event_id == matched[0].event_id]
         if len(observations) != 1 or not scheduler and observations[0].excerpt is None:
             return None
+        if (not scheduler and execution.policy.action.surface_id == 'world'
+                and observations[0].excerpt.selector_policy == 'native_full_document_v1'):
+            # Locate first, then select exact support from the same read.
+            return None
         reads.add(observations[0].event_id)
     # No unused/pending read grant may be hidden by a successful subset.
     observed_grants = {e.authorization_event_id for e in after if isinstance(e,

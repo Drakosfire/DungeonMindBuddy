@@ -741,12 +741,13 @@ class NativeBodyNavigation:
         for handle, (pair, digest, display) in direct.items():
             if handle not in attempted and pair not in opened_pairs:
                 rows.append(self._direct_source_offer(handle, display))
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
+        from application_state.agent_conversation.native_corpus import uses_passage_selection
         from application_state.agent_conversation.native_retrieval import native_selection_types
         execution = turn.graph_context_execution
         reviewed = {handle for selection in execution.events if isinstance(selection, native_selection_types())
                     for handle in selection.selected_handles}
-        if type(getattr(getattr(execution, "policy", None), "action", None)) in (NativePlanActionV2, NativePlanActionV3):
+        passages = uses_passage_selection(execution)
+        if passages:
             for read, catalog in acquired:
                 if read.excerpt.selector_policy != "native_full_document_v1":
                     continue
@@ -766,8 +767,7 @@ class NativeBodyNavigation:
             rows.extend(self._keyword_offers(view))
             return self._scoped_offers(rows, search, view=view)
         surface = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None)
-        plan = surface == "plan"
-        offer_passage_after_document = surface in {"plan", "play"}
+        offer_passage_after_document = passages or surface == "play"
 
         acquired_by_source = defaultdict(list)
         for read, catalog in acquired:
@@ -806,7 +806,7 @@ class NativeBodyNavigation:
                 handle = native_body_handle(catalog.catalog_sha256, section.section_id)
                 if handle not in attempted and not opened(excerpts, section.byte_start, section.byte_end, section_vote=True):
                     label = section.label
-                    if plan:
+                    if passages:
                         label += f" · lines {section.line_start}–{section.line_end}"
                     if key in event_labels:
                         label += " · Event: " + event_labels[key]
@@ -938,11 +938,9 @@ class NativeBodyNavigation:
     @staticmethod
     def _selection_covers_section(execution, selection, handle, *, current_selection_only=False):
         from application_state.agent_conversation.native_corpus import selected_batch_covering_reads
-        from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
 
         return bool(selected_batch_covering_reads(
             execution, selection, handle,
-            require_passage=type(getattr(execution.policy, "action", None)) in (NativePlanActionV2, NativePlanActionV3),
             current_selection_only=current_selection_only,
         ))
 

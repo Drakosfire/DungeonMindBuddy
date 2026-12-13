@@ -71,6 +71,12 @@ Unbound Build and Prep now start with the existing retrieval decision over quest
 
 [R2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6933) landed at `e629f8447f7`. World discussion now uses the existing Prep read plan after its own source settlement. Removed the restriction that forced another decision after a successful final Graph batch. Kept the source-free opening, the Run ballot and Plan authoring authority separate. The two-origin HTTP controls expect one opening and one selection for terminal Graph reads, and a further decision for reads marked for review. Interrupted writers must retain the same evidence. R3b owns passage selection and related-page context.
 
+### R3b · Select passages from inspected documents
+
+[R3a](https://github.com/Drakosfire/DungeonMindBuddy/pull/6934) landed at `3970a896569`. A World research turn uses the saved Prep passage selector for writer input and citation binding. A broad read alone cannot close a World batch. When a source has only one heading, the inspected catalog reuses paragraph boundaries from the existing selector. A source with no smaller selectable span contributes no passage. Keep historical selector identities for citation replay. A single coverage rule now applies to combined grants, live acquisition and replay.
+
+Both authoring origins exercise a direct read, a narrower selection from the same read, writer exclusion of unrelated text, and citation delivery after reload. Eleven focused source checks passed. Of fifteen mixed controls, ten passed and five also failed on the unmodified parent. Three direct Build controls encounter initial lexical discovery. Named-source acquisition and the older combined-selection assertion also need reconciliation. Recheck those in the saved Build slice before E2. **R3c** owns optional saved pages, including avoiding unrelated full Markdown while retaining explicit page reads and source identity.
+
 ### Before and after
 
 - Run the [registered cohort](ROADMAP-graph-retrieval-cleanup.md#fresh-snapshot-qualification-result)

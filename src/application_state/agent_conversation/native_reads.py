@@ -645,17 +645,13 @@ def _body_group(execution, grants, *, current):
             raise ValueError('Native body group changed its current controller')
     positions = [selection.selected_handles.index(h) for h in handles]
     if positions != list(range(positions[0], positions[0] + len(positions))):
-        from .native_execution import NativePlanActionV2, NativePlanActionV3
-
         selected_slice = selection.selected_handles[positions[0]:positions[-1] + 1]
         granted = set(handles)
-        action = getattr(getattr(execution, 'policy', None), 'action', None)
-        require_passage = type(action) in (NativePlanActionV2, NativePlanActionV3)
         # Recheck against the original prefix, including when settling or replaying
         # the group. Its own outcomes cannot supply missing admission evidence.
         if positions != sorted(positions) or any(
                 not selected_batch_covering_reads(execution, selection, handle, before_sequence=first.sequence,
-                    require_passage=require_passage, current_selection_only=True)
+                    current_selection_only=True)
                 for handle in selected_slice if handle not in granted):
             raise ValueError('Native body group must follow selected order across only covered sections')
     if len(grants) > 1 and (any(g.retrieval_kind != 'section' for g in grants)
@@ -939,7 +935,6 @@ def saved_page_passage_handles(selected):
 
 def authorize_following_passages(execution, selection, following_handles, outcomes, *, replay=False):
     from functools import partial
-    from .native_execution import NativePlanActionV2, NativePlanActionV3
 
     prior = following_passage_grants(execution.events, outcomes[-1]) if replay else ()
     # Append references only. No Turn reconstruction, decoding, or copy of old events.
@@ -947,8 +942,7 @@ def authorize_following_passages(execution, selection, following_handles, outcom
     prefix = execution.model_copy(update={'events': (
         execution.events[:next_sequence] if replay else [*execution.events, *outcomes]
     )})
-    require_passage = type(getattr(execution.policy, 'action', None)) in (NativePlanActionV2, NativePlanActionV3)
-    covered = partial(selected_batch_covering_reads, prefix, selection, require_passage=require_passage)
+    covered = partial(selected_batch_covering_reads, prefix, selection)
     for index, handle in enumerate(following_handles):
         if not covered(handle):
             break

@@ -186,6 +186,11 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
     return _model_frame_and_body_supports(receipt, execution, schema=schema, passages_only=passages_only)[0]
 
 
+def _discussion_passages(execution):
+    from .native_corpus import uses_passage_selection
+    return execution.policy.action.surface_id == "world" and uses_passage_selection(execution)
+
+
 def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passages_only=False):
     from .native_execution import effective_native_query, uses_build_source_observation
     if uses_build_source_observation(execution):
@@ -218,7 +223,7 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
     body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
-        passages_only=passages_only)
+        passages_only=passages_only or _discussion_passages(execution))
     body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
     from .retained_conversation import native_supports
     body_frame["excerpts"].extend(bodies.model_body_frame_rows(
@@ -671,7 +676,7 @@ def read_evidence_records(prefix, frame, *, passages_only=False):
     from .build_source_free import pending_passage_forwarding
 
     catalogs = bodies.acquired_body_catalogs(prefix)
-    body_passages_only = passages_only or pending_passage_forwarding(prefix, catalogs=catalogs) == 'passages_only'
+    body_passages_only = passages_only or _discussion_passages(prefix) or pending_passage_forwarding(prefix, catalogs=catalogs) == 'passages_only'
     if body_passages_only:
         supports = bodies.writer_passage_supports(prefix, body_handle, catalogs=catalogs)
     else:
