@@ -244,6 +244,12 @@ export function useWorkspaceDocumentAuthoring(
   const localDirtyRef = useRef(false);
   const snapshotRef = useRef<WorkspaceDocumentSnapshot | null>(null);
   const sourceDiagnostics = useRef<{ markdown: string; blocking: boolean } | null>(null);
+  const sourceBlocksSave = useCallback((markdown: string) => {
+    if (sourceDiagnostics.current?.markdown !== markdown) {
+      sourceDiagnostics.current = { markdown, blocking: hasBlockingMarkdownImportDiagnostics(markdown) };
+    }
+    return sourceDiagnostics.current.blocking;
+  }, []);
   const localStateRef = useRef<WorkspaceDocumentLocalState | null>(null);
   const requireDirtyToSave = args.requireDirtyToSave !== false;
   const emptyMarkdownFallback = args.emptyMarkdownFallback;
@@ -393,10 +399,7 @@ export function useWorkspaceDocumentAuthoring(
     catch (error) { projectionError = error; }
     const serializationUnsafe = semanticMarkdownSerializationDiagnostics(flattenPresentation(tiptapJson)).length > 0;
     const projectionPending = Boolean(projectionError) && !serializationUnsafe;
-    if (snap && sourceDiagnostics.current?.markdown !== snap.markdown) {
-      sourceDiagnostics.current = { markdown: snap.markdown, blocking: hasBlockingMarkdownImportDiagnostics(snap.markdown) };
-    }
-    const sourceHasBlockingImport = snap != null && sourceDiagnostics.current?.blocking === true;
+    const sourceHasBlockingImport = snap != null && sourceBlocksSave(snap.markdown);
     // When editor JSON is outside the supported Markdown grammar, or the loaded
     // source already has blocking import diagnostics, preserve authoritative
     // snapshot markdown instead of a lossy TipTap serialization. Do not call the
@@ -449,7 +452,7 @@ export function useWorkspaceDocumentAuthoring(
     } else if (wasDirty) {
       dispatch({ type: "OPEN_READY", dirty: false });
     }
-  }, [dispatch, storage,queueLocalState,args.kind,args.surface,args.supportsPagePresentation,useProtectedLayoutStorage,pageComposerEnabled,buildPage]);
+  }, [sourceBlocksSave, dispatch, storage,queueLocalState,args.kind,args.surface,args.supportsPagePresentation,useProtectedLayoutStorage,pageComposerEnabled,buildPage]);
 
   const handleSetEditor = useCallback((nextEditor: Editor | null) => {
     setEditor(nextEditor);
@@ -683,7 +686,7 @@ export function useWorkspaceDocumentAuthoring(
       });
       return;
     }
-    if (hasBlockingMarkdownImportDiagnostics(snapshot.markdown)) {
+    if (sourceBlocksSave(snapshot.markdown)) {
       dispatch({
         type: "SAVE_FAILED",
         message: "This source contains Markdown the rich editor cannot round-trip safely. Save is blocked until that syntax is supported.",
@@ -872,7 +875,7 @@ export function useWorkspaceDocumentAuthoring(
         message: saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
-  }, [args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
+  }, [sourceBlocksSave, args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot,prepareWrite,commitWrite,pageComposerEnabled,buildPage,args.supportsPagePresentation]);
 
   const discardLocalDraft = useCallback(async () => {
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);
