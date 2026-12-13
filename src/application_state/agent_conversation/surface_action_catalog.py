@@ -10,12 +10,29 @@ UNIVERSAL_OPENING_ACTIONS = MappingProxyType({
 })
 
 
-_PLAN_DESCRIPTIONS = MappingProxyType({
+_RETAINED_PLAN_DESCRIPTIONS = MappingProxyType({
     UNIVERSAL_OPENING_ACTIONS['discuss']['plan']: 'Answer, explain, critique or discuss in conversation without a requested page edit.',
     UNIVERSAL_OPENING_ACTIONS['clarify_request']['plan']: 'The intended work or content needs an author decision. Missing or ambiguous placement alone is not this intent.',
     'write_current_page': 'Draft, revise or place usable writing on this Plan, even when its destination is missing or ambiguous.',
     'different_destination': 'Edit another existing page/object or create an unsupported object, rather than writing this Plan.',
     'review_connected_page': 'Create a new connected location page through its existing review; further requested edits remain deferred.',
+})
+
+
+_PLAN_DESCRIPTIONS = MappingProxyType({
+    **_RETAINED_PLAN_DESCRIPTIONS,
+    "discuss": (
+        "Answer in chat. Includes reading or summarizing another page, research, tracing past events, "
+        "explanations, brainstorming and drafting explicitly for the conversation."
+    ),
+    "write_current_page": (
+        "Write, revise or place content for the current Plan. The user wants a page change, "
+        "even if the placement is unclear."
+    ),
+    "different_destination": (
+        "Change a different existing page or object, or create an unsupported object. "
+        "Reading a page to answer in chat is discuss."
+    ),
 })
 
 
@@ -65,12 +82,14 @@ def opening_action_menu(surface, *, plan_operation=None):
     raise ValueError(f"No opening action catalog registered for {surface!r}")
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
     menu = opening_action_menu(surface, plan_operation=plan_operation)
+    if retained_plan_menu and surface == "plan":
+        menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
         raise ValueError("Intent state requires its active surface")
     return DecisionRequest(

@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**R1 measured · R2 next.** A GM asking the same World question in
+**R1 merged · R2 in progress.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -49,11 +49,17 @@ remaining misses here as each lands. Keep previous release receipts below.
 | E1 · Proportional persistence | Use R1 measurements to remove duplicate decoding, reconstruction and writes on the active attempt. Keep required durable boundaries. | Compare event counts, bytes, reads, commits and time on short and long attempts. Prove interruption, competing claims, revocation and retry safety. |
 | E2 · Integrated qualification | Remove remaining superseded entry points and tests. Publish the paired results and explain retained differences. | Repeat the complete matrix and action gates, deploy and verify real Sends, citations and recovery in signed-in Build and Adventure. Clean up owned fixtures and chats. |
 
-### R1 baseline
+### R1 baseline · [#6931](https://github.com/Drakosfire/DungeonMindBuddy/pull/6931) · `fc19f4ff103`
 
 The [four-route report](../Reports/REPORT-world-first-retrieval-baseline.md) records 60 writer-ready packets, exact citation readback, overlap, controller usage, action controls and timing. The harness now accepts ordinary unbound Build and Prep requests directly, checks actual origin and saved revision, and scores selected passage boundaries. Retire the diagnostic request rewrites and enclosing-read comparisons.
 
 R2 must address both eager World startup and premature saved Prep closure. Seven saved Prep turns skipped required World evidence, reducing coverage to 32/72. The other three routes scored 71/72. Both World-only routes exceeded 17 seconds median and offered unrequested whole documents. Keep those failures open through R3 and E1. Recheck the retired Plan controls against current admission during the opening replacement.
+
+### R2a · Saved Prep decisions
+
+The opening now distinguishes evidence needs from the destination of the answer in one existing call. It no longer assumes an open Plan contains campaign history. Removed the separate discussion projection that dropped an admitted working draft. Reused the existing conversation and saved-basis checks without authorizing placement. Original wire descriptions remain available for retained decision verification.
+
+[Decision results](../../evals/right-action-intent.md#saved-prep-evidence-and-destination) cover the 15 questions, eight registered Plan actions, ten contrasts and ten unseen requests. Six authoring controls, eight native Plan checks, five opening checks and three two-column controls passed. The two-column discussion retained the selection and unsaved draft without an insertion target or proposal. The original R1 fixtures also reproduced the missing-draft failure and outdated source decision assumptions. R2b still needs to defer eager World preparation. E2 must prove end-to-end coverage, final citations and latency. Opening votes alone cannot establish those results.
 
 ### Before and after
 

@@ -101,6 +101,12 @@ class SemanticWire(httpx2.AsyncBaseTransport):
             expected_state |= {"candidates", "relevance_guidance", "conditional_read_plan_policy"}
             if self.expect_examined:
                 expected_state.add("examined_subjects")
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+            if any(isinstance(event, NativePlanAuthorScopeObservedV1)
+                   and event.scope_observation.source_use in {"source_needed", "saved_page_only"}
+                   for event in current.graph_context_execution.events):
+                expected_state.add("required_source_policy")
+                assert "evidence gap" in body["state"]["required_source_policy"]
         if self.adapter.request.authored_references is not None:
             expected_state.add("author_selected_references")
         if self.adapter.request.plan_requested_operation is not None:
@@ -1621,7 +1627,8 @@ def _shared_plan_authoring_case(
             reason="native_graph_head_unavailable",
         ),
     )
-    source_free = ordinary_caret or routing in {"discuss", "clarify"} or failure == "changed_opening_intent"
+    # A conflicting second vote is reachable only when the first vote needs evidence.
+    source_free = ordinary_caret or routing in {"discuss", "clarify"}
     if source_free:
         from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -1683,9 +1690,20 @@ def _shared_plan_authoring_case(
 
         monkeypatch.setattr(actions, "finish_authoring_result", expired)
 
+    graph_votes = []
+
     class Choices(Finish):
         async def handle_async_request(self, request):
             body = json.loads(request.content)
+            if set(body["questions"]) == {"graph_need"}:
+                assert not source_free and not graph_votes and len(self.calls) == 1
+                graph_votes.append(request)
+                options = body["questions"]["graph_need"]["criteria"]
+                return httpx2.Response(200, request=request, json={
+                    "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
+                    "answers": {"graph_need": {"type": "choice", "choice": "require_graph", "confidence": 1,
+                        "probabilities": {key: float(key == "require_graph") for key in options}}},
+                })
             if body["state"].get("surface") == "plan":
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
@@ -1961,7 +1979,8 @@ def _shared_plan_authoring_case(
             capture_ms = (perf_counter() - started) * 1000
             assert response.answer.status == "ok" and response.plan_proposal is None
             assert "plan_proposal" not in response.model_dump(mode="json")
-            assert len(writer.calls) == 1 and len(decisions.calls) == 1 + author_scope_calls
+            assert len(writer.calls) == 1
+            assert len(decisions.calls) == (1 if routing == "discuss" else 1 + author_scope_calls)
         if routing == "clarify" and author_scope_calls:
             import os
             from pathlib import Path
@@ -1976,17 +1995,21 @@ def _shared_plan_authoring_case(
         assert turn.user_text == plan_adapter.request.message
         selected = [event for event in turn.graph_context_execution.events
             if isinstance(event, t.PlanRequestedWorkSelectedV2)]
-        assert len(selected) == 1
         if author_scope_calls:
             from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
             scopes = [event for event in turn.graph_context_execution.events
-                if type(event) is NativePlanAuthorScopeObservedV1]
+                      if type(event) is NativePlanAuthorScopeObservedV1]
             assert len(scopes) == author_scope_calls
             assert scopes[0].scope_observation.requested_work is not None
+        if routing == "discuss":
+            assert not selected and not graph_votes
+            assert scopes[0].scope_observation.requested_work == "discuss"
+        else:
+            assert len(selected) == 1
             if contextual:
                 assert selected[0].author_scope_binding.observation_event_id == scopes[-1].event_id
-        assert selected[0].requested_work == ("write_current_page" if routing == "write_without_capture" else routing)
-        assert selected[0].original_capture_sha256 == (None if routing == "write_without_capture" else capture.sha256)
+            assert selected[0].requested_work == ("write_current_page" if routing == "write_without_capture" else routing)
+            assert selected[0].original_capture_sha256 == (None if routing == "write_without_capture" else capture.sha256)
         action = PlanActionDialogueService().get_by_key(
             capture.world_id, capture.idempotency_key
         )
@@ -2236,7 +2259,7 @@ def test_under_heading_selection_survives_actual_dispatch_reservation_and_retain
     assert not fresh_again and again.action_id == action.action_id
 
 
-@pytest.mark.parametrize("outcome", ["selected", "ambiguous", "relation_conflict", "stale_layout", "foreign",
+@pytest.mark.parametrize("outcome", ["discuss_draft", "selected", "ambiguous", "relation_conflict", "stale_layout", "foreign",
     "ordinary_caret", "mid_paragraph_caret", "conflicting_caret"])
 def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tmp_path, outcome):
     from dataclasses import replace
@@ -2283,6 +2306,17 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
         draft_page_presentation=layout.model_dump(mode="json", by_alias=True),
         draft_page_presentation_sha256=layout.fingerprint(),
     )
+    if outcome == "discuss_draft":
+        from tests.application_state.test_plan_contextual_targets import composed_snapshot
+
+        draft = composed_plan([LEFT], [RIGHT], (ENDING[0], "A willow shades the gate."))
+        selected = composed_snapshot(selected=True, source=draft)
+        raw["message"] = "Discuss this draft and the selected paragraph in chat."
+        raw["plan_authoring_capture"].update(selected.model_dump(mode="json", by_alias=True, include={
+            "draft_markdown", "draft_sha256", "editor_json", "editor_sha256", "draft_page_presentation",
+            "draft_page_presentation_sha256", "selection_json", "selection_sha256", "from_", "to",
+            "selected_paragraph", "selection_witness_text",
+        }))
     caret_case = outcome in {"ordinary_caret", "mid_paragraph_caret", "conflicting_caret"}
     if caret_case:
         raw["message"] = ("Add what the players see and hear at the boardwalk. "
@@ -2317,10 +2351,14 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
                 assert not self.calls
-                assert set(questions) == {"requested_work"}
+                assert set(questions) == {"requested_work", "source_use"}
                 assert questions["requested_work"]["criteria"] == opening_action_menu("plan")
-                assert set(body["state"]) == {"surface", "user_utterance", "page_title"}
-                choices = {"requested_work": "write_current_page"}
+                if outcome == "discuss_draft":
+                    assert body["state"]["selected_text"] == RIGHT[1]
+                    choices = {"requested_work": "discuss", "source_use": "conversation_only"}
+                else:
+                    assert set(body["state"]) == {"surface", "user_utterance", "page_title"}
+                    choices = {"requested_work": "write_current_page", "source_use": "conversation_only"}
             elif "existing_scope" in questions:
                 choices = dict(
                     location_relation=("unstated_insertion_location" if caret_case
@@ -2361,6 +2399,11 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
             body = json.loads(request.content)
             self.adapter = wire.adapter
             assert capture.draft_page_presentation_sha256 not in request.content.decode()
+            if outcome == "discuss_draft":
+                prose = body["input"][0]["content"]
+                assert "A willow shades the gate." in prose
+                assert f"selected text: {RIGHT[1]}" in prose
+                assert "Focused edit target" not in prose and "offer_slot_placement" not in prose
             if outcome in {"ambiguous", "relation_conflict", "mid_paragraph_caret", "conflicting_caret"}:
                 response = {"question": body["text"]["format"]["schema"]["properties"]["question"]["enum"][0]}
             else:
@@ -2388,6 +2431,13 @@ def test_composed_native_turn_retains_checked_slot_or_clarifies(plan_adapter, tm
 
     intent = next(event for event in turn.graph_context_execution.events
                   if type(event) is NativePlanAuthorScopeObservedV1)
+    if outcome == "discuss_draft":
+        assert intent.scope_observation.requested_work == "discuss"
+        assert len(decisions.calls) == len(writer.calls) == 1
+        assert response.plan_proposal is None
+        assert PlanActionDialogueService().get_by_key(capture.world_id, capture.idempotency_key) is None
+        assert snapshot_plan(capture.document_id).markdown == markdown
+        return
     assert intent.scope_observation.requested_work == "write_current_page"
     [selection] = [event for event in turn.graph_context_execution.events
                    if type(event) is NativePlanOpeningSelectedV3]
