@@ -606,3 +606,18 @@ def test_continued_plan_graph_relevance_changes_only_graph_votes():
             assert changed.options == original.options
         else:
             assert changed == original
+
+
+def test_build_batch_distinguishes_whole_page_from_world_evidence():
+    from application_state.agent_conversation.jev_retrieval_contract import NativeBuildBatchDecisionInputV1
+
+    fields = request().model_dump(exclude={"schema_", "revision", "candidates"})
+    page = RetrievalCandidate(handle="saved-authored-page:private", label="Old Port",
+                              kind="Saved authored Worldbuilding page")
+    section = RetrievalCandidate(handle="native-body:other", label="Old Port", kind="Exact source section")
+    batch = NativeBuildBatchDecisionInputV1(**fields, candidates=(page, section),
+        source_authority_status="available", source_revision="private", graph_revision="private")
+    choices = {q.name: q.question for q in prepare_decision(batch).questions}
+    assert "Exclude for World facts" in choices["candidate_0"]
+    assert "Exclude for World facts" not in choices["candidate_1"]
+    assert "private" not in str(choices)

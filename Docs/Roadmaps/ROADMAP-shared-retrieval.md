@@ -77,6 +77,14 @@ Unbound Build and Prep now start with the existing retrieval decision over quest
 
 Both authoring origins exercise a direct read, a narrower selection from the same read, writer exclusion of unrelated text, and citation delivery after reload. Eleven focused source checks passed. Of fifteen mixed controls, ten passed and five also failed on the unmodified parent. Three direct Build controls encounter initial lexical discovery. Named-source acquisition and the older combined-selection assertion also need reconciliation. Recheck those in the saved Build slice before E2. **R3c** owns optional saved pages, including avoiding unrelated full Markdown while retaining explicit page reads and source identity.
 
+### R3c · Saved Build evidence
+
+[R3b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6935) landed at `60847b49e2c`. Direct and lexical reads now share unchanged section handles. New paragraph offers include a bounded preview. World Graph assertions respect the same single-campaign and as-of-session filter as Prep.
+
+Saved Build distinguishes opening a whole saved page from researching its topic. Asking for an explicitly named verified recap can now go straight to passage nomination while retaining lexical search as an option. Broad questions may still benefit from initial lexical discovery. The five prior controls used an unnamed question to demand direct navigation, missing recap geometry, or a recap to test full Worldbuilding reads. Direct controls now name the recap and retain the no-scan check. The combined read uses a Worldbuilding source and the current selection family. The broad and lexical routes remain separate controls.
+
+The [optional-page decision experiment](../../evals/right-action-intent.md#optional-saved-pages) isolates page selection. Recheck all actual mixed ballots and writer bytes in E2.
+
 ### Before and after
 
 - Run the [registered cohort](ROADMAP-graph-retrieval-cleanup.md#fresh-snapshot-qualification-result)

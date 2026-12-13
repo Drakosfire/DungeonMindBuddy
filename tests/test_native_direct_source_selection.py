@@ -772,7 +772,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     prefix_case = route == 'lexical-then-direct-with-body'
     after_direct = route.startswith('broad-after-direct')
     mixed_hint = route == 'direct-published-hint'
-    published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
+    published_geometry = lexical_then_direct or route == 'named' or route.startswith(('direct-published', 'broad'))
     oversized = route.endswith('-oversized')
     if oversized:
         monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', lambda *_: 128_000)
@@ -802,6 +802,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
                      expected_slice_sha256=sha256(part).hexdigest())
                 for i, part in enumerate((fragment, second) if lexical else (fragment,))
             ])
+            if not published_geometry:
+                # Even a legacy support span needs the substantive byte limit.
+                spans.append(_recap_source_spans(body, body.encode(), recap_digest)[0])
             if prefix_case:
                 from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
 
@@ -922,7 +925,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
                  else 'session-9-recap' if mixed_hint else True)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'writer_capacity' if oversized else None,
         with_draft, False, False,
-        message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
+        message=('What happened to the bridge in Session 9 recap?' if route == 'named' or not lexical else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=selection,
         authored_source='full_document' if authored_full else None,
         native_source_text=additional if authored_full else body,
@@ -1433,7 +1436,8 @@ def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failu
     case = _fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='covered-batch')
     execution = case.turn.graph_context_execution
-    selections = [e for e in execution.events if e.kind == 'native_retrieval_selected_v1']
+    from application_state.agent_conversation.native_retrieval import native_selection_types
+    selections = [e for e in execution.events if type(e) in native_selection_types()]
     assert any(any(h.startswith('native-direct-source:') for h in s.selected_handles)
         and any(h.startswith('native-body:') for h in s.selected_handles) for s in selections)
     reads = acquired_body_reads(execution)

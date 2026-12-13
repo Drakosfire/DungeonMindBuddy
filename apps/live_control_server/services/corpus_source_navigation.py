@@ -638,6 +638,15 @@ class NativeBodyNavigation:
             from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
 
             query = view.query
+            if build_owned and not required_initial:
+                # The direct recap reader already nominates exact passages.
+                # Leave lexical search on the ballot for additional evidence.
+                from .native_source_candidate_scope import explicit_source_pairs, verified_recap_session
+                self._source_choices()
+                recaps = {pair: display for pair, display in self._source_display.items()
+                          if verified_recap_session(display) is not None}
+                if explicit_source_pairs(turn.user_text, recaps):
+                    return
             if (build_owned and not required_initial and isinstance(query, NativeGraphQueryV4) and query.object_matches
                     and (query.matches or query.assertion_matches)):
                 # Keep the first mixed ballot available to acquire Graph support
