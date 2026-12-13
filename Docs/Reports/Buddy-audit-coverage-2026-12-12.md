@@ -663,3 +663,7 @@ Reviewed playSurface/runbook/nativeRunbookProjection.ts 765–801, 862–876 and
 ### Unchanged session text at 30fd042672d
 
 In apps/live-control-ui/src/playSurface reviewed PlaySurfacePage.tsx 836–869 and 1197–1219, runbook/nativeRunbookProjection.ts 837–876 and playRunEffectiveContent.ts in full. The initial read admits the saved source. Later saves can start from an edited edition. After validating identity, origin and exact hash, reuse the displayed document and beats for identical text while adopting fresh edition metadata. Reverting edits still rebuilds from source. Two identity tests failed before and passed after. Unmodified sessions now use one projection instead of two. 126 focused tests and TypeScript passed.
+
+### Adventure progress updates at e0c11c4cc5e
+
+Under apps/live-control-ui/src/playSurface reviewed PlaySurfacePage.tsx 1236–1256 and 1386–1408, runbook/nativeRunbookProjection.ts 695–753 and 877–910, and runbook/v2RuntimeProjection.ts 146–173. Keep binding and scene membership checks before accepting progress. Note saves, rolls and navigation with unchanged choices now reuse the entire beat list. Changed selections update beat and scene relevance without slicing the document or rebuilding choices and options. Three regressions failed before and passed after. Verified selection removal, activation precedence, edited content and note recovery among 216 focused tests. TypeScript passed. No elapsed time claim.

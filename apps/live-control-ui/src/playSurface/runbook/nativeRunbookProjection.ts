@@ -887,21 +887,29 @@ export function overlayRuntimeOnV2(
     const scene = admission.structure.scenes.find((entry) => entry.sceneId === currentSceneId);
     if (scene == null || scene.beatId !== currentBeatId) return null;
   }
+  const updated = { ...admission, run, currentBeatId, currentSceneId };
+  const previous = admission.run.progress.selections;
+  const selections = run.progress.selections;
+  const keys = Object.keys(selections);
+  if (keys.length === Object.keys(previous).length && keys.every(key => previous[key] === selections[key])) {
+    return updated;
+  }
+
   const relevanceByTargetId = deriveAuthoredRelevance(
     admission.manifest.edges,
-    run.progress.selections,
+    selections,
     v2RelevanceTargetIds(admission.manifest),
   );
   return {
-    ...admission,
-    run,
-    beats: projectV2Beats(
-      admission.structure,
-      slicePlayableBodies(admission.importedDoc),
-      relevanceByTargetId,
-    ),
-    currentBeatId,
-    currentSceneId,
+    ...updated,
+    beats: admission.beats.map(beat => ({
+      ...beat,
+      relevance: relevanceByTargetId[beat.id] ?? "default",
+      scenes: beat.scenes.map(scene => ({
+        ...scene,
+        relevance: relevanceByTargetId[scene.id] ?? "default",
+      })),
+    })),
     relevanceByTargetId,
   };
 }

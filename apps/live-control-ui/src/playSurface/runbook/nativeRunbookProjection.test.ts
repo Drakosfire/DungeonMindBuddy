@@ -498,6 +498,7 @@ describe("overlayRuntimeOnDeck", () => {
       }),
     );
     expect(overlaid).not.toBeNull();
+    expect(overlaid?.beats).toBe(admitted.beats);
     expect(overlaid?.run.run_revision).toBe(9);
     expect(overlaid?.displayedBeatId).toBe("beat:inside");
     expect(overlaid?.scenes[0]?.beats[0]?.bodyText).toBe("Beat one prose UNIQUE.");
@@ -860,6 +861,7 @@ describe("overlayRuntimeOnV2Ready", () => {
       }),
     );
     expect(overlaid).not.toBeNull();
+    expect(overlaid?.beats).toBe(admitted.beats);
     expect(overlaid?.run.run_revision).toBe(9);
     expect(overlaid?.currentBeatId).toBe("beat:two");
     expect(overlaid?.currentSceneId).toBe("scene:b");
@@ -947,6 +949,22 @@ describe("overlayRuntimeOnV2Ready", () => {
     );
     expect(overlaid?.relevanceByTargetId["beat:two"]).toBe("emphasized");
     expect(overlaid?.beats.find((beat) => beat.id === "beat:two")?.relevance).toBe("emphasized");
+  });
+
+  it("updates and clears scene relevance without rebuilding authored content", () => {
+    const run = runRecord({ progress: progress({ current_beat_id: "beat:one" }) });
+    const admitted = admitNativeRunbook({
+      run, manifest: v2Manifest(), committed: committed({ markdown: V2_MARKDOWN }),
+    });
+    if (!isNativeRunbookReadyV2(admitted)) throw new Error("expected v2 ready");
+    const selected = overlayRuntimeOnV2Ready(admitted, {
+      ...run, progress: { ...run.progress, selections: { "choice:x": "option:x2" } },
+    });
+    if (!selected) throw new Error("expected selection");
+    expect(selected.beats[1].scenes[0].relevance).toBe("de-emphasized");
+    expect(selected.beats[1].scenes[0].bodyContent).toBe(admitted.beats[1].scenes[0].bodyContent);
+    expect(selected.beats[0].choices).toBe(admitted.beats[0].choices);
+    expect(overlayRuntimeOnV2Ready(selected, run)?.beats).toEqual(admitted.beats);
   });
 
   it("keeps activation winning suppression after overlay", () => {
