@@ -330,11 +330,14 @@ def complete_upload(
             raise ApplicationStateIntegrityError(
                 "Storage receipt does not identify the original media bytes."
             )
-        conn.execute(
-            "UPDATE media.storage SET state='ready',receipt=%s,updated_at=clock_timestamp() WHERE asset_id=%s",
+        stored = conn.cursor(row_factory=dict_row).execute(
+            "UPDATE media.storage SET state='ready',receipt=%s,updated_at=clock_timestamp() "
+            "WHERE asset_id=%s RETURNING state, fence, receipt",
             (Jsonb(verified_receipt), _uuid(asset_id)),
-        )
-    return get_asset(asset_id, owner, dsn=dsn)
+        ).fetchone()
+        if stored is None:
+            raise ApplicationStateIntegrityError("Media storage receipt was not recorded.")
+        return row | stored
 
 
 def mark_upload_rejected(
