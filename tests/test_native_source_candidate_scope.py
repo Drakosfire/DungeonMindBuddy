@@ -304,7 +304,8 @@ def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
     nav.adapter = Row(fence=fence)
     bindings = []
 
-    def bind(turn):
+    def bind(turn, *, fence):
+        assert fence is nav.adapter.fence
         bindings.append(turn)
         return source._NativeSourceView(turn, None)
 
@@ -359,7 +360,7 @@ def test_plan_opening_keeps_published_matches_inside_scope(monkeypatch, cutoff):
     search = Row(catalogs=catalogs, matches=matches)
     offered = nav._scoped_offers(rows, search, view=_NativeSourceView(turn, None))
     assert tuple(row.handle for row in offered) == (
-        *(row.handle for row in rows[:4]), *((rows[5].handle,) if not cutoff else ()), 'expand',
+        *(row.handle for row in (rows[:5] if cutoff else rows)),
     )
 
 
@@ -440,8 +441,8 @@ def test_opening_scope_preserves_explicit_named_or_opened_later_sources(question
     assert preferred_source_pairs(question,rows,opened_reference_pairs=opened)==expected
 
 
-@pytest.mark.parametrize('mode',['no-early-named','focus-named','focus-opened'])
-def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowing(monkeypatch,mode):
+@pytest.mark.parametrize('mode',['no-early-named','focus-named','focus-opened','unscoped'])
+def test_opening_navigation_keeps_unscoped_and_explicit_source_choices(monkeypatch,mode):
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
@@ -453,7 +454,7 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
     focus=(NativeEpisodeCampaignFocusV1(predecessor_id='before',successor_id='after',relationship_id='edge',
         source_artifact_id=early[0],source_revision_id=early[1]) if mode.startswith('focus') else None)
     receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=Row(episode_campaign_focus=focus,named_recap_bound=None))
-    question='Summarize the first three sessions'
+    question='Who escaped captivity?' if mode=='unscoped' else 'Summarize the first three sessions'
     if mode.endswith('named'):question+=' and the siege of amber'
     events=()
     if mode=='focus-opened':
