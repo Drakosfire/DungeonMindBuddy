@@ -22,7 +22,7 @@ from application_state.errors import (
     ApplicationStateValidationError,
 )
 from application_state.ingest import repository as repo
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from graph_memory.ingestion.extraction_run import (
     FROZEN_COMPONENT_STATUSES,
     TERMINAL_EXTRACTION_RUN_STATUSES,
@@ -428,43 +428,20 @@ def _iso_now() -> str:
     return repo.iso_z(repo.now_utc()) or ""
 
 
-def _connected_lineage(conn: psycopg.Connection, run: ExtractionRun, *, world_id: str | None = None) -> list[ExtractionRun]:
-    connected_ids: set[str] = {run.run_id}
-    changed = True
-    records: dict[str, ExtractionRun] = {run.run_id: run}
-    while changed:
-        changed = False
-        found = repo.connected_run_ids(conn, connected_ids, world_id=world_id)
-        missing = found - connected_ids
-        if missing:
-            for loaded in repo.get_runs_by_ids(conn, missing, world_id=world_id):
-                records[loaded.run_id] = loaded
-            connected_ids |= found
-            changed = True
-        for current in list(records.values()):
-            for linked_id in (current.supersedes_run_id, current.superseded_by_run_id):
-                if linked_id and linked_id not in connected_ids:
-                    loaded = repo.get_run(conn, linked_id, world_id=world_id)
-                    if loaded is None:
-                        raise ApplicationStateIntegrityError(
-                            f"ingest.run lineage pointer missing: {linked_id}"
-                        )
-                    records[loaded.run_id] = loaded
-                    connected_ids.add(loaded.run_id)
-                    changed = True
-    return list(records.values())
+def _validated_run(
+    conn: psycopg.Connection, run_id: str, *, world_id: str | None = None
+) -> ExtractionRun | None:
+    records = repo.run_lineage(conn, run_id, world_id=world_id)
+    _validate_lineage(records)
+    return next((run for run in records if run.run_id == run_id), None)
 
 
-def _validate_connected_lineage(conn: psycopg.Connection, run: ExtractionRun, *, world_id: str | None = None) -> None:
-    try:
-        validate_extraction_run_lineage(_connected_lineage(conn, run, world_id=world_id))
-    except ValueError as exc:
-        raise ApplicationStateIntegrityError(
-            f"malformed extraction run lineage: {exc}"
-        ) from exc
+def _validate_connected_lineage(conn: psycopg.Connection, run: ExtractionRun) -> None:
+    if _validated_run(conn, run.run_id) is None:
+        raise ApplicationStateIntegrityError(f"missing written extraction run: {run.run_id}")
 
 
-def _validate_catalog_lineage(conn: psycopg.Connection, records: list[ExtractionRun]) -> None:
+def _validate_lineage(records: list[ExtractionRun]) -> None:
     try:
         validate_extraction_run_lineage(records)
     except ValueError as exc:
@@ -494,7 +471,7 @@ def inspect_ingest_authority() -> IngestAuthoritySnapshot:
     assert_at_head(dsn=dsn)
     with unit_of_work(dsn) as conn:
         records = repo.list_runs(conn)
-        _validate_catalog_lineage(conn, records)
+        _validate_lineage(records)
         return IngestAuthoritySnapshot(run_count=len(records))
 
 
@@ -502,26 +479,17 @@ def get_extraction_run(run_id: str, *, world_id: str | None = None) -> Extractio
     canonical = _require_run_id(run_id)
     if world_id is not None and (not world_id or world_id != world_id.strip()):
         raise ApplicationStateValidationError("run scope requires an exact World")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
-        run = repo.get_run(conn, canonical, world_id=world_id)
+    with checked_unit_of_work() as conn:
+        run = _validated_run(conn, canonical, world_id=world_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"extraction run not found: {canonical}")
-        _validate_connected_lineage(conn, run, world_id=world_id)
         return run
 
 
 def get_extraction_run_optional(run_id: str) -> ExtractionRun | None:
     canonical = _require_run_id(run_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
-        run = repo.get_run(conn, canonical)
-        if run is None:
-            return None
-        _validate_connected_lineage(conn, run)
-        return run
+    with checked_unit_of_work() as conn:
+        return _validated_run(conn, canonical)
 
 
 def list_extraction_runs(
@@ -545,7 +513,7 @@ def list_extraction_runs(
             session_id=session_id,
             source_artifact_id=source_artifact_id,
         )
-        _validate_catalog_lineage(conn, records)
+        _validate_lineage(records)
         return records
 
 
