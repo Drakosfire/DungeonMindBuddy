@@ -617,3 +617,11 @@ Correction for Adventure coverage. planSurface/config/planSurfaceConfig.ts 1–2
 Reviewed BuildDocumentSelector.tsx 85–138, 248–311 and 441–476, BuildDocumentSelector.test.tsx 41–103 and 260–327, buildNativeDocuments.ts 1–23 and liveApi.ts 4409–4411 and 4661–4665. Pass the picker cancellation signal to the publication lookup. Drop failed reads once unused so reopening retries them. Keep direct deletion stable during verification and retain successful lists. The cache fixture previously returned draft data for native documents and silently cached a failure. Use a valid empty native catalogue instead.
 
 The regression failed on the missing abort signal before the change. Afterward, leaving the category aborted the first publication read, a 503 stayed visible without retrying in place, and returning recovered with one further read and no repeat PDF review fetch. This proves client cancellation only. 223 focused checks and tsc -b passed.
+
+### Build publication payload at 74cdf507119
+
+Reviewed apps/live_control_server/routes/world_mechanics_associations.py 1–59, services/hosted_native_graph_access.py 803–821 and 1339–1349, src/application_state/world_mechanics/service.py 59–69, UI api/worldMechanicsTypes.ts 1–43 and liveApi.ts 4409–4412, BuildDocumentSelector.tsx 105–107, 127–136, 220–226, 253–257 and 441–451. Keep latest-per-node selection and proof validation in storage. Build needs only World-scoped draft IDs and distinct revision IDs in first-seen order. Use view=picker on the existing authenticated GET, reject ambiguous selectors and recheck ownership after reading. Full records remain necessary for other callers.
+
+The single publication in test_http_exact_proof_append_replay_and_reopen measured 1,529 bytes for the full JSON and 55 for the picker before compression. This saves transfer and parsing. SQL still loads full records and the picker adds a final ownership check. No wall-clock speedup claimed. 20 focused backend and 223 UI tests passed, plus tsc -b. The first database fixture had an expired ownership receipt. Used the current owned disposable workstream.
+
+Review added liveApi.ts 1252–1257 and liveApi.nativeGraphExplorerAuth.test.ts 496–509. Hosted admission initially rejected the picker before fetch. Verified the exact GET with session cookies, no bearer and no caching. Extra selectors fail before fetch.

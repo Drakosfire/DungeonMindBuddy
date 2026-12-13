@@ -47,10 +47,7 @@ describe("BuildDocumentSelector", () => {
         scope: { managed_world_id: "elderwyld", scope_mode: "world", campaign_id: null, native_world_id: "native", revision_id: "rev" },
         catalogue: { space_id: "native", revision_id: "rev", sources: [] },
       } :
-      String(url).includes("world-mechanics/associations") ? [
-        { request: { draft_id: "creature", target: { campaign_scope: null } },
-          proof: { locator: { revision_id: "saved-revision" } } },
-      ] : String(url).includes("statblock-reviews") ? {
+      String(url).includes("world-mechanics/associations?world_id=elderwyld&view=picker") ? { creature: ["saved-revision"] } : String(url).includes("statblock-reviews") ? {
         reviews: [{ review_id: "sewer-review", name: "Sewer Meat Extraction", draft_id: "unpublished" },
           { review_id: "saved-review", name: "Already saved extraction", draft_id: "creature" }],
       } : String(url).includes("build-pdf-sources") ? {
@@ -122,8 +119,7 @@ describe("BuildDocumentSelector", () => {
       if (associations && ++publicationReads === 1) return new Response("{}", { status: 503 });
       if (holdCatalog && associations) await new Promise<void>(resolve => { finishCatalog = resolve; });
       const body = associations
-        ? [{ request: { draft_id: "creature", target: { campaign_scope: null } },
-            proof: { locator: { revision_id: "saved-revision" } } }]
+        ? { creature: ["saved-revision"] }
         : { total: 1, drafts: [{ world_id: "pilot", draft_id: "creature", version: holdCatalog ? 4 : 3, name: "Test creature" }] };
       return new Response(JSON.stringify(body));
     });
@@ -326,7 +322,7 @@ describe("BuildDocumentSelector", () => {
       signals.push(init?.signal);
       if (signals.length === 1) return new Promise<Response>((_, reject) =>
         init?.signal?.addEventListener("abort", () => reject(new Error("cancelled"))));
-      return signals.length === 2 ? new Response("{}", { status: 503 }) : Response.json([]);
+      return signals.length === 2 ? new Response("{}", { status: 503 }) : Response.json({});
     });
     try {
       render(<BuildDocumentSelector worldId="retry" documents={[]} listStatus="ready"
@@ -354,7 +350,7 @@ describe("BuildDocumentSelector", () => {
   it("checks publication without loading threat drafts for PDF extractions", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
-      if (String(url).includes("world-mechanics/associations")) return Response.json([]);
+      if (String(url).includes("world-mechanics/associations")) return Response.json({});
       if (String(url).includes("statblock-reviews")) return Response.json({
         reviews: [{ draft_id: "one", review_id: "review", name: "Unpublished review" }],
       });
@@ -381,7 +377,7 @@ describe("BuildDocumentSelector", () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => Response.json(
       String(url).includes("world-mechanics/associations")
-        ? [{ request: { draft_id: "creature", target: { campaign_scope: null } }, proof: { locator: { revision_id: "saved" } } }]
+        ? { creature: ["saved"] }
         : { total: 1, drafts: [{ world_id: "published", draft_id: "creature", version: 1, name: "Guardian" }] },
     ));
     try {
@@ -447,7 +443,7 @@ describe("BuildDocumentSelector", () => {
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => new Response(JSON.stringify(
       String(url).includes("build-pdf-sources")
         ? { next: null, documents: [{ source_revision_id: "source", content_sha256: "digest", created_at: "2026-11-11" }] }
-        : String(url).includes("world-mechanics/associations") ? [] : { total: 0, drafts: [] },
+        : String(url).includes("world-mechanics/associations") ? {} : { total: 0, drafts: [] },
     )));
     try {
       render(<BuildDocumentSelector worldId="elderwyld" documents={[]} listStatus="ready"

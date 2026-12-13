@@ -1252,8 +1252,9 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   const mechanicsInventory = "/api/live/world-mechanics/associations?";
   if (path.startsWith(mechanicsInventory)) {
     const worldId = new URLSearchParams(path.slice(mechanicsInventory.length)).get("world_id");
+    const inventory = mechanicsInventory + "world_id=" + encodeURIComponent(worldId ?? "");
     return method === "GET" && init?.body == null && !!worldId
-      && path === mechanicsInventory + "world_id=" + encodeURIComponent(worldId);
+      && (path === inventory || path === inventory + "&view=picker");
   }
   const creation = /^\/api\/live\/world-play-runs\/v2\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\/creation(?::cancel)?)?\?/.exec(path);
   if (creation) {
@@ -4406,8 +4407,16 @@ export async function listWorldCreatures(worldId:string):Promise<import('./world
 export async function findWorldMechanicsAssociationRequest(worldId:string,requestId:string):Promise<import("./worldMechanicsTypes").WorldMechanicsAssociation|null> {
   return apiFetch(`/api/live/world-mechanics/associations/requests/${encodeURIComponent(requestId)}?world_id=${encodeURIComponent(worldId)}`);
 }
-export async function listWorldMechanicsAssociations(worldId: string, signal?: AbortSignal): Promise<import("./worldMechanicsTypes").WorldMechanicsAssociation[]> {
-  return apiFetch(`/api/live/world-mechanics/associations?world_id=${encodeURIComponent(worldId)}`, { signal });
+export async function loadPublishedRevisions(worldId: string, signal: AbortSignal) {
+  const published = await apiFetch<Record<string, string[]>>(
+    `/api/live/world-mechanics/associations?world_id=${encodeURIComponent(worldId)}&view=picker`, { signal },
+  );
+  if (Array.isArray(published)) throw new Error("Expected published revisions");
+  return new Map(Object.entries(published));
+}
+
+export async function listWorldMechanicsAssociations(worldId: string): Promise<import("./worldMechanicsTypes").WorldMechanicsAssociation[]> {
+  return apiFetch(`/api/live/world-mechanics/associations?world_id=${encodeURIComponent(worldId)}`);
 }
 export async function associateWorldMechanics(worldId: string, request: import("./worldMechanicsTypes").AssociateWorldMechanicsRequest): Promise<import("./worldMechanicsTypes").AssociateWorldMechanicsResponse> {
   return apiFetch(`/api/live/world-mechanics/associations?world_id=${encodeURIComponent(worldId)}`, {
