@@ -1296,7 +1296,9 @@ def test_committed_snapshot_projects_revision_and_preserves_stale_draft(world, m
     with monkeypatch.context() as patch:
         patch.setattr(repository, "get_working_copy", lambda *_: pytest.fail("committed snapshot read full draft"))
         basis = pages.committed_page(ident(drafted), world_id=world)
-        assert pages.workspace_page_snapshot(ident(drafted), committed=True) == basis
+        patch.setattr(repository, "get_working_copy_revision", lambda *_: pytest.fail("workspace read draft counter"))
+        saved = pages.workspace_page_snapshot(ident(drafted), committed=True)
+        assert saved.model_dump() == basis.model_dump(exclude={"working_copy_revision"})
     assert basis.revision == revision and basis.working_copy_revision == (clean.working_copy_revision or 0) + 1
     pages.save_draft(
         ident(drafted), "newer draft", world_id=world,
