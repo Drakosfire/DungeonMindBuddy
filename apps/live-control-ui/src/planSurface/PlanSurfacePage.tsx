@@ -2864,7 +2864,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         disabled={saving || status !== "ready"}
         onSelect={(nextId) => { void requestPlanSwitch(nextId); }}
         onNewPlan={() => { void requestPlanSwitch(null); }}
-        toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
+        toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Adventure controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
           guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
           {cardsViewActive && focusedCardEditable && <CardSceneNavigation
@@ -3079,7 +3079,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         aria-labelledby="world-owned-plan-title"
       >
         <h1 id="world-owned-plan-title" className="sr-only">
-          {documentId ? title || "Untitled Plan" : "New Plan"}
+          {documentId ? title || "Untitled Adventure" : "New Adventure"}
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
@@ -3127,7 +3127,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         {createUncertain ? (
           <section role="alert">
             <p>Buddy could not verify this first save. Open a saved Plan to restore the text, or discard the recovered draft.</p>
-            <button type="button" onClick={() => void refreshSavedPlans()} disabled={saving || status !== "ready"}>Refresh Saved Plans</button>
+            <button type="button" onClick={() => void refreshSavedPlans()} disabled={saving || status !== "ready"}>Refresh Saved Adventures</button>
             <button type="button" onClick={discardUncertainDraft} disabled={saving || status !== "ready"}>Discard recovered draft</button>
           </section>
         ) : null}
@@ -3157,7 +3157,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             if (!sourceEditing) setEditorGeneration(value => value + 1);
           }}>{sourceEditing ? "Finish Markdown repair" : "Repair Markdown"}</button>
         )}
-        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} aria-label="Plan document controls" />}
+        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} aria-label="Adventure document controls" />}
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         <div className="plan-cards-workspace" hidden={status !== "ready"}
           data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
@@ -3302,7 +3302,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             className="world-owned-plan__canvas"
             cardLayout
             testId="world-owned-plan-editor"
-            identityLabel={cardsViewActive ? "" : documentId ? "Plan editor" : "Unsaved Plan draft"}
+            identityLabel={cardsViewActive ? "" : documentId ? "Adventure editor" : "Unsaved Adventure draft"}
             themeId="mireward-runbook"
           >
             <EditablePlanCitationContext.Provider value={reference => {

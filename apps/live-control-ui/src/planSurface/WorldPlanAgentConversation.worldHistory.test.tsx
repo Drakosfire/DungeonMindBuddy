@@ -1809,7 +1809,7 @@ describe("World Plan conversation consumer", () => {
     expect(document.querySelector(`article[data-plan-action-id="${proposalId}"]`)).toBeNull();
     actions[actions.indexOf(actions.find((action) => action.action_id === proposalId)!)] = savedAction;
     expect(screen.queryByRole("button", { name: "Apply changes" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Save Plan" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save Adventure" })).not.toBeInTheDocument();
     expect(bridge.apply).toHaveBeenCalledTimes(1);
     vi.spyOn(liveApi, "postWorldAgentNewConversation").mockImplementation(async (_world, command) => {
       api.setCurrent(history("conversation-b", command.expected_pointer_revision + 1, []));
@@ -1911,7 +1911,7 @@ describe("World Plan conversation consumer", () => {
     render(conversationElement({...cardEditScope,editBridge:bridge}));await waitForConversationReady();
     await screen.findByText('Revise the opening.');
     expect(screen.queryByRole('button',{name:'Apply to draft'})).not.toBeInTheDocument();
-    expect(screen.queryByRole('button',{name:'Save Plan'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Save Adventure'})).not.toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();expect(native).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();
     expect(localStorage.getItem(historyKey)).toBe(historyBytes);expect(localStorage.getItem(draftKey)).toBe(draftBytes);
   });

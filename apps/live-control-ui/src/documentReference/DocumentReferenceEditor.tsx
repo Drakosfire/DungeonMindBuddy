@@ -102,14 +102,14 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     }
   }
 
-  return <section className="document-window-editor" aria-label={plan ? "Edit saved Plan" : "Edit saved Build page"}>
+  return <section className="document-window-editor" aria-label={plan ? "Edit saved Adventure" : "Edit saved Build page"}>
     <p role="status">{editor.statusLabel}</p>
     {editor.error && <p role="alert">{editor.error}</p>}
     {leaveError && <p role="alert">{leaveError}</p>}
     {ready && editor.pageComposerEnabled && <PageComposerTools editor={editor.editor}
       disabledReason={editor.pageComposerDisabledReason ?? undefined} />}
     {ready && <MarkdownEditorCore extensions={editor.pageComposerEnabled ? PAGE_COMPOSER_EXTENSIONS : undefined} documentKey={editor.documentKey} content={editor.editorContent as Content}
-      ariaLabel={plan ? "Saved Plan body" : "Saved page body"} onEditorChange={editor.setEditor} onUpdate={editor.handleEditorUpdate}
+      ariaLabel={plan ? "Saved Adventure body" : "Saved page body"} onEditorChange={editor.setEditor} onUpdate={editor.handleEditorUpdate}
       editable={!writing && !leaving} />}
     <BuildDraftRecovery session={{ ...editor, documentId: target.documentId, activeCommand: null }} />
     {editor.phase === 'save_error' && <button type="button" disabled={leaving} onClick={() => void checkSavedVersion()}>
@@ -117,7 +117,7 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     </button>}
     <div className="document-window-editor__actions">
       {ready && <button type="button" onClick={() => void editor.saveMarkdown()} disabled={editor.saveDisabled || leaving}
-        title={editor.saveDisabledReason ?? undefined}>{plan ? "Save Plan" : "Save page"}</button>}
+        title={editor.saveDisabledReason ?? undefined}>{plan ? "Save Adventure" : "Save page"}</button>}
       <button type="button" onClick={() => void returnToReader()} disabled={writing || leaving}>
         {editor.dirty ? 'Keep draft and return' : 'Return to document'}
       </button>

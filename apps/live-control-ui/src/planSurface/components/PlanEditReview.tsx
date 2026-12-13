@@ -73,8 +73,8 @@ export function PlanEditReview({ targetLabel, before, after, status, onApply, on
       else if (!event.shiftKey && document.activeElement === last && first) { event.preventDefault(); first.focus(); }
     }
   }
-  const message = status === "applied" ? "Applied to your draft. Save Plan keeps this change."
-    : status === "saved" ? "Saved to your Plan."
+  const message = status === "applied" ? "Applied to your draft. Save Adventure keeps this change."
+    : status === "saved" ? "Saved to your Adventure."
     : status === "stale" ? "This preview is no longer current. It cannot be applied."
     : status === "applying" ? "Applying to your draft…" : "Review the highlighted change before applying it.";
   return <section ref={panel} className={`plan-edit-review ${large ? "is-large" : ""}`} role={large ? "dialog" : "region"} aria-modal={large || undefined} aria-labelledby={`${id}-title`} onKeyDown={keys}>
@@ -93,7 +93,7 @@ export function PlanEditReview({ targetLabel, before, after, status, onApply, on
     <footer className="plan-edit-review__actions">
       {status === "review" ? <><button type="button" onClick={onDiscard}>Discard proposal</button><button type="button" onClick={onApply}>Apply to draft</button></> : null}
       {status === "applying" && <button type="button" disabled>Applying…</button>}
-      {status === "applied" && (saveAction ? <button type="button" disabled={saveAction.disabled} onClick={saveAction.onSave}>{saveAction.label ?? "Save Plan"}</button> : <p>Open Edit, then choose Save Plan to keep this change.</p>)}
+      {status === "applied" && (saveAction ? <button type="button" disabled={saveAction.disabled} onClick={saveAction.onSave}>{saveAction.label ?? "Save Adventure"}</button> : <p>Open Edit, then choose Save Adventure to keep this change.</p>)}
     </footer>
   </section>;
 }

@@ -21,7 +21,7 @@ it("offers native Plan links without carrying an old document selector",async()=
  window.history.replaceState({},"","/plan?documentId=b7e0d9da-37ad-444a-9a62-25f7c61bb32d");
  vi.mocked(listWorldContainers).mockResolvedValue({records:[{world_id:"world with spaces",name:"Elderwyld"}]} as never);
  render(<SurfaceWorldPicker surface="plan"/>);
- expect(await screen.findByRole("link",{name:/Elderwyld/})).toHaveAttribute("href","/adventure?world=world+with+spaces");
+ expect(await screen.findByRole("link",{name:/Elderwyld Open Adventures/})).toHaveAttribute("href","/adventure?world=world+with+spaces");
  expect(screen.queryByText("Open sessions →")).toBeNull();
  expect(listWorldContainers).toHaveBeenCalledOnce();
 });

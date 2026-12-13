@@ -257,7 +257,7 @@ async function openCards() {
   await screen.findByRole("region", { name: "Focused Plan scene" });
 }
 async function savePlan() {
-  const host = await screen.findByRole("group", { name: "Plan document actions" }); const save = await within(host).findByRole("button", { name: "Save Plan" });
+  const host = await screen.findByRole("group", { name: "Adventure document actions" }); const save = await within(host).findByRole("button", { name: "Save Adventure" });
   await waitFor(() => expect(save).toBeEnabled()); fireEvent.click(save);
   await screen.findByText("Saved to this World.");
 }
@@ -439,14 +439,14 @@ it.each(["pending", "failed"] as const)("opens a saved card while Plan inventory
   renderPlan();
   await openCards();
   expect(screen.getByRole("button", { name: "Show scene: Arrival" })).toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveValue(documentId);
+  expect(screen.getByRole("combobox", { name: "Adventure document" })).toHaveValue(documentId);
   expect(liveApi.listWorldOwnedPlans).toHaveBeenCalledOnce();
   if (status === "failed") {
-    fireEvent.click(await screen.findByRole("button", { name: "Retry loading saved Plans" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry loading saved Plans" })).toBeNull());
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading saved Adventures" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry loading saved Adventures" })).toBeNull());
     expect(liveApi.listWorldOwnedPlans).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveValue(documentId);
-    expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "Adventure document" })).toHaveValue(documentId);
+    expect(screen.getByRole("combobox", { name: "Adventure document" })).toHaveFocus();
   }
 });
 
@@ -469,7 +469,7 @@ it.each([
     world_id: worldId,
     records: [{ ...record, title: "Listed title", revision: apis.readServer().savedRevision + offset }],
   }));
-  const picker = screen.getByRole("combobox", { name: "Plan document" });
+  const picker = screen.getByRole("combobox", { name: "Adventure document" });
   expect(within(picker).getByRole("option", { name: expectedTitle })).toHaveProperty("selected", true);
 });
 
@@ -542,7 +542,7 @@ it("preserves an uncertain commit draft and fences Agent authority without retry
   const { apis } = await mountOwner(); let reject!: (error:Error)=>void;
   apis.commit.mockImplementationOnce(() => new Promise((_, rejection) => { reject = rejection; }));
   const editor = liveEditor(); act(() => { editor.commands.insertContentAt(2,"Pending witness "); }); const draft=editor.getJSON();
-  await openCards(); const host=await screen.findByRole("group", { name: "Plan document actions" }); fireEvent.click(await within(host).findByRole("button",{name:"Save Plan"}));
+  await openCards(); const host=await screen.findByRole("group", { name: "Adventure document actions" }); fireEvent.click(await within(host).findByRole("button",{name:"Save Adventure"}));
   await waitFor(()=>expect(apis.commit).toHaveBeenCalledTimes(1));
   expect(agentState().saveInFlight).toBe(true); await openCards();
   expect(editor.getJSON()).toEqual(draft); expect(apis.prepare).toHaveBeenCalledTimes(1);
@@ -561,7 +561,8 @@ it("invalidates scene and Agent identity when the document or World changes", as
   mounted.unmount(); localStorage.clear(); const next=renderPlan(); await screen.findByTestId("world-owned-plan");
   const nextSource=initialMarkdown.replaceAll("scene:arrival","scene:second").replaceAll("Arrival","Second scene");
   vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue({schema_version:"dmb_workspace_document_snapshot_v2",record:second,markdown:nextSource,content_sha256:"c".repeat(64),file_fingerprint:"postgres",file_exists:true,loaded_revision:12});
-  fireEvent.change(screen.getByRole("combobox",{name:"Plan document"}),{target:{value:secondDocumentId}});
+  await screen.findByRole("option", { name: "Second Plan" });
+  fireEvent.change(screen.getByRole("combobox",{name:"Adventure document"}),{target:{value:secondDocumentId}});
   await waitFor(()=>expect(agentState().documentId).toBe(secondDocumentId)); await openCards();
   expect(screen.queryByRole("button",{name:"Show scene: Arrival"})).toBeNull(); expect(agentState().basis?.contentSha256).not.toBe(initialDigest);
   next.unmount(); localStorage.clear();

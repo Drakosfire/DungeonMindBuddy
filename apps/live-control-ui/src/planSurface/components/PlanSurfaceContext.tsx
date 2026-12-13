@@ -52,20 +52,20 @@ export function WorldPlanSurfaceContext({
         <SurfaceContextSelect
           id="world-plan-document-select"
           data-testid="world-plan-document-select"
-          aria-label="Plan document"
+          aria-label="Adventure document"
           aria-busy={inventoryStatus === "loading"}
           value={documentId ?? ""}
           disabled={disabled}
           onChange={(event) => event.target.value ? onSelect(event.target.value) : onNewPlan()}
         >
-          <option value="">New Plan</option>
-          {inventoryStatus === "loading" && <option disabled>Loading saved Plans…</option>}
+          <option value="">New Adventure</option>
+          {inventoryStatus === "loading" && <option disabled>Loading saved Adventures…</option>}
           {documentId && !records.some(record => record.document_id === documentId) && (
-            <option value={documentId}>{documentTitle || "Untitled Plan"}</option>
+            <option value={documentId}>{documentTitle || "Untitled Adventure"}</option>
           )}
           {records.map((record) => (
             <option key={record.document_id} value={record.document_id}>
-              {record.title || "Untitled Plan"}
+              {record.title || "Untitled Adventure"}
             </option>
           ))}
         </SurfaceContextSelect>
@@ -74,11 +74,11 @@ export function WorldPlanSurfaceContext({
             <button type="button" disabled={disabled} onClick={event => {
               event.currentTarget.closest(".plan-surface-context__row")?.querySelector("select")?.focus();
               onRetryInventory?.();
-            }}>Retry loading saved Plans</button>
+            }}>Retry loading saved Adventures</button>
           </SurfaceContextStatus>
         )}
         {documentId ? (
-          <SurfaceNavbarIconButton icon="new" label="New Plan" className="plan-compact-action" showLabel onClick={onNewPlan} disabled={disabled} />
+          <SurfaceNavbarIconButton icon="new" label="New Adventure" className="plan-compact-action" showLabel onClick={onNewPlan} disabled={disabled} />
         ) : null}
         {toolbar}
       </div>

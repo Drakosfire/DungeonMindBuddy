@@ -168,7 +168,7 @@ it("loads the catalog for the picker and again for World admission", async () =>
   window.history.replaceState({}, "", "/plan");
   render(<App />);
 
-  const choice = await screen.findByRole("link", { name: /A Open Plans/ });
+  const choice = await screen.findByRole("link", { name: /A Open Adventures/ });
   expect(api.listWorldContainers).toHaveBeenCalledTimes(1);
 
   fireEvent.click(choice);

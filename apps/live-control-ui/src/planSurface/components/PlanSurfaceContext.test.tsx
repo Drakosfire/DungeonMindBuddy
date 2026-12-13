@@ -49,11 +49,11 @@ describe("WorldPlanSurfaceContext", () => {
     expect(within(host).getByTestId("world-plan-document-select")).toHaveValue(DOC_A);
     expect(within(host).getByRole("option", { name: "Of Conks Session 28" })).toBeInTheDocument();
     expect(within(host).queryByText(/S\d+/)).not.toBeInTheDocument();
-    expect(within(host).getByRole("button", { name: "New Plan" })).toBeInTheDocument();
-    expect(within(host).getByRole("button", { name: "New Plan" })).toHaveTextContent("New Plan");
+    expect(within(host).getByRole("button", { name: "New Adventure" })).toBeInTheDocument();
+    expect(within(host).getByRole("button", { name: "New Adventure" })).toHaveTextContent("New Adventure");
     expect(within(host).queryByText("PLAN", { exact: true })).not.toBeInTheDocument();
     expect(within(host).queryByText("Of Conks", { exact: true })).not.toBeInTheDocument();
-    fireEvent.click(within(host).getByRole("button", { name: "New Plan" }));
+    fireEvent.click(within(host).getByRole("button", { name: "New Adventure" }));
     expect(onNewPlan).toHaveBeenCalledOnce();
   });
 
