@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A7 verified, A8 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**Complete · 2026-12-12 · A1a.1 through A8** · [Acceptance evidence](#a8-final-reconciliation) · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -131,9 +131,9 @@ Build reported 16,967 input and 3,279 output tokens across four calls.
 Adventure reported 1,343 input and 234 output across two. Available list-rate
 estimates totaled $0.000507 and $0.000029 respectively, excluding the final
 unpriced call on each surface. Pending history polls every three seconds.
-Trace counts alone cannot classify duplicates. In A1a.2 repeat this positive
-evidence case on both surfaces. In A1b compare empty and saved targets and
-verify acquisition counts. Never use the faster missing answer as a success.
+Trace counts alone cannot classify duplicates. See A1a.2 for the positive
+evidence case and A1b for first-message timing. The missing answer is
+excluded from successful response comparisons.
 
 ### A1a.1 release check
 
@@ -159,7 +159,7 @@ Track layout under L1. No theme styles changed.
 
 Adventure again found no evidence and spent 628.3 ms requesting its saved
 revision. Build described the draft without citing the sessions. Each made
-two provider calls, the second unpriced. A1a.2 must test the same authorized
+two provider calls, the second unpriced. A1a.2 tested the same authorized
 World evidence in fresh and continuing conversations. No latency gain is
 inferred from differing history and missing answers.
 
@@ -486,11 +486,94 @@ recovery path or migration was needed. A8 owns final measurements and cleanup.
 ### A8 Final reconciliation
 
 [A7](https://github.com/Drakosfire/DungeonMindBuddy/pull/6909) landed in
-`00e05824313`. The remaining ordinary-question cost came from sending an
-open document through the saved operation path. Clear unpinned World
-questions now skip that preparation. Retired the separate Build and Play
-busy flag in availability. Next compare signed-in timing and reconcile
-remaining checks, test inventory and cleanup.
+`00e05824313`. [#6910](https://github.com/Drakosfire/DungeonMindBuddy/pull/6910)
+shipped `84e7357bb33` in [49056024339](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49056024339).
+Independent review caught explicit passage and ruling requests losing their
+intent. Those buttons now take precedence and retain saved eligibility.
+The final head passed 38 focused UI checks. Type checking and 19 service
+checks passed. Follow-up main through `600acae9342` left the working
+target, composer and turn service unchanged.
+
+#### Signed-in result
+
+- Blank Build reported insufficient temple evidence. Brainstorming left
+  the page blank and the Graph at 30 objects and six relationships.
+  “Put the second one on this page” inserted only the Veiled Star passage.
+  Undo and redo worked. See [selection revision](#a5b-revise-and-append).
+- The disposable World had no faction. Used its existing Harrow Gate
+  location for the leader link. One deliberate command created Prior
+  Neris Vale and one relationship. Both receipt links opened and reload
+  retained 31 objects and seven relationships. A fresh conversation cited
+  that location. A faction-specific predicate was not exercised.
+- Tagging the prior before Save made the page appear in Related context.
+  The link opened `e3e2b9f3-e856-5577-a3d9-f77d383309f3` with the passage
+  and tag intact. See [Adventure through Play](#a6b-adventure-tools) and
+  [isolation across saves and Worlds](#a7-continuity).
+- Desktop showed the blank editor, chat and context side by side.
+  At 390 px the controls wrapped and chat started below the editor.
+  The L1 layout audit owns the narrow scrolling cost. One early Enter
+  during a Plan switch stayed unsent. Send worked once history was ready.
+
+#### Performance result
+
+Same desktop question as the [baseline](#saved-path-baseline), one warm
+shared thread. Each row had one active-message refresh and cited both
+sessions. Times are milliseconds from Send. Each row is one observation.
+
+| Editor | Dispatch | Context ready | First visible | Saved render | Input / output | Partial list cost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build saved | 5.4 | 5,945.0 | 7,223.0 | 9,285.7 | 14,264 / 2,331 | $0.000446 |
+| Build blank | 13.0 | 6,730.4 | 8,178.9 | 10,083.1 | 14,613 / 2,330 | $0.000462 |
+| Adventure blank | 12.9 | 9,614.0 | 11,331.8 | 13,648.6 | 15,098 / 2,369 | $0.000476 |
+| Adventure saved | 10.6 | 12,997.0 | 15,354.0 | 18,578.5 | 15,648 / 2,301 | $0.000486 |
+| Adventure blank repeat | 12.7 | 12,028.6 | 13,611.3 | 16,448.0 | 21,737 / 3,321 | $0.000743 |
+
+The first tab stopped reporting animation frames. Repeated in a fresh
+tab. Earlier checks including that tab used another 110,599 / 20,125
+tokens ($0.003840). All estimates exclude unpriced writer calls.
+
+Blank Build’s A1b first render was 15,884.8 ms. Adventure’s was 8,737.8 ms.
+The earlier saved Adventure failed to cite evidence. Do not infer a
+speedup from these samples. Both blank Adventure samples spent longer
+acquiring evidence. Time from context to first render was 1,718 and
+1,583 ms versus 1,835 ms at A1b. Trace showed distinct retrieval decisions
+over 39, 30 and 29 candidates on the repeat, followed by one writer.
+No repeated request for the same candidate set. The independent L5 audit
+owns provider variability and retrieval depth. Avoid cutting evidence for
+a latency target.
+
+The [composer checks](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx)
+verify one dispatch and zero editor captures, authoring preparation,
+workspace snapshots, revision checks, creates or history reads before
+dispatch on both saved and unsaved surfaces. The [service checks](../../tests/test_plan_jev_harness.py)
+verify one acquisition and writer across delivery and replay.
+
+#### Retained checks at 84e7357bb33
+
+| Owner and lines | Why the check remains |
+| --- | --- |
+| `WorldPlanAgentConversation.tsx` 5928–5995 and 7652–7678 | World authorization, history, single active turn and explicit evidence intent. Removed redundant preparation flags and the saved-editor detour for clear World questions. Ambiguous follow-ups retain workspace context. |
+| `workingTarget.ts` 30–80 and 120–179 | Exact editor, account, World, generation, selection and saved basis before a local write. No replayed insertion. |
+| `BuildSurfaceShell.tsx` 282–313 and `BuildReferenceCapability.tsx` 68–118 | First-save identity, matching World for a draft tag and verified saved identity for document-specific tools. |
+| `PlanSurfacePage.tsx` 1600–1630 and 2343–2378 | Retry the same allocation. Require a clean verified edition before Run creation. |
+| `models/agent_turn.py` 305–326 and `agent_turn_service.py` 7694–7704, 7840–7880, 8474–8483 | Separate absent-work discussion and explicit Graph commands from revision-bound operations. Preserve server authority and replay. |
+
+#### Cleanup
+
+Buddy reported four permanently deleted, zero failed and zero skipped.
+Refreshed recent, archived and Trash inventories were empty.
+
+| Test thread | ID | Turns |
+| --- | --- | ---: |
+| Adventure baseline | `5c508382-8c0a-4d4b-aafa-eb275dac461b` | 3 |
+| World first | `3bbe13cf-abc2-4aa4-891e-4b8c4fa7ab1d` | 24 |
+| Fresh Moon | `072b9001-757b-42fc-86df-63b8124169e9` | 7 |
+| Verify Neris | `a66ef6e2-04cd-4b2f-827c-937efeef37fe` | 8 |
+
+The earlier Build baseline was verified by name and empty inventory only.
+Its ID was unavailable after deletion. Preserved disposable World fixtures.
+Verified the original local database container ID and zero clients before
+stopping it. Confirmed container and scratch directory removal.
 
 ## Evidence and closeout
 
@@ -513,7 +596,7 @@ Delete and verify only the run's own test conversations after recording proof.
 | Date | Scope | Status and evidence | Next |
 | --- | --- | --- | --- |
 | 2026-12-12 | Planning | Source audit and design recorded. The [Graph and corpus predecessor](ROADMAP-graph-writing.md) closed independently in [#6830](https://github.com/Drakosfire/DungeonMindBuddy/pull/6830). | A1a.1 |
-| 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline cleanup pending. | A1a.2 |
+| 2026-12-12 | A1a.1 | [Live and measured](#a1a1-release-check). Build test deletion confirmed by title and empty inventory. Adventure baseline deleted at A8. | A1a.2 |
 | 2026-12-12 | A1a.2 | [Live service and release](#a1a2-service-evidence). | A1a.3 |
 | 2026-12-12 | A1a.3 | [Live delivery and recovery](#a1a3-delivery-evidence). | A1b |
 | 2026-12-12 | A1b | [Composer verification](#a1b-first-message) including Adventure repair. | A1c |
@@ -528,8 +611,4 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A6a | [Build tools](#a6a-build-tools) verified. | A6b |
 | 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) verified. | A7 |
 | 2026-12-12 | A7 | [Continuity](#a7-continuity) verified. | A8 |
-| 2026-12-12 | A8 | [Final reconciliation](#a8-final-reconciliation) in verification. | Measurements and cleanup |
-
-At A8, reconcile the index, link the final acceptance evidence and identify
-any separately owned follow-ups. Broader surface adoption is outside this
-delivery sequence.
+| 2026-12-12 | A8 | [Final reconciliation](#a8-final-reconciliation) verified. | Closed |

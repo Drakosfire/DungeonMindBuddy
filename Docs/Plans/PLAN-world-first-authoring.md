@@ -1,6 +1,6 @@
 # Buddy on an empty workspace
 
-Design proposal · 2026-12-12 · [Delivery roadmap and evidence](../Roadmaps/ROADMAP-world-first-authoring.md)
+Delivered · 2026-12-12 · [Delivery roadmap and evidence](../Roadmaps/ROADMAP-world-first-authoring.md)
 
 A GM who has opened Elderwyld can talk to Buddy immediately. A document gives
 Buddy something to work on. Saving gives the document a durable identity.
@@ -22,34 +22,12 @@ three scenes and make combat conditional on the negotiation failing. Save the
 plan, then start Play from a verified edition. A fresh chat about what happened
 last session must still report the recap, even if the plan says the king dies.
 
-## Why both surfaces block the first turn
+## What changed
 
-Source trace at main `f58c5ab27cc`. Adventure preparation is called Plan in code.
-These are implementation findings, not live acceptance of the proposed flow.
-
-```mermaid
-flowchart TD
-  B[New Build page] --> L[Local starter editor]
-  L --> N[No saved source or editing bridge]
-  N --> X[Composer disabled]
-  A[New Adventure] --> D[Local Plan draft with an ID]
-  D --> P[No saved Plan or editing bridge]
-  P --> Y[Save this Plan to start a conversation]
-  S[Saved work] --> R[Document ID and revision]
-  R --> T[Prepare a turn and stream a reply]
-  T --> Q[Look up World evidence]
-  T --> E[Offer document operations]
-```
-
-| Boundary | Finding and change |
-| --- | --- |
-| [Build shell](../../apps/live-control-ui/src/buildSurface/BuildSurfaceShell.tsx) | A new page starts with one empty paragraph. Keep local recovery, working target and first-save transfer. Parse [sample content](../../apps/live-control-ui/src/buildSurface/buildStarterContent.ts) only on explicit insertion. Never strip a retained draft by matching its text. |
-| [Adventure shell](../../apps/live-control-ui/src/planSurface/PlanSurfacePage.tsx) | Local draft IDs and uncertain-create recovery exist. The edit bridge depends on a saved document ID. Reuse the draft identity and separate editing from starting a Run. |
-| [Registration](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) and [composer](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx) | Build checks the saved source in both the controls and submit handler. Plan returns a save-first notice. Separate conversation readiness from the current target. Never attach a previously registered Plan to a new draft. |
-| [Requests](../../apps/live-control-ui/src/api/types.ts), [transport](../../apps/live-control-ui/src/api/liveApi.ts) and [route](../../apps/live_control_server/routes/agent.py) | Saved-object checks also govern streaming. Admit an explicit World-only turn on its real surface. Keep [terminal reply identity checks](../../apps/live-control-ui/src/api/buildConstructionStream.ts) and validate recovery without dereferencing absent work. |
-| [Turn service](../../apps/live_control_server/services/agent_turn_service.py) and [native reads](../../apps/live_control_server/services/native_graph_reads.py) | A fresh World request outside the governed paths is rejected. Native route admission assumes saved work, though the reader can query an authorized World. Extend governed retrieval and citations. Index chat sends a graphless request and cannot substitute for this path. |
-| [Turn identity](../../src/application_state/agent_conversation/types.py), [native context](../../src/application_state/agent_conversation/native_context.py) and [Build execution](../../apps/live_control_server/services/build_jev_harness.py) | Generic history can represent absent work. Saved Build intent, provider context and reply projection assume a verified source. Represent World-only execution explicitly through replay. Pending source verification still anticipates a saved source. |
-| [Request validation](../../apps/live_control_server/models/agent_turn.py) | Keep exact Plan, Build, selection and Play checks for operations that use them. Do not invent a revision or weaken a saved-work contract to admit conversation. |
+At `f58c5ab27cc`, both composers required saved work before a first turn.
+That requirement also reached streaming, retrieval and recovery. The
+[delivered path](../Roadmaps/ROADMAP-world-first-authoring.md#a8-final-reconciliation)
+binds conversation to the World and each edit to its own working target.
 
 ## Three responsibilities
 
@@ -162,11 +140,11 @@ together. A saved request with a bad revision must still fail at its own
 boundary. Never reinterpret it as a question without work.
 
 Resolve conversation access before reading history. Reuse the native
-retrieval controller, citation checks and writer shared with Play. Only
-discussion carries no work basis. It can cite admitted evidence, propose
-ideas or explain a gap. It cannot apply an edit, start a Run or attach a
-saved-page claim. Replay projects the stored answer and citations, even
-after the editor changes.
+retrieval controller, citation checks and writer shared with Play.
+A discussion with no work basis can cite admitted evidence, propose ideas or explain a gap.
+The service cannot edit the workspace. Only a fresh, explicitly requested
+proposal can reach an independently authorized editor transaction.
+Replay projects the stored answer and citations, even after the editor changes.
 
 A streamed preview grants no authority. Check the terminal against the
 original turn, thread, conversation baseline, World, surface instance and
@@ -190,7 +168,6 @@ a second writer.
 
 ## First save and recovery
 
-Establish the identity contract in A2 before exposing draft text to Buddy.
 [Build](../../apps/live-control-ui/src/buildSurface/BuildSurfacePage.tsx)
 keys each local page by account, verified World and local ID. Preserve
 unassigned drafts in their own slot. An owner opening the corresponding
@@ -298,10 +275,10 @@ and both Graph links. Wrap between the links so each has a continuous
 click target. Check reply reads that turn. Only an explicit retry
 of an incomplete command resubmits the original request and operation key.
 
-## Boundaries of this proposal
+## Scope
 
-Prove the shared behavior in Build and Adventure first. Preserve valid saved
-workflows and existing Play admission. General availability on Home, Graph,
+Build and Adventure share conversation and draft operations. Play retains
+its own admission checks. General availability on Home, Graph,
 maps, media and Combat Tracker needs surface-specific follow-up. This work
 does not reopen the [completed Graph roadmap](../Roadmaps/ROADMAP-graph-writing.md)
 or absorb the [conversation routing and Play streaming work](../Roadmaps/ROADMAP-conversation-experience.md).
