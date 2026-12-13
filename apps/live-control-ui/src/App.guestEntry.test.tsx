@@ -1142,6 +1142,34 @@ describe("canonical local guest entry", () => {
     expect(graphReads()).toHaveLength(1);
   });
 
+  it.each(["active", "provisioning", "inactive", "unbound"])("respects %s Graph status on Build entry", async status => {
+    window.history.replaceState({}, "", "/build?world=world-a");
+    const backend = managedServerFetch({ authStatus: "authenticated" });
+    const world = managedWorldRecord("world-a", "World A");
+    let activate!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { activate = resolve; });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === "/api/live/world-containers/lookup?managed_world_id=world-a") {
+        return Response.json({ ...world, native_graph_binding: { status, binding_version: 1 } });
+      }
+      if (String(input) === "/api/live/world-containers/initialize-graph?managed_world_id=world-a") return pending;
+      return backend(input, init);
+    });
+    const reads = () => backend.mock.calls.filter(([path]) => path === "/api/live/native-graph-explorer/graph");
+    render(<App />);
+    await screen.findByTestId("build-starter-editor", {}, { timeout: 4000 });
+    expect(reads()).toHaveLength(status === "active" ? 1 : 0);
+    await userEvent.setup().click(screen.getByRole("link", { name: "Graph" }));
+    if (status === "provisioning") {
+      expect(await screen.findByText("Preparing your World graph…")).toBeInTheDocument();
+      expect(reads()).toHaveLength(0);
+      await act(async () => activate(Response.json({ ...world, native_graph_binding: { status: "active", binding_version: 1 } })));
+    }
+    // The server may now be ready even if the earlier World lookup was not.
+    expect(await screen.findByRole("button", { name: "Aster, person" })).toBeInTheDocument();
+    expect(reads()).toHaveLength(1);
+  });
+
   it("warms the World graph from Build and reuses it across Graph visits", async () => {
     window.history.replaceState({}, "", "/build?world=world-a");
     const fetchMock = managedServerFetch({
