@@ -505,7 +505,17 @@ it("lists hosted World mechanics from the exact picker route using session cooki
   await expect(api.authenticatedApiFetch("/api/live/world-mechanics/associations?world_id=managed", {
     method: "POST", body: "{}",
   })).rejects.toThrow(/exact same-origin/);
-  expect(fetch).toHaveBeenCalledTimes(1);
+  const path = "/api/live/world-mechanics/associations?world_id=managed&view=picker";
+  fetch.mockResolvedValueOnce(Response.json({ draft: ["rev_a"] }));
+  const signal = new AbortController().signal;
+  expect((await api.loadPublishedRevisions("managed", signal)).get("draft")).toEqual(["rev_a"]);
+  expect(fetch.mock.calls[1][0]).toBe(path);
+  expect(fetch.mock.calls[1][1]).toMatchObject({ credentials: "same-origin", cache: "no-store", signal });
+  expect(new Headers(fetch.mock.calls[1][1]?.headers).has("Authorization")).toBe(false);
+  for (const extra of ["&world_id=foreign", "&view=picker", "&limit=10"]) {
+    await expect(api.authenticatedApiFetch(path + extra)).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
 it("opens an exact hosted statblock revision using session cookies", async () => {
