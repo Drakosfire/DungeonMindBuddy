@@ -433,6 +433,17 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from unittest.mock import Mock
 
     queries = []
+    if published:
+        # Require a real traversal from B to its statement, not two direct hits.
+        from dataclasses import replace
+        search = native_graph_reads.SearchReadService.search_entities
+
+        def only_seed(self, context, question):
+            result = search(self, context, question)
+            return replace(result, hits=tuple(hit for hit in result.hits if hit.entity.entity_id == lane.ids["B"]))
+
+        monkeypatch.setattr(native_graph_reads.SearchReadService, "search_entities", only_seed)
+
     def query(world_id, message, actor, **options):
         queries.append((world_id, message))
         assert actor.role == "gm"
@@ -492,6 +503,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert events[-1]["kind"] == "result", events[-1]
     kinds = [event["kind"] for event in events]
     assert kinds.index("reply_context_ready") < kinds.index("reply_text") < kinds.index("result")
+    recorded = getattr(wire.adapter.native_query, "discovery_hops", ())
+    if published:
+        assert recorded
+    trail = [frame for event in events if event["kind"] == "retrieval_trail" for frame in event["frames"]]
+    assert [(f["from_id"], f["to_id"]) for f in trail if f["stage"] == "hop"] == [
+        (hop.from_node_id, hop.to_node_id) for hop in recorded]
+    assert sum(f["stage"] == "native_retrieval" for f in trail) == int(bool(recorded))
     result = events[-1]["response"]
     reads = history.call_count
     # Lose delivery after the commit. Recovery has only the original key and conversation.
@@ -505,7 +523,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert saved["client_thread_id"] == request.client_thread_id
     assert saved["turn_id"] == str(wire.adapter.turn.turn_id)
     assert any(row["kind"] == "citation" for row in saved["attachments"]) == (published or source)
-    replay = asyncio.run(post()).json()
+    replay_stream = asyncio.run(post(stream=True))
+    replay_events = [json.loads(line[5:]) for line in replay_stream.text.splitlines() if line.startswith("data:")]
+    assert not any(event["kind"] == "retrieval_trail" for event in replay_events)
+    replay = replay_events[-1]["response"]
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
     assert len(queries) == len(wire.calls) == 1

@@ -612,3 +612,14 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A6b | [Adventure tools](#a6b-adventure-tools) verified. | A7 |
 | 2026-12-12 | A7 | [Continuity](#a7-continuity) verified. | A8 |
 | 2026-12-12 | A8 | [Final reconciliation](#a8-final-reconciliation) verified. | Closed |
+
+### Live World discovery
+
+The signed-in Adventure baseline for Prior Neris Vale showed source searches
+and exclusions while the saved replay contained two additional Graph hops.
+World questions resolve discovery before admission. After the fresh turn wins
+its claim, stream its recorded hops through the existing trail. Skip empty
+queries and resumed turns. Do not issue a second discovery query or wait for
+animation playback. Reduced motion keeps the static trail. The stream tests
+cover empty discovery and the World discussion test compares emitted edges
+with the admitted query on both surfaces.
