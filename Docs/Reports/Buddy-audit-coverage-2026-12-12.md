@@ -167,3 +167,64 @@ The second admission remained eligible. This isolates native checks with synthet
 * At 8f53e086f36c reviewed `apps/live-control-ui/src/buildSurface/PdfAdventureEventReview.tsx` 13–end and the following files under `apps/live_control_server/services` — `pdf_adventure_event_review.py` 90–176, `native_pdf_evidence.py` 1–186 and `native_threat_creation.py` 167–220. Keep independent checks before writing, the exact parent and the original confirmation packet on uncertain retry.
 * Under `src/application_state/agent_conversation`, `build_saved_statblock.py` 11–50 and `library.py` 296–315 carry pinned evidence IDs and selected support. `native_plan_assertions.py` 248–291 and `plan_authoring.py` 971–1014 show why a saved Adventure link can depend on a turn and citation offset. Trace retained turns, historical pins and late writes before activation. A raw text search for the PDF ID cannot prove the absence of references.
 * Core candidate `application/vnext/deletion.py` 66–end keeps evidence when deleting an entity or assertion. `infrastructure/postgres/_pdf_deletion.py` 44–118 counts native dependencies including derived text origins. Recheck these boundaries against approved pins and preserve [the open release gates](https://github.com/Drakosfire/DungeonOverMind/issues/119).
+
+## 9a9fd07ccae0
+
+Inventory against 767fe504f92 now covers 9,931 paths, 2,733,114 lines in files
+without NUL, 116 binary candidates and 13 removed paths. Unreviewed ranges
+remain open, including the authoring changes in #6882.
+
+[Extraction history #6883](https://github.com/Drakosfire/DungeonMindBuddy/pull/6883)
+replaces repeated neighborhood queries with one scoped snapshot. The live
+schema check shares the connection. The validator skips already checked suffixes.
+Reviewed `src/application_state/ingest/repository.py` 294–315,
+`src/application_state/ingest/service.py` 431–493,
+`src/graph_memory/ingestion/extraction_run.py` 214–289 and
+`tests/application_state/test_ingest_run_postgres.py` 1148–1209.
+
+Median local service milliseconds across nine reads of the final run, including
+connection and schema checks. SQL counts cover only statements against
+`ingest.run`. The scale check added 10,000 disconnected runs and ran ANALYZE.
+
+| Runs | Statements before → after | Time before → after | After with extra records |
+| ---: | ---: | ---: | ---: |
+| 1 | 2 → 1 | 7.6 → 4.1 | 4.5 |
+| 10 | 16 → 1 | 9.5 → 4.2 | 3.7 |
+| 50 | 76 → 1 | 15.3 → 5.3 | 4.7 |
+
+Twelve focused checks passed, including an incoming-only link, an outgoing-only
+link, a cycle, a foreign malformed peer and transactional supersession. These
+figures exclude browser and network latency.
+
+### World deletion ownership and extraction history
+
+At 54342274df89, read the migrated disposable APP schema at 20261212_0244.
+Count base tables outside system schemas. Start with tables containing
+`world_id` or `managed_world_id`. Add referencing tables one hop at a time
+until no more qualify. Of 105 tables, 57 have a direct column, 30 more reach
+one via a foreign key and three more take two hops. This measures reachability.
+It cannot authorize deletion. A reference can mean shared use.
+
+The remaining 15 need explicit handling before a World preview is complete.
+
+| Tables | Required ownership check |
+| --- | --- |
+| `ingest.run`, `ingest.component_payload` | Match the source artifact, domain, campaign and session to the World. Block unresolved or contradictory source associations. |
+| `media.asset`, `media.map_original`, `media.storage`, `media.visual_reading` | Check every consumer before releasing a stored asset. User ownership alone cannot select a World. |
+| `application_state.index_graph_{sessions,bindings,operations,reservations}` | Resolve guest session authority separately. |
+| `agent.conversation_erasure_file`, `content.first_save_allocation` | Preserve pending physical cleanup and prevent reuse of allocated document IDs. |
+| `workspace.hosted_world_creation_attempt`, `workspace.hosted_world_creation_policy`, `application_state.schema_migrations` | Keep creator policy, attempt history and schema state outside content removal. |
+
+Reviewed ranges in `src/application_state/migrations/versions/` at that base
+explain why even directly keyed records need separate decisions.
+
+* `20261008_0019_agent_command_resolution.py` 31–58 makes terminal resolutions immutable and protects occupied receipts. Count protected proof separately.
+* `20261126_0198_conversation_retained_identity.py` 23–53 retains identity independently from conversation content.
+* `20261202_0225_recovery_episode_reader.py` 40–70 requires the root turn gone and a trashed conversation or qualifying expired guest. Exercise ordinary conversation erasure in order before removing its World.
+* `20260902_0005_ingest_run.py` 37–86 defines deferred links and unique indexes. Use the exact source predicate in `src/application_state/ingest/repository.py` 24–33 when reading history.
+
+[Owner response on PDF Event preparation](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7662873848)
+confirms that binding a retained region can be read-only. First publication
+still needs the atomic path under discussion in Core #343 and WorldKeeper #24.
+Check the Graph before prepare, after abandonment and after failed confirmation.
+Preserve historical evidence and existing deletion holds.
