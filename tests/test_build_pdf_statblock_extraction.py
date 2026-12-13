@@ -450,12 +450,12 @@ def test_request_page_renderer_reuses_only_exact_pdf_page(monkeypatch):
     Image.new("RGB", (10, 10), "white").save(encoded, format="PNG")
     calls = []
 
-    def rasterize(pdf, page):
+    def rasterize(pdf, page, *, reader):
         calls.append((pdf, page))
         return encoded.getvalue()
 
     monkeypatch.setattr(renderer, "_render_page", rasterize)
-    cached = renderer.request_page_renderer()
+    cached = renderer.request_pdf_tools()[0]
     first = SimpleNamespace(page=1, left=0, top=0, right=0.5, bottom=0.5)
     second = SimpleNamespace(page=1, left=0, top=0, right=0.7, bottom=0.7)
     for region in (first, second):
@@ -464,5 +464,48 @@ def test_request_page_renderer_reuses_only_exact_pdf_page(monkeypatch):
         )
     renderer.render_region(b"pdf-b", first, render_page=cached)
     renderer.render_region(b"pdf-b", SimpleNamespace(**{**vars(first), "page": 2}), render_page=cached)
-    renderer.render_region(b"pdf-b", first, render_page=renderer.request_page_renderer())
+    renderer.render_region(b"pdf-b", first, render_page=renderer.request_pdf_tools()[0])
     assert calls == [(b"pdf-a", 1), (b"pdf-b", 1), (b"pdf-b", 2), (b"pdf-b", 1)]
+
+
+def test_extraction_shares_only_the_last_exact_reader_across_render_and_text(monkeypatch):
+    from io import BytesIO
+    from types import SimpleNamespace
+
+    from pypdf import PdfWriter
+
+    from apps.live_control_server.services import build_pdf_region_render as renderer
+
+    def document(width):
+        writer = PdfWriter()
+        writer.add_blank_page(width, 100)
+        writer.add_blank_page(width, 200)
+        out = BytesIO()
+        writer.write(out)
+        return out.getvalue()
+
+    a, b = document(100), document(125)
+    opened = []
+    original = renderer.PdfReader
+
+    def count(stream):
+        opened.append(stream.getvalue())
+        return original(stream)
+
+    def convert(args, **kwargs):
+        if args[0] == "pdftotext":
+            assert args[args.index("-H") + 1] == "200"
+            assert args[args.index("-W") + 1] == "100"
+        return SimpleNamespace(stdout=b"result")
+
+    monkeypatch.setattr(renderer, "PdfReader", count)
+    monkeypatch.setattr(renderer, "run", convert)
+    render, text = renderer.request_pdf_tools()
+    assert render(a, 1) == render(a, 2) == b"result"
+    region = SimpleNamespace(page=2, left=0, top=0, right=1, bottom=1)
+    assert text(memoryview(a).tobytes(), region) == "result"
+    assert opened == [a]
+    render(b, 1)
+    text(a, region)
+    renderer.request_pdf_tools()[1](a, region)
+    assert opened == [a, b, a, a]
