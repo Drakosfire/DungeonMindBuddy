@@ -12,6 +12,15 @@ function row(markdown=text): JSONContent {
   return {type:'doc',content:[{type:'pageRow',attrs:{id:'row-a',min_height:0,line_mode:'guide'},content:[{type:'pageSlot',attrs:{id:'left',width:6},content:doc.content?.slice(0,1)},{type:'pageSlot',attrs:{id:'right',width:6},content:doc.content?.slice(1)}]}]};
 }
 function payload(markdown=text):PagePresentation {return projectPresentation(row(markdown),markdown,markdownToTiptapDoc(markdown).doc).presentation!;}
+it('skips descendant copies when no standalone root image can be inserted', () => {
+  const read = vi.fn(() => 'nested prose');
+  const editor = {type: 'doc', content: Array.from({length: 100}, () => ({
+    type: 'paragraph', content: [{type: 'text', get text() { return read(); }}],
+  }))};
+  expect(preserveRootImageInsertion('original', editor)).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});
+
 it('skips block reconstruction for text edits beside an existing root image', () => {
   const original = 'Mill.\n\n'.repeat(2) + '![Art](dmb-media:11111111-1111-4111-8111-111111111111)';
   const editor = markdownToTiptapDoc(original.replace('Mill.', 'Mill wheel.')).doc;
