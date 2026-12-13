@@ -352,6 +352,32 @@ def test_missing_metadata_and_tampered_revision_fail_closed(
         )
     with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
         pages.get_page(ident(page), world_id=world)
+    for committed in (False, True):
+        with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
+            pages.workspace_page_snapshot(ident(page), committed=committed)
+
+
+def test_workspace_page_dispatch_reads_page_and_metadata_together(world, monkeypatch):
+    page = pages.create_page(world_id=world, title="Joined Page")
+    plan = service.create_plan(title="Separate Plan", campaign_id="other")
+    execute = psycopg.Cursor.execute
+    queries = []
+
+    def count(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and ("content.work_object" in query or "content.page_metadata" in query):
+            queries.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    assert pages.find_page(ident(page)) == page
+    assert len(queries) == 1
+    assert pages.find_page(str(plan.work_object_id)) is None
+    for committed in (False, True):
+        queries.clear()
+        snapshot = pages.workspace_page_snapshot(ident(page), committed=committed)
+        assert snapshot.page == page.page and snapshot.metadata == page.metadata
+        assert len(queries) == 1
+        assert pages.workspace_page_snapshot(str(plan.work_object_id), committed=committed) is None
 
 
 def test_failed_commit_rolls_back_body_pointer_draft_and_revision(world, monkeypatch):
