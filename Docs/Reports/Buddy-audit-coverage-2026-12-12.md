@@ -759,3 +759,9 @@ Reviewed tests/test_hosted_native_graph_access.py 2845–2871 and new passage te
 Reviewed src/application_state/content/pages.py 54–73, 81–104, 654–675 and 713–727, repository.py 221–235 and 350–360, service.py 959–971, page_presentation.py 244–300, build_proposal/image_move_review.py 77–99 and 178–195, agent_conversation/service.py 4435–4441, 5795–5811 and 5950–5963. Also checked apps/live_control_server/services/tiptap_markdown_write.py 897–929 and tests/application_state/test_authored_pages_postgres.py 1277–1316.
 
 Separate verified saved content from the write basis. Keep layout and revision integrity checks. Workspace committed reads and image decisions no longer request the unused draft counter. The regression fixture saw one counter query before and zero after. Keep the counter for committed_page in the same repeatable read as the saved content and check the schema on that connection. Six focused PostgreSQL checks and ten image move cases passed, including stale write rejection and saved passage isolation. Guest release selection and automatic ingestion still use the broader committed_page interface and need separate assessment.
+
+### Automatic reader snapshot at b5978708ef6
+
+Reviewed apps/live_control_server/services/automatic_markdown_reader.py 1–38 and 50–219, routes/build_extraction.py 129–146, automatic_recap_reader.py 48–88 and automatic_markdown_publication.py 311–312. Checked src/application_state/ingest/document_work.py 1–55 and 80–146, content/pages.py 654–695 and tests/test_build_worldbuilding_launch.py 102–228 and 313–357.
+
+Read the current job and active saved Page together at status entry and after worker claim. Release the snapshot before recovery. Keep the later revision check and publication fences. The status fixture measured three connections before and two after excluding recovery. Thirteen focused checks passed including a save during recovery, foreign World exclusion, stale worker rejection and recap replay.

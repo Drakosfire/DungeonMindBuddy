@@ -7,12 +7,12 @@ from collections import Counter
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
-from application_state.content.pages import committed_page
 from application_state.ingest.document_publication import read_publication_candidates
 from application_state.ingest.document_work import (
     DocumentRevisionWork,
     claim_markdown_import_work,
     complete_document_work,
+    current_markdown_reader_input,
     current_markdown_reader_work,
     pending_document_work,
 )
@@ -69,13 +69,11 @@ def _eligible(work: DocumentRevisionWork, markdown: str) -> bool:
 
 def current_markdown_reader_status(world_id: str, document_id: UUID, *, root: Path | None = None):
     """Describe the reader only while its saved revision owns the document."""
-    work = current_markdown_reader_work(world_id, document_id)
-    if work is None:
+    reader_input = current_markdown_reader_input(world_id, document_id)
+    if reader_input is None:
         return {"state": "none"}
-    saved = committed_page(str(document_id), world_id=world_id)
+    work, saved = reader_input
     revision = saved.revision
-    if revision is None or revision.work_revision_id != work.revision_id:
-        return {"state": "none"}
     if work.is_recap:
         if root is None:
             from apps.live_control_server.config import repo_root
@@ -156,14 +154,13 @@ def _current(work: DocumentRevisionWork) -> bool:
 def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
     """Run at most one attempt for current work and fence completion to its revision."""
     with claim_markdown_import_work(work) as claimed:
-        if not claimed or not _current(work):
+        if not claimed:
             return False
-        saved = committed_page(str(work.source_id), world_id=work.world_id)
+        current = current_markdown_reader_input(work.world_id, work.source_id, pending=work)
+        if current is None:
+            return False
+        _, saved = current
         revision = saved.revision
-        if (saved.page.status != "active" or revision is None
-                or revision.work_revision_id != work.revision_id
-                or revision.content_sha256 != work.content_sha256):
-            return False
         if work.is_recap:
             from apps.live_control_server.services.automatic_markdown_publication import publish_recap_run
 

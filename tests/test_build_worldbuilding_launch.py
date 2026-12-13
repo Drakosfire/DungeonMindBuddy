@@ -308,3 +308,50 @@ def test_exact_run_projection_recognizes_automatic_root_and_derived_run(body, so
     assert service.build_review_authority(child) == "automatic"
     child.source_artifact_id = "artifact:foreign"
     assert service.build_review_authority(child) == "unavailable"
+
+
+def test_reader_status_shares_initial_snapshot_and_rechecks_after_recovery(source, monkeypatch):
+    from application_state import unit_of_work
+    from application_state.ingest.document_work import pending_document_work
+    from apps.live_control_server.services import automatic_markdown_reader as reader
+
+    record, _, _, _ = source
+    with unit_of_work.unit_of_work() as conn:
+        conn.execute(
+            "UPDATE ingest.document_revision_work SET markdown_import = true WHERE source_id = %s",
+            (record.document_id,),
+        )
+    work, = pending_document_work(markdown_import_only=True)
+    connect = unit_of_work.connect
+    connections = []
+
+    def track(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        connections.append(conn)
+        return conn
+
+    def recover(job, attempt):
+        assert job == work and attempt == 1
+        assert all(conn.closed for conn in connections)
+        return None
+
+    monkeypatch.setattr(unit_of_work, "connect", track)
+    monkeypatch.setattr(reader, "_recover", recover)
+    assert reader.current_markdown_reader_status(work.world_id, work.source_id)["state"] == "pending"
+    assert len(connections) == 2
+    assert reader.current_markdown_reader_status("foreign", work.source_id) == {"state": "none"}
+    assert len(connections) == 3
+
+    def save_during_recovery(job, attempt):
+        from application_state.content import pages
+
+        page = pages.committed_page(str(job.source_id), world_id=job.world_id)
+        pages.commit_page(
+            str(job.source_id), "Changed lore.", world_id=job.world_id,
+            expected_revision=page.page.object_revision,
+            expected_working_copy_revision=page.working_copy_revision,
+        )
+
+    monkeypatch.setattr(reader, "_recover", save_during_recovery)
+    assert reader.current_markdown_reader_status(work.world_id, work.source_id) == {"state": "none"}
+    assert reader.current_markdown_reader_input(work.world_id, work.source_id, pending=work) is None
