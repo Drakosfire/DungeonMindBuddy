@@ -112,13 +112,14 @@ def summary(record):
 
 def list_versions(root,*,world_id,draft_id,limit=50,offset=0):
     draft,origin,anchor=_origin(root,world_id,draft_id)
-    rows=operations.list_operations(world_id=world_id,draft_id=draft_id,limit=limit,offset=offset)
+    rows, pending, has_more = operations.history_page(
+        world_id=world_id, draft_id=draft_id, limit=limit, offset=offset,
+    )
     if any(row.origin!=origin or row.origin_acceptance_operation_id!=anchor for row in rows):
         raise ApplicationStateIntegrityError('Revision history has changed origin proof')
-    pending=operations.unresolved(world_id=world_id,draft_id=draft_id)
     return dict(world_id=world_id,draft_id=draft.draft_id,name=draft.name,original=origin.model_dump(mode='json'),
         operations=[summary(row) for row in rows],pending=summary(pending) if pending else None,
-        next_offset=offset+limit if len(rows)==limit else None)
+        next_offset=offset+limit if has_more else None)
 
 
 def open_version(root,*,world_id,draft_id,revision_id,client=None):

@@ -2,7 +2,7 @@
 from datetime import UTC,datetime
 from uuid import UUID
 from psycopg.types.json import Jsonb
-from application_state.cli import assert_at_head
+from application_state.cli import assert_at_head, assert_connection_at_head
 from application_state.config import load_runtime_dsn
 from application_state.unit_of_work import unit_of_work
 from application_state.errors import ApplicationStateConflictError,ApplicationStateIntegrityError
@@ -42,13 +42,31 @@ def _summary(row):
     except ValueError as exc:raise ApplicationStateIntegrityError('Stored revision summary is invalid') from exc
 
 
-def list_operations(*,world_id,draft_id,limit=50,offset=0):
-    # Same existing product list bound; metadata page only, no mechanics reads.
-    if limit<1 or limit>100 or offset<0:raise ValueError('Invalid revision page')
+def _operation_rows(conn, world_id, draft_id, limit, offset):
+    return conn.execute(
+        f"SELECT {_SUMMARY_SQL} FROM mechanics_revision.operation "
+        "WHERE world_id=%s AND draft_id=%s ORDER BY created_at,operation_id LIMIT %s OFFSET %s",
+        (world_id, draft_id, limit, offset),
+    ).fetchall()
+
+
+def list_operations(*, world_id, draft_id, limit=50, offset=0):
+    if not 1 <= limit <= 100 or offset < 0:
+        raise ValueError("Invalid revision page")
     with unit_of_work(_dsn()) as conn:
-        return [_summary(row) for row in conn.execute('SELECT '+_SUMMARY_SQL+' FROM mechanics_revision.operation '
-            'WHERE world_id=%s AND draft_id=%s ORDER BY created_at,operation_id LIMIT %s OFFSET %s',
-            (world_id,draft_id,limit,offset)).fetchall()]
+        return [_summary(row) for row in _operation_rows(conn, world_id, draft_id, limit, offset)]
+
+
+def history_page(*, world_id, draft_id, limit, offset):
+    """Read history and any outstanding save from the same database snapshot."""
+    if not 1 <= limit <= 100 or offset < 0:
+        raise ValueError("Invalid revision page")
+    with unit_of_work() as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        assert_connection_at_head(conn)
+        rows = _operation_rows(conn, world_id, draft_id, limit + 1, offset)
+        pending = _unresolved(conn, world_id, draft_id)
+    return [_summary(row) for row in rows[:limit]], pending, len(rows) > limit
 
 
 def locked_pdf_operations(conn, *, world_id, source_revision_id=None):
@@ -132,11 +150,16 @@ def find_revision(*,world_id,draft_id,revision_id):
     return _load(rows[0]) if rows else None
 
 
-def unresolved(*,world_id,draft_id):
-    with unit_of_work(_dsn()) as conn:
-        return _summary(conn.execute("SELECT "+_SUMMARY_SQL+" FROM mechanics_revision.operation WHERE world_id=%s AND draft_id=%s "
-            "AND state IN ('prepared','outcome_unknown') LIMIT 1",(world_id,draft_id)).fetchone())
+def _unresolved(conn, world_id, draft_id):
+    return _summary(conn.execute(
+        f"SELECT {_SUMMARY_SQL} FROM mechanics_revision.operation WHERE world_id=%s AND draft_id=%s "
+        "AND state IN ('prepared','outcome_unknown') LIMIT 1", (world_id, draft_id),
+    ).fetchone())
 
+
+def unresolved(*, world_id, draft_id):
+    with unit_of_work(_dsn()) as conn:
+        return _unresolved(conn, world_id, draft_id)
 
 
 def cancel_if_absent(*,world_id,draft_id,operation_id,authorize=None):

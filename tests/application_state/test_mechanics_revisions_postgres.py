@@ -391,3 +391,22 @@ def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monke
     with pytest.raises(RuntimeError, match="forced insert failure"):
         service.claim(record, pdf_artwork="/9hwb3J0cmFpdP/Z")
     assert pdf_portraits.read(**key) is None
+
+
+def test_history_page_stays_consistent_when_save_settles_between_reads(application_state_dsn, monkeypatch):
+    record, _ = service.claim(intent())
+    record = service.settle(record, state="outcome_unknown")
+    scope = dict(world_id=record.world_id, draft_id=record.draft_id)
+    read_rows = service._operation_rows
+
+    def settle_after_read(*args):
+        rows = read_rows(*args)
+        service.settle(record, state="refused", refusal_code="stale_parent_revision")
+        return rows
+
+    monkeypatch.setattr(service, "_operation_rows", settle_after_read)
+    rows, pending, more = service.history_page(**scope, limit=1, offset=0)
+    assert rows == [pending]
+    assert pending.state == "outcome_unknown"
+    assert not more
+    assert service.unresolved(**scope) is None
