@@ -1548,22 +1548,27 @@ def test_collection_revalidates_ownership_after_middleware_admission(
 ):
     x = hosted
     original = catalog.list_owned_worlds
+    read_collection = access.revalidate_hosted_owner_collection
     calls = []
 
-    def transfer_after_snapshot(*args):
-        result = original(*args)
+    def track(*args):
         calls.append(True)
-        if len(calls) == 1:
-            x.records["managed"] = x.records["managed"].model_copy(
-                update={"owner_subject": OTHER_OWNER}
-            )
-        return result
+        return original(*args)
 
-    monkeypatch.setattr(catalog, "list_owned_worlds", transfer_after_snapshot)
+    def transfer_before_route_read(request):
+        assert request.state.hosted_world_collection == {"owner_listing": True}
+        assert calls == []
+        x.records["managed"] = x.records["managed"].model_copy(
+            update={"owner_subject": OTHER_OWNER}
+        )
+        return read_collection(request)
+
+    monkeypatch.setattr(catalog, "list_owned_worlds", track)
+    monkeypatch.setattr(access, "revalidate_hosted_owner_collection", transfer_before_route_read)
     response = x.client.request("GET", COLLECTION)
     assert response.status_code == 200, response.text
     assert response.json()["records"] == []
-    assert len(calls) >= 2
+    assert len(calls) == 1
 
 
 def test_compact_graph_consolidates_service_authority_checks(hosted, monkeypatch):
@@ -7947,8 +7952,8 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         inventory = get_request(access.BUILD_PAGE_INVENTORY_PATH, b"world_id=elderwyld")
         assert await access.resolve_hosted_build_page_inventory(inventory) == "elderwyld"
         assert inventory.state.hosted_build_page_inventory_world == "elderwyld"
-        assert collection == {"records": []}
-        assert len(catalog_threads) == 2
+        assert collection == {"owner_listing": True}
+        assert len(catalog_threads) == 1
         assert all(thread != event_loop_thread for thread in catalog_threads)
 
     asyncio.run(run())

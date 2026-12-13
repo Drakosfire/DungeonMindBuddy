@@ -1438,7 +1438,7 @@ def read_hosted_world_lookup(
 
 
 async def hosted_owner_collection(request: Request) -> dict:
-    """Authorize the one exact existing-World collection without foreign metadata."""
+    """Admit only the exact listing request. The route resolves current access."""
     _hosted_subject(request)
     if (
         request.method != "GET"
@@ -1447,7 +1447,7 @@ async def hosted_owner_collection(request: Request) -> dict:
         or await request.body()
     ):
         raise _denied()
-    return await run_in_threadpool(revalidate_hosted_owner_collection, request)
+    return {"owner_listing": True}
 
 
 async def hosted_owner_creation(request: Request) -> dict:

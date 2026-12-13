@@ -90,3 +90,16 @@ def test_ambiguous_or_oversized_create_is_rejected_before_write(hosted_client, a
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT count(*) FROM workspace.managed_world").fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM workspace.hosted_world_creation_attempt").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("marker", [None, {}, {"owner_creation": True}, {"records": []}])
+def test_listing_requires_exact_middleware_admission(hosted_client, marker):
+    from fastapi import HTTPException, Request
+    from apps.live_control_server.routes.world_containers import get_world_containers
+
+    request = Request({"type": "http"})
+    request.state.hosted_world_collection = marker
+    with pytest.raises(HTTPException) as denied:
+        get_world_containers(request)
+    assert denied.value.status_code == 403
+    assert denied.value.detail == {"code": "owned_world_access_required"}
