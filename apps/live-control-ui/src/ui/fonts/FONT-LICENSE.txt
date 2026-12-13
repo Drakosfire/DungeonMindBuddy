@@ -1,3 +1,29 @@
+﻿Bookinsanity Remake font credits
+
+Bookinsanity Remake by Solbera and Ners.
+Licensed under Creative Commons Attribution-ShareAlike 4.0 International
+(CC BY-SA 4.0).
+
+License: https://creativecommons.org/licenses/by-sa/4.0/
+Legal code: https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Font files:
+- Bookinsanity.woff2
+- Bookinsanity Bold.woff2
+- Bookinsanity Italic.woff2
+- Bookinsanity Bold Italic.woff2
+
+Buddy's copies are unchanged from the Homebrewery files at:
+https://github.com/naturalcrit/homebrewery/tree/73df298c2504e22cdfc1a0961ce6306d1e62d5ba/themes/fonts/5e
+
+This notice applies to these font files only. Attribution does not imply
+endorsement of Buddy by the font designers.
+
+IBM Plex Sans and IBM Plex Mono
+
+- ibm-plex-sans-latin.woff2
+- ibm-plex-mono-latin.woff2
+
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

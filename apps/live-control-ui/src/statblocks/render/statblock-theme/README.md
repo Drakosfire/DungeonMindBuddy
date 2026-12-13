@@ -1,7 +1,7 @@
 # Statblock theme asset provenance
 
 These files are used by [the campaign statblock stylesheet](../statblockCampaignTheme.css).
-Keep this provenance record and the [font notice](FONT-LICENSE.txt) with the source
+Keep this provenance record and the [font notice](../../../ui/fonts/FONT-LICENSE.txt) with the source
 assets when copying the theme. Buddy Home links **Font credits** to a separately
 emitted, fingerprinted copy of that text. The production-bundle browser witness
 checks the link and readable HTTP response. Verification on a selected deployed

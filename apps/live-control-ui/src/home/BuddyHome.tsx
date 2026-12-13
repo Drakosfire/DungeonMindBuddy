@@ -5,7 +5,7 @@ import { useSelectedWorld, useRetrySelectedWorld } from "../selectedWorld/Select
 import { WorldSelector } from "../selectedWorld/WorldSelector";
 import { CREATE_WORLD_HOME, worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import millImage from "./mill-at-dusk.webp";
-import fontCreditsUrl from "../statblocks/render/statblock-theme/FONT-LICENSE.txt?url&no-inline";
+import fontCreditsUrl from "../ui/fonts/FONT-LICENSE.txt?url&no-inline";
 import "./buddyHome.css";
 
 const samples = [
