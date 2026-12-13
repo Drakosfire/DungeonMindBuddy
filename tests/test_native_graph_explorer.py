@@ -1150,6 +1150,23 @@ def test_presentation_keeps_distinct_raw_values_and_identity_without_accounting_
     assert service._project_graph(bound, scope, listing, assertions, dungeonbuddy_dnd5e_semantic_profile()) == graph
 
 
+def test_presentation_counts_each_agreeing_assertion_and_breaks_name_ties_by_id():
+    bound, scope, listing, assertions = _presentation_records()
+    rows = [row for row in assertions if row.predicate == "dnd5e:name" and row.value.value == "Mira"]
+    rows.extend(
+        SimpleNamespace(assertion_id=f"class-{i}", subject_entity_id="one",
+                        predicate="dnd5e:classification", value=SimpleNamespace(kind="term_ref", term="dnd5e:npc"))
+        for i in range(2)
+    )
+    graph = service._project_graph(bound, scope, listing, rows, dungeonbuddy_dnd5e_semantic_profile())
+    assert [node["id"] for node in graph["nodes"]] == ["one", "two"]
+    assert graph["nodes"][0]["presentation"] == {
+        "recorded_names": ["Mira"], "classification_terms": ["dnd5e:npc"],
+    }
+    assert graph["completeness"]["listed_assertions"] == 5
+    assert graph["completeness"]["omitted_assertions"] == 0
+
+
 def test_presentation_is_included_in_existing_payload_limit(monkeypatch):
     bound, scope, listing, assertions = _presentation_records()
     profile = dungeonbuddy_dnd5e_semantic_profile()

@@ -7,7 +7,7 @@ the supported typed create/connect intents.
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -331,8 +331,8 @@ def _project_graph(
         ) from None
 
     try:
-        name_values: dict[str, dict[str, set[str]]] = {}
-        class_terms: dict[str, dict[str, set[str]]] = {}
+        names = defaultdict(list)
+        classifications = defaultdict(list)
         edge_rows: list[dict[str, str]] = []
         all_assertion_ids: set[str] = set()
         represented_assertion_ids: set[str] = set()
@@ -346,19 +346,11 @@ def _project_graph(
                 raise ValueError("invalid admitted assertion")
             all_assertion_ids.add(assertion_id)
             if predicate == "dnd5e:name" and value.kind == "literal":
-                literal = value.value
-                if isinstance(literal, str):
-                    name_values.setdefault(subject, {}).setdefault(
-                        assertion_id, set()
-                    ).add(literal)
-            elif (
-                predicate == "dnd5e:classification" and value.kind == "term_ref"
-            ):
-                term = value.term
-                if isinstance(term, str):
-                    class_terms.setdefault(subject, {}).setdefault(
-                        assertion_id, set()
-                    ).add(term)
+                if isinstance(value.value, str):
+                    names[subject].append(row)
+            elif predicate == "dnd5e:classification" and value.kind == "term_ref":
+                if isinstance(value.term, str):
+                    classifications[subject].append(row)
             elif value.kind == "entity_ref":
                 target = value.entity_id
                 if (
@@ -389,20 +381,14 @@ def _project_graph(
             limitations.add(
                 "Event creation is unavailable because the selected native descriptor does not declare an event classification."
             )
-        for entity_id in sorted(entity_ids):
-            entity_names = {
-                value
-                for values in name_values.get(entity_id, {}).values()
-                for value in values
-            }
-            entity_terms = {
-                value
-                for values in class_terms.get(entity_id, {}).values()
-                for value in values
-            }
+        for entity_id in entity_ids:
+            name_rows = names.get(entity_id, ())
+            class_rows = classifications.get(entity_id, ())
+            entity_names = {row.value.value for row in name_rows}
+            entity_terms = {row.value.term for row in class_rows}
             if len(entity_names) == 1:
                 name = next(iter(entity_names))
-                represented_assertion_ids.update(name_values.get(entity_id, {}).keys())
+                represented_assertion_ids.update(row.assertion_id for row in name_rows)
             elif not entity_names:
                 name = f"Unnamed object · {entity_id[-8:]}"
                 reason_codes.add("entity_name_missing")
@@ -410,7 +396,7 @@ def _project_graph(
                 name = f"Multiple recorded names · {entity_id[-8:]}"
                 reason_codes.add("entity_name_conflict")
             if len(entity_terms) == 1:
-                represented_assertion_ids.update(class_terms.get(entity_id, {}).keys())
+                represented_assertion_ids.update(row.assertion_id for row in class_rows)
             elif len(entity_terms) > 1:
                 reason_codes.add("entity_classification_ambiguous")
             nodes.append(
@@ -426,7 +412,7 @@ def _project_graph(
                     },
                 }
             )
-        omitted_assertions = max(0, len(all_assertion_ids - represented_assertion_ids))
+        omitted_assertions = len(all_assertion_ids) - len(represented_assertion_ids)
         if omitted_assertions:
             reason_codes.add("non_graph_assertions")
             limitations.add(
