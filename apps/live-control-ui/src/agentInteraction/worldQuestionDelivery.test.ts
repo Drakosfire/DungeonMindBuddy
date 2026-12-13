@@ -219,7 +219,7 @@ it.each(['abandoned','expired'])('distinguishes %s ownership without a repost or
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
 });
 
-it('bounds uncertain reads, pauses offline and resumes without resending',async()=>{
+it.each([true,false])('bounds uncertain reads and keeps separate saved work moving (%s)',async savedWork=>{
   vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
   await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow();
   const refresh = vi.fn();
@@ -228,7 +228,7 @@ it('bounds uncertain reads, pauses offline and resumes without resending',async(
   vi.useFakeTimers();
   const busy = {current:null};
   const hook = renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr,undefined,
-    {key:'same conversation',busy}));
+    {key:'same conversation',busy,savedWork}));
   try {
     await act(()=>vi.advanceTimersByTimeAsync(0));
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(1);
@@ -242,7 +242,8 @@ it('bounds uncertain reads, pauses offline and resumes without resending',async(
     expect(hook.result.current.paused).toBe(true);
     // One initial read plus twelve checks including the reconnect.
     expect(getWorldTurnOutcome).toHaveBeenCalledTimes(13);
-    expect(refresh).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledTimes(savedWork ? 12 : 0);
+    expect(hook.result.current.historyPaused).toBe(savedWork);
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
     expect(localStorage.length).toBe(1);
   } finally {hook.unmount(); vi.useRealTimers();}
@@ -338,7 +339,10 @@ it('recognizes a first turn by its original empty pointer or its assigned histor
 it.each([false,true])('refreshes once for a healthy peer without a status read (suspended %s)',async suspended=>{
   const key='dmb:world-question:v2:gm:managed:turn';
   const refresh=vi.fn(),corr=vi.fn();
-  const hook=renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr));
+  vi.useFakeTimers();
+  const busy = {current:null};
+  const hook=renderHook(()=>useConversationRecovery('gm',world,refresh,null,corr,undefined,
+    {key:'peer running',busy}));
   await act(async()=>{});
   let release!:()=>void;
   const live=new Promise<void>(resolve=>{release=resolve;});
@@ -346,13 +350,17 @@ it.each([false,true])('refreshes once for a healthy peer without a status read (
   const bytes=JSON.stringify(request);
   if (!suspended) localStorage.setItem(key,bytes);
   await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,newValue:bytes}));});
+  if (!suspended) {
+    await act(()=>vi.advanceTimersByTimeAsync(5000));
+    expect(refresh).not.toHaveBeenCalled();
+  }
   localStorage.removeItem(key);
   await act(async()=>{release();});
   await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,oldValue:bytes}));});
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();
   expect(hook.result.current.blocking).toBe(false);
-  hook.unmount();
+  hook.unmount(); vi.useRealTimers();
 });
 
 it('observes expiry after the worker renews and then disappears',async()=>{

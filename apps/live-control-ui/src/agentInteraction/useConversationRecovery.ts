@@ -10,6 +10,7 @@ type Check = Promise<Outcome | undefined>;
 type HistoryObservation = {
   key: string | null;
   busy: {current: number | null};
+  savedWork?: boolean;
 };
 
 export function useConversationRecovery(account: string | null, world: string | null,
@@ -122,24 +123,25 @@ export function useConversationRecovery(account: string | null, world: string | 
 
   const waiting = pending === 'error' || (!!pending && typeof pending !== 'string'
     && (pending.status === 'pending' || pending.status === 'unseen'));
-  const historyKey = waiting ? null : history?.key;
+  const historyKey = !history?.savedWork && (waiting || pending === 'checking') ? null : history?.key;
   const busy = history?.busy;
   const [pausedHistory, setPausedHistory] = useState<string | null>(null);
-  // A local World request owns the exact status read. An active history
-  // observation takes over only once that request has settled.
+  // An exact read replaces the matching history poll. Separate saved
+  // requests share the same clock and still get a chance to settle.
   useEffect(() => {
     setPausedHistory(null);
     if (!waiting && !historyKey) return;
-    return observeRecovery(async () => {
-      if (waiting) {
-        const result = await check();
-        return result?.status === 'pending' ? result.revision : undefined;
-      }
-      if (busy?.current === null) refresh();
+    let active = true;
+    const stopObserving = observeRecovery(async () => {
+      const result = waiting ? await check() : undefined;
+      if (active && historyKey && busy?.current === null
+          && result?.status !== 'completed' && result?.status !== 'graph') refresh();
+      return result?.status === 'pending' ? result.revision : undefined;
     }, value => {
       if (waiting) setPaused(value);
-      else setPausedHistory(value && historyKey ? historyKey : null);
+      setPausedHistory(value && historyKey ? historyKey : null);
     });
+    return () => { active = false; stopObserving(); };
   }, [waiting, check, historyKey, busy, refresh]);
 
   // A verified matching message can settle delivery, never grant edit or

@@ -44,7 +44,7 @@ Local coverage includes concurrent observers, stale completion, mismatched ident
 
 ### D7 · Browser coordination
 
-D7a moves World and saved history observation into [one hook](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts). An exact World check takes priority over page polling. No concurrent history fetch while one is busy. Transport exception classes no longer decide whether to observe a lost reply. Two stale Build tests failed on main and now check exact retained bytes, a newer draft and the absence of an immediate retry prompt after remount. 36 focused browser component and delivery tests passed. Automatic continuation and removing manual replay from retained copies remain open.
+D7a moves World and saved history observation into [one hook](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts). An exact World check replaces matching page polling. Separate saved requests still advance on the same schedule. No concurrent history fetch while one is busy. Transport exception classes no longer decide whether to observe a lost reply. Two stale Build tests failed on main and now check exact retained bytes, a newer draft and the absence of an immediate retry prompt after remount. 39 focused browser component and delivery tests passed. Automatic continuation and removing manual replay from retained copies remain open.
 
 ## Closure gates
 

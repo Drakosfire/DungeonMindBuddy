@@ -4217,7 +4217,7 @@ export function WorldPlanAgentConversation({
         savedTurnId, readOnlyCheckKey, pendingAsk]) : null;
   const recovery = useConversationRecovery(account, authoringWorkspace ? verifiedWorldId : null,
     refreshWorldHistory, messagePage, worldTurnIdempotencyKey, questionScope,
-    {key: historyObservation, busy: historyReadBusy});
+    {key: historyObservation, busy: historyReadBusy, savedWork: !!(readOnlyCheckKey || pendingAsk || savedTurnId)});
   const interruptedQuestion = typeof recovery.pending === "object" && recovery.pending?.status === "failed"
     ? recovery.pending.request : null;
   useEffect(() => {
