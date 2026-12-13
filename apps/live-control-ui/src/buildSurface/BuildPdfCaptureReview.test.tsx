@@ -198,3 +198,25 @@ it("reports a withdrawn document without falling back to a catalog scan", async 
   expect(await screen.findByRole("alert")).toHaveTextContent("This retained PDF could not be found.");
   expect(fetch).toHaveBeenCalledTimes(1);
 });
+
+it.each([true, false])("restores a saved crop only on the exact digest (matches %s)", async matches => {
+  const key = retainedPdfKey("world") + pdfRegionKey(region);
+  localStorage.setItem(key, JSON.stringify({name: "mill.pdf", locator: region}));
+  try {
+    const digest = matches ? region.content_sha256 : "b".repeat(64);
+    const headers = {"X-Pdf-Sha256": digest, "X-Pdf-Created-At": "2026-12-12T00:00:00Z"};
+    const fetch = vi.mocked(authenticatedApiFetch).mockClear();
+    fetch.mockResolvedValueOnce({response: new Response("pdf", {headers}), csrf: null, requestEpoch: 1});
+    const opened = await openRetainedPdf("world", region.source_revision_id);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({
+      document_revision_id: region.source_revision_id, shortcut: region,
+    });
+    expect(opened?.file.name).toBe(matches ? "mill.pdf" : "PDF · 2026-12-12 · bbbbbbbb");
+    expect(opened?.restored).toEqual(matches ? region : {
+      ...region, content_sha256: digest, page: 1, right: 1, bottom: 1,
+    });
+  } finally {
+    localStorage.removeItem(key);
+  }
+});

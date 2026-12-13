@@ -2874,7 +2874,7 @@ def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read:
     try:
         binding = _source_world_binding(None, verified)
         revision = None
-        if allow_document and set(body) == {"document_revision_id"}:
+        if allow_document and set(body) in ({"document_revision_id"}, {"document_revision_id", "shortcut"}):
             revision_id = body["document_revision_id"]
             if not isinstance(revision_id, str) or not revision_id.strip() or "\x00" in revision_id:
                 raise ValueError("Invalid PDF revision")
@@ -2885,10 +2885,17 @@ def _read_build_pdf(world_id: str, body: dict, request: Request, *, hosted_read:
             if record is None or record[0].visibility.kind != "public":
                 raise HTTPException(status_code=404, detail={"code": "pdf_source_unavailable"})
             revision = record[1]
-            region = NativePdfRegionV1(
-                source_revision_id=revision_id, content_sha256=revision.content_sha256,
-                page=1, left=0, top=0, right=1, bottom=1,
-            )
+            shortcut = body.get("shortcut")
+            if shortcut is not None and (not isinstance(shortcut, dict)
+                                         or shortcut.get("source_revision_id") != revision_id):
+                raise ValueError("Mismatched PDF shortcut")
+            if shortcut and shortcut.get("content_sha256") == revision.content_sha256:
+                region = NativePdfRegionV1.model_validate(shortcut)
+            else:
+                region = NativePdfRegionV1(
+                    source_revision_id=revision_id, content_sha256=revision.content_sha256,
+                    page=1, left=0, top=0, right=1, bottom=1,
+                )
         else:
             region = NativePdfRegionV1.model_validate(body)
             load = _repository().get_native_pdf_source

@@ -102,6 +102,16 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert direct.headers["x-pdf-created-at"] == listed["documents"][0]["created_at"]
         assert direct.headers["cache-control"] == "no-store"
         assert client.post(path.replace("world-a", "world-b") + "/open", json=document, headers=auth).status_code == 404
+        for shortcut, expected in (
+            (locator | {"right": 0.5}, 200),
+            (locator | {"page": 2}, 422),
+            (locator | {"source_revision_id": "other"}, 422),
+            (locator | {"page": 2, "content_sha256": "0"*64}, 200),
+        ):
+            reads.clear()
+            result = client.post(path + "/open", json=document | {"shortcut": shortcut}, headers=auth)
+            assert result.status_code == expected
+            assert reads == [key]
         for suffix in ("/open?render=true", "/region:validate"):
             assert client.post(path + suffix, json=document, headers=auth).status_code == 422
         for invalid in ({"document_revision_id": None}, document | {"page": 1}, locator | {"content_sha256": "0"*64}):

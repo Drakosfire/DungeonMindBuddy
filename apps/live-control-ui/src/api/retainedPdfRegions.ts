@@ -109,7 +109,10 @@ function pdfDocument(receipt: PdfReceipt, createdAt: string, shortcut?: Retained
 
 export async function openRetainedPdf(worldId: string, target: RetainedPdf | string, signal?: AbortSignal) {
   const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/open`;
-  const body = typeof target === "string" ? { document_revision_id: target } : target.locator;
+  const shortcut = typeof target === "string" ? pdfShortcuts(worldId).get(target) : undefined;
+  const body = typeof target === "string"
+    ? { document_revision_id: target, shortcut: shortcut?.locator }
+    : target.locator;
   const { response } = await authenticatedApiFetch(path, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal,
   });
@@ -120,7 +123,7 @@ export async function openRetainedPdf(worldId: string, target: RetainedPdf | str
     const digest = response.headers.get("X-Pdf-Sha256");
     const createdAt = response.headers.get("X-Pdf-Created-At");
     if (!digest || !/^[a-f0-9]{64}$/.test(digest) || !createdAt) throw new Error("Missing PDF metadata");
-    entry = pdfDocument({ source_revision_id: target, content_sha256: digest }, createdAt);
+    entry = pdfDocument({ source_revision_id: target, content_sha256: digest }, createdAt, shortcut);
   } else {
     entry = target;
   }
