@@ -28,7 +28,7 @@ from application_state.agent_conversation.build_draft_context import BuildDraftC
 from application_state.agent_conversation.rules_authority_types import RulesAcceptedBinding, canonical_sha256
 
 from application_state.agent_conversation.types import (
-    BuildClarificationChoiceV1, RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
+    WorkingText, BuildClarificationChoiceV1, RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
     GraphContextReceipt,
     ConversationGraphWriteReceipt,
     SurfaceNativeContextReceiptV1,  # noqa: F401 - resolves the shared receipt alias in this model namespace
@@ -277,6 +277,7 @@ class AgentTurnRequest(BaseModel):
     native_statement_selection: NativeStatementSelectionV1 | None = None
     build_write_capability: BuildWriteCapability | None = None
     build_image_move_capture: BuildImageMoveCapture | None = None
+    working_text: WorkingText | None = None
     build_draft_context: BuildDraftContextRequestV1 | None = None
     build_authored_references: AuthoredReferenceInput | None = None
     authored_references: AuthoredReferencesV2 | None = None
@@ -315,6 +316,8 @@ class AgentTurnRequest(BaseModel):
 
     @model_validator(mode="after")
     def reject_contradictory_unsaved_work(self) -> AgentTurnRequest:
+        if self.working_text is not None and (not self.world_question or self.client_work_state != "new_unsaved"):
+            raise ValueError("Working text requires a World question with an active draft")
         if self.native_statement_selection is not None:
             if (self.surface.surface_id != "plan" or self.owner_scope is None
                     or self.owner_scope.kind != "world"

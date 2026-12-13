@@ -129,8 +129,13 @@ share the same save eligibility, while starting a Run uses the existing
 verified-edition check. For an unsaved Build page or Adventure, the composer uses
 the World decision directly. Bind the message to the observed conversation
 pointer and refresh the active messages once on success. Read the saved
-outcome on interrupted delivery. Keep draft text and editing tools out of
-this request until their separate capabilities are available.
+outcome on interrupted delivery. Only an explicit reference such as “this draft” or “the selected text”
+reads the active local editor at Send. Bound the title to 512, opening text
+to 8,000 and selection to 4,000 UTF-16 units. Flag truncation. Retain the
+excerpt in the protected turn intent for replay. Keep it out of browser
+recovery, search, citation evidence and direct Graph writes. The writer
+can discuss the draft alongside independently retrieved facts. Saved pages
+retain their revision checks.
 
 ### World questions without a page
 

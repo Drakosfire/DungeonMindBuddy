@@ -329,9 +329,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         return core, core.authority
 
     monkeypatch.setattr("apps.live_control_server.services.plan_source_turn.prepare", prepare)
+    draft = dict(title="Patrol", text="Provisional note", selection="note", truncated=False) if published else None
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
-        surface=dict(surface_id=surface, instance_id="empty"),
+        working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
         message="Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None, client_work_state="new_unsaved",
         graph_request=dict(mode="world", world_id=world, campaign_id=None, revision_pin=None,
@@ -505,6 +506,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert result["answer"]["text"] and result["plan_context"]["delivery_replay"] is False
     assert replay["plan_context"]["delivery_replay"] is True
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
+    work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
+    assert work.get("current_draft") == draft
+    assert all(b"Provisional note" not in row.content for row in decisions.calls)
+    assert "Provisional note" not in json.dumps([saved, result])
     assert "dmb_world_discussion_v1" not in wire.calls[0].content.decode()
     assert result["primary_work"]["status"] == "absent"
     # Exercise the migrated row guard independently of Pydantic and the route.

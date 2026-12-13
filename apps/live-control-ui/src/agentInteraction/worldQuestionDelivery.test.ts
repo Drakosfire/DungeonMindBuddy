@@ -72,7 +72,10 @@ it.each(['build','plan'] as const)('validates a %s terminal before releasing the
 
 it('recovers a lost terminal only for its original account, World, thread and conversation', async () => {
   vi.mocked(postWorldQuestion).mockRejectedValue(new Error('offline'));
-  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('offline');
+  const working_text = {title:'Log',text:'Private draft',selection:'Private',truncated:false};
+  await expect(deliverWorldQuestion('gm',{...request,working_text},vi.fn())).rejects.toThrow('offline');
+  expect(vi.mocked(postWorldQuestion).mock.calls[0][0].working_text).toEqual(working_text);
+  expect(JSON.parse(localStorage.getItem(localStorage.key(0)!)!)).toEqual(request);
   expect(await recoverWorldQuestion('other',world)).toBeNull();
   expect(await recoverWorldQuestion('gm','other')).toBeNull();
   expect(getWorldTurnOutcome).not.toHaveBeenCalled();

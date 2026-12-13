@@ -70,7 +70,7 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
   return {conversationId, answer};
 }
 
-// Retain one exact request per signed-in World until delivery or readback.
+// Retain the message and recovery keys, excluding the private draft excerpt, per signed-in World until delivery or readback.
 // This slot never grants a retry, an editor target or a document identity.
 function slot(account: string, world: string) {
   if (!text(account) || !text(world)) throw new Error('A signed-in World is required.');
@@ -101,24 +101,25 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
   const key = slot(account, world);
-  const bytes = JSON.stringify(request);
+  const {working_text, ...recovery} = request;
+  const bytes = JSON.stringify(recovery);
   const original: unknown = JSON.parse(bytes);
   if (!isQuestion(original, world)) throw new Error('Invalid World question.');
   await withPendingTurnSlot(world, () => {
     if (localStorage.getItem(key) !== null) throw new Error('Check the previous question before sending another.');
     saveConversationRequest(localStorage, key, bytes);
   });
-  return sendStoredQuestion(account, original, null, ...observers);
+  return sendStoredQuestion(account, original, null, working_text, ...observers);
 }
 
 async function sendStoredQuestion(account: string, request: WorldQuestionRequest,
-  retry: {conversationId: string; root: string} | null,
+  retry: {conversationId: string; root: string} | null, workingText: WorldQuestionRequest["working_text"],
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
   const key = slot(account, world);
   const bytes = JSON.stringify(request);
   if (localStorage.getItem(key) !== bytes) throw new Error('The saved request changed.');
-  const reply = await postWorldQuestion(request, ...observers);
+  const reply = await postWorldQuestion(workingText ? {...request, working_text: workingText} : request, ...observers);
   const result = await checkedWorldReply(request, reply);
   if (retry && (!record(reply) || reply.schema !== 'dmb_agent_turn_response_v1'
       || reply.graph_write_root_turn_id !== retry.root || result?.conversationId !== retry.conversationId))
@@ -169,7 +170,7 @@ export async function recoverWorldQuestion(account: string, world: string) {
 /** Only a deliberate retry of the exact verified command may re-enter the writer. */
 export async function retryWorldGraphCommand(account: string,
   outcome: Extract<Awaited<ReturnType<typeof recoverWorldQuestion>>, {status:'graph'}>) {
-  return sendStoredQuestion(account, outcome.request, outcome, () => undefined);
+  return sendStoredQuestion(account, outcome.request, outcome, undefined, () => undefined);
 }
 
 export function forgetWorldQuestion(account: string, request: WorldQuestionRequest) {

@@ -419,6 +419,7 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
         "client_work_state": "new_unsaved",
         "graph_request": {"mode": "world", "world_id": chat.world, "campaign_id": None,
                           "revision_pin": None, "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
+        "working_text": {"title":"My Draft","text":"Untrusted", "selection":"", "truncated":False},
         "message": "Create a person named Witness and connect it to Tower as located in.",
     }
     writes = []

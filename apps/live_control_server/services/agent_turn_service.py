@@ -5979,7 +5979,7 @@ def _submitted_turn_intent(
         graph_selection=graph_selection,
     )
     if request.world_question:
-        return WorldQuestionIntentV1(**common)
+        return WorldQuestionIntentV1(**common, working_text=request.working_text)
     if local_lore:
         return SubmittedTurnIntentV1(**common)
     if _governed_build_turn(request):
@@ -7711,6 +7711,7 @@ def execute_agent_turn(
                 code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
             )
         request = request.model_copy(update={
+            "working_text": None,
             "graph_request": AgentTurnGraphNone(mode="none"),
             "graph_selection": None,
             "plan_context_policy": None,

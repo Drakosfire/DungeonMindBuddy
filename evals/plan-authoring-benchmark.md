@@ -17,6 +17,9 @@ claim. Deny unauthorized requests before retrieval. No editor, authoring or
 save permission follows from discussion. On an unsaved page, ask by Enter
 and Send, open a citation and reload. Check a follow-up in the same history.
 Switch from saved Build to empty and verify the earlier source is absent.
+Ask how a selected draft passage conflicts with a named World fact. Attribute
+the passage to the draft and cite only the saved fact. Inspect the writer
+request and verify no excerpt reaches retrieval or a subsequent ordinary turn.
 
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
