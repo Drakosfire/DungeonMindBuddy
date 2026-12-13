@@ -1,5 +1,6 @@
 import type { NativeAssertion, NativeGraphEntity } from '../api/nativeGraphInspection';
 
+export type NodeLabels = Pick<ReadonlyMap<string, string>, 'get' | 'has'>;
 export interface ExplorerRecord { assertion: NativeAssertion; text: string; contexts: string[] }
 export interface ExplorerRelationship {
   id: string; neighborId: string; text: string; predicate: string;
@@ -68,12 +69,12 @@ function stable(value: unknown): string {
 function metadataKey(a: NativeAssertion): string {
   return stable({ ...a.metadata, evidence_ref_ids: [...a.metadata.evidence_ref_ids].sort(compare) });
 }
-function valueText(a: NativeAssertion, labels: ReadonlyMap<string, string>): string {
+function valueText(a: NativeAssertion, labels: NodeLabels): string {
   return a.value.kind === 'entity_ref' ? labels.get(a.value.entity_id) ?? `Unlisted object (${a.value.entity_id})`
     : a.value.kind === 'term_ref' ? a.value.term
       : typeof a.value.value === 'string' ? a.value.value : JSON.stringify(a.value.value) ?? String(a.value.value);
 }
-export function buildNodeExplorer(detail: NativeGraphEntity, entityId: string, labels: ReadonlyMap<string, string>): NodeExplorerModel {
+export function buildNodeExplorer(detail: NativeGraphEntity, entityId: string, labels: NodeLabels): NodeExplorerModel {
   const model: NodeExplorerModel = { recordedNames: [], identityAssertions: [], groups: [], summaries: [], otherRecords: [], distinctNeighborCount: 0, relationshipRecordCount: 0, commonStatus: null };
   const grouped = new Map<GroupId, ExplorerRelationship[]>();
   const family = new Map<string, ExplorerRelationship[]>();

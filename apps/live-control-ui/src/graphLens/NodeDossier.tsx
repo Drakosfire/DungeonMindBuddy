@@ -4,12 +4,12 @@ import { useState } from "react";
 import type { NativeAssertion, NativeGraphEntity } from "../api/nativeGraphInspection";
 import { SourceCitationEvidence } from "../planSurface/components/SourceCitationEvidence";
 import { NativeObjectStatblock } from "./NativeObjectStatblock";
-import { assertionStatus, type NodeExplorerModel } from "./nodeExplorerModel";
+import { assertionStatus, type NodeExplorerModel, type NodeLabels } from "./nodeExplorerModel";
 import { nativeObjectEvidenceChoices } from "./nativeObjectEvidence";
 
 /** A read-only dossier over admitted records; no canonicalization or inferred biography. */
 export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, eagerStatblocks = false, compactPreview = false, onExplore }: {
-  model: NodeExplorerModel; detail: NativeGraphEntity; entityId: string; nodeLabel?: string; showStatblocks: boolean; labels: ReadonlyMap<string, string>;
+  model: NodeExplorerModel; detail: NativeGraphEntity; entityId: string; nodeLabel?: string; showStatblocks: boolean; labels: NodeLabels;
   compactPreview?: boolean; entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; eagerStatblocks?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
 }) {
   const [statblocksOpen, setStatblocksOpen] = useState(false);

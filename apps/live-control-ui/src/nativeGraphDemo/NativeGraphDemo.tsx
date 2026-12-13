@@ -1716,10 +1716,21 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     : "";
 
   const graphEdges = graph?.edges;
-  const selectedLabels = useMemo(
-    () => new Map(graphNodes?.map((node) => [node.id, compactNodeLabel(node)])),
-    [graphNodes],
-  );
+  const selectedLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    return {
+      has: (id: string) => nodesById.has(id),
+      get(id: string) {
+        const cached = labels.get(id);
+        if (cached !== undefined) return cached;
+        const node = nodesById.get(id);
+        if (!node) return undefined;
+        const label = compactNodeLabel(node);
+        labels.set(id, label);
+        return label;
+      },
+    };
+  }, [nodesById]);
   const selectedConnections = useMemo(
     () => selectedNodeId
       ? graphEdges?.filter((edge) => edge.source_id === selectedNodeId || edge.target_id === selectedNodeId) ?? []
@@ -1990,7 +2001,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const authoringPanelOpen = activePanel === "create" || activePanel === "connect";
   const chronologyPanel = chronologyOpen && api.readChronology ? (
     <div className="native-demo-inspector-timeline">
-      <h2>{embedded && selectedNode ? `Chronology · ${compactNodeLabel(selectedNode)}` : `World chronology · ${worldTitle?.trim() || "Selected World"}`}</h2>
+      <h2>{embedded && selectedNode ? `Chronology · ${selectedLabels.get(selectedNode.id)}` : `World chronology · ${worldTitle?.trim() || "Selected World"}`}</h2>
       <GraphChronology relatedTo={embedded ? selectedNode?.id : undefined} graph={graph} read={api.readChronology} shared={{ result: chronologyData }} strip
         onExplore={nodeId => {
           if (pendingRef.current) return;

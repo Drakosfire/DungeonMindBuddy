@@ -807,3 +807,9 @@ Preserve active and unspecified Graph warming and Combat/Statblock deferral. The
 Reviewed apps/live-control-ui/src/nativeGraphDemo/NativeGraphDemo.tsx 1–38, 220–276, 377–462, 499–500, 543–545, 622–675, 1426–1506, 1618–1638, 1824–1827, 1868–1884 and 2182–2214, nativeGraphPresentation.ts 1–41, graphNodeExplorerModel.ts 1–13 and NativeGraphDemo.test.tsx 187–204, 227–276 and 761–784.
 
 Reuse full canvas labels for both controls, including hidden objects. Keep native search fields and exact matches first. Delay indexing until a query exists and share one option list while Connect is shown. Keep compact explorer labels separate. On initial load through page two of Find, 1,404 objects required 4,512 presentation calls before and 1,404 after. Eight focused tests including standalone drafts and both selectors passed, plus TypeScript. This measures repeated work, not elapsed time.
+
+### Graph object labels at 72f6b994e2f
+
+Reviewed apps/live-control-ui/src/nativeGraphDemo/NativeGraphDemo.tsx 1668–1729 and 1986–2028, GraphNodeExplorer.tsx 1–83, graphNodeExplorerModel.ts 1–13, graphLens/nativeObjectProjection.ts 1–18 and label uses in graphLens/nodeExplorerModel.ts 71–102 and NodeDossier.tsx 12–107. Checked NativeGraphDemo.test.tsx 228–263 and 563–582. Traced neighborhood projection in localWorld/worldGraphCanvas/graphProjection.ts 338–400 and WorldGraphCanvas.tsx 492–522. Separate follow-up for repeated edge scans during focus.
+
+Compact names require distinct alias scoring. Resolve only requested IDs against the existing node index and retain results for that index. Preserve missing references and membership checks. Through page two of Find on 1,404 nodes, compact label calculations fell from 1,404 to zero. Opening object 1000 twice scored it once. Thirty-six focused tests and TypeScript passed.
