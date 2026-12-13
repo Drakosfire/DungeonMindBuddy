@@ -105,6 +105,10 @@ def test_http_exact_proof_append_replay_and_reopen(prepared,monkeypatch):
     p.client.headers['Authorization'] = authorization
     listed = p.client.get(path)
     assert listed.json()==[record]
+    picker = p.client.get(path + "&view=picker")
+    assert picker.json() == {str(p.draft.draft_id): [record["proof"]["locator"]["revision_id"]]}
+    assert len(picker.content) < len(listed.content)
+    assert p.client.get(path + "&view=picker&limit=1").status_code == 422
     changed={**p.body,'expected_draft_version':3}
     assert post(p,changed).status_code==409
 
@@ -189,6 +193,20 @@ def test_draft_lock_is_held_through_short_app_append(prepared,monkeypatch):
         assert observed[0].result(timeout=3)==p.draft
 
 
+def test_picker_groups_unique_world_revisions_in_publication_order(prepared, monkeypatch):
+    draft_id = uuid4()
+    def publication(revision):
+        return SimpleNamespace(
+            request=SimpleNamespace(draft_id=draft_id, target=SimpleNamespace(campaign_scope=None)),
+            proof=SimpleNamespace(locator=SimpleNamespace(revision_id=revision)),
+        )
+
+    rows = [publication(rev) for rev in ("rev_z", "rev_a", "rev_z")]
+    monkeypatch.setattr(state, "list_current", lambda *, world_id: rows)
+    response = prepared.client.get("/api/live/world-mechanics/associations?world_id=elderwyld&view=picker")
+    assert response.json() == {str(draft_id): ["rev_z", "rev_a"]}
+
+
 def test_same_entity_scope_variants_save_only_the_explicit_selected_witness(prepared):
     p=prepared
     original=p.view.targets[0]
@@ -197,6 +215,7 @@ def test_same_entity_scope_variants_save_only_the_explicit_selected_witness(prep
     response=post(p)
     assert response.status_code==200,response.text
     assert response.json()['association']['request']['target']['campaign_scope']=='c2'
+    assert p.client.get("/api/live/world-mechanics/associations?world_id=elderwyld&view=picker").json() == {}
     forged={**p.body,'request_id':str(uuid4()),'expected_version':1,'target':{**p.body['target'],'campaign_scope':None}}
     assert post(p,forged).status_code==409
     assert state.list_current(world_id='elderwyld')[0].request.target.campaign_scope=='c2'

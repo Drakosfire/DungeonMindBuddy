@@ -4004,7 +4004,8 @@ def test_hosted_statblock_picker_reads_only_owned_world(hosted, application_stat
     drafts = "/api/live/threat-drafts?world_id=managed&limit=100&offset=0"
     associations = "/api/live/world-mechanics/associations?world_id=managed"
     picker = "/api/live/threat-drafts?world_id=managed&view=picker"
-    for path in (drafts, associations, picker):
+    revisions = associations + "&view=picker"
+    for path in (drafts, associations, picker, revisions):
         result = hosted.client.request("GET", path)
         assert result.status_code == 200, result.text
         assert result.headers["cache-control"] == "no-store"
@@ -4014,12 +4015,17 @@ def test_hosted_statblock_picker_reads_only_owned_world(hosted, application_stat
         assert [row["world_id"] for row in hosted.client.request("GET", path).json()["drafts"]] == ["managed"]
     for extra in ("&offset=0", "&limit=100", "&view=picker", "&campaign_id=foreign"):
         assert hosted.client.request("GET", picker + extra).status_code == 403
+        assert hosted.client.request("GET", revisions + extra).status_code == 403
 
     from apps.live_control_server.services import hosted_native_graph_access as access
 
-    def revoke_after_scan(*args):
-        monkeypatch.setattr(access.hosted_auth, "hosted_world_access", lambda: {})
+    def revoke_after_scan(*args, patch=monkeypatch):
+        patch.setattr(access.hosted_auth, "hosted_world_access", lambda: {})
         return [{"name": "must not escape"}]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(world_mechanics_associations, "list_associations", lambda world: revoke_after_scan(patch=patch))
+        assert hosted.client.request("GET", revisions).status_code == 403
 
     monkeypatch.setattr(threat_drafts, "world_picker_drafts", revoke_after_scan)
     denied = hosted.client.request("GET", picker)

@@ -6,7 +6,7 @@ import { loadNativeDocuments, nativeDocumentHref } from "./buildNativeDocuments"
 import { useEffect, useId, useMemo, useState, useRef } from "react";
 
 import { listRetainedPdfDocuments, retainedPdfBuildHref, type PdfCatalog } from "../api/retainedPdfRegions";
-import { deleteBuildStatblock, listPdfStatblockReviews, listWorldMechanicsAssociations, listWorldThreatDrafts, withdrawBuildSource } from "../api/liveApi";
+import { deleteBuildStatblock, listPdfStatblockReviews, loadPublishedRevisions, listWorldThreatDrafts, withdrawBuildSource } from "../api/liveApi";
 import { buildSavedStatblockHref, readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import type { WorkspaceDocumentRecord } from "../api/types";
 import { formatReviewCampaignLabel } from "../graphLens/sessionCampaignContext";
@@ -436,17 +436,6 @@ type PickerEntry = { id: string; label: string; category: PickerCategory; detail
 
 function withActive(ids: string[], activeId: string) {
   return [activeId, ...ids.filter(id => id !== activeId)].slice(0, 20);
-}
-
-async function loadPublishedRevisions(worldId: string, signal: AbortSignal) {
-  const published = new Map<string, Set<string>>();
-  for (const { request, proof } of await listWorldMechanicsAssociations(worldId, signal)) {
-    if (request.target.campaign_scope !== null) continue;
-    const revisions = published.get(request.draft_id) ?? new Set<string>();
-    revisions.add(proof.locator.revision_id);
-    published.set(request.draft_id, revisions);
-  }
-  return published;
 }
 
 function usePickerCatalog<T>(
