@@ -123,11 +123,14 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
         if (change === "opening" && !editor.isEmpty) return;
         const {doc, selection} = editor.state;
         const {from, to, $from, $to} = selection;
+        let anchor: number | {from: number; to: number} = change === "append" ? doc.content.size : 1;
         if (change === "replace_selection") {
           if (selection.empty || to - from > 4000 || !$from.sameParent($to)
               || $from.parent.type.name !== "paragraph") return;
           const selected = doc.textBetween(from, to);
           if (!selected.trim() || selected.length !== to - from) return;
+          // Double-click selection can include adjacent spaces that prose admission trims.
+          anchor = {from: to - selected.trimStart().length, to: from + selected.trimEnd().length};
         }
         if (change === "append" && editor.isEmpty) return;
         let consumed = false;
@@ -151,7 +154,6 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
               || block.content?.some(node => node.type !== "text" || node.marks?.length))) return false;
           if (!read() || editor.state.doc !== doc) return false;
           if (change === "replace_selection" && (editor.state.selection !== selection || content.length !== 1)) return false;
-          const anchor = change === "replace_selection" ? {from, to} : change === "append" ? doc.content.size : 1;
           insertReviewedMarkdownAtAnchor(editor, anchor, content, JSON.stringify(editor.getJSON()));
           editor.commands.focus(change === "replace_selection" ? undefined : "end");
           return true;

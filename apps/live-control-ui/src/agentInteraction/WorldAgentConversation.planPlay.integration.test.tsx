@@ -6581,6 +6581,7 @@ it.each(["build","plan"] as const)("revises the exact %s selection and appends o
     editor.commands.setTextSelection(1);
     editor.commands.setTextSelection({from:5,to:8});
     expect(stale.apply?.("old")).toBe(false);
+    editor.commands.setTextSelection({from:4,to:9});
     const turn = prepare(revise);
     expect(turn.apply?.("blue")).toBe(true);
     expect(turn.apply?.("blue")).toBe(false);
