@@ -116,7 +116,7 @@ Inventory at #6873 has 9,930 paths, 2,732,493 text lines, 116 binary candidates 
 * #6864 (483aefef94d6) apps/live_control_server/services/pdf_purge_inventory.py 1–54. One exclusive owner transaction for exact native revision checks across reviews, acceptance files, mechanics operations and current plus historical encounters. Retain separate locks for callers that inspect just one store. apps/live_control_server/config.py 45–67, routes/statblock_storage.py 1–11 and deploy/production/compose.production.yaml 40. Require configured artifact root for purge to exclude code fallback. Verify mounts independently. tests/application_state/test_world_catalog_postgres.py 558–end, test_combat_scene_templates_postgres.py 323–389 and tests/test_statblock_mechanics_acceptance.py 1246–1293. 13 focused cases passed. No shipped entry point. Reopen at consent, match exact bytes, native epoch and provider dependencies, bind journal before dispatch. Do not treat counts alone as authorization. Keep #6844 and #6845 held per DungeonOverMind #119.
 * #6871 (d5bce9e9aa72) apps/live_control_server/routes/agent.py 2804–2850 and apps/live_control_server/integrations/dungeonmind/native_world_source_admission.py 438–481. Retain the pre-provisioning parse only when no head exists and recheck the binding before genesis. The pinned DungeonMind vnext_sources.py 592–602 validates before writing. tests/test_build_pdf_source_routes.py 1–82 and 335–end. Nine focused cases passed. Disposable PG16 route exercised 200-page first and subsequent uploads and invalid file rejection. Parser calls 2 to 1 in initialized Worlds. Median of seven TestClient runs with real parser, stubbed auth/storage and 1/200/800 blank pages respectively, 1.19/8.18/29.84 to 1.10/4.53/14.81 ms. BuildPdfPreview.tsx 116–160, 480–572 uses a local preview before retention. Inspect redundant retained-byte reads during review and reopening next.
 * Deployment 49041514516 exposed a silent failure in signed-in Build. A damaged synthetic PDF rendered locally, then Extract returned to idle with no retained file and no error.
-* #6873 (78dd3a66b4b0) under apps/live-control-ui/src. Keep admission and receipt reuse in buildSurface/BuildPdfPreview.tsx 122–162 and 407–430. Move upload checks to api/retainedPdfRegions.ts 1–34. Keep a nonempty fallback in buildSurface/StartPdfStatblockReview.tsx 55–90 and 129. StartPdfStatblockReview.test.tsx 134–201 covers retry and interrupted saves. Fourteen focused tests passed. Files over 32 MiB generated zero upload requests. A local browser fixture showed readable text below Extract with keyboard focus retained.
+* #6873 (78dd3a66b4b0) under apps/live-control-ui/src. Keep admission and receipt reuse in buildSurface/BuildPdfPreview.tsx 122–162 and 407–430. Move upload checks to api/retainedPdfRegions.ts 1–34. Keep a nonempty fallback in buildSurface/StartPdfStatblockReview.tsx 55–90 and 129. StartPdfStatblockReview.test.tsx 134–201 covers retry and interrupted saves. Fourteen focused tests passed. The API guard rejected oversized files. The preview already stopped them before reading the file, so this added no transfer savings in Build. A local browser fixture showed readable text below Extract with keyboard focus retained.
 
 ### Unreleased deletion candidates
 
@@ -128,3 +128,42 @@ These revisions used disposable PostgreSQL 16 with candidate Core migration 0027
 * #6870 ef33b45a1090213dcf94ec4e6af423519d42f32e after refresh #6845 121edd57e81f5c961d238522abba4b3eb8cf3a2e. Reviewed apps/live_control_server/integrations/dungeonmind/purge_recovery.py 1–140, tests/application_state/test_purge_recovery.py 1–203 and Docs/Guides/GUIDE-local-world-storage.md recovery and cleanup. Verified receipt committed before checking storage, no forced removal of late dependents. Cleaned marker releases World PDF fence only. 9 recovery checks, 7 joined through #6868 on PG16 candidate 0027 including single dispatch and double retry. Keep gated until #119. Still need refusal resolution, trusted host counts, hosted integration and actual controls before activation.
 
 A stale preview after the journal commits can leave a World fenced. Absence of a receipt cannot prove that an interrupted operation will never commit. Obtain a terminal provider decision serialized with confirmation before releasing that fence. Also verify publication and shared storage dependencies on the host before exposing any irreversible action.
+
+## PDF extraction and reopening
+
+Inventory at 8f53e086f36c has 9,931 paths, 2,732,989 text lines, 116 binary candidates and 13 baseline removals. Review the authoring changes in #6877, #6878 and #6880 separately. The earlier open coverage still applies.
+
+### #6876 at 3be4b094d6b6
+
+Keep the latest exact document reader and page raster within one extraction. Continue checking source withdrawal and authorization per region. Reviewed `apps/live_control_server/routes/agent.py` 3000–3098, `services/build_pdf_region_render.py` 1–81 in that package and `tests/test_build_pdf_statblock_extraction.py` 441–end.
+
+* Rendering and extracting text from the first ten pages of an 800-page blank PDF took **706 ms before and 380 ms after**. Medians of three local runs with Poppler, excluding database, network, OCR and generation. PNGs and text matched. Independent review also checked rotated and cropped pages.
+* Five focused tests passed. A separate three-page route fixture with simulated authorization and empty OCR recorded three access checks, three PNGs, one parse and the expected incomplete response.
+* Production deployment 49043823017 attempt two included #6873. Signed-in Build showed the export instruction on the same damaged PDF that had previously failed silently. Extract became available again and the World PDF folder stayed empty. The extraction timings are local measurements.
+
+### #6879 at bdb272e636df
+
+Keep catalog paging for browsing. A saved Build link now opens the exact public revision in the selected World. A matching browser shortcut restores its validated crop. A stale digest opens page one. Region rendering and validation still require a complete locator.
+
+* Under `apps/live-control-ui/src`, reviewed `api/retainedPdfRegions.ts` 39–149, `buildSurface/BuildSurfacePage.tsx` 52–71 and 119–127, and `buildSurface/BuildPdfPreview.tsx` 164–180, 216–242 and 474–570. Removed the URL lookup effect and the redundant paging generator. Keep cancellation when the selection changes.
+* In `apps/live_control_server/routes/agent.py` 2853–2915 and 3536–3549 retain native visibility, withdrawal, digest and page checks and the final ownership check. Both metadata and bytes come from the same scoped record.
+* In the same 201-document browser fixture, opening the last PDF went from three catalog requests plus one download to **one download**. Both versions restored the same page-two crop and name. A withdrawn revision cleared the prior canvas. Production 49045216702 verified signed-in Home → World library → test adventure → PDFs → Build, matching date and hash suffix, and navigation to page two. No upload or edit.
+* TypeScript, 23 UI checks and six backend cases passed. Reviewed `BuildSurfacePage.test.tsx` 7–11 and 246–282, `BuildPdfCaptureReview.test.tsx` 1–12 and 90–222, `tests/test_build_pdf_source_routes.py` 11–130 and 281–289 and `tests/test_hosted_native_graph_access.py` 272–275, 449–451 and 2354–2375.
+
+## What prevents PDF deletion
+
+**Review Event can retain evidence before Publish Event.** The UI sends the region to prepare. The server registers it in the Graph before returning the signed proposal. Editing or abandoning that proposal does not undo registration. Removing an entity or assertion also preserves independently owned evidence. Keep the blocker and explain it in the deletion preview. Investigate read-only preparation with the provider owners before changing the signed confirmation boundary.
+
+[Disposable PostgreSQL 16 evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6866#issuecomment-7662810639) used the #6868 candidate and Core migration 0027. Admit the same one-page PDF twice under distinct IDs. Preview the first, register one region through Buddy, then admit its embedded text. Check both previews after each operation. No final Event publication was needed.
+
+| First admission | Graph evidence | Dependent revisions | Publication dependencies | Dependent citations |
+| --- | ---: | ---: | ---: | ---: |
+| Before registration | 0 | 0 | 0 | 0 |
+| Registered region | 1 | 1 | 1 | 0 |
+| Added reviewed text | 1 | 2 | 2 | 1 |
+
+The second admission remained eligible. This isolates native checks with synthetic zero host counts. It does not establish production storage independence or authorize a purge.
+
+* At 8f53e086f36c reviewed `apps/live-control-ui/src/buildSurface/PdfAdventureEventReview.tsx` 13–end and the following files under `apps/live_control_server/services` — `pdf_adventure_event_review.py` 90–176, `native_pdf_evidence.py` 1–186 and `native_threat_creation.py` 167–220. Keep independent checks before writing, the exact parent and the original confirmation packet on uncertain retry.
+* Under `src/application_state/agent_conversation`, `build_saved_statblock.py` 11–50 and `library.py` 296–315 carry pinned evidence IDs and selected support. `native_plan_assertions.py` 248–291 and `plan_authoring.py` 971–1014 show why a saved Adventure link can depend on a turn and citation offset. Trace retained turns, historical pins and late writes before activation. A raw text search for the PDF ID cannot prove the absence of references.
+* Core candidate `application/vnext/deletion.py` 66–end keeps evidence when deleting an entity or assertion. `infrastructure/postgres/_pdf_deletion.py` 44–118 counts native dependencies including derived text origins. Recheck these boundaries against approved pins and preserve [the open release gates](https://github.com/Drakosfire/DungeonOverMind/issues/119).
