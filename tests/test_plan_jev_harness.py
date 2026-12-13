@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -250,7 +250,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from tests.test_native_corpus_source_access import GM
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
-    published = evidence in {"graph", "resume_opening", "resume_claim"} or reclaim
+    published = evidence.startswith("kill_") or evidence in {"graph", "resume_opening", "resume_claim"} or reclaim
     source = evidence in {"source", "note", "reordered"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
@@ -494,6 +494,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             service, world, pointer, conversation, turns, 50, True, delivery)
         assert history_page.turns[-1].lifecycle_status == expected
 
+    if evidence.startswith("kill_"):
+        from tests.turn_worker_loss import qualify_loss
+
+        return qualify_loss(stage=evidence.removeprefix("kill_"), dsn=application_state_dsn,
+            world=world, request=request, post=post, recover=recover, check_reads=check_delivery_reads,
+            tmp_path=tmp_path, monkeypatch=monkeypatch, decisions=decisions, wire=wire, service=service,
+            native_graph_reads=native_graph_reads)
     continuation = None
     if evidence == "lost_authorization":
         import psycopg

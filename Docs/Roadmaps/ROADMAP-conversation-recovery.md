@@ -1,6 +1,6 @@
 # Automatic conversation recovery
 
-**Reopened · 2026-12-13 · D1–D5 shipped · D6–D9 open** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**Reopened · 2026-12-13 · D1–D7 deployed · D8–D9 open** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
@@ -21,10 +21,10 @@ Land serially from main. Each slice depends on its predecessor. Remove supersede
 | Slice | Outcome and demolition | Proof required |
 | --- | --- | --- |
 | D5 · Shipped | Derive execution and effect state once on the server. Use it for status, history, saved outcomes, diagnostics and composer readiness. Remove raw running projections and competing expiry rules. Preserve the execution ledger. | Compare all reads for the same identity across renewal, contention, expiry, late completion and uncertain effects. An old expired turn opens truthfully in a fresh browser without local storage, writes or replay. |
-| D6 · In progress | Give one fenced server owner responsibility for continuation. Reuse durable results and exact operation receipts. Resume only missing safe steps. Keep editor generation, document revision, World access, audience and session edition checks at their owners. | Race two observers, a late worker and a retry. One owner wins. Changed authority or target prevents application. SDK entry without a result remains unresolved unless the provider can reconcile it. |
-| D7 · In progress | Route every surface through one browser coordinator. Delete independent World and saved-work settlement loops, error-type recovery gates, local-copy verdicts and manual status checks. Keep request-specific validation. | Disconnect, reload, change tabs and open fresh history across all surfaces. Preserve drafts and show each answer once. A stale turn cannot block Send. Measure healthy sends against baseline with no extra status, history or retrieval work. |
+| D6 · Deployed | Give one fenced server owner responsibility for continuation. Reuse durable results and exact operation receipts. Resume only missing safe steps. Keep editor generation, document revision, World access, audience and session edition checks at their owners. | Race two observers, a late worker and a retry. One owner wins. Changed authority or target prevents application. SDK entry without a result remains unresolved unless the provider can reconcile it. |
+| D7 · Deployed | Route every surface through one browser coordinator. Delete independent World and saved-work settlement loops, error-type recovery gates, local-copy verdicts and manual status checks. Keep request-specific validation. | Disconnect, reload, change tabs and open fresh history across all surfaces. Preserve drafts and show each answer once. A stale turn cannot block Send. Measure healthy sends against baseline with no extra status, history or retrieval work. |
 | D8 · In progress | Drain the retiring worker during planned cutover. Stop assigning it new work, bound the wait and hand unfinished work to the same recovery mechanism. Update the deployment runbook. | Exercise real replacement with an active turn and new arrivals. Prove readiness, bounded drain, forced termination fallback and safe recovery on the replacement. |
-| D9 · Open | Qualify the shipped path and remove any remaining bypasses. | Publish the evidence below, verify production signed in, clean up only owned test conversations and verify every recorded ID is absent. |
+| D9 · In progress | Qualify the shipped path and remove any remaining bypasses. | Publish the evidence below, verify production signed in, clean up only owned test conversations and verify every recorded ID is absent. |
 
 ### D5 · [Server and browser delivery status](https://github.com/Drakosfire/DungeonMindBuddy/pull/6984)
 
@@ -54,7 +54,22 @@ Local coverage includes concurrent observers, stale completion, mismatched ident
 
 The [release helper](../../deploy/production/activate-buddy-release) sets the same 120-second container shutdown budget for cutover and rollback. Uvicorn stops admission and drains HTTP. [Hosted shutdown](../../apps/live_control_server/hosted_worker.py) waits for detached streamed turns before application cleanup. The outer container deadline still applies if a turn hangs. Recovery after that deadline belongs to the same durable turn and effect owners.
 
-Seven focused shutdown and activation tests passed. The pytest deployment check now runs the maintained shell fixture, including invalid revisions, image mismatch, repeat activation, rollback and readiness. The older double failed during lock validation before reaching activation. See the [production procedure](../Runbooks/RUNBOOK-buddy-production-deployment.md). Host installation and live proof remain open.
+Seven focused shutdown and activation tests passed. The pytest deployment check now runs the maintained shell fixture, including invalid revisions, image mismatch, repeat activation, rollback and readiness. The older double failed during lock validation before reaching activation. See the [production procedure](../Runbooks/RUNBOOK-buddy-production-deployment.md). [D8](https://github.com/Drakosfire/DungeonMindBuddy/pull/7002) merged at `72eaf4737d76`. The [image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49169659266) and [baseline deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49169932675) succeeded after one pre-staging SSH timeout. The worker started at 22:05:13 UTC. Production still requires interactive operator installation of the reviewed helper under the release lock. Verify SHA-256 `7901c0968d0b43d5d03d6ba72bf1b7d1394bade60b3da9680d32ece149c3725f` before relying on the drain window.
+
+### D9 · Worker replacement proof
+
+[D9 forced losses](../../tests/turn_worker_loss.py) use the real streaming route, disposable APP PostgreSQL and synthetic provider transports. A Linux worker receives SIGKILL at the named boundary. The supervisor advances only that claim to expiry. The writer handoff keeps attempt 1 and advances the fenced revision. The Graph case acquires attempt 2 to attach the receipt. Every query counts all turn statuses. Counts come from a separate append-only transport log. Twelve Build and Prep checks passed including uninterrupted and prior checkpoint controls.
+
+| Cut point per surface | Retrieval entries | Decision calls | Writer calls | Original turn after read |
+|---|---:|---:|---:|---|
+| After the search read, before handing back hits | 1 | 1 | 0 | Unconfirmed, continuation refused |
+| Writer transport entered | 1 | 2 | 1 | Unconfirmed, continuation refused |
+| Before writer dispatch at verified handoff | 1 | 2 | 1 | Completed on replacement |
+| After durable answer before delivery | 1 | 2 | 1 | Completed, original answer restored |
+
+The [Graph loss check](../../tests/test_graph_worker_loss.py) keeps a synthetic Graph authority and PostgreSQL operation journal alive. The supervisor kills the HTTP worker after the owner commits and before it acknowledges the mutation. Two continuations returned one root, one committed operation, one node, one edge, one matching receipt and one completed turn. Redispatch, preparation and confirmation are forbidden on recovery.
+
+Signed-in control in the disposable Graph Corpus Roadmap World on 2026-12-13 used one chat, `2e2e025c-4247-4a76-bbcc-96bfbb533d30`. First visible status within 283 ms. Build control and Build reload completed in 12.11 s and 10.50 s. Prep reload completed in 8.51 s. Each had attempt 1, four distinct provider attempts across different steps, one writer authorization and one completion. Build and Prep showed the same turn identities once after reload. The browser was reloaded during live retrieval in both cases. Prep restored the submitted question to the composer with Send enabled. Fix that before closure. The actual mid-turn deployment, cleanup and final measurements remain outstanding.
 
 ## Closure gates
 
