@@ -21,6 +21,9 @@ locates its entry points.
   Use Load more for PDF catalog pages as well as Pages and Adventures.
   A failed continuation keeps earlier results visible while Retry reloads only that page.
   Name the World, object and effects before permanent deletion.
+  After confirmed removal, keep loaded folders and pagination. Focus the next
+  link, previous link or folder button. If the outcome is uncertain, close the
+  affected folder for a fresh read when returning to the tree.
   Page deletion includes layouts, working copies and revisions. Keep existing
   graph data, media and conversations. Block Pages tied to guest releases,
   connected Page operations, confirmed lore or recap sessions.

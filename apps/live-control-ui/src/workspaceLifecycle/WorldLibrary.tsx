@@ -14,7 +14,11 @@ import { announceWorkspaceInventoryChange } from "./workspaceInventoryChange";
 import { folders, readFolder, type Cursor, type Entry, type Folder, type Page } from "./worldLibrary";
 import "./worldLibrary.css";
 
-type Selection = { world: WorldContainerRecord; item: Entry };
+type Selection = {
+  world: WorldContainerRecord;
+  item: Entry;
+  finish: (deleted: boolean) => HTMLElement | null;
+};
 type Actions = { open: (event: MouseEvent<HTMLAnchorElement>) => void; remove: (target: Selection) => void };
 
 const removalTypes = {
@@ -50,7 +54,11 @@ function deletionBlocker(worldId: string, removal: NonNullable<Entry["removal"]>
   }
 }
 
-function Contents({ world, folder, open, remove }: Actions & { world: WorldContainerRecord; folder: Folder }) {
+function Contents({ world, folder, open, remove, finishFolder }: Actions & {
+  world: WorldContainerRecord;
+  folder: Folder;
+  finishFolder: (deleted: boolean) => HTMLElement | null;
+}) {
   const [page, setPage] = useState<Page>();
   const [cursor, setCursor] = useState<Cursor>();
   const [attempt, setAttempt] = useState(0);
@@ -69,7 +77,15 @@ function Contents({ world, folder, open, remove }: Actions & { world: WorldConta
     {page?.items.map(item => <div key={item.href} className="world-library__row">
       <a href={item.href} onClick={open}>{item.name}{item.statblock && <small>Original revision</small>}</a>
       {(item.statblock || item.removal) && <button type="button" aria-label={`Delete ${item.name}`} title={"Delete " + removalTypes[item.removal?.folder ?? "statblocks"].name}
-        onClick={() => remove({world, item})}>
+        onClick={event => {
+          const row = event.currentTarget.parentElement;
+          remove({ world, item, finish(deleted) {
+            if (!deleted) return finishFolder(false);
+            setPage(prior => prior && { ...prior, items: prior.items.filter(entry => entry.href !== item.href) });
+            return row?.nextElementSibling?.querySelector("a") ?? row?.previousElementSibling?.querySelector("a")
+              ?? finishFolder(true);
+          } });
+        }}>
         <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6" />
         </svg>
@@ -84,6 +100,7 @@ function Contents({ world, folder, open, remove }: Actions & { world: WorldConta
 
 function Branch({ world, current, ...actions }: Actions & {world: WorldContainerRecord; current: boolean}) {
   const [expanded, setExpanded] = useState(current);
+  const activeFolder = useRef<HTMLButtonElement>(null);
   const [folder, setFolder] = useState<Folder>();
   return <li>
     <button type="button" className="world-library__branch" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
@@ -92,10 +109,13 @@ function Branch({ world, current, ...actions }: Actions & {world: WorldContainer
     {expanded && <div className="world-library__folders">
       <a href={"/build?" + new URLSearchParams({world: world.world_id})} onClick={actions.open}>Open in Build</a>
       {folders.map(name => <div key={name}>
-        <button type="button" aria-expanded={folder === name} onClick={() => setFolder(folder === name ? undefined : name)}>
+        <button type="button" ref={folder === name ? activeFolder : null} aria-expanded={folder === name} onClick={() => setFolder(folder === name ? undefined : name)}>
           <span aria-hidden="true">{folder === name ? "▾" : "▸"}</span> {name}
         </button>
-        {folder === name && <Contents {...actions} world={world} folder={name} />}
+        {folder === name && <Contents {...actions} world={world} folder={name} finishFolder={deleted => {
+          if (!deleted) setFolder(undefined);
+          return activeFolder.current;
+        }} />}
       </div>)}
       <WorkspaceTrashControl worldId={world.world_id} current={null} onTrashed={() => undefined} onRestored={() => setFolder(undefined)} />
     </div>}
@@ -113,7 +133,6 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
   const [target, setTarget] = useState<Selection>();
   const [retry, setRetry] = useState(false);
   const [pending, setPending] = useState(false);
-  const [refreshWorld, setRefreshWorld] = useState<{ id: string; version: number }>();
   const [notice, setNotice] = useState("");
   const navigation = useWorkspacePrimaryNavigation();
   const auth = useHostedAuthStatus();
@@ -167,7 +186,11 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     close();
     navigatePrimaryAppHref(href, { allowBuildTargetChange: true });
   }
-  function cancel() { setNotice(""); setTarget(undefined); }
+  function cancel() {
+    if (retry && target) returnTo.current = target.finish(false);
+    setNotice("");
+    setTarget(undefined);
+  }
   async function confirm() {
     if (pending || !target || (target.item.removal && !confirmation)) return;
     if (!canChangeWorld()) {
@@ -198,6 +221,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       } else return;
       announceWorkspaceInventoryChange(world.world_id);
       if (!dialog.current) return;
+      returnTo.current = target.finish(true);
       setTarget(undefined);
       setNotice(`Deleted ${item.name}.`);
       const active = readSavedStatblockTarget(window.location.href);
@@ -207,6 +231,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       }
     } catch {
       if (removal) {
+        returnTo.current = target.finish(false);
         setTarget(undefined);
         setConfirmation("");
         announceWorkspaceInventoryChange(world.world_id);
@@ -218,7 +243,6 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       setRetry(true);
     } finally {
       setPending(false);
-      setRefreshWorld(prior => ({ id: world.world_id, version: (prior?.version ?? 0) + 1 }));
     }
   }
   const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
@@ -241,7 +265,7 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
       {failed ? <p role="alert">Couldn’t load Worlds. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
         : !filtered ? <p role="status">Loading Worlds…</p> : !filtered.length ? <p>No Worlds found.</p>
-        : <ul>{filtered.map(world => <Branch key={world.world_id + ":" + (refreshWorld?.id === world.world_id ? refreshWorld.version : 0)} world={world} current={current === world.world_id}
+        : <ul>{filtered.map(world => <Branch key={world.world_id} world={world} current={current === world.world_id}
           open={open} remove={selection => {
             returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
             setNotice("");

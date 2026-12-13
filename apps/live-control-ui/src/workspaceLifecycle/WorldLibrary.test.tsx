@@ -83,6 +83,8 @@ it("requires confirmation and pins the exact World, draft and version", async ()
   await click("Delete permanently");
   await waitFor(() => expect(api.deleteBuildStatblock).toHaveBeenCalledWith("w","d",4));
   expect(await screen.findByText("Deleted Owl.")).toBeVisible();
+  expect(screen.getByText("Empty folder")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Statblocks" })).toHaveFocus();
 });
 
 it("retains the exact retry after the server drops the draft from its list", async () => {
@@ -95,6 +97,8 @@ it("retains the exact retry after the server drops the draft from its list", asy
   expect(await screen.findByText(/Deletion could not be confirmed/)).toBeVisible();
   await click("Retry permanent deletion");
   expect(await screen.findByText("Deleted Owl.")).toBeVisible();
+  expect(screen.getByText("Empty folder")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Statblocks" })).toHaveFocus();
   expect(vi.mocked(api.deleteBuildStatblock).mock.calls).toEqual([["w","d",4],["w","d",4]]);
 });
 
@@ -143,6 +147,11 @@ it("discards the approval after an uncertain session delete", async () => {
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
   await screen.findByText(/Reopen Sessions/);
+  const folder = screen.getByRole("button", { name: "Sessions" });
+  expect(folder).toHaveFocus();
+  expect(folder).toHaveAttribute("aria-expanded", "false");
+  await click("Sessions");
+  expect(api.listWorldPlayRuns).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("Retry permanent deletion")).toBeNull();
   expect(api.workspaceDeletion).toHaveBeenCalledTimes(2);
 });
@@ -294,4 +303,59 @@ it.each([
   } finally {
     history.replaceState(null, "", previous);
   }
+});
+
+it("keeps the folder and cursor after deleting a Page at the pagination boundary", async () => {
+  const inventory = vi.mocked(api.listWorkspacePageInventory);
+  inventory.mockResolvedValueOnce({
+    records: [{ ...record, revision: 1 }], next_before_document_id: "a", next_before_updated_at: "t",
+  } as never).mockResolvedValueOnce({
+    ...page, records: [{ ...record, document_id: "b", title: "Grove", revision: 2 }],
+  } as never);
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  await click("Delete Brook");
+  await click("Delete permanently");
+  expect(screen.queryByText("Brook")).toBeNull();
+  expect(screen.getByRole("button", {name: "Pages"})).toHaveAttribute("aria-expanded", "true");
+  expect(inventory).toHaveBeenCalledTimes(1);
+  await click("Load more");
+  expect(await screen.findByText("Grove")).toBeVisible();
+  expect(inventory).toHaveBeenLastCalledWith({worldId:"w",status:"active"}, {documentId:"a",updatedAt:"t"}, expect.any(AbortSignal));
+});
+
+it("keeps other Worlds open across consecutive deletions and focuses neighboring entries", async () => {
+  const drafts = vi.mocked(api.listWorldThreatDrafts);
+  drafts.mockImplementation(async worldId => ["Owl", "Finch"].map(name => ({
+    world_id: worldId, name: worldId + name, saved_revision_id: "s", draft_id: name, version: 4,
+  })));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Statblocks");
+  await click("Delete wOwl");
+  await click("Delete permanently");
+  expect(screen.getByRole("link", {name:/wFinch/})).toHaveFocus();
+  await click("Alpine");
+  fireEvent.click(screen.getAllByRole("button", {name:"Statblocks"})[1]);
+  await click("Delete aFinch");
+  await click("Delete permanently");
+  expect(screen.getByRole("link", {name:/aOwl/})).toHaveFocus();
+  expect(screen.getByRole("link", {name:/wFinch/})).toBeVisible();
+  expect(screen.queryByRole("link", {name:/wOwl|aFinch/})).toBeNull();
+  expect(drafts).toHaveBeenCalledTimes(2);
+});
+
+it("reloads the affected folder after cancelling an uncertain statblock retry", async () => {
+  vi.mocked(api.deleteBuildStatblock).mockRejectedValueOnce(new Error("Lost response"));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Statblocks");
+  await click("Delete Owl");
+  await click("Delete permanently");
+  await screen.findByText("Retry permanent deletion");
+  await click("Cancel");
+  expect(screen.getByRole("button", {name: "Statblocks"})).toHaveFocus();
+  vi.mocked(api.listWorldThreatDrafts).mockResolvedValue([]);
+  await click("Statblocks");
+  expect(await screen.findByText("Empty folder")).toBeVisible();
+  expect(api.listWorldThreatDrafts).toHaveBeenCalledTimes(2);
 });
