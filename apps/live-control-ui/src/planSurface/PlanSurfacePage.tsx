@@ -1826,17 +1826,22 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         page_presentation_sha256: submittedPresentationFingerprint,
         edit_generation: submittedGeneration,
       };
-      pendingWriteRef.current = preparing;
-      const beforePrepare = readDocumentDraft(worldId, draftScope, exactId);
-      persistDraft({
-        document_id: exactId,
-        title: beforePrepare?.title ?? submittedTitle,
-        markdown: beforePrepare?.markdown ?? submittedMarkdown,
-        revision: baseRevision,
-        edit_generation: beforePrepare?.edit_generation ?? submittedGeneration,
-        create_uncertain: false,
-        pending_write: preparing,
-      }, beforePrepare);
+      const retainPending = (
+        pending: NonNullable<WorldPlanLocalDraftV2["pending_write"]>,
+        draft: WorldPlanLocalDraftV2 | null,
+      ) => {
+        pendingWriteRef.current = pending;
+        persistDraft({
+          document_id: exactId,
+          title: draft?.title ?? submittedTitle,
+          markdown: draft?.markdown ?? submittedMarkdown,
+          revision: pending.prepared_revision ?? pending.base_revision,
+          edit_generation: draft?.edit_generation ?? submittedGeneration,
+          create_uncertain: false,
+          pending_write: pending,
+        }, draft);
+      };
+      retainPending(preparing, savedLocal);
       const scope = {
         schema_version: "dmb_tiptap_markdown_write_prepare_v2" as const,
         scope_mode: "world" as const,
@@ -1862,17 +1867,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         phase: "commit" as const,
         prepared_revision: prepared.registry_revision,
       };
-      pendingWriteRef.current = preparedWrite;
-      const afterPrepare = readDocumentDraft(worldId, draftScope, exactId);
-      persistDraft({
-        document_id: exactId,
-        title: afterPrepare?.title ?? submittedTitle,
-        markdown: afterPrepare?.markdown ?? submittedMarkdown,
-        revision: prepared.registry_revision,
-        edit_generation: afterPrepare?.edit_generation ?? submittedGeneration,
-        create_uncertain: false,
-        pending_write: preparedWrite,
-      }, afterPrepare);
+      // A newer edit may have landed while preparation was in flight.
+      retainPending(preparedWrite, readDocumentDraft(worldId, draftScope, exactId));
 
       const committed = await commitWorldOwnedPlanMarkdownWrite({
         schema_version: "dmb_tiptap_markdown_write_commit_v2",
