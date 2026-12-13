@@ -157,6 +157,55 @@ describe("BuildDocumentSelector", () => {
     }
   });
 
+
+  it.each(["PDFs", "search", "missing", "retry"])("limits Recent PDF reads and resumes for %s", async mode => {
+    const key = "buddy:build:recent:picker";
+    const ids = ["first", "second", ...(mode === "missing" ? ["missing"] : [])];
+    localStorage.setItem(key, JSON.stringify(ids.map(id => "/build?world=picker&pdf=" + id)));
+    setNativeGraphAccessToken("fixture");
+    const after: string[] = [];
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+      if (!String(url).includes("build-pdf-sources")) return Response.json([]);
+      const cursor = new URL(String(url), window.location.href).searchParams.get("after")!;
+      after.push(cursor);
+      if (mode === "retry" && cursor === "second") return new Response(null, { status: 503 });
+      if (String(url).includes("/worlds/other/")) return Response.json({
+        next: null, documents: [{ source_revision_id: "third", content_sha256: "other", created_at: "2026-11-12" }],
+      });
+      const id = cursor === "" ? "first" : cursor === "first" ? "second" : "third";
+      return Response.json({ next: id === "third" ? null : id,
+        documents: [{ source_revision_id: id, content_sha256: id, created_at: "2026-11-11" }] });
+    });
+    try {
+      const selector = (worldId: string) => <BuildDocumentSelector worldId={worldId} documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null} switching={false} onSelect={vi.fn()} />;
+      const { rerender } = render(selector("picker"));
+      const dialog = within(openCategory("Recent"));
+      expect(await dialog.findByRole("button", { name: /^PDF · .*second/ })).toBeVisible();
+      expect(after).toEqual(mode === "missing" ? ["", "first", "second"] : ["", "first"]);
+      expect(dialog.queryByText(/^PDF · .*third/)).toBeNull();
+      if (mode === "search") fireEvent.change(dialog.getByRole("searchbox"), { target: { value: "third" } });
+      else fireEvent.click(dialog.getByRole("button", { name: "PDFs" }));
+      if (mode === "retry") {
+        await dialog.findByText("PDF documents unavailable");
+        fireEvent.click(dialog.getByRole("button", { name: "Recent" }));
+        expect(await dialog.findByRole("button", { name: /^PDF · .*second/ })).toBeVisible();
+        expect(after).toEqual(["", "first", "second", "", "first"]);
+        return;
+      }
+      expect(await dialog.findByRole("button", { name: /^PDF · .*third/ })).toBeVisible();
+      expect(after).toEqual(["", "first", "second"]);
+      if (mode === "search") fireEvent.click(dialog.getByRole("button", { name: "PDFs" }));
+      rerender(selector("other"));
+      expect(await dialog.findByRole("button", { name: /^PDF · .*other/ })).toBeVisible();
+      expect(after).toEqual(["", "first", "second", ""]);
+      expect(dialog.queryByText(/^PDF · .*third/)).toBeNull();
+    } finally {
+      request.mockRestore();
+      localStorage.removeItem(key);
+      setNativeGraphAccessToken(null);
+    }
+  });
   it("opens Recent and Pages without unrelated catalogs and only asks for PDFs once", async () => {
     const key = "buddy:build:recent:picker";
     localStorage.setItem(key, JSON.stringify([DOC_A, "/build?world=other&pdf=foreign"]));
