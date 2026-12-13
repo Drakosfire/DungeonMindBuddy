@@ -527,3 +527,23 @@ def test_published_recap_requires_one_verified_match(
         assert response.json()["detail"]["code"] == "native_published_recap_binding_changed"
     if not complete:
         assert response.json()["detail"]["code"] == "native_published_recap_catalog_incomplete"
+
+
+def test_body_only_skips_section_index_and_preserves_verified_source(inspection, monkeypatch):
+    from application_state.agent_conversation import native_source_catalog
+
+    admit(inspection.lane, body="# Scene\nLanterns.\n" * 100)
+    request = selection(inspection)
+    indexed = inspection.client.post(PATH + "/read", json=request)
+    assert indexed.status_code == 200
+    expected = indexed.json()
+    assert expected["section_catalog"]["sections"]
+    expected["section_catalog"] = None
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Build does not consume section offsets")
+
+    monkeypatch.setattr(native_source_catalog, "section_catalog", unexpected)
+    response = inspection.client.post(PATH + "/read", json={**request, "include_sections": False})
+    assert response.status_code == 200
+    assert response.json() == expected

@@ -29,6 +29,7 @@ export async function readBuildNativeDocument(worldId: string, revisionId: strin
   const artifactId = source.source_artifact.source_artifact_id;
   const packet = await readNativeSource(scope, {
     source_artifact_id: artifactId, source_revision_id: revisionId, evidence_ref_id: evidenceId,
+    include_sections: false,
   }, signal);
   const body = packet.source;
   if (packet.schema !== "dmb_native_source_body_v1" || !sameInspectionPin(packet.scope, scope) ||
