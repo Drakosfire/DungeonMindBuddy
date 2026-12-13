@@ -65,6 +65,10 @@ try {
     const noticeText = await notice.text();
     assert.ok(noticeText.includes('Bookinsanity Remake by Solbera and Ners.'));
     assert.ok(noticeText.includes('https://creativecommons.org/licenses/by-sa/4.0/legalcode'));
+    assert.ok(noticeText.includes('IBM Plex Sans and IBM Plex Mono'));
+    assert.ok(noticeText.includes('Copyright © 2017 IBM Corp.'));
+    assert.ok(noticeText.includes('SIL OPEN FONT LICENSE Version 1.1'));
+    assert.ok(noticeText.includes('OTHER DEALINGS IN THE FONT SOFTWARE.'));
     await credits.click();
     await page.waitForURL(url => url.pathname === creditsHref);
     assert.ok((await page.locator('body').innerText()).includes(noticeText.trim()));
