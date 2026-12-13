@@ -1666,7 +1666,8 @@ def test_list_resolves_the_directory_once_and_rejects_external_links(tmp_path, m
     with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
         list_threat_drafts(tmp_path, world_id="world_1")
 
-def test_list_accepts_internal_link_and_rejects_non_file_target(tmp_path):
+
+def test_list_accepts_internal_link_and_rejects_non_file_target(tmp_path, monkeypatch):
     draft = create_threat_draft(tmp_path, _world_create_request())
     path = _draft_path(tmp_path, draft.draft_id)
     target = path.with_name("internal.json")
@@ -1674,6 +1675,19 @@ def test_list_accepts_internal_link_and_rejects_non_file_target(tmp_path):
     path.symlink_to(target)
     page, total = list_threat_drafts(tmp_path)
     assert total == 1 and page[0].draft_id == draft.draft_id
+    original = Path.is_file
+
+    def unavailable(candidate):
+        if candidate == target:
+            raise OSError("storage failure")
+        return original(candidate)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "is_file", unavailable)
+        with pytest.raises(ThreatDraftStoreError, match="storage unavailable") as error:
+            list_threat_drafts(tmp_path)
+        assert error.value.status_code == 500
+
     target.rename(path.with_name("original.json"))
     target.mkdir()
     with pytest.raises(ThreatDraftStoreError, match="index integrity failure"):

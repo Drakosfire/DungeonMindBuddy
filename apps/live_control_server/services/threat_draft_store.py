@@ -193,8 +193,8 @@ def _load_draft_unlocked(root: Path, draft_id: str) -> ThreatDraft:
 
 def _read_draft_file(store_root: Path, draft_id: str) -> ThreatDraft:
     cleaned = _validated_draft_id(draft_id)
-    path = _draft_file(store_root, cleaned, reading=True)
     try:
+        path = _draft_file(store_root, cleaned, reading=True)
         payload = load_json(path)
     except ThreatDraftStoreError:
         raise
