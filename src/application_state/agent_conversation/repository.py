@@ -1225,6 +1225,19 @@ def turn_delivery_status(conn, world_id: str, key: UUID):
         return cur.fetchone()
 
 
+def retire_abandoned_openings_for_erasure(conn, world_id: str, conversation_id: UUID):
+    # The erasure trigger protects all accepted turns. Retire only openings
+    # already fenced from their first claim, atomically with deletion.
+    conn.execute(
+        f"""UPDATE agent.turn SET status='interrupted', revision=revision+1,
+                   failure_code='opening_abandoned', completed_at=clock_timestamp(), updated_at=clock_timestamp()
+             WHERE world_id=%s AND conversation_id=%s AND status='accepted' AND attempt=0
+               AND ({_world_opening_expired()})
+               AND NOT EXISTS (SELECT 1 FROM agent.turn_graph_write g WHERE g.turn_id=agent.turn.turn_id)""",
+        (world_id, conversation_id),
+    )
+
+
 def conversation_has_live_reply(
     conn: psycopg.Connection, *, world_id: str, conversation_id: UUID,
 ) -> bool:

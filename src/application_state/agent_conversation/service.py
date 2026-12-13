@@ -1270,6 +1270,7 @@ class AgentConversationService:
                 conn, world_id=world_id, active_conversation_id=None if is_current else pointer.active_conversation_id,
                 pointer_revision=pointer.revision + 1, now=now,
             )
+            repo.retire_abandoned_openings_for_erasure(conn, world_id, target.conversation_id)
             try:
                 erased = conn.execute(
                     """DELETE FROM agent.conversation
