@@ -21,6 +21,30 @@ async function observe(request: StreamedWorldTurn, conversation: string|null, si
   return row as Observed;
 }
 
+// A page refresh can supersede the observer during the POST. Share only
+// the wait, never its reply or permission. Each observer verifies its own read.
+const inFlight = new Map<string, Promise<void>>();
+function waitForContinuation(request: StreamedWorldTurn, identity: Identity) {
+  const key = JSON.stringify([request.owner_scope.world_id,request.turn_id,identity]);
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const controller = new AbortController();
+  let timer: number;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => {
+      controller.abort();
+      reject(new Error('Continuation observation timed out.'));
+    }, 7500);
+  });
+  const wait = Promise.race([continueWorldTurn(request,identity,controller.signal),timeout])
+    .then(() => undefined).finally(() => {
+      window.clearTimeout(timer);
+      inFlight.delete(key);
+    });
+  inFlight.set(key, wait);
+  return wait;
+}
+
 /** Only the server can offer continuation. Never settle from the POST response.
  * The original owner checks the intent and revision again before any work. */
 export async function observeTurnDelivery(request: StreamedWorldTurn, conversation: string|null,
@@ -34,15 +58,20 @@ export async function observeTurnDelivery(request: StreamedWorldTurn, conversati
   if (expected && (expected.turn_id !== turn_id || expected.conversation_id !== conversation_id
       || expected.revision !== revision)) return state;
   if (!retained()) throw new Error('The saved request changed during recovery.');
+  let uncertain = false;
   try {
-    await continueWorldTurn(request, {conversation_id, turn_id, revision});
-  } catch {
-    // The new worker may have committed or another observer may own the lease.
+    await waitForContinuation(request, {conversation_id, turn_id, revision});
+  } catch (error) {
+    // A 409 from the claim owner may mean another worker already won.
+    // A transport failure can leave the same checkpoint available.
+    uncertain = !(error instanceof Error && 'status' in error && error.status === 409);
   }
   signal?.throwIfAborted();
   const current = await observe(request, conversation_id, signal);
   if (!current || current.turn_id !== turn_id || current.revision < revision || current.graph_write !== state.graph_write)
     throw new Error('The original turn changed during recovery.');
+  if (uncertain && current.revision === revision && current.continuation === true)
+    throw new Error('Continuation is still available. Keep the original request.');
   return current;
 }
 

@@ -416,6 +416,13 @@ it('recovers the original question after losing both stream acknowledgements',as
     status:'expired', world_id:world, surface_id:'build', surface_instance_id:'empty',
     turn_id:id, client_turn_id:'turn', conversation_id:conversation, revision:2, graph_write:false, continuation:true,
   });
+  const failure = Object.assign(new Error('cutover'), {status:502});
+  vi.mocked(continueWorldTurn).mockRejectedValueOnce(failure);
+  const expired = {status:'expired', world_id:world, surface_id:'build', surface_instance_id:'empty',
+    turn_id:id, client_turn_id:'turn', conversation_id:conversation, revision:2, graph_write:false, continuation:true};
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce(expired).mockResolvedValueOnce(expired);
+  await expect(recoverWorldQuestion('gm',world)).rejects.toThrow('still available');
+  expect(storedQuestion('gm',world)).toMatchObject({request});
   vi.mocked(continueWorldTurn).mockRejectedValueOnce(new Error('lost acknowledgement'));
   observe(request,id,'completed');
   vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:'found',saved_turn:{
@@ -423,13 +430,14 @@ it('recovers the original question after losing both stream acknowledgements',as
     client_turn_id:'turn',client_thread_id:'thread',user_text:request.message,status:'completed',assistant_text:'Done',
     provenance:{world_id:world,surface_id:'build',surface_instance_id:'empty',primary_work:{resolution:'absent'}}}});
   expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'completed',turnId:id,answer:'Done'});
-  expect(continueWorldTurn).toHaveBeenCalledExactlyOnceWith(request,{conversation_id:conversation,turn_id:id,revision:2});
+  expect(vi.mocked(continueWorldTurn).mock.calls).toEqual(Array(2).fill([request,
+    {conversation_id:conversation,turn_id:id,revision:2},expect.any(AbortSignal)]));
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
   expect(localStorage.length).toBe(0);
 });
 
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
-import {recoverSavedDelivery, type SavedRequest} from './turnDelivery';
+import {recoverSavedDelivery, observeTurnDelivery, type SavedRequest} from './turnDelivery';
 
 it.each(['build','play','plan'] as const)('continues only exact %s work and verifies the new owner',async surface=>{
   const primary_work = {kind:surface==='play'?'run':surface,object_id:'work',expected_revision:3};
@@ -450,10 +458,37 @@ it.each(['build','play','plan'] as const)('continues only exact %s work and veri
   vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({...status,revision:8});
   expect(await recover()).toMatchObject({sameRevision:false});
   expect(continueWorldTurn).not.toHaveBeenCalled();
+  vi.mocked(continueWorldTurn).mockRejectedValueOnce(Object.assign(new Error('cutover'), {status:502}));
+  vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce(status).mockResolvedValueOnce(status);
+  await expect(recover()).rejects.toThrow('still available');
+  expect(localStorage.getItem('copy')).toBe('original');
+  vi.mocked(continueWorldTurn).mockClear();
   vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce(status)
     .mockResolvedValueOnce({...status,status:'completed',revision:11});
   expect(await recover()).toMatchObject({status:'completed',requestId:req.turn_id});
-  expect(continueWorldTurn).toHaveBeenCalledExactlyOnceWith(req,{conversation_id:conversation,turn_id:id,revision:7});
+  expect(continueWorldTurn).toHaveBeenCalledExactlyOnceWith(req,{conversation_id:conversation,turn_id:id,revision:7},expect.any(AbortSignal));
   // Only full receipt verification may release this copy.
   expect(localStorage.getItem('copy')).toBe('original');
+});
+
+it('bounds a silent continuation and shares the wait across a page refresh',async()=>{
+  vi.useFakeTimers();
+  try {
+    const expired = {status:'expired', world_id:world, surface_id:'build', surface_instance_id:'empty',
+      turn_id:id, client_turn_id:'turn', conversation_id:conversation, revision:2, graph_write:false, continuation:true};
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce(expired).mockResolvedValueOnce(expired)
+      .mockResolvedValue({...expired,status:'running',revision:3,continuation:false});
+    vi.mocked(continueWorldTurn).mockReturnValue(new Promise(()=>{}));
+    const first = new AbortController();
+    const read = observeTurnDelivery(request,conversation,()=>true,first.signal);
+    await vi.advanceTimersByTimeAsync(1);
+    first.abort();
+    const aborted = expect(read).rejects.toMatchObject({name:'AbortError'});
+    const fresh = observeTurnDelivery(request,conversation,()=>true);
+    await vi.advanceTimersByTimeAsync(7500);
+    await aborted;
+    expect(await fresh).toMatchObject({status:'running',revision:3});
+    expect(continueWorldTurn).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(continueWorldTurn).mock.calls[0]![2].aborted).toBe(true);
+  } finally {vi.useRealTimers();}
 });
