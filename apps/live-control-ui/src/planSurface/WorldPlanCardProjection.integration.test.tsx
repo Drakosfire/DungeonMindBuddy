@@ -594,18 +594,29 @@ it.each([
   await openCards();
   const deck = screen.getByRole("navigation", { name: "Contents" });
   const paths = within(deck).getByRole("list", { name: `Paths from ${origin}` });
-  expect(within(paths).getAllByRole("button")).toHaveLength(1);
+  expect(within(paths).getAllByRole("listitem")).toHaveLength(1);
+  expect(within(paths).getByRole("button", { name: /^Insert scene on Take the boat to / })).toBeEnabled();
   fireEvent.click(within(paths).getByRole("button", { name: label }));
   expect(within(deck).getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
   expect(apis.prepare).not.toHaveBeenCalled();
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
-it("opens and exits raw source from Edit tools without a Plan write", async () => {
+it("keeps whole-document source editing disabled in a focused scene", async () => {
   const { apis } = await mountOwner(navigationMarkdown);
+  await openCards();
+  const toolbar = await screen.findByTestId("markdown-editor-toolbar");
+  expect(within(toolbar).getByRole("button", { name: "Edit Markdown source" })).toBeDisabled();
+  expect(apis.prepare).not.toHaveBeenCalled();
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
+it("opens and exits raw source without a write for an Adventure without scenes", async () => {
+  const source = "# Harbor\n\nA boat arrives.\n";
+  const { apis } = await mountOwner(source);
   const toolbar = await screen.findByTestId("markdown-editor-toolbar");
   fireEvent.click(within(toolbar).getByRole("button", { name: "Edit Markdown source" }));
-  expect(screen.getByRole("textbox", { name: "Plan Markdown" })).toHaveValue(navigationMarkdown);
+  expect(screen.getByRole("textbox", { name: "Plan Markdown" })).toHaveValue(source);
   fireEvent.click(within(toolbar).getByRole("button", { name: "Return to editor" }));
   expect(screen.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
   expect(apis.prepare).not.toHaveBeenCalled();
@@ -622,8 +633,8 @@ it("authors an option destination through Edit and reopens it in saved Cards", a
   fireEvent.click(target);
   await waitFor(() => expect(target).toBeChecked());
   await openCards();
-  expect(within(toolbar).getByText("Turn off Cards to change option destinations.")).toBeVisible();
-  expect(target).toBeDisabled();
+  expect(target).toBeEnabled();
+  expect(apis.commit).not.toHaveBeenCalled();
   await savePlan();
   expect(apis.readServer().savedMarkdown).toContain("id=option:boat activates=scene:regent");
   mounted.unmount();
