@@ -6,7 +6,7 @@ import { completePdfTextLines, hasClippedPdfTextLine, pdfTextBoundsOverlap } fro
 import { hasRecognizablePdfStatblockStructure, PdfStatblockCandidate } from "./PdfStatblockCandidate";
 import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
-import { PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
+import { openRetainedPdf, PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
@@ -471,7 +471,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   );
 }
 
-export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOpen, toolbarControls, persistShortcuts = true }: { worldId?: string; initialFile?: File; initialRetained?: RetainedPdf; onPdfOpen?: () => void; toolbarControls?: ReactNode; persistShortcuts?: boolean }) {
+export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOpen, toolbarControls, persistShortcuts = true }: { worldId?: string; initialFile?: File; initialRetained?: RetainedPdf | string; onPdfOpen?: () => void; toolbarControls?: ReactNode; persistShortcuts?: boolean }) {
   const [selection, setSelection] = useState<{ file: File; version: number; restored?: PdfLocator } | undefined>(() => initialFile ? { file: initialFile, version: 0 } : undefined);
   const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState(false);
@@ -502,20 +502,19 @@ export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOp
     setReopenError("");
   }
 
-  async function reopen({ name, locator: restored }: RetainedPdf, signal?: AbortSignal) {
+  async function reopen(target: RetainedPdf | string, signal?: AbortSignal) {
     if (!worldId || (reopening && !signal)) return;
     setReopening(true);
     setReopenError("");
     try {
-      const path = `/api/live/agent/worlds/${encodeURIComponent(worldId)}/build-pdf-sources/open`;
-      const { response } = await authenticatedApiFetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(restored), signal,
-      });
-      if (!response.ok) throw new Error();
-      const file = new File([await response.blob()], name, { type: "application/pdf" });
+      const opened = await openRetainedPdf(worldId, target, signal);
       if (signal?.aborted) return;
+      if (!opened) {
+        setReopenError("This retained PDF could not be found.");
+        return;
+      }
       onPdfOpen?.();
-      setSelection(previous => ({ file, restored, version: (previous?.version ?? 0) + 1 }));
+      setSelection(previous => ({ ...opened, version: (previous?.version ?? 0) + 1 }));
     } catch {
       if (!signal?.aborted) setReopenError("Could not reopen the retained PDF.");
     } finally {

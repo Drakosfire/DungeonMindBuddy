@@ -1,7 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { BuildNativeDocument } from "./BuildNativeDocument";
-import { findRetainedPdf, readRetainedPdfDocuments, type RetainedPdf } from "../api/retainedPdfRegions";
+import { readRetainedPdfDocuments } from "../api/retainedPdfRegions";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { SavedStatblockFullView } from "../statblocks/StatblockPage";
 import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
@@ -65,23 +65,9 @@ export function BuildSurfacePage() {
     ? buildUnsavedStarterPrefix + buildDraftKey(auth.status, auth.subject, null, localDraftId) : null;
   const nativeDocumentId = params.get("world") === worldId ? params.get("nativeDocument") : null;
   const pdfId = params.get("world") === worldId ? params.get("pdf") : null;
-  const [authorityPdf, setAuthorityPdf] = useState<{ worldId: string; id: string; entry?: RetainedPdf }>();
   const localPdf = useMemo(() => !hosted && worldId && pdfId
     ? readRetainedPdfDocuments(worldId).find(entry => entry.locator.source_revision_id === pdfId)
     : undefined, [hosted, worldId, pdfId]);
-  useEffect(() => {
-    if (!worldId || !pdfId || localPdf) return;
-    const request = new AbortController();
-    findRetainedPdf(worldId, pdfId, request.signal).then(
-      entry => {
-        if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId, entry });
-      },
-      () => { if (!request.signal.aborted) setAuthorityPdf({ worldId, id: pdfId }); },
-    );
-    return () => request.abort();
-  }, [worldId, pdfId, localPdf]);
-  const resolvedPdf = authorityPdf?.worldId === worldId && authorityPdf?.id === pdfId ? authorityPdf : undefined;
-  const retainedPdf = localPdf ?? resolvedPdf?.entry;
   const graphPointer = useMemo(() => parseBuildGraphPointerFromLocation(entrySearch), [entrySearch]);
   const nativeObject = graphPointer?.nativePin;
   const statblock = readSavedStatblockTarget("/build" + entrySearch);
@@ -134,8 +120,8 @@ export function BuildSurfacePage() {
         <>
           <BuildSurfaceContext {...controller} />
           <section className="build-pdf-workspace" aria-label="PDF workspace">
-            {retainedPdf ? <BuildPdfPreview key={entrySearch} worldId={worldId} initialRetained={retainedPdf} persistShortcuts={!hosted} />
-              : <p role="status">{(!pdfId || resolvedPdf) ? "This retained PDF could not be found." : "Opening PDF…"}</p>}
+            {pdfId ? <BuildPdfPreview key={entrySearch} worldId={worldId} initialRetained={localPdf ?? pdfId} persistShortcuts={!hosted} />
+              : <p role="status">This retained PDF could not be found.</p>}
           </section>
         </>
       ) : droppedPdf && droppedPdf.worldId === worldId ? (

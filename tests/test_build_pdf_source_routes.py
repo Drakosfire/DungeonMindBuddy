@@ -12,6 +12,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
     from dungeonmind.application.vnext import native_source_admission
 
     records = {}
+    reads = []
     validations = []
 
     def validate(body):
@@ -36,6 +37,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
                     if owning_space == space and revision > after_revision_id]
 
         def get_native_pdf_source(self, space, revision):
+            reads.append((space, revision))
             return records.get((space, revision))
 
         def withdraw_native_source(self, *, space_id, source_artifact_id, source_revision_id):
@@ -87,6 +89,42 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert opened.status_code == 200, opened.text
         assert opened.content == body
         assert opened.headers["cache-control"] == "no-store"
+
+        document = {"document_revision_id": locator["source_revision_id"]}
+        reads.clear()
+        assert client.post(path + "/open", json=document).status_code == 401
+        assert not reads
+        direct = client.post(path + "/open", json=document, headers=auth)
+        key = ("space:world-a", locator["source_revision_id"])
+        assert reads == [key]
+        assert direct.content == body
+        assert direct.headers["x-pdf-sha256"] == locator["content_sha256"]
+        assert direct.headers["x-pdf-created-at"] == listed["documents"][0]["created_at"]
+        assert direct.headers["cache-control"] == "no-store"
+        assert client.post(path.replace("world-a", "world-b") + "/open", json=document, headers=auth).status_code == 404
+        for shortcut, expected in (
+            (locator | {"right": 0.5}, 200),
+            (locator | {"page": 2}, 422),
+            (locator | {"source_revision_id": "other"}, 422),
+            (locator | {"page": 2, "content_sha256": "0"*64}, 200),
+        ):
+            reads.clear()
+            result = client.post(path + "/open", json=document | {"shortcut": shortcut}, headers=auth)
+            assert result.status_code == expected
+            assert reads == [key]
+        for suffix in ("/open?render=true", "/region:validate"):
+            assert client.post(path + suffix, json=document, headers=auth).status_code == 422
+        for invalid in ({"document_revision_id": None}, document | {"page": 1}, locator | {"content_sha256": "0"*64}):
+            assert client.post(path + "/open", json=invalid, headers=auth).status_code == 422
+        artifact, revision, pages, raw = records[key]
+        records[key] = (artifact, revision, pages, raw + b"corrupt")
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 422
+        records[key] = (artifact.model_copy(update={"status": "retracted"}), revision, pages, raw)
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 404
+        restricted = artifact.model_copy(update={"visibility": SimpleNamespace(kind="labels_any")})
+        records[key] = (restricted, revision, pages, raw)
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 404
+        records[key] = (artifact, revision, pages, raw)
 
         from apps.live_control_server.services import build_pdf_region_render
 
@@ -246,6 +284,7 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert client.post(withdraw_path.replace("world-a", "world-b"), json=target, headers=auth).status_code == 404
         assert client.post(withdraw_path, json=target, headers=auth).status_code == 204
         assert client.post(path + "/open", json=locator, headers=auth).status_code == 404
+        assert client.post(path + "/open", json=document, headers=auth).status_code == 404
         assert client.get(path, headers=auth).json()["documents"] == []
         assert client.get(review_route, headers=auth).status_code == 404
 

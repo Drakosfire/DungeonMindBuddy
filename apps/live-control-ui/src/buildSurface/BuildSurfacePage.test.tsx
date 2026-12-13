@@ -6,8 +6,8 @@ import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 vi.mock("./BuildPdfPreview", () => ({
   BuildPdfPreview: ({ initialFile, initialRetained, toolbarControls }: {
-    initialFile?: File; initialRetained?: RetainedPdf; toolbarControls?: ReactNode;
-  }) => <>{initialFile?.name ?? initialRetained?.name}{toolbarControls}</>,
+    initialFile?: File; initialRetained?: RetainedPdf | string; toolbarControls?: ReactNode;
+  }) => <>{initialFile?.name ?? (typeof initialRetained === "string" ? initialRetained : initialRetained?.name)}{toolbarControls}</>,
 }));
 import { fireEvent } from "@testing-library/react";
 import { StrictMode, useState } from "react";
@@ -243,33 +243,22 @@ describe("BuildSurfacePage", () => {
     });
   });
 
-  it.each([["a", 1], ["b", 2], ["withdrawn", 3]] as const)(
-    "stops catalog reads at the first authorized match for %s", async (id, count) => {
-      window.history.replaceState({}, "", "/build?world=elderwyld&pdf=" + id);
-      vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
-        schema_version: "dmb_world_container_registry_v1",
-        records: [{schema_version: "dmb_world_container_record_v1", world_id: "elderwyld",
-          name: "Elderwyld", source_root_relpath: "", created_at: ""}],
-      });
-      const requests: string[] = [];
-      const catalog = vi.spyOn(liveApi, "authenticatedApiFetch").mockImplementation(async path => {
-        const after = path.split("?after=")[1];
-        requests.push(after);
-        const next = after === "" ? "a" : after === "a" ? "b" : null;
-        return {response: Response.json({next, documents: next ? [
-          {source_revision_id: next, content_sha256: next.repeat(64), created_at: "2026-12-12"}
-        ] : []})} as Awaited<ReturnType<typeof liveApi.authenticatedApiFetch>>;
-      });
-      try {
-        renderBuildPage({managedWorld:true});
-        await screen.findByText(id === "withdrawn" ? "This retained PDF could not be found."
-          : "PDF · 2026-12-12 · " + id.repeat(8));
-        expect(requests).toEqual(["", "a", "b"].slice(0, count));
-      } finally {
-        catalog.mockRestore();
-      }
-    },
-  );
+  it("passes the exact document revision straight to preview without paging the catalog", async () => {
+    window.history.replaceState({}, "", "/build?world=elderwyld&pdf=srev%3Alate");
+    vi.mocked(liveApi.listWorldContainers).mockResolvedValue({
+      schema_version: "dmb_world_container_registry_v1",
+      records: [{schema_version: "dmb_world_container_record_v1", world_id: "elderwyld",
+        name: "Elderwyld", source_root_relpath: "", created_at: ""}],
+    });
+    const catalog = vi.spyOn(liveApi, "authenticatedApiFetch");
+    try {
+      renderBuildPage({managedWorld:true});
+      expect(await screen.findByText("srev:late")).toBeVisible();
+      expect(catalog.mock.calls.some(([path]) => path.includes("build-pdf-sources"))).toBe(false);
+    } finally {
+      catalog.mockRestore();
+    }
+  });
 
   it("opens a retained PDF directly in Build from its saved document URL", async () => {
     const locator = { source_revision_id: "saved-pdf", content_sha256: "digest",

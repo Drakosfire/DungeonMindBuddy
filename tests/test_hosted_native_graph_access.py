@@ -269,9 +269,10 @@ def hosted(monkeypatch, request):
     app.include_router(worlds_router)
     app.include_router(inspection_router)
 
-    from apps.live_control_server.routes.agent import get_build_pdf_sources, post_build_pdf_source
+    from apps.live_control_server.routes.agent import get_build_pdf_sources, post_build_pdf_source, post_open_build_pdf_source
 
     app.add_api_route(access.BUILD_PDF_SOURCES_PATH, get_build_pdf_sources, methods=["GET"])
+    app.add_api_route(f"{access.BUILD_PDF_SOURCES_PATH}/open", post_open_build_pdf_source, methods=["POST"])
     app.add_api_route(access.BUILD_PDF_SOURCES_PATH, post_build_pdf_source, methods=["POST"])
 
     from apps.live_control_server.routes import play_prepared_tables, play_runs
@@ -447,6 +448,7 @@ def hosted(monkeypatch, request):
             ("POST", access.FIRST_WORLD_PREPARE_PATH): access.resolve_hosted_first_world,
             ("POST", access.FIRST_WORLD_CONFIRM_PATH): access.resolve_hosted_first_world,
             ("GET", access.BUILD_PDF_SOURCES_PATH): access.resolve_hosted_build_pdf_world,
+            ("POST", f"{access.BUILD_PDF_SOURCES_PATH}/open"): access.resolve_hosted_build_pdf_world,
             ("POST", access.BUILD_PDF_SOURCES_PATH): access.resolve_hosted_build_pdf_world,
             ("GET", access.BUILD_PAGE_INVENTORY_PATH): access.resolve_hosted_build_page_inventory,
             ("POST", "/api/live/graph-preview/extraction-runs"): access.resolve_hosted_build_extraction,
@@ -2348,6 +2350,28 @@ def test_hosted_build_inventory_denies_ownership_transfer_during_read(hosted, mo
     response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?world_id=managed")
     assert response.status_code == 403, response.text
     assert "private-tag" not in response.text
+
+def test_hosted_pdf_document_open_rechecks_owner_before_returning_bytes(hosted, monkeypatch):
+    from apps.live_control_server.routes import agent
+
+    calls = []
+
+    def transfer(world_id, body, request, *, hosted_read, allow_document):
+        assert hosted_read and allow_document
+        calls.append(world_id)
+        hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return b"private", None, None
+
+    monkeypatch.setattr(agent, "_read_build_pdf", transfer)
+    path = access.BUILD_PDF_SOURCES_PATH.format(world_id="managed") + "/open"
+    body = {"document_revision_id": "srev:test"}
+    assert hosted.client.request("POST", path, json=body, session="other-session").status_code == 403
+    assert hosted.client.request("POST", path, json=body, origin=None).status_code == 403
+    assert not calls
+    response = hosted.client.request("POST", path, json=body)
+    assert calls == ["managed"]
+    assert response.status_code == 403 and b"private" not in response.content
+
 
 def test_hosted_pdf_list_denies_ownership_transfer_during_read(hosted, monkeypatch):
     from apps.live_control_server.routes import agent
