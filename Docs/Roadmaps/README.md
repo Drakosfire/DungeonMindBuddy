@@ -9,7 +9,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | --- | --- |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
 | [Conversation experience](ROADMAP-conversation-experience.md) | Earlier cross-surface recovery accepted. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
-| [Automatic conversation recovery](ROADMAP-conversation-recovery.md) | D1–D3 merged. D4 consolidates recovery timers and qualifies the release. |
+| [Automatic conversation recovery](ROADMAP-conversation-recovery.md) | D1–D4 deployed. Signed-in Build and Prep passed. Final test conversation cleanup pending. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
 | [First-World onboarding](ROADMAP-first-world-onboarding.md) | The desktop path was demonstrated. Broader new-user qualification and teaching materials remain. |
 | [Document window](ROADMAP-document-window.md) | Reading, search, media, editing and recovery shipped. Final uncoached desktop and narrow rehearsal and entry-point disposition remain. |
