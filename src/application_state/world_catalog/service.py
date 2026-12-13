@@ -97,6 +97,10 @@ def _validated_record(record: WorldContainerRecord) -> WorldContainerRecord:
         record = WorldContainerRecord.model_validate(record.model_dump(mode='json'))
     except (ValidationError, AttributeError) as exc:
         raise ApplicationStateValidationError('invalid World metadata') from exc
+    return _require_storage_metadata(record)
+
+
+def _require_storage_metadata(record: WorldContainerRecord) -> WorldContainerRecord:
     if record.schema_version != RECORD_SCHEMA or not re.fullmatch(r'[a-z][a-z0-9_-]{0,62}', record.world_id):
         raise ApplicationStateValidationError('World storage requires an exact current World identity')
     if not record.name.strip() or not record.source_root_relpath or not record.created_at:
@@ -143,7 +147,7 @@ def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[
             if binding is not None:
                 data['native_graph_binding'] = _binding_payload(binding)
             data['access_grants'] = grants.get(row['world_id'], [])
-            result.append(StoredWorld(_validated_record(WorldContainerRecord.model_validate(data)), revision))
+            result.append(StoredWorld(_require_storage_metadata(WorldContainerRecord.model_validate(data)), revision))
     except (ValueError, ApplicationStateValidationError) as exc:
         raise ApplicationStateIntegrityError('stored World metadata is invalid') from exc
     return result
