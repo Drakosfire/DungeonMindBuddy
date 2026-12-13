@@ -2,7 +2,7 @@ import {recoverSavedDelivery, type SavedRequest} from './turnDelivery';
 import {observeRecovery, observable} from './recoverySchedule';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
-import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, retryWorldGraphCommand,
+import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion,
   storedQuestion, matchesPeerQuestion, observesQuestion, type QuestionScope} from './worldQuestionDelivery';
 
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
@@ -83,7 +83,6 @@ export function useConversationRecovery(account: string | null, world: string | 
           refresh();
         } else {
           setPending(result);
-          if (result?.status === 'graph') refresh();
         }
         return result;
       } catch {
@@ -138,7 +137,7 @@ export function useConversationRecovery(account: string | null, world: string | 
     const stopObserving = observeRecovery(async () => {
       const result = waiting ? await check() : undefined;
       if (active && historyKey && busy?.current === null
-          && result?.status !== 'completed' && result?.status !== 'graph') refresh();
+          && result?.status !== 'completed' && result?.status !== 'unconfirmed') refresh();
       return result?.status === 'pending' ? result.revision : undefined;
     }, value => {
       if (waiting) setPaused(value);
@@ -206,19 +205,7 @@ export function useConversationRecovery(account: string | null, world: string | 
       if (epoch === lifetime.current && await start() === null && epoch === lifetime.current) refresh();
     } catch { if (epoch === lifetime.current) setPending('error'); }
   }
-  async function retryGraph() {
-    if (!account || !world || !pending || typeof pending === 'string' || pending.status !== 'graph'
-        || pending.request.owner_scope.world_id !== world || current.current) return;
-    const task = {controller:new AbortController()};
-    current.current = task;
-    setPending('checking');
-    try { await retryWorldGraphCommand(account, pending); }
-    catch { /* Read back the original operation even if its response was lost again. */ }
-    if (current.current !== task) return;
-    current.current = null;
-    if (await start() === null) refresh();
-  }
   const blocking = !!pending && (typeof pending === "string" || !["failed","unreadable"].includes(pending.status));
-  return {pending, blocking, clearInterruption, check:start, paused, dismiss, retryGraph,
+  return {pending, blocking, clearInterruption, check:start, paused, dismiss,
     unconfirmed, historyPaused: !!historyKey && pausedHistory === historyKey};
 }

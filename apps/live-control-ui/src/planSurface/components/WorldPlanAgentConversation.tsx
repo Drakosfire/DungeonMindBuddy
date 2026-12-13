@@ -5102,7 +5102,8 @@ export function WorldPlanAgentConversation({
       const current = window.localStorage.getItem(stored.storageKey);
       const terminal = confirmedTerminal || sharedConversation?.history?.turns.some((turn) => turn.turn_id === stored.request.turn_id
         && ["completed", "failed", "interrupted"].includes(turn.lifecycle_status));
-      if (current !== stored.serialized && !(current === null && terminal)) {
+      const retainedByPeer = current === null && window.localStorage.getItem(keptTurnKey(stored)) === stored.serialized;
+      if (current !== stored.serialized && !retainedByPeer && !(current === null && terminal)) {
         throw new Error("The saved request changed. Its recovery record was retained.");
       }
       if (retainTerminalFailure) {
@@ -5197,7 +5198,9 @@ export function WorldPlanAgentConversation({
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)throw new Error('The World changed. The saved request was retained.');
         if (requestRef.current !== null || newConversationRef.current !== null || surfacePreparationRef.current) return false;
         const key = keptTurnKey(stored), existing = localStorage.getItem(key);
-        if (localStorage.getItem(stored.storageKey) !== stored.serialized) throw new Error('The pending request changed. Its recovery copy was kept.');
+        const pending = localStorage.getItem(stored.storageKey);
+        if (pending === null && existing === stored.serialized) return clearSavedPlayTurnUnlocked(stored);
+        if (pending !== stored.serialized) throw new Error('The pending request changed. Its recovery copy was kept.');
         if (existing !== null && existing !== stored.serialized) throw new Error('A different retained request already uses this identity. Both copies were kept.');
         localStorage.setItem(key, stored.serialized);
         if (localStorage.getItem(key) !== stored.serialized) throw new Error('The recovery copy could not be verified. The pending request was kept.');
@@ -5212,10 +5215,9 @@ export function WorldPlanAgentConversation({
       const notice = uncertainPlayNoticeRef.current;
       if (notice?.turnId === stored.request.turn_id) {
         uncertainPlayNoticeRef.current = null;
-        const retainedNotice = "Buddy couldn’t confirm the reply. A copy of your request is kept on this device.";
         const timing = replyTiming.current;
-        if (timing?.turnId === notice.turnId && timing.failure === notice.message) timing.failure = retainedNotice;
-        setError(current => current === notice.message ? retainedNotice : current);
+        if (timing?.turnId === notice.turnId && timing.failure === notice.message) timing.failure = null;
+        setError(current => current === notice.message ? null : current);
       }
     } catch (reason) { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)setError(reason instanceof Error ? reason.message : 'The pending request could not be kept for later.'); }
     finally { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)refreshKeptTurns(stored.request.owner_scope.world_id); }
@@ -5229,29 +5231,6 @@ export function WorldPlanAgentConversation({
     void preservePendingTurn(pendingPlayTurn);
   }, [pendingPlayTurn, pendingPlayLoadedWorldId, verifiedWorldId, sending, composing,
     buildCompose.busy, playCompose.busy, newConversationSending]);
-
-  function restoreKeptTurn(stored: StoredPendingPlayTurn) {
-    if (verifiedWorldId !== stored.request.owner_scope.world_id || sending || requestRef.current !== null
-      || sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError || buildCompose.busy || playCompose.busy) return;
-    try {
-      if (localStorage.getItem(keptTurnKey(stored)) !== stored.serialized) throw new Error('The retained request changed. No request was restored.');
-      if (readPendingPlayTurn(stored.request.owner_scope.world_id) !== null) throw new Error('Another pending request needs recovery. It was not replaced.');
-      // Review the verified retained envelope directly. Writing it into the
-      // shared pending slot could race a different tab's newly saved request.
-      setPendingPlayTurn(stored);
-      sharedConversation?.setPendingTurn({surface: stored.request.surface.surface_id, turnId: stored.request.turn_id});
-      setConversationNotice('Request restored for review. Choose Retry to send the exact request.');
-    } catch (reason) {
-      // Another tab may have acquired the slot. Show its actual recovery rather
-      // than leaving an apparently available composer over a newer request.
-      try {
-        const current = readPendingPlayTurn(stored.request.owner_scope.world_id);
-        setPendingPlayTurn(current);
-        if (current) sharedConversation?.setPendingTurn(value => value ?? {surface: current.request.surface.surface_id, turnId: current.request.turn_id});
-      } catch { setPendingPlayLoadError('The pending recovery copy needs inspection. Its bytes were kept.'); }
-      setError(reason instanceof Error ? reason.message : 'The retained request could not be restored.');
-    }
-  }
 
   function editKeptTurnCopy(stored: StoredPendingPlayTurn) {
     const request = stored.request;
@@ -5285,37 +5264,16 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch:TourDispatchScope|null=null, sendStartedAt?: number, ownedToken?: symbol) {
+  async function dispatchSavedPlayTurn(stored: StoredPendingPlayTurn, tourDispatch: TourDispatchScope|null, sendStartedAt: number|undefined, token: symbol) {
     const request = stored.request;
     if (verifiedWorldId !== request.owner_scope.world_id || newConversationRef.current || buildCompose.busy
-      || (ownedToken ? !requestOwner.owns(ownedToken) : !!requestRef.current || sending)) return;
-    const token = ownedToken ?? requestOwner.begin(requestOwnerId.current, request.owner_scope.world_id, JSON.stringify(request.primary_work), "world-readonly-turn");
-    if (!token) return;
+      || !requestOwner.owns(token)) return;
     try {
     try {
-      if (stored.storageKey === keptTurnKey(stored)) {
-        const retained=stored;
-        stored=await withPendingTurnSlot(request.owner_scope.world_id,()=>{
-          if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id || newConversationRef.current !== null)
-            throw new Error('The conversation changed. Nothing was retried.');
-          if(localStorage.getItem(retained.storageKey)!==retained.serialized)throw new Error('The saved request changed. Nothing was retried.');
-          const current=readPendingPlayTurn(request.owner_scope.world_id);
-          if(current){
-            setPendingPlayTurn(current);
-            sharedConversation?.setPendingTurn({surface:current.request.surface.surface_id,turnId:current.request.turn_id});
-            throw new Error('Another pending request needs recovery. It was not replaced or retried.');
-          }
-          const storageKey=canonicalPendingKey(request.owner_scope.world_id, request.turn_id);
-          assertSavedTurnIdentity({storageKey, serialized: retained.serialized, request});
-          saveConversationRequest(localStorage,storageKey,retained.serialized);
-          return {storageKey,serialized:retained.serialized,request};
-        });
-        if(!latestRef.current.mounted||!surfaceVisibleRef.current||latestRef.current.verifiedWorldId!==request.owner_scope.world_id || newConversationRef.current !== null)return;
-        setPendingPlayTurn(stored);
-      } else if(localStorage.getItem(stored.storageKey)!==stored.serialized)throw new Error('The saved request changed. Nothing was retried.');
+      if (localStorage.getItem(stored.storageKey) !== stored.serialized) throw new Error('The saved request changed. Nothing was sent.');
     } catch (reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===request.owner_scope.world_id)
-        setError(reason instanceof Error ? reason.message : 'The saved request could not be verified. Nothing was retried.');
+        setError(reason instanceof Error ? reason.message : 'The saved request could not be verified. Nothing was sent.');
       return;
     }
     if(request.surface.surface_id==='build'){
@@ -5583,8 +5541,8 @@ export function WorldPlanAgentConversation({
       const notice = attemptRejectedBeforeDispatch
         ? `${localOperatorCredentialFailure(reason, 'check the saved request') ?? (reason instanceof Error ? reason.message : 'This attempt was rejected.')} The saved request may have been sent earlier; check World history or keep it for later.`
         : buildTargetUnavailable ? reason.message : graphFailure
-          ? `The World Graph could not be resolved for this message. ${reason.message} Check World history or explicitly retry the exact saved request; Graph context will remain required.`
-        : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Check World history or explicitly retry the saved request with its original IDs.`;
+          ? `The World Graph could not be resolved for this message. ${reason.message} Graph context is still required.`
+        : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Buddy will check saved history.`;
       retrievalInterrupted = !replyDelivered;
       const checking = originConversationId !== null && retrievalInterrupted && !buildTargetUnavailable;
       if (checking) {
@@ -7698,11 +7656,6 @@ export function WorldPlanAgentConversation({
     ? composerIntentCorrection.intent
     : "discuss";
   const pendingPlayRecoveryHydrating = Boolean(verifiedWorldId && pendingPlayLoadedWorldId !== verifiedWorldId);
-  const graphRetry = recovery.pending && typeof recovery.pending !== "string"
-    && recovery.pending.status === "graph" ? recovery.pending : null;
-  const canRetryGraph = graphRetry && history?.conversation_id === graphRetry.conversationId
-    && history.active_conversation_id === graphRetry.conversationId && !historyLoading && !historyError
-    && !conversationSwitching && !newConversationSending;
   const unboundComposer = authoringWorkspace && useWorldGraphForAsk && composerReferencesReady
     && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
     && !playableTarget && !playableEditTarget;
@@ -8748,7 +8701,6 @@ export function WorldPlanAgentConversation({
             <p>{request.message}</p>
             {refs ? <SurfaceGraphReferenceInput worldId={request.owner_scope.world_id} label="Kept request references" readOnly value={refs.references} onChange={() => {}}/> : null}
             <details><summary>Original request</summary><pre>{stored.serialized}</pre></details>
-            <button type="button" onClick={() => restoreKeptTurn(stored)} disabled={sending || requestRef.current !== null || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError) || buildCompose.busy || playCompose.busy}>Restore request</button>
             <button type="button" onClick={() => editKeptTurnCopy(stored)} disabled={composerBusy || Boolean(composerMessage)
               || Boolean(sharedConversation?.pendingTurn || pendingPlayTurn || pendingPlayLoadError)
               || (request.surface.surface_id === 'build'
@@ -8759,22 +8711,8 @@ export function WorldPlanAgentConversation({
           </article>;
         })}
       </details> : null}
-      {pendingPlayTurn && !sending && requestRef.current === null ? <section className="world-plan-agent-conversation__recovery-notice" aria-label={awaitingVerifiedBuildAnswer ? "Saved reply status" : "Saved turn recovery"}>
-        {awaitingVerifiedBuildAnswer ? <p role="status">Checking the saved reply…</p>
-          : <p>This request needs recovery. You can check its saved status or retry the exact request.</p>}
-        <details><summary>Saved request details</summary>
-          <p>{pendingPlayTurn.request.message}</p>
-          {uncertainPlayNoticeRef.current?.turnId === pendingPlayTurn.request.turn_id
-            ? <p>{uncertainPlayNoticeRef.current.message}</p> : null}
-          {pendingPlayTurn.request.surface.surface_id==='build'&&(pendingPlayTurn.request as WorldBuildAgentTurnRequestV1).build_authored_references&&<SurfaceGraphReferenceInput worldId={pendingPlayTurn.request.owner_scope.world_id} label="Saved request Graph context" readOnly value={(pendingPlayTurn.request as WorldBuildAgentTurnRequestV1).build_authored_references!.references} onChange={()=>{}}/>}
-          {pendingPlayTurn.request.surface.surface_id==='play'&&(pendingPlayTurn.request as WorldPlayAgentTurnRequestV1).authored_references&&<SurfaceGraphReferenceInput worldId={pendingPlayTurn.request.owner_scope.world_id} label="Saved request references" readOnly value={(pendingPlayTurn.request as WorldPlayAgentTurnRequestV1).authored_references!.references} onChange={()=>{}}/>}
-          <p>Request: {pendingPlayTurn.request.turn_id} · Source: {pendingPlayTurn.request.primary_work.object_id} · Revision: {pendingPlayTurn.request.primary_work.expected_revision}</p>
-          {pendingPlayTurn.request.primary_work.kind === "build" ? <p>Source digest: {pendingPlayTurn.request.primary_work.expected_content_sha256}</p> : null}
-        </details>
-        <button type="button" onClick={refreshWorldHistory} disabled={historyLoading}>Refresh World history</button>
-        {!awaitingVerifiedBuildAnswer && <button type="button" onClick={() => { void dispatchSavedPlayTurn(pendingPlayTurn); }} disabled={sending || buildCompose.busy || requestRef.current !== null}>
-          Retry exact saved turn
-        </button>}
+      {awaitingVerifiedBuildAnswer && !sending && requestRef.current === null ? <section className="world-plan-agent-conversation__recovery-notice" aria-label="Saved reply status">
+        <p role="status">Checking the saved reply…</p>
       </section> : null}
 
       {otherLocalProposals.length ? (
@@ -9025,7 +8963,7 @@ export function WorldPlanAgentConversation({
         <section className="world-plan-agent-conversation__auth-notice" role="alert">
           <p>{!localOperator ? "World authorization was rejected. Check your DungeonMind sign-in and World access, then refresh history." : pendingSavedAsk
             ? "Local authorization was rejected. Reconnect in Settings, then refresh World history before taking another action."
-            : "Local authorization was rejected. Reconnect in Settings, then refresh history or retry the saved request."}</p>
+            : "Local authorization was rejected. Reconnect in Settings, then refresh history."}</p>
           {localOperator ? <button type="button" onClick={openConnectionSettings}>Open Settings</button>
             : <a href={dungeonMindLoginHref(window.location.href)}>Sign in to DungeonMind</a>}
         </section>
@@ -9172,14 +9110,9 @@ export function WorldPlanAgentConversation({
         <span role="status">{recovery.pending === "error" ? (recovery.paused
           ? "Your question is on this device. Buddy couldn’t verify the reply." : "Reconnecting to your conversation…")
           : recovery.pending.status === "unreadable" ? "Buddy couldn’t read the saved question on this device."
-          : graphRetry ? canRetryGraph ? `Unverified Graph change: ${graphRetry.request.message}`
-            : "Return to the original conversation to retry its Graph change."
           : recovery.pending.status === "pending" || recovery.pending.status === "unseen"
             ? recovery.paused ? "Your reply is still unconfirmed." : "Recovering your reply…"
           : `Interrupted in this conversation. Buddy didn’t resend “${recovery.pending.request.message}”`}</span>
-        {canRetryGraph && <button type="button" onClick={() => {
-          if (historySnapshotRef.current?.active_conversation_id === graphRetry.conversationId) void recovery.retryGraph();
-        }}>Retry Graph change</button>}
         {recovery.pending !== "error" && (recovery.pending.status === "failed" || recovery.pending.status === "unreadable")
           && <button type="button" onClick={() => void recovery.dismiss()}>{recovery.pending.status === "unreadable" ? "Keep a copy and reset" : "Dismiss question"}</button>}
       </div>}

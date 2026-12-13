@@ -4,7 +4,7 @@ import sharedPlan from '../test/surface-native-http.json';
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
 import {continueWorldTurn, getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
-import {storedQuestion, retryWorldGraphCommand, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
+import {storedQuestion, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
 vi.mock('../api/liveApi', () => ({continueWorldTurn:vi.fn(), getWorldTurnOutcome: vi.fn(), postWorldQuestion: vi.fn()}));
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -162,7 +162,7 @@ it('recovers an acknowledged Graph operation by its turn identity and refuses a 
   expect(postWorldQuestion).toHaveBeenCalledTimes(1);
 });
 
-it('pins the first conversation and operation when retrying a Graph change', async () => {
+it('never replays an unconfirmed Graph change', async () => {
   const command = {...request,turn_id:id,client_thread_id:id,surface:{...request.surface,instance_id:id},
     conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0}};
   vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('offline'));
@@ -178,21 +178,8 @@ it('pins the first conversation and operation when retrying a Graph change', asy
   }
   observe(command,conversation,'effect_uncertain',true);
   vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
-  const retry = await recoverWorldQuestion('gm',world);
-  if (retry?.status !== 'graph') throw new Error('missing operation');
-  const reply = {schema:'dmb_agent_turn_response_v1',client_thread_id:id,turn_id:id,
-    conversation:{conversation_id:conversation,client_thread_id:id,turn_id:id},
-    surface:{...command.surface,status:'resolved'},owner_scope:{status:'resolved',kind:'world',owner_id:world},
-    primary_work:{status:'absent'},client_work_state_reported:'new_unsaved',answer:{status:'ok',text:'Saved.'},
-    graph:{status:'not_requested'},graph_write_root_turn_id:conversation};
-  for (const mismatch of [{graph_write_root_turn_id:id},{conversation:{...reply.conversation,conversation_id:id}}]) {
-    vi.mocked(postWorldQuestion).mockResolvedValueOnce({...reply,...mismatch});
-    await expect(retryWorldGraphCommand('gm',retry)).rejects.toThrow('original Graph operation');
-    expect(localStorage.length).toBe(1);
-  }
-  vi.mocked(postWorldQuestion).mockResolvedValueOnce(reply);
-  await retryWorldGraphCommand('gm',retry);
-  expect(localStorage.length).toBe(0);
+  expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'unconfirmed'});
+  expect(postWorldQuestion).toHaveBeenCalledTimes(1);
 });
 
 it('offers only fresh creative text to the draft transaction', async () => {
