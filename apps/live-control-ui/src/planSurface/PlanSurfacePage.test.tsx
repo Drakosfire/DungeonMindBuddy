@@ -4125,7 +4125,8 @@ it.each(["append","promote","decision"])("authors playable structure through Pla
 });
 
 
-it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "legacy"] as const)("persists Adventure title intent through %s save recovery", async (mode) => {
+it.each(["ordinary", "lost", "newer", "during prepare", "conflict", "conflict after reload", "legacy"] as const)("persists Adventure title intent through %s save recovery", async (mode) => {
+  const hasNewerEdit = mode === "newer" || mode === "during prepare";
   const conflict = mode === "conflict" || mode === "conflict after reload";
   const record = mockSavedPlanForAgent();
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
@@ -4149,7 +4150,7 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   }));
   let resolveCommit!: () => void;
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockImplementation(async request => {
-    if (mode === "newer") await new Promise<void>(resolve => { resolveCommit = resolve; });
+    if (hasNewerEdit) await new Promise<void>(resolve => { resolveCommit = resolve; });
     serverRecord = { ...record, title: conflict ? "Another writer title" : request.title!, revision: 9, updated_at: "2026-10-18T16:45:00Z" };
     if (mode === "lost" || conflict) throw new Error("rename response lost");
     return { schema_version: "dmb_tiptap_markdown_write_commit_v2", scope_mode: "world", world_id: worldId,
@@ -4175,6 +4176,7 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
     reads.mockRestore();
     expect(draftReads).toHaveLength(1);
   }
+  const saveReads = mode === "ordinary" ? vi.spyOn(Storage.prototype, "getItem") : null;
   fireEvent.click(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Adventure" }));
   if (mode === "legacy") {
     await screen.findByText("Saved to this World.");
@@ -4182,12 +4184,27 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
     expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ title: record.title, pending_write: null });
     return;
   }
+  if (mode === "during prepare") {
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(commit).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Newer local title" } });
+  }
   await waitFor(() => expect(commit).toHaveBeenCalledOnce());
+  if (saveReads) {
+    const slot = planDocumentDraftKey(key, savedAgentPlanId);
+    const beforePrepare = saveReads.mock.calls.filter(([name], index) =>
+      name === slot && saveReads.mock.invocationCallOrder[index] < prepare.mock.invocationCallOrder[0]);
+    saveReads.mockRestore();
+    expect(beforePrepare).toHaveLength(1);
+  }
   expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ title: "Renamed Plan", markdown: savedAgentPlanText }));
   expect(commit).toHaveBeenCalledWith(expect.objectContaining({ title: "Renamed Plan", markdown: savedAgentPlanText }));
-  if (mode === "newer") {
+  if (hasNewerEdit) {
     expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan", base_title: record.title } });
-    fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Newer local title" } });
+    if (mode === "newer") fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Newer local title" } });
+    expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({
+      title: "Newer local title", revision: 8, pending_write: {phase: "commit", prepared_revision: 8},
+    });
     await act(async () => resolveCommit());
   }
   if (mode === "lost" || conflict) {
@@ -4211,10 +4228,10 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
     }
   }
   await screen.findByText("Saved to this World.");
-  expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ title: mode === "newer" ? "Newer local title" : "Renamed Plan", pending_write: null });
+  expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ title: hasNewerEdit ? "Newer local title" : "Renamed Plan", pending_write: null });
   mounted.unmount(); render(tree);
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(mode === "newer" ? "Newer local title" : "Renamed Plan"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(hasNewerEdit ? "Newer local title" : "Renamed Plan"));
   expect(commit).toHaveBeenCalledOnce();
 });
 
