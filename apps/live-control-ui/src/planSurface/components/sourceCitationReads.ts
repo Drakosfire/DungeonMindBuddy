@@ -19,6 +19,34 @@ function savedTextReference(kind:'passage'|'excerpt',turnId:string,index:number)
   return parseSavedTextCitationId(id) ? `[Read supporting passage](#dmb-ref:citation:${id})` : undefined;
 }
 
+async function readRelatedPassages(worldId:string,turnId:string,readId:string,citationIndex:number,
+  expected?:{title:string;passages:unknown}) {
+  const result = await getAgentRelatedPage(worldId, turnId, readId, citationIndex);
+  if (!exact(result, ['schema','world_id','turn_id','read_id','segment_index','title','passages','excerpts'])
+    || result.schema !== 'dmb_agent_related_page_passage_read_v1' || result.world_id !== worldId
+    || result.turn_id !== turnId || result.read_id !== readId || result.segment_index !== citationIndex
+    || typeof result.title !== 'string' || !result.title.trim() || !Array.isArray(result.excerpts)
+    || !Array.isArray(result.passages) || !result.passages.length || result.passages.length !== result.excerpts.length) {
+    throw new Error('Saved related passage binding differs');
+  }
+  if (expected && (result.title !== expected.title || canonical(result.passages) !== canonical(expected.passages))) {
+    throw new Error('Related passage differs from the pinned claim');
+  }
+  const encoder = new TextEncoder();
+  const passages = result.passages;
+  const excerpts = await Promise.all(result.excerpts.map(async (text, index) => {
+    const passage = passages[index];
+    if (typeof text !== 'string' || !text || !exact(passage, ['start_byte','end_byte','content_sha256'])
+      || typeof passage.start_byte !== 'number' || !Number.isSafeInteger(passage.start_byte) || passage.start_byte < 0
+      || typeof passage.end_byte !== 'number' || !Number.isSafeInteger(passage.end_byte)
+      || encoder.encode(text).length !== passage.end_byte - passage.start_byte || await hash(text) !== passage.content_sha256) {
+      throw new Error('Saved related passage content differs');
+    }
+    return text;
+  }));
+  return {content: excerpts.join('\n\n'), title: result.title};
+}
+
 export async function readSavedTextCitation(worldId:string, refId:string) {
   const target = parseSavedTextCitationId(refId);
   if (!target) throw new Error('Invalid saved passage reference');
@@ -32,29 +60,7 @@ export async function readSavedTextCitation(worldId:string, refId:string) {
     return section;
   }
   const {turnId,citationIndex} = target;
-  if (target.kind === 'related') {
-    const result = await getAgentRelatedPage(worldId, turnId, target.readId, citationIndex);
-    if (!exact(result, ['schema','world_id','turn_id','read_id','segment_index','title','passages','excerpts'])
-      || result.schema !== 'dmb_agent_related_page_passage_read_v1' || result.world_id !== worldId
-      || result.turn_id !== turnId || result.read_id !== target.readId || result.segment_index !== citationIndex
-      || typeof result.title !== 'string' || !result.title.trim() || !Array.isArray(result.excerpts)
-      || !Array.isArray(result.passages) || !result.passages.length || result.passages.length !== result.excerpts.length) {
-      throw new Error('Saved related passage binding differs');
-    }
-    const encoder = new TextEncoder();
-    const passages = result.passages;
-    const excerpts = await Promise.all(result.excerpts.map(async (text, index) => {
-      const passage = passages[index];
-      if (typeof text !== 'string' || !text || !exact(passage, ['start_byte','end_byte','content_sha256'])
-        || typeof passage.start_byte !== 'number' || !Number.isSafeInteger(passage.start_byte) || passage.start_byte < 0
-        || typeof passage.end_byte !== 'number' || !Number.isSafeInteger(passage.end_byte)
-        || encoder.encode(text).length !== passage.end_byte - passage.start_byte || await hash(text) !== passage.content_sha256) {
-        throw new Error('Saved related passage content differs');
-      }
-      return text;
-    }));
-    return {content: excerpts.join('\n\n'), title: result.title};
-  }
+  if (target.kind === 'related') return readRelatedPassages(worldId,turnId,target.readId,citationIndex);
   if (target.kind === 'passage') {
     const result = await getAgentSourcePassage(worldId,turnId,citationIndex);
     const receipt = result.citation?.receipt;
@@ -116,21 +122,14 @@ export function relatedPageChoice(segment:Extract<import('../../api/types').Worl
         ? `[Read supporting passage](#dmb-ref:citation:${refId})` : undefined,
       title,label:`${passages.length ? 'Read supporting passage' : 'Read full document'} · ${title}`,
       kind:passages.length ? 'passage' : 'document',load:async()=>{
+        if(page.world_id!==worldId)throw new Error('Related page World differs');
+        if(passages.length)return (await readRelatedPassages(worldId,turnId,segment.read_id,index,{title,passages})).content;
         const result=await getAgentRelatedPage(worldId,turnId,segment.read_id);
-        if(page.world_id!==worldId || !exact(result,['schema','world_id','turn_id','read_id','page','markdown'])
+        if(!exact(result,['schema','world_id','turn_id','read_id','page','markdown'])
           || result.schema!=='dmb_agent_related_page_read_v1' || result.world_id!==worldId || result.turn_id!==turnId
           || result.read_id!==segment.read_id || canonical(result.page)!==canonical(page)
           || typeof result.markdown!=='string' || await hash(result.markdown)!==page.content_sha256)throw new Error('Related page binding differs');
-        if (!passages.length) return result.markdown;
-        const bytes=new TextEncoder().encode(result.markdown);
-        const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-        const excerpts=await Promise.all(passages.map(async passage=>{
-          if (passage.end_byte>bytes.length) throw new Error('Related page passage is outside the saved document');
-          const excerpt=decoder.decode(bytes.subarray(passage.start_byte,passage.end_byte));
-          if (await hash(excerpt)!==passage.content_sha256) throw new Error('Related page passage binding differs');
-          return excerpt;
-        }));
-        return excerpts.join('\n\n');
+        return result.markdown;
       }};
 }
 

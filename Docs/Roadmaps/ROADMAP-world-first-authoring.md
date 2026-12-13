@@ -665,6 +665,7 @@ Avoid loading every answer to hide that cost.
 
 Saved Adventure also produced a pinned related-page passage. Include exact
 saved sections, source passages and verified related-page excerpts in the
-same scoped reuse. Verify the page revision and excerpt hashes before display.
+same scoped reuse. Use the indexed passage endpoint for excerpts. Verify
+the title, revision, byte ranges and excerpt hashes against the pinned claim.
 Keep full related-page reads on demand. SourceCitedAnswer and SavedCitationAnswer
 tests check read counts, byte mismatch and excerpt boundaries.
