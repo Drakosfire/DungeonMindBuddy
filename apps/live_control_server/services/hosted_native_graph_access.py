@@ -1168,7 +1168,7 @@ def require_hosted_build_page_world(request: Request, world_id: str) -> None:
 
 async def resolve_hosted_saved_artwork(request: Request) -> str:
     from application_state import media
-    from application_state.errors import ApplicationStateError, ApplicationStateNotFoundError
+    from application_state.errors import ApplicationStateError
 
     subject = _hosted_subject(request)
     asset_id = getattr(request.state, "hosted_route_asset_id", None)
@@ -1185,17 +1185,18 @@ async def resolve_hosted_saved_artwork(request: Request) -> str:
     except ValueError:
         raise _denied() from None
 
-    for world_id in sorted(await run_in_threadpool(_owner_world_candidates, subject)):
-        try:
-            await run_in_threadpool(media.get_asset, asset_id, hosted_world_media_owner(world_id))
-        except ApplicationStateNotFoundError:
-            continue
-        except ApplicationStateError:
-            raise _unavailable() from None
-        await run_in_threadpool(_owned_world, subject, world_id)
-        request.state.hosted_saved_artwork = (asset_id, world_id)
-        return world_id
-    raise _denied()
+    candidates = await run_in_threadpool(_owner_world_candidates, subject)
+    worlds = {hosted_world_media_owner(world): world for world in candidates}
+    try:
+        owner = await run_in_threadpool(media.match_asset_owner, asset_id, list(worlds))
+    except ApplicationStateError:
+        raise _unavailable() from None
+    if owner not in worlds:
+        raise _denied()
+    world_id = worlds[owner]
+    await run_in_threadpool(_owned_world, subject, world_id)
+    request.state.hosted_saved_artwork = (asset_id, world_id)
+    return world_id
 
 
 def require_hosted_saved_artwork(request: Request, asset_id: UUID) -> str:
