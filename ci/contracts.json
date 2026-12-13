@@ -299,6 +299,7 @@
             "--",
             "src/localWorld",
             "src/App.guestHome.test.tsx",
+            "src/App.sessionStartup.test.tsx",
             "src/App.guestBuild.test.tsx",
             "src/App.guestRelease.test.tsx",
             "src/guestRelease",
