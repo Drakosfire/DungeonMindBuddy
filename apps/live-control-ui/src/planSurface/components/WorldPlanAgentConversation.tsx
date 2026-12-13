@@ -4076,6 +4076,7 @@ export function WorldPlanAgentConversation({
 
         }
         const settled = new Set<(typeof worldReadOnlyRecoveries)[number]>();
+        const retainedFailures: StoredPendingPlayTurn[] = [];
         for (const item of worldReadOnlyRecoveries) {
           const terminal = await confirmedReadOnlyTurn(page, item.stored, correlations);
           if (!active || generation !== historyGenerationRef.current) return;
@@ -4090,16 +4091,17 @@ export function WorldPlanAgentConversation({
                 && (localStorage.getItem(key) === null || removeConversationRequest(localStorage,key,item.stored.serialized)));
             } catch { /* The verified reply remains readable even if local cleanup must wait. */ }
             if (!active || generation !== historyGenerationRef.current) return;
-            if (!retired) continue;
             refreshKeptTurns(verifiedWorldId);
-            if (item.stored.request.primary_work.kind === "build" && !readOnlyConfirmed) buildCompose.refresh();
-          }
+            if (retired && item.stored.request.primary_work.kind === "build" && !readOnlyConfirmed) buildCompose.refresh();
+          } else retainedFailures.push(item.stored);
+          // Receipt verification settles observation independently of local cleanup.
           settled.add(item);
         }
         if (!active || generation !== historyGenerationRef.current) return;
         if (settled.size) {
-          for (const item of settled) {
-            try { sessionStorage.setItem(observedTurnSettlementKey(item.stored), "1"); }
+          for (const stored of retainedFailures) {
+            try { if (localStorage.getItem(keptTurnKey(stored)) === stored.serialized)
+              sessionStorage.setItem(observedTurnSettlementKey(stored), "1"); }
             catch { /* A missing browser checkpoint cannot undo saved history. */ }
           }
           setObservedReadOnlyRecoveries(current => current.filter(item => !settled.has(item)));

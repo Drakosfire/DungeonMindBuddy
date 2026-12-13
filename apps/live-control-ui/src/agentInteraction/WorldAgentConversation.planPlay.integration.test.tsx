@@ -4303,7 +4303,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await waitFor(()=>expect(screen.getByRole("button", { name: "Send message" })).toBeEnabled());
     }
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Keep my next question");
-    if (scenario === "replaced") expect(localStorage.getItem(storedKey)).toBe(replacement);
+    if (scenario === "replaced") {
+      await waitFor(()=>expect(screen.queryByText("Buddy is checking saved history for this reply.")).toBeNull());
+      expect(localStorage.getItem(storedKey)).toBe(replacement);
+    }
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -4917,6 +4920,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       if (mode === "replaced-after-remount") {
         await waitFor(()=>expect(getWorldAgentConversationHistory).toHaveBeenCalledWith(WORLD,
           expect.objectContaining({limit:1,beforeSequence:3,includeTurnCorrelation:true})));
+        await waitFor(()=>expect(screen.queryByText("Buddy is checking saved history for this reply.")).toBeNull());
         expect(localStorage.getItem(retained)).toBe("replacement");
         fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:"An unrelated question"}});
         await waitFor(()=>expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
