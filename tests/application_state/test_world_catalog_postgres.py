@@ -604,3 +604,92 @@ def test_pdf_references_require_owner_storage_and_exact_revision(tmp_path, monke
         assert counts == PdfReferences("one", 2, 0, 1, 0)
     with locked_pdf_references(**(keys | {"source_revision_id": "two"})) as (_, _, counts):
         assert counts == PdfReferences("two", 0, 0, 0, 0)
+
+
+def test_pending_purge_preserves_owner_binding_and_grants(application_state_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from tests.application_state.test_purge_journal import _insert
+
+    record = _catalog().records[-1].model_copy(update={"owner_subject": "owner", "access_grants": []})
+    original = service.save_world(record, expected_revision=0)
+    keys = dict(actor_subject="owner", world_id=record.world_id)
+    with locked_purge_binding(**keys) as (conn, binding):
+        _insert(conn, record.world_id, binding.space_id, target_kind="pdf_revision")
+    for change in ({"owner_subject": "other"}, {"native_graph_binding": None},
+                   {"access_grants": _world().access_grants}):
+        with pytest.raises(ApplicationStateConflictError, match="deletion"):
+            service.save_world(record.model_copy(update=change), expected_revision=1)
+    with pytest.raises(ApplicationStateConflictError, match="deletion"):
+        service.update_world_grants(record.world_id, lambda _: _world().access_grants)
+    assert service.get_world(record.world_id) == original
+    with locked_purge_binding(**keys) as (_, current):
+        assert current == binding
+    other = service.save_world(_catalog().records[0], expected_revision=0)
+    with psycopg.connect(application_state_dsn) as conn:
+        # Grant changes in another World need no write lock on native bindings.
+        conn.execute("LOCK TABLE workspace.world_native_binding IN SHARE MODE")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(service.update_world_grants, other.record.world_id, lambda _: [])
+            try:
+                assert future.result(timeout=5).revision == 2
+            finally:
+                conn.rollback()
+
+
+def test_pending_purge_allows_revocation_but_not_new_authority(application_state_dsn):
+    from tests.application_state.test_purge_journal import _insert
+
+    record = _world(owner="owner")
+    service.save_world(record, expected_revision=0)
+    with psycopg.connect(application_state_dsn) as conn:
+        _insert(conn, record.world_id)
+    writer = record.access_grants[0]
+    for change in ({"permissions": ("write", "share")}, {"granted_by_subject": "other"}):
+        with pytest.raises(ApplicationStateConflictError, match="deletion"):
+            service.update_world_grants(record.world_id, lambda _: [writer.model_copy(update=change)])
+    assert service.update_world_grants(record.world_id, lambda _: [writer]).revision == 2
+    assert service.update_world_grants(record.world_id, lambda _: []).revision == 3
+
+
+def test_alias_waiting_on_purge_lock_observes_committed_claim(application_state_dsn):
+    from application_state.world_catalog.purge import locked_purge_binding
+    from tests.application_state.test_purge_journal import _insert
+
+    record = _catalog().records[-1].model_copy(update={"owner_subject": "owner", "access_grants": []})
+    service.save_world(record, expected_revision=0)
+    inactive = _catalog().records[2].native_graph_binding
+    alias = _world("alias", binding=inactive.model_copy(update={"native_world_id": "native:reviewed\x1c"}))
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with locked_purge_binding(actor_subject="owner", world_id=record.world_id) as (conn, binding):
+            _insert(conn, record.world_id, binding.space_id, target_kind="pdf_revision")
+            waiting = pool.submit(service.save_world, alias, expected_revision=0)
+            deadline = monotonic() + 5
+            while not conn.execute("""SELECT 1 FROM pg_locks
+                WHERE relation='workspace.world_native_binding'::regclass
+                  AND mode='RowExclusiveLock' AND NOT granted""").fetchone():
+                assert monotonic() < deadline, "alias writer never reached the binding lock"
+                Event().wait(0.01)
+        with pytest.raises(ApplicationStateConflictError, match="deletion"):
+            waiting.result(timeout=5)
+    assert service.get_world("alias") is None
+
+
+@pytest.mark.parametrize("target", ["world", "pdf_revision"])
+def test_catalog_identity_after_purge_cleanup(application_state_dsn, target):
+    from tests.application_state.test_purge_journal import _insert
+
+    record = _world("removed", owner="owner")
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        _insert(conn, record.world_id, "native:reviewed", target_kind=target)
+        conn.execute("UPDATE workspace.purge_operation SET acknowledgement_sha256=repeat('a',64)")
+        conn.execute("""UPDATE workspace.purge_operation SET receipt=jsonb_build_object(
+            'request_sha256',request_sha256,'preview_sha256',preview_sha256,'purge_id',purge_id)""")
+        with pytest.raises(ApplicationStateConflictError, match="deletion"):
+            service.save_world(record, expected_revision=0)
+        conn.execute("UPDATE workspace.purge_operation SET cleaned_at=now()")
+    for candidate in (record, _catalog().records[-1]):
+        if target == "world":
+            with pytest.raises(ApplicationStateConflictError, match="deletion"):
+                service.save_world(candidate, expected_revision=0)
+        else:
+            assert service.save_world(candidate, expected_revision=0).revision == 1
