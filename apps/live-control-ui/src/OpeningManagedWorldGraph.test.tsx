@@ -6,7 +6,10 @@ import { OpeningManagedWorldGraph } from "./BuddyApp";
 import { initializeWorldGraph } from "./api/liveApi";
 import { StrictMode } from "react";
 
-vi.mock("./api/liveApi", () => ({ initializeWorldGraph: vi.fn() }));
+vi.mock("./api/liveApi", async importOriginal => ({
+  ...await importOriginal<typeof import("./api/liveApi")>(),
+  initializeWorldGraph: vi.fn(),
+}));
 vi.mock("./appEntryShared", () => ({
   ManagedWorldGraph: () => <div>Graph is ready</div>,
   NativeGraphDemo: () => null,

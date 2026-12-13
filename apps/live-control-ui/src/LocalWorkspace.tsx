@@ -27,6 +27,9 @@ export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children 
     && (route !== "build" || import.meta.env.VITE_HOSTED_GUEST_BUILD_BUDDY === "1"));
   const auth = useHostedAuthStatus();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
+  const graphStatus = selectedWorld.kind === "managed" ? selectedWorld.graphStatus : undefined;
+  const warmGraph = route !== "combat" && route !== "statblock"
+    && (graphStatus === undefined || graphStatus === "active");
   const graphOwner = auth.status === "authenticated" ? auth.subject : auth.status;
   const graphWorldId = auth.status === "local_operator" || (auth.status === "authenticated" && auth.subject)
     ? worldId : null;
@@ -39,7 +42,7 @@ export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children 
             <SurfaceContextProvider>
               <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
                 <DocumentReferenceSurfaceHost worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
-                  <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} projectionReuse={projectionReuse} warmOnEntry={route !== "combat" && route !== "statblock"}>
+                  <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} projectionReuse={projectionReuse} warmOnEntry={warmGraph}>
                     {children}
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>
