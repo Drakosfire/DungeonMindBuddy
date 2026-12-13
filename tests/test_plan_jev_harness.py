@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "reclaim", "abandon", "resume_opening", "resume_claim", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -494,6 +494,44 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert history_page.turns[-1].lifecycle_status == expected
 
     continuation = None
+    if evidence == "lost_authorization":
+        import psycopg
+        from application_state.agent_conversation import library
+        from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch
+
+        class Lost(BaseException):
+            pass
+
+        authorize = PlanJevDispatch.authorize
+
+        def lose_after_authorization(dispatch, prepared):
+            assert authorize(dispatch, prepared)
+            raise Lost()
+
+        with monkeypatch.context() as patch:
+            from apps.live_control_server.services import agent_turn_service
+
+            patch.setattr(PlanJevDispatch, "authorize", lose_after_authorization)
+            from application_state.agent_conversation import repository
+            patch.setattr(repository, "finish_retrieval_checkpoint", lambda *_: None)
+            patch.setattr(agent_turn_service, "_interrupt_policy_delivery", Mock(side_effect=Lost()))
+            with pytest.RaisesGroup(Lost, allow_unwrapped=True):
+                asyncio.run(post())
+        pending = library.read_turn_status(world, request.turn_id)
+        with psycopg.connect(application_state_dsn) as conn:
+            base, total = conn.execute(
+                "SELECT base_count, event_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                (pending["turn_id"],),
+            ).fetchone()
+            assert base == 0 and total > 0
+            conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
+                         (pending["turn_id"],))
+        reference = dict(conversation_id=str(pending["conversation_id"]), turn_id=str(pending["turn_id"]),
+                         revision=pending["revision"])
+        refused = asyncio.run(post(continuation=reference))
+        assert refused.status_code == 409 and refused.json()["detail"]["code"] == "turn_continuation_unavailable"
+        assert not decisions.calls and not wire.calls
+        return
     if evidence in {"abandon", "resume_opening", "resume_claim"}:
         from application_state.agent_conversation import library, repository
         from application_state.agent_conversation.types import ConversationDeleteCommand, ConversationTrashCommand
@@ -523,9 +561,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         if evidence == "resume_claim":
             import psycopg
 
-            claim = restarted.claim_shared_opening(
+            claim, retired = restarted.claim_shared_opening(
                 restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120,
-            )[0]
+            )
             assert claim.disposition == "claimed" and not claim.turn.graph_context_execution.events
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
@@ -621,6 +659,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert len(queries) == int(research) and len(wire.calls) == 1
     assert len(decisions.calls) == int(research) + (2 if source else 1)
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
+    if evidence == "resume_claim":
+        from application_state.errors import ApplicationStateIntegrityError
+
+        previous, checkpoint = retired
+        with psycopg.connect(application_state_dsn) as conn:
+            with pytest.raises(ApplicationStateIntegrityError, match="locked storage"):
+                repository.renew_retrieval_checkpoint(conn, previous, checkpoint, lease_seconds=120)
+            assert repository.append_retrieval_checkpoint(conn, previous, turn.graph_context_execution) is None
     assert turn.provenance.primary_work.resolution == "absent"
     assert turn.graph_context_execution.policy.action.intent.surface_id == surface
     from application_state.agent_conversation.native_writer import NATIVE_WRITER_TYPES, recoverable_writer_handoff
