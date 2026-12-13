@@ -859,3 +859,11 @@ Decoded 50 of 51 complete image files with Pillow. Keep all 12 UI snapshots for 
 Keep the 23 historical dogfood images in Docs/Plans/evidence for the states captured in the corresponding handoffs. Conversation dock has five (6aa5d19c3fd, 23 and 46–55), graph pill contrast seven (8c863ff869c and f0c93b2e4f0, 7–15), Plan dock three (daa92ae2eaa and da5ae642927, local README), recap schema four (4bffbc15816, 9–21) and Scene lens four (8698917c577, 9–21).
 
 The cockpit target from f90924d1ae4 contains 15,008 of 159,280 declared bytes. Preserve the partial blob for recovery. DESIGN-play-surface-gm-cockpit-target.md 1–25 now points readers to historical evidence pending an intact original. Reviewed scripts/check_design_agent_bundle.py 1–end for inventory, byte equality and relative manifest links. Refreshed seven stale copies plus the corrected design. The exported process file mirrors root policy. No policy change. All 22 mappings pass. Corpus binaries remain open.
+
+### Repository corpus at 256ca902e80
+
+Keep the 48 unprocessed PNGs from ff9dcefe756 as source material. Pillow decoded each. Keep eight original PDFs under eldyrwild-markdown for comparison with extracts (26a4689674a, f6a02a78fc6 and import history). pdfinfo read six level-five sheets totaling 32 pages and two single-page NPC files. This checks metadata only. Content and extraction fidelity remain open.
+
+.dockerignore 18–19 excludes repository campaign data. The four routes in apps/live_control_server/routes/live.py 375–422 still serve evals/c2_live_prep/mireward-prep/assets/prep.js 328–333, 454–462, 1427, 1597, 1760 and 1879. No current World entry consumer found. Keep those handlers pending evaluation review.
+
+Reviewed scripts/build_corpus_index.py 1–197 and 327–end and tests/test_build_corpus_index.py 1–end. Bound directory listing by displayed depth while retaining deep counts and merge duplicated Longmont scans into one function. Local CPython 3.13, 31 single builds per version, median 9.68 to 6.68 ms with os.scandir audit events falling from 806 to 709 per build. Fixed-clock JSON and Markdown byte comparisons, --check and three focused tests passed. Offline tooling only.

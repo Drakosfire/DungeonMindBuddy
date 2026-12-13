@@ -45,35 +45,28 @@ def _dir_tree(primary: Path, rel_root: str, *, max_depth: int) -> dict[str, Any]
     directories: list[dict[str, Any]] = []
     markdown_files: list[str] = []
 
-    for p in sorted(base.rglob("*")):
-        rel = _rel(primary, p)
-        depth = len(Path(rel_root).parts) + len(p.relative_to(base).parts)
-        if depth > max_depth:
-            continue
-        if p.is_file() and p.suffix.lower() == ".md":
-            if p.parent == base:
-                markdown_files.append(rel)
-        elif p.is_dir() and p != base:
-            child_rel = _rel(primary, p)
-            if len(Path(child_rel).parts) - len(Path(rel_root).parts) <= max_depth:
-                md_here = sorted(
-                    _rel(primary, f)
-                    for f in p.glob("*.md")
-                )
-                subdirs = sorted(
-                    d.name
-                    for d in p.iterdir()
-                    if d.is_dir() and not d.name.startswith(".")
-                )
+    def visit(folder: Path, depth: int) -> None:
+        if depth >= max_depth:
+            return
+        for child in sorted(folder.glob("*")):
+            if child.is_file() and child.suffix.lower() == ".md":
+                if folder == base:
+                    markdown_files.append(_rel(primary, child))
+            elif child.is_dir():
                 directories.append(
                     {
-                        "path": child_rel,
-                        "markdown_at_level": md_here,
-                        "subdirectories": subdirs,
-                        "markdown_file_count_recursive": len(list(p.rglob("*.md"))),
+                        "path": _rel(primary, child),
+                        "markdown_at_level": sorted(_rel(primary, f) for f in child.glob("*.md")),
+                        "subdirectories": sorted(
+                            d.name for d in child.iterdir() if d.is_dir() and not d.name.startswith(".")
+                        ),
+                        "markdown_file_count_recursive": sum(1 for _ in child.rglob("*.md")),
                     }
                 )
+                if not child.is_symlink():
+                    visit(child, depth + 1)
 
+    visit(base, len(Path(rel_root).parts))
     return {
         "path": rel_root,
         "exists": True,
@@ -108,15 +101,21 @@ def _session_recap_inventory(primary: Path, campaign: str) -> dict[str, Any]:
     }
 
 
-def _campaign_directories(primary: Path, campaign: str) -> dict[str, Any]:
-    base = primary / "Longmont Campaign" / campaign
-    out: dict[str, Any] = {"campaign": campaign, "path": f"Longmont Campaign/{campaign}", "directories": {}}
+def _campaign_directories(primary: Path, campaign: str | None = None) -> dict[str, Any]:
+    base = primary / "Longmont Campaign"
+    if campaign is not None:
+        base /= campaign
+    out: dict[str, Any] = {"path": _rel(primary, base), "directories": {}}
+    if campaign is not None:
+        out = {"campaign": campaign, **out}
     if not base.is_dir():
         out["exists"] = False
         return out
     out["exists"] = True
     for d in sorted(base.iterdir()):
         if not d.is_dir() or d.name.startswith("."):
+            continue
+        if campaign is None and d.name.startswith("Campaign"):
             continue
         out["directories"][d.name] = {
             "path": _rel(primary, d),
@@ -158,7 +157,7 @@ def build_index() -> dict[str, Any]:
         "longmont_campaigns": {
             "campaign_1": _campaign_directories(primary, "Campaign 1"),
             "campaign_2": _campaign_directories(primary, "Campaign 2"),
-            "shared": _longmont_shared(primary),
+            "shared": _campaign_directories(primary),
         },
         "worldbuilding": {
             "elderwyld_root": "Elderwyld",
@@ -175,23 +174,6 @@ def build_index() -> dict[str, Any]:
             "batch_ingest": "tools/batch_ingest_corpus.py",
         },
     }
-
-
-def _longmont_shared(primary: Path) -> dict[str, Any]:
-    base = primary / "Longmont Campaign"
-    out: dict[str, Any] = {"path": "Longmont Campaign", "directories": {}}
-    if not base.is_dir():
-        out["exists"] = False
-        return out
-    out["exists"] = True
-    for d in sorted(base.iterdir()):
-        if not d.is_dir() or d.name.startswith(".") or d.name.startswith("Campaign"):
-            continue
-        out["directories"][d.name] = {
-            "path": _rel(primary, d),
-            "markdown_file_count": len(list(d.rglob("*.md"))),
-        }
-    return out
 
 
 def _md_list(title: str, paths: list[str]) -> list[str]:
