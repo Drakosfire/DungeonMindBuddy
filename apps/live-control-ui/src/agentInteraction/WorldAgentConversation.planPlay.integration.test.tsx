@@ -2539,6 +2539,55 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
+  it.each([false,true])("reveals live discovery unless the reader scrolled away (%s)", async away => {
+    vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole("button", {name: "Open"}));
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    const viewport = screen.getByLabelText("Conversation messages");
+    fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
+    fireEvent.click(screen.getByRole("button", {name: "Send message"}));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    let height = 140;
+    Object.defineProperty(viewport, "scrollHeight", {get: () => 260 + height});
+    Object.defineProperty(viewport, "clientHeight", {value: 200});
+    if (away) {
+      viewport.scrollTop = 30;
+      fireEvent.scroll(viewport);
+    }
+    const original = globalThis.ResizeObserver;
+    let resize: ResizeObserverCallback | undefined;
+    globalThis.ResizeObserver = class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(node: Element) { if (node.matches(".buddy-inline-retrieval")) resize = this.callback; }
+      unobserve() {}
+      disconnect() {}
+    };
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.matches(".buddy-inline-retrieval")
+        ? new DOMRect(0, 260 - viewport.scrollTop, 300, height)
+        : new DOMRect(0, 0, 300, 200);
+    });
+    try {
+      const observe = vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![3]!;
+      act(() => observe([{sequence: 1, stage: "native_retrieval"}]));
+      await screen.findByRole("region", {name: "Live retrieval trail"});
+      expect(viewport.scrollTop).toBe(away ? 30 : 200);
+      expect(resize).toBeDefined();
+      height = 40;
+      if (!away) viewport.scrollTop = 100;
+      fireEvent.scroll(viewport);
+      resize!([], {} as ResizeObserver);
+      height = 300;
+      resize!([], {} as ResizeObserver);
+      expect(viewport.scrollTop).toBe(away ? 30 : 260);
+    } finally {
+      globalThis.ResizeObserver = original;
+      geometry.mockRestore();
+    }
+  });
+
   it.each(["still", "away", "away during preparation", "away and back", "above the latest before Send"])("preserves Build follow intent when the reader stays %s", async scroll => {
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
     render(<Harness initial="build" />);

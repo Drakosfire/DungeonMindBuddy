@@ -3561,10 +3561,10 @@ export function WorldPlanAgentConversation({
       followsLatestRef.current = nearBottom();
       const origin = replyFollowOrigin.current;
       if (origin?.viewport === viewport) {
-        const expected = origin.surface !== "build"
-          ? Math.min(origin.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight))
-          : origin.scrollTop;
-        if (Math.abs(expected - viewport.scrollTop) > (origin.surface !== "build" ? 1 : 0)) origin.moved = true;
+        // A shorter retrieval step can clamp the viewport on any surface.
+        const expected = Math.min(origin.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight));
+        if (Math.abs(expected - viewport.scrollTop) > 1) origin.moved = true;
+        else origin.scrollTop = viewport.scrollTop;
       }
       const preview = previewSeenInViewport.current;
       if (preview?.viewport === viewport) {
@@ -3665,6 +3665,33 @@ export function WorldPlanAgentConversation({
     followsLatestRef.current = true;
     setNewReplyAvailable(false);
   }, [submittedMessage, scopeKey, agent.paneState.isOpen, presentationHosts, portalHost, sending]);
+
+  // The submitted row is already in view when discovery starts. Follow the
+  // lazy trail as it grows, yielding to manual scroll and then to reply prose.
+  const trailTurn = pendingRetrieval?.turnId;
+  const followLiveTrail = useCallback((node: HTMLDivElement | null) => {
+    const origin = replyFollowOrigin.current;
+    if (!node || !origin || origin.turnId !== trailTurn || !origin.viewport.contains(node)) return;
+    const viewport = origin.viewport;
+    const reveal = () => {
+      if (replyFollowOrigin.current !== origin || origin.moved || !origin.following
+        || !viewport.contains(node)) return;
+      const limit = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+      if (Math.abs(viewport.scrollTop - Math.min(origin.scrollTop, limit)) > 1) return;
+      origin.scrollTop = viewport.scrollTop;
+      const bounds = viewport.getBoundingClientRect();
+      const trail = node.getBoundingClientRect();
+      const delta = Math.min(trail.bottom - bounds.bottom, trail.top - bounds.top);
+      if (delta <= 1) return;
+      viewport.scrollTop += delta;
+      origin.scrollTop = viewport.scrollTop;
+    };
+    reveal();
+    if (typeof ResizeObserver !== "function") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [trailTurn]);
 
   function jumpToLatestReply() {
     const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
@@ -7849,7 +7876,8 @@ export function WorldPlanAgentConversation({
     if (!liveRetrieval) return null;
     const open = collapsedRetrievalTurn !== liveRetrieval.turnId;
     const panelId = `buddy-live-retrieval-${liveRetrieval.turnId}`;
-    return <div className="buddy-inline-retrieval" key={liveRetrieval.turnId}>
+    return <div className="buddy-inline-retrieval" key={liveRetrieval.turnId}
+      ref={open && !awaitingSavedRetrieval && !visibleReplyProse ? followLiveTrail : undefined}>
       <button type="button" className="buddy-inline-retrieval__toggle" aria-controls={panelId} aria-expanded={open}
         aria-label={open ? "Collapse retrieval trail" : "Trace · Retrieval trail"}
         onClick={() => setCollapsedRetrievalTurn(open ? liveRetrieval.turnId : null)}>
