@@ -1,3 +1,4 @@
+import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 import {useWorkingTarget, type ReadWorkingTarget} from "../agentInteraction/workingTarget";
 import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import { BuildOpening } from "./BuildOpening";
@@ -198,11 +199,12 @@ function BuildConversationBinding({ source, hosts, composeBridge, readWorkingTar
 }
 
 /** An editable local draft until the creator chooses to save it in a World. */
-export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draftScope, unassignedKey, focusTitle = false, actionsHost }: {
+export function BuildEmptyLanding({ authenticated, loadStatus, saving, saveError, worldId, draftScope, unassignedKey, focusTitle = false, actionsHost }: {
   loadStatus: "idle" | "loading" | "ready" | "empty" | "error";
   saving: boolean;
   saveError?: string | null;
   worldId: string | null;
+  authenticated: boolean;
   draftScope: string;
   unassignedKey?: string | null;
   focusTitle?: boolean;
@@ -246,9 +248,10 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
   const canSave = Boolean(hasBody || draft.title.trim());
   const changed = canSave || !!draft.allocation;
 
+  const editable = !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable;
   const readWorkingTarget = useWorkingTarget({
     editor, titleInput, title: draft.title, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
-    editable: !isLoading && loadStatus !== "error" && !saving && !!editor?.isEditable,
+    editable,
     populated: canSave, documentId: null, revision: null, dirty: changed,
   });
 
@@ -319,6 +322,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
   );
 
   return (
+    <BuildReferenceCapability documentId={null} draft={authenticated && worldId ? { worldId, editor, editable } : undefined}>
     <div className="build-workspace-projection">
       {actionsHost && !isLoading && createPortal(<>
         <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
@@ -340,6 +344,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
         {hosts => <BuildConversationBinding readWorkingTarget={readWorkingTarget} localDraftKey={storageKey} source={null} hosts={hosts} />}
       </DocumentConversationDock>
     </div>
+    </BuildReferenceCapability>
   );
 }
 

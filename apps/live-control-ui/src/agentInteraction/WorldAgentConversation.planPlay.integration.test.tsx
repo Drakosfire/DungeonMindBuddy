@@ -6592,6 +6592,15 @@ it.each(["build","plan"] as const)("revises the exact %s selection and appends o
     expect(editor.getText()).toBe("The blue door.\n\nKnock twice.\n\nBeware.");
     editor.commands.undo();
     expect(editor.getText()).toBe("The blue door.\n\nKnock twice.");
+    const section = "Add a section about weather to this page.";
+    if (surface === "build") {
+      expect(prepare(section).apply?.("## Rain\n\n[Wet](https://example.org)")).toBe(false);
+      expect(prepare(section).apply?.("## Rain")).toBe(false);
+      expect(prepare(section).apply?.("## Rain\n\nWater rises.")).toBe(true);
+      expect(editor.getJSON().content?.at(-2)).toMatchObject({type:"heading",attrs:{level:2}});
+      editor.commands.undo();
+      expect(editor.getText()).toBe("The blue door.\n\nKnock twice.");
+    } else expect(prepare(section).apply).toBeUndefined();
     const changed = prepare(append);
     hook.rerender({...initialProps,revision:3});
     expect(changed.apply?.("Old")).toBe(false);

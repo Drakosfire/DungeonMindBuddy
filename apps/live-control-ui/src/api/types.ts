@@ -790,7 +790,7 @@ export interface WorldPlanGraphContextFailureV1 {
 
 /** Accepted generic turn route, bound to one saved Plan in a verified World. */
 export interface WorldQuestionRequest {
-  working_text?: {requested_change?: "title" | "opening" | "replace_selection" | "append"; title: string; text: string; selection: string; truncated: boolean};
+  working_text?: {requested_change?: "title" | "opening" | "replace_selection" | "append" | "section"; title: string; text: string; selection: string; truncated: boolean};
   schema: "dmb_agent_turn_request_v1";
   client_thread_id: string;
   turn_id: string;

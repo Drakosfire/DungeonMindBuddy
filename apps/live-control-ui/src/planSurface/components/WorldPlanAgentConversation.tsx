@@ -5931,7 +5931,7 @@ export function WorldPlanAgentConversation({
         && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
         && !playableTarget && !playableEditTarget) {
       const change = requestedChange(composerMessage);
-      if (change === "append" || change === "replace_selection") {
+      if (change === "append" || change === "replace_selection" || (isBuild && change === "section")) {
         const basis = isBuild ? buildMode?.savedSource
           : planReady && documentId && revision ? {documentId, revision} : null;
         if (basis) return submitWorldQuestion(event, basis);

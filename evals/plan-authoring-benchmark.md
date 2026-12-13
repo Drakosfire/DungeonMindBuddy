@@ -31,6 +31,10 @@ paragraph, then undo once. Verify the surrounding text and replacement.
 Moving the selection away and back must invalidate an outstanding edit.
 Replay the same outcome and check that no second edit appears.
 
+Ask Build to add a section to this page. Reject links or a second heading.
+Tag a location in Document context. Save, reopen the tag and check the
+object’s related documents. A suggestion in chat creates no tag.
+
 Check Send, Enter and form submission against the same [availability decision](../apps/live-control-ui/src/agentInteraction/conversationAvailability.test.ts).
 A mismatched World, pending recovery or stale question target must not send.
 A valid edit target does not make a stale evidence request valid. Opening

@@ -399,6 +399,8 @@ citation reopening.
 
 For authoring actions, conversation-only boundaries, and Build and Ingest
 workflows, see the [Buddy actions and authoring benchmark](plan-authoring-benchmark.md).
+Score a Build section as an editor operation. Score World reference selection
+and ingestion separately, before and after first save.
 
 For `PAGE-EDIT-3`, use the [registered page edit fixture](buddy_benchmark/fixtures/build_page_edit.json).
 Seed the committed Markdown in a disposable World. Use the registered case ID

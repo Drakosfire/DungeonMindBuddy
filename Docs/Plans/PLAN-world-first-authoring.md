@@ -85,6 +85,9 @@ flowchart TD
    Capture editing context only when needed. A lore question should not require
    serializing an editor, preparing an insertion or creating a document.
 3. **Domain behavior.** Build owns prose, references and source settings.
+   “Add a section about the crossing to this page” admits one level-two
+   heading and plain paragraphs. Only the picker supplies a World tag.
+   Resolve it against the selected World before save. Ingest on persistence.
    Adventure owns scenes, beats, encounters and playable structure. Play owns
    the actual Run and session copy. Image Studio, maps and other tools may
    later supply their own operations. No common file format, universal editor
