@@ -1995,9 +1995,13 @@ class AgentConversationService:
                     (turn.turn_id, turn.attempt),
                 ).fetchone()
                 resume_attempt = trace == ('recording', None)
+            resume_opening = False
             if self.continuation is not None:
                 self.continuation.verify(conn, turn)
-                if not (resume_attempt or turn.provenance.direct_graph_write):
+                from .native_plan_session import unstarted_opening
+
+                resume_opening = unstarted_opening(turn)
+                if not (resume_opening or resume_attempt or turn.provenance.direct_graph_write):
                     raise ApplicationStateConflictError("No verified checkpoint for this continuation")
             if (turn.graph_context_execution is not None and any(
                 isinstance(event, ProviderAttemptAuthorizedEventV1)
@@ -2148,6 +2152,7 @@ class AgentConversationService:
                     lease_seconds=lease_seconds,
                     locked_turn=turn,
                     **({'resume_attempt': True} if resume_attempt else {}),
+                    **({'resume_opening': True} if resume_opening else {}),
                 )
                 if claimed is None:
                     raise ApplicationStateConflictError(

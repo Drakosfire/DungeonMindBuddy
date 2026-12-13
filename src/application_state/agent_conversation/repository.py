@@ -2141,6 +2141,7 @@ def claim_turn(
     lease_seconds: int,
     locked_turn: Turn | None = None,
     resume_attempt: bool = False,
+    resume_opening: bool = False,
 ) -> Turn | None:
     from .native_execution import SurfaceNativeExecutionV1
 
@@ -2167,7 +2168,7 @@ def claim_turn(
                 completed_at = NULL, updated_at = clock_timestamp()
             WHERE world_id = %s AND turn_id = %s AND revision = %s
               AND (
-                    (status = 'accepted' AND ({_world_opening_expired()}) IS NOT TRUE)
+                    (status = 'accepted' AND (%s OR ({_world_opening_expired()}) IS NOT TRUE))
                     OR status IN ('failed', 'interrupted')
                     OR (
                         status = 'running'
@@ -2176,7 +2177,7 @@ def claim_turn(
               )
             RETURNING {columns}
             """,
-            (0 if resume_attempt else 1, lease_seconds, world_id, turn_id, expected_revision),
+            (0 if resume_attempt else 1, lease_seconds, world_id, turn_id, expected_revision, resume_opening and reuse),
         )
         row = cur.fetchone()
     if row is None:

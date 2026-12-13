@@ -140,6 +140,17 @@ def eligible_opening(turn):
     return references is None or not references.references
 
 
+def unstarted_opening(turn):
+    from .native_context import NativePlayWorldPendingV1
+    from .native_execution import NativeWorldActionV1, SurfaceNativeExecutionV1
+
+    execution = turn.graph_context_execution
+    return (turn.status in ("accepted", "running")
+            and type(execution) is SurfaceNativeExecutionV1 and not execution.events
+            and type(execution.policy.action) is NativeWorldActionV1
+            and type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1)
+
+
 def eligible_fresh_opening(turn):
     from .authored_graph_references import native_references
     from .native_context import NativeBuildQueryPendingV1, NativeBuildRequestQueryV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
@@ -147,10 +158,11 @@ def eligible_fresh_opening(turn):
     from .types import BuildDraftContextCapturedV1
 
     execution = turn.graph_context_execution
-    if (turn.status != 'running' or turn.attempt != 1
-            or type(execution) is not SurfaceNativeExecutionV1):
+    if turn.status != 'running' or type(execution) is not SurfaceNativeExecutionV1:
         return False
     action, query = execution.policy.action, turn.graph_context_receipt.native_query
+    if turn.attempt != 1 and not (turn.attempt > 1 and unstarted_opening(turn)):
+        return False
     references = native_references(execution)
     if (type(action) is NativeBuildActionV1 and type(query) is NativeBuildQueryPendingV1
             and not execution.events and action.intent.reviewed_step is None):
