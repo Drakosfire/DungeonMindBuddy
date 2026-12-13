@@ -432,22 +432,16 @@ class NativeBodyNavigation:
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, contextual_source_request, lexical_session_cutoff, request_source_discovery_enabled,
+            NativeAuthoredSourceReadV1, contextual_source_request, lexical_session_cutoff,
         )
         contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
         scope_text = contextual.query if contextual is not None else turn.user_text
-        lexical_text = contextual.lexical_query if contextual is not None else turn.user_text
         references = set()
         if search is None or opening_session_end(scope_text) is not None:
             references = {(read.catalog.source.artifact.source_artifact_id, read.catalog.source.revision.source_revision_id)
                 for read in turn.graph_context_execution.events if isinstance(read, NativeAuthoredSourceReadV1)}
         pairs = preferred_source_pairs(scope_text, self._source_display, opened_reference_pairs=references)
         keywords = self._selected_keywords(view) if search is not None else set()
-        # An unfiltered catalogue is presentation, not an acknowledged action.
-        # Require execution ownership only when a hint can actually affect it.
-        rank_opening = (search is not None and pairs is None and not keywords
-                        and request_source_discovery_enabled(
-                            turn.graph_context_receipt, turn.graph_context_execution))
         query = view.query if view.query is not None else _navigation_query(turn)
         cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
         excluded = recap_pairs_after(cutoff, self._source_display) if cutoff is not None else set()
@@ -457,23 +451,19 @@ class NativeBodyNavigation:
         )
         focus = (getattr(query, "episode_campaign_focus", None)
                  if search is not None else None)
-        if pairs is None and not keywords and not rank_opening and not excluded and focus is None:
+        if pairs is None and not keywords and cutoff is None and not excluded and focus is None:
             return tuple(rows)
         addresses = {handle: pair for handle, (pair, _, _) in self._direct_sources.items()}
-        published_sections = set()
         if search is not None:
             from application_state.agent_conversation.native_corpus import (
-                NativePublishedRecapCatalogV1, native_body_handle, native_full_document_handle,
+                native_body_handle, native_full_document_handle,
             )
             for catalog in search.catalogs:
                 pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
                 addresses[native_full_document_handle(catalog.catalog_sha256)] = pair
-                published = rank_opening and isinstance(catalog, NativePublishedRecapCatalogV1)
                 for section in catalog.sections:
                     handle = native_body_handle(catalog.catalog_sha256, section.section_id)
                     addresses[handle] = pair
-                    if published:
-                        published_sections.add(handle)
         if excluded:
             rows = [row for row in rows if addresses.get(row.handle) not in excluded]
         if self._expanded(view):
@@ -508,67 +498,6 @@ class NativeBodyNavigation:
                                      if addresses.get(handle) in as_of_pairs}
                     narrowed = [row for row in rows if row.handle in as_of or row.handle in preferred
                                 or row.handle not in addresses]
-                    rank_opening = False
-        if rank_opening:
-            sections = [row for row in narrowed if row.kind == 'Exact source section'
-                        and row.handle not in event_nominations]
-            strongest = max((len(hits[row.handle]) for row in sections), default=0)
-            if strongest:
-                frequency = Counter(term for terms in hits.values() for term in terms)
-                leaders = [hits[row.handle] for row in sections
-                           if len(hits[row.handle]) == strongest]
-                anchors = []
-                for terms in leaders:
-                    if len(terms) >= 2:
-                        cutoff = sorted(frequency[term] for term in terms)[1]
-                        anchors.append({term for term in terms if frequency[term] <= cutoff})
-                section_handles = {row.handle for row in sections
-                                   if len(hits[row.handle]) == strongest
-                                   or any(anchor <= hits[row.handle] for anchor in anchors)}
-                # A locally distinctive query pair can identify another episode
-                # that is diluted in the full-question overlap score.
-                import re
-                words = re.findall(r"[^\W\d_]+", lexical_text.casefold())
-                pair_matches = []
-                for first, second in zip(words, words[1:]):
-                    if min(len(first), len(second)) < 4 or first == second:
-                        continue
-                    matches = [row.handle for row in sections
-                               if {first, second} <= hits[row.handle]]
-                    if matches:
-                        best = max(len(hits[handle]) for handle in matches)
-                        pair_matches.append(((len(matches), -best),
-                                             {handle for handle in matches
-                                              if len(hits[handle]) == best}))
-                if pair_matches:
-                    best_score = min(score for score, _ in pair_matches)
-                    section_handles.update(handle for score, handles in pair_matches
-                                           if score == best_score for handle in handles)
-                from .native_source_candidate_scope import (
-                    chronological_passage_handles, preceding_recap_passage_handles, rare_named_section_handles,
-                )
-                chronology, _ = chronological_passage_handles(
-                    scope_text, {row.handle: hits[row.handle] for row in sections},
-                    addresses, self._source_display)
-                if chronology:
-                    section_handles = chronology
-                elif len(section_handles) <= 3:
-                    section_handles.update(
-                        native_body_handle(match.catalog_sha256, match.section_id)
-                        for match in search.matches
-                        if match.distinctiveness_rank in (1, 2)
-                    )
-                if not chronology:
-                    section_handles.update(rare_named_section_handles(
-                        lexical_text, {row.handle: hits[row.handle] for row in sections}))
-                section_handles.update(preceding_recap_passage_handles(
-                    scope_text, section_handles,
-                    {row.handle: hits[row.handle] for row in sections}, addresses, self._source_display))
-                # Discovery already limits published passages. Keep the eligible
-                # matches on the opening ballot alongside ranked legacy sections.
-                narrowed = [row for row in narrowed
-                            if row.handle in section_handles or row.handle not in addresses
-                            or row.handle in published_sections or row.handle in event_nominations]
         if focus is not None and (focus.source_artifact_id, focus.source_revision_id) in addresses.values():
             from .native_source_candidate_scope import episode_campaign_source_pairs
             deferred = episode_campaign_source_pairs(focus, self._source_display)

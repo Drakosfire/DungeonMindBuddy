@@ -105,7 +105,15 @@ Reads still vary with acquisition and permission checks. E2 must repeat all four
 
 [E1](https://github.com/Drakosfire/DungeonMindBuddy/pull/6937) landed at `f5b880ef761`. A forced lease renewal after World source settlement now exercises the verified checkpoint on both surfaces. Replace two retired Plan harness checks with the current Prep replay factory guard and World HTTP follow-up checks. Confirm one history read, dialogue in decision and writer, no legacy navigation and no repeated provider call on replay.
 
-A World discussion receives explicit guidance to preserve the source and proposed meaning and hand off an unsupported revision honestly. A requested draft change retains its own instructions. No capability or edit target is inferred. E2b owns the four-arm measurements and signed-in proof including Mirathorn.
+A World discussion receives explicit guidance to preserve the source and proposed meaning and hand off an unsupported revision honestly. A requested draft change retains its own instructions. No capability or edit target is inferred. Finish the four-arm measurements and signed-in proof including Mirathorn after the qualification repairs.
+
+### E2b · Restore saved Prep coverage without a second source filter
+
+[E2a](https://github.com/Drakosfire/DungeonMindBuddy/pull/6938) landed at `8ce7ff6de0f`. Saved Build retained 71/72. Saved Prep reached 66/72. The additional Prep-only term ranking hid eligible direct choices and weaker matches after discovery. Removing it restored 71/72 at 7.63 s. Keeping the verified opening through the discussion decision reduced median Turn decodes from 18 to seven. The combined run reached 15/15, 71/72, 4,434 exact reopens and 219 ms / 5.42 s median dispatch / ready. Q06 still missed the escape.
+
+Preserve cutoff, campaign and explicit-source scope. Keep the existing handoff for authoring. 92 scope checks, eight Prep controls, six authoring contrasts, four selective preparation and authoring cases and the forged accounting control passed. The latter challenges the authorization presented for entry because the committed event now lives in the append-only checkpoint.
+
+World-only Build reached 68/72. E2c must restore the first actual source ballot after deferred discovery and recheck both World origins. Hold production until qualification.
 
 ### Before and after
 

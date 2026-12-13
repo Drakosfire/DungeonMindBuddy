@@ -100,7 +100,8 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
             )
             adapter.turn = _require_fresh_execution_append(
                 adapter.fence.append('record_plan_page_catalog', 'event', event))
-    adapter.turn = adapter.fence.finish_shared_opening()
+    if scope.requested_work != 'discuss':
+        adapter.turn = adapter.fence.finish_shared_opening()
     return None
 
 

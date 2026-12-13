@@ -678,30 +678,19 @@ def _ordinary_native_case(
         def guarded_entry(service, world_id, conversation_id, turn_id, **kwargs):
             expected = kwargs.get('opening_authorization')
             if expected is not None:
-                import psycopg
-                from psycopg.types.json import Jsonb
-                from application_state.agent_conversation.service import _ready_dsn
                 from application_state.errors import ApplicationStateValidationError
-                current = service.inspect_turn(world_id=world_id, turn_id=turn_id)
-                index = next(i for i, e in enumerate(current.graph_context_execution.events)
-                    if e.event_id == expected.event_id)
+                # The opening now lives in the append-only checkpoint. Challenge
+                # the SDK side of the exact binding without modifying its root.
                 for field, changed in (('input_tokens', 1), ('envelope_sha256', 'f' * 64)):
-                    path = ['events', str(index), field]
-                    try:
-                        with psycopg.connect(_ready_dsn()) as conn:
-                            conn.execute('UPDATE agent.turn SET graph_context_execution=jsonb_set(graph_context_execution,%s,%s) WHERE turn_id=%s',
-                                (path, Jsonb(changed), turn_id))
-                        with pytest.raises(ApplicationStateValidationError, match='Opening SDK entry'):
-                            original_outcome(service, world_id, conversation_id, turn_id, **kwargs)
-                    finally:
-                        with psycopg.connect(_ready_dsn()) as conn:
-                            conn.execute('UPDATE agent.turn SET graph_context_execution=jsonb_set(graph_context_execution,%s,%s) WHERE turn_id=%s',
-                                (path, Jsonb(getattr(expected, field)), turn_id))
+                    forged = expected.model_copy(update={field: changed})
+                    with pytest.raises(ApplicationStateValidationError, match='Opening SDK entry'):
+                        original_outcome(service, world_id, conversation_id, turn_id,
+                                         **dict(kwargs, opening_authorization=forged))
                 missing = dict(kwargs)
                 missing.pop('opening_authorization')
                 with pytest.raises(ApplicationStateValidationError, match='Opening SDK entry'):
                     original_outcome(service, world_id, conversation_id, turn_id, **missing)
-                opening_entry_checked.append(expected.event_id)
+                opening_entry_checked.append(type(expected))
             return original_outcome(service, world_id, conversation_id, turn_id, **kwargs)
         monkeypatch.setattr(AgentConversationService, 'record_provider_outcome', guarded_entry)
     if advancement == 'extension':
@@ -892,6 +881,10 @@ def _ordinary_native_case(
                     "answers": {"graph_need": {"type": "choice", "choice": graph_choice, "confidence": 1,
                         "probabilities": {key: float(key == graph_choice) for key in body["questions"]["graph_need"]["criteria"]}}},
                 })
+            if prospective:
+                fence = wire.adapter.fence
+                turn = fence.turn
+                assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
             candidates=body.get('state',{}).get('candidates',[])
             if saved_page_only:
                 assert all(row['kind'].startswith('Saved authored Worldbuilding page') for row in candidates)
@@ -1425,7 +1418,7 @@ def _ordinary_native_case(
     assert response.status_code==200,response.text+getattr(wire,'failure','')
     if opening_accounting_probe:
         assert opening_accounting_checked
-        assert len(opening_entry_checked) == 1
+        assert opening_entry_checked.count(NativePlanOpeningAuthorizedV1) == 1
     assert authored_source=='source_only' or saved_page_only or opened_with_grant
     assert authored or saved_page_only or native_read_admission_probes
     data=response.json()
