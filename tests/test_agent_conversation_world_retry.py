@@ -447,3 +447,43 @@ def test_0011_fails_closed_on_legacy_duplicate_world_keys(
             "SELECT count(*) FROM agent.turn WHERE world_id = %s AND idempotency_key = %s",
             ("world-legacy-key-collision", key),
         ).fetchone()[0] == 2
+
+
+def test_continuation_fences_racing_observers_and_retired_worker(application_state_dsn):
+    from application_state.agent_conversation.service import TurnContinuation
+    from application_state.agent_conversation.types import world_turn_key
+
+    service = AgentConversationService()
+    world = "graph-claim-race"
+    cid = _new_conversation(service, world).conversation_id
+    key = world_turn_key(world, "original")
+    submission = _submission(
+        world, cid, key, provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ).model_copy(update={"client_turn_id": "original"})
+    accepted = service.accept_turn(submission)
+    original = service.begin_turn(world, cid, accepted.turn_id, expected_revision=accepted.revision)
+    fence = TurnContinuation(cid, original.turn_id, original.revision, "original")
+    scoped = service.for_continuation(fence)
+    with pytest.raises(ApplicationStateConflictError):
+        scoped.reconcile_turn(world, key, submission.submitted_intent_v1)
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s", (original.turn_id,))
+    barrier = Barrier(2)
+
+    def claim():
+        assert scoped.reconcile_turn(world, key, submission.submitted_intent_v1).revision == original.revision
+        barrier.wait(timeout=5)
+        return scoped.claim_turn(world, cid, original.turn_id, expected_revision=original.revision)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = [f.result() for f in [pool.submit(claim), pool.submit(claim)]]
+    assert sorted(o.disposition for o in outcomes) == ["claimed", "pending"]
+    winner, = [o.turn for o in outcomes if o.disposition == "claimed"]
+    result = TurnResult(world_id=world, conversation_id=cid, turn_id=original.turn_id,
+                        expected_revision=original.revision, assistant_text="Saved.",
+                        graph_write_receipt=ConversationGraphWriteReceipt(node_id="entity:one", assertion_id="assertion:one"))
+    with pytest.raises(ApplicationStateConflictError):
+        service.complete_turn(result)
+    scoped.complete_turn(result.model_copy(update={"expected_revision": winner.revision}))
+    saved, = service.list_turns(world, cid)
+    assert saved.graph_write_receipt == result.graph_write_receipt

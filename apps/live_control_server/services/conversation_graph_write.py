@@ -79,8 +79,7 @@ def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_
 
 def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
     """Resolve against the authorized World and reconcile an exact operation ID."""
-    operation_id = str(uuid5(NAMESPACE_URL, f"buddy:conversation-graph:{world_id}:{turn_id}"))
-    identity = NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
+    identity = _identity(world_id, turn_id)
     result = explorer.operation(identity, principal)
     if result["status"] == "not_found":
         envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=world_id), principal)
@@ -114,14 +113,34 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
     if result["status"] == "unknown":
         result = explorer.operation(identity, principal)
     if result["status"] == "committed":
-        reply = f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
-        node_id = result.get("created_node_id")
-        edge_id = result.get("assertion_id")
-        if not node_id or not edge_id:
-            return f"{reply} The saved records are unavailable in the current Graph view."
-        return CommittedGraphWrite(reply, ConversationGraphWriteReceipt(
-            node_id=node_id, assertion_id=edge_id,
-        ))
+        return _committed_reply(command, result)
     if result["status"] == "rejected":
         return f"The Graph change was rejected. {result.get('error', '')}".strip()
     raise GraphWriteUnverified("I couldn't verify the Graph change. Retry to check the original operation.")
+
+
+def _identity(world_id, turn_id):
+    operation_id = str(uuid5(NAMESPACE_URL, f"buddy:conversation-graph:{world_id}:{turn_id}"))
+    return NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
+
+
+def recover_committed(command, *, principal, world_id, turn_id):
+    """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
+    try:
+        result = explorer.operation(_identity(world_id, turn_id), principal)
+    except explorer.NativeGraphExplorerError as exc:
+        raise GraphWriteUnverified("No confirmed Graph receipt") from exc
+    if result["status"] != "committed":
+        raise GraphWriteUnverified("No confirmed Graph receipt")
+    return _committed_reply(command, result)
+
+
+def _committed_reply(command, result):
+    reply = f"Created “{command.name}” and connected it to “{command.existing}” in one Graph commit."
+    node_id = result.get("created_node_id")
+    edge_id = result.get("assertion_id")
+    if not node_id or not edge_id:
+        return f"{reply} The saved records are unavailable in the current Graph view."
+    return CommittedGraphWrite(reply, ConversationGraphWriteReceipt(
+        node_id=node_id, assertion_id=edge_id,
+    ))
