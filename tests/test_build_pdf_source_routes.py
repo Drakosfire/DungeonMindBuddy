@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
@@ -279,6 +280,46 @@ def test_pdf_upload_and_reopen_use_verified_world(monkeypatch):
         assert client.get(review_route).status_code == 401
         assert client.get(review_route.replace("world-a", "world-b"), headers=auth).status_code == 404
         assert client.get(review_route, headers=auth).json() == saved.json()
+        with monkeypatch.context() as stable:
+            checks = []
+            def stable_binding(_, world):
+                checks.append(world)
+                return SimpleNamespace(native_world_id=f"space:{world}", binding_version=1)
+
+            stable.setattr(native_world_source_admission, "_source_world_binding", stable_binding)
+            reads.clear()
+            assert client.get(review_route, headers=auth).json() == saved.json()
+            assert checks == ["world-a"] * 3
+            assert reads == [key, key]
+
+        # Stop before loading bytes from a second binding.
+        with monkeypatch.context() as moved:
+            versions = iter((1, 2))
+            moved.setattr(native_world_source_admission, "_source_world_binding",
+                          lambda _, world: SimpleNamespace(native_world_id=f"space:{world}",
+                                                           binding_version=next(versions)))
+            reads.clear()
+            assert client.get(review_route, headers=auth).status_code == 409
+            assert reads == [key]
+
+        # Each crop can be individually valid while the pair spans two bindings.
+        for method, endpoint, payload in (
+            ("GET", review_route, None),
+            ("PUT", review_route, draft),
+            ("POST", review_route + "/from-regions", {"regions": candidate["regions"]}),
+            ("POST", validation_path, candidate),
+        ):
+            versions = iter((1, 1, 2, 2))
+            def changing_binding(_, world):
+                return SimpleNamespace(native_world_id=f"space:{world}", binding_version=next(versions))
+
+            with monkeypatch.context() as changed:
+                changed.setattr(native_world_source_admission, "_source_world_binding", changing_binding)
+                changed.setattr(pdf_statblock_review, "save_review", lambda **_: pytest.fail("mixed review saved"))
+                result = client.request(method, endpoint, json=payload, headers=auth)
+            assert result.status_code == 409, result.text
+            assert "definition" not in result.json()
+        assert len(validated) == 1
         exact_validation = review_route + "/validate"
         validated.clear()
         assert client.post(exact_validation + "?expected_revision=1").status_code == 401
@@ -386,7 +427,6 @@ def test_review_picker_only_scans_until_requested_revisions_are_known(monkeypatc
 def test_pdf_first_upload_checks_structure_and_binding_before_genesis(monkeypatch):
     from io import BytesIO
 
-    import pytest
     from pypdf import PdfWriter
 
     source = native_world_source_admission
