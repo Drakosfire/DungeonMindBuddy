@@ -4513,11 +4513,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const provenance={...prior.provenance,surface_instance_id:"first",primary_work:prior.provenance.selected_object,
       direct_graph_write:true as const,graph_write_root_turn_id:root};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([{...prior,turn_id:root,
-      assistant_text:null,lifecycle_status:"failed",user_text:request.message,provenance}]));
+      assistant_text:null,lifecycle_status:"unconfirmed",user_text:request.message,provenance}]));
     vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
       {status:"effect_uncertain",surface_id:"plan",surface_instance_id:"first",world_id:WORLD,conversation_id:history().conversation_id,
         turn_id:root,client_turn_id:"first",graph_write:true,revision:1} : {status:"found",saved_turn:{
-      schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+      schema:"dmb_saved_turn_v1",status:"unconfirmed",revision:1,turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
       client_turn_id:"first",provenance,user_text:request.message,assistant_text:null}});
     render(<Harness blank />);
     fireEvent.click(await screen.findByRole("button",{name:"Open"}));
@@ -4540,7 +4540,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
           {status:"effect_uncertain",surface_id:initial,surface_instance_id:req.turn_id,world_id:WORLD,conversation_id:history().conversation_id,
             turn_id:root,client_turn_id:req.turn_id,graph_write:true,revision:1} : {status:"found",saved_turn:{
-          schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+          schema:"dmb_saved_turn_v1",status:"unconfirmed",revision:1,turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
           client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
         throw new Error("lost Graph receipt");
       }

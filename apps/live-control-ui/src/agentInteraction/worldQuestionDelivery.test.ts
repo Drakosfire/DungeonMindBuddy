@@ -167,11 +167,17 @@ it('pins the first conversation and operation when retrying a Graph change', asy
     conversation_baseline:{expected_active_conversation_id:null,expected_pointer_revision:0}};
   vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('offline'));
   await expect(deliverWorldQuestion('gm',command,vi.fn())).rejects.toThrow('offline');
+  const saved = {
+    schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,revision:2,
+    client_turn_id:id,user_text:command.message,status:'unconfirmed',provenance:{world_id:world,surface_id:'build',
+      surface_instance_id:id,primary_work:{resolution:'absent'},direct_graph_write:true,graph_write_root_turn_id:conversation}};
+  for (const change of [{status:'checking'}, {status:'running'}, {revision:3}]) {
+    observe(command,conversation,'effect_uncertain',true);
+    vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:'found',saved_turn:{...saved,...change}});
+    expect(await recoverWorldQuestion('gm',world)).toMatchObject({status:'pending'});
+  }
   observe(command,conversation,'effect_uncertain',true);
-  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:{
-    schema:'dmb_saved_turn_v1',world_id:world,conversation_id:conversation,turn_id:conversation,
-    client_turn_id:id,user_text:command.message,status:'failed',provenance:{world_id:world,surface_id:'build',
-      surface_instance_id:id,primary_work:{resolution:'absent'},direct_graph_write:true,graph_write_root_turn_id:conversation}}});
+  vi.mocked(getWorldTurnOutcome).mockResolvedValue({status:'found',saved_turn:saved});
   const retry = await recoverWorldQuestion('gm',world);
   if (retry?.status !== 'graph') throw new Error('missing operation');
   const reply = {schema:'dmb_agent_turn_response_v1',client_thread_id:id,turn_id:id,

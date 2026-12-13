@@ -1212,7 +1212,11 @@ def delivery_status_sql():
 def history_delivery_overrides(conn, world_id, turns):
     """Resolve only pending envelopes. Never change the turn used for authorizing retries."""
     envelopes = (getattr(turn, "envelope", turn) for turn in turns)
-    pending = {meta.turn_id: meta.revision for meta in envelopes if meta.status in ("accepted", "running")}
+    pending = {
+        meta.turn_id: meta.revision for meta in envelopes
+        if meta.status in ("accepted", "running")
+        or (meta.status != "completed" and meta.provenance.direct_graph_write)
+    }
     if not pending:
         return {}
     with conn.cursor(row_factory=dict_row) as cur:
@@ -1235,8 +1239,7 @@ def confirm_history_delivery(world_id, rows):
     lock a worker. A locked or replaced revision must be observed again.
     """
     candidates = {r["turn_id"]: r["revision"] for r in rows
-                  if r["status"] in ("accepted", "running")
-                  and r["delivery_status"] not in ("accepted", "running")}
+                  if r["delivery_status"] in ("expired", "abandoned", "effect_uncertain")}
     if not candidates:
         return {}
     from application_state.unit_of_work import checked_unit_of_work

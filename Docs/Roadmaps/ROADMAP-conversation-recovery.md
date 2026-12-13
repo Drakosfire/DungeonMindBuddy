@@ -32,7 +32,7 @@ The Build regression reproduced an expired status alongside running history. [De
 
 History checks apparent interruptions in one short lock read against the exact revisions. A locked or replaced revision yields `checking` for that row. A fresh tab observes the active page again even without a local request. Healthy message pages still take one connection and never load execution bodies. The ledger remains unchanged.
 
-26 focused tests passed locally, including the [Build and Prep parity cases](../../tests/test_plan_jev_harness.py), renewal, contention, stale completion, Graph ownership and page bounds. Six mounted browser component cases passed for Build, Prep and Run previews and full details, fresh-tab observation and draft retention. D5 remains open for signed-in verification. D6 owns safe continuation.
+28 focused backend tests passed locally, including the [Build and Prep parity cases](../../tests/test_plan_jev_harness.py), renewal, contention, stale completion, Graph ownership and page bounds. 31 focused frontend cases passed for Build, Prep and Run previews and full details, fresh-tab observation and draft retention. D5 remains open for signed-in verification. D6 owns safe continuation.
 
 ## Closure gates
 

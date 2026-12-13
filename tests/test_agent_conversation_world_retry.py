@@ -144,6 +144,30 @@ def test_chat_graph_write_aged_opening_preserves_uncertain_owner(application_sta
     assert library.read_active_messages(world)["messages"] == [{**message, "revision": message["revision"] + 1}]
 
 
+def test_chat_graph_write_unverified_failure_has_no_fresh_attempt(application_state_dsn):
+    from application_state.agent_conversation import library
+    from application_state.agent_conversation.types import TurnFailure
+
+    service = AgentConversationService()
+    world = "graph-unverified"
+    cid = _new_conversation(service, world).conversation_id
+    key = uuid4()
+    accepted = service.accept_turn(_submission(
+        world, cid, key, provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ))
+    running = service.begin_turn(world, cid, accepted.turn_id, expected_revision=accepted.revision)
+    service.fail_turn(TurnFailure(
+        world_id=world, conversation_id=cid, turn_id=running.turn_id,
+        expected_revision=running.revision, failure_code="conversation_graph_write_unverified",
+    ))
+    assert library.read_active_messages(world)["messages"][0]["status"] == "unconfirmed"
+    assert library.read_turns(world, cid)["turns"][0]["status"] == "unconfirmed"
+    outcome = library.read_saved_outcome(world, key)
+    assert outcome["status"] == "unconfirmed"
+    assert outcome["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert outcome["failure_code"] == "conversation_graph_write_unverified"
+
+
 def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
     from application_state.agent_conversation.library import read_active_messages
 

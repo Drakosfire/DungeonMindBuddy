@@ -239,10 +239,9 @@ export async function recoverWorldQuestion(account: string, world: string, signa
     throw new Error('The saved reply does not match this World question.');
   if ((turn.provenance.direct_graph_write === true) !== state.graph_write)
     throw new Error('Operation owner changed during recovery.');
-  if (turn.status === 'running' || turn.status === 'accepted') {
-    if (!state.graph_write) return {status:'pending',request,revision:Number(state.revision),conversationId:turn.conversation_id} as const;
-    if (turn.revision !== state.revision) return {status:'pending',request,revision:Number(state.revision),conversationId:turn.conversation_id} as const;
-  }
+  if (turn.status === 'checking' || turn.status === 'running' || turn.status === 'accepted'
+      || (turn.status === 'unconfirmed' && turn.revision !== state.revision))
+    return {status:'pending',request,revision:Number(state.revision),conversationId:turn.conversation_id} as const;
   if (turn.provenance.direct_graph_write === true) {
     // Local commands have no provider execution. The stored instance binds
     // the per-message client thread, and the durable turn owns both records.
@@ -251,7 +250,8 @@ export async function recoverWorldQuestion(account: string, world: string, signa
         || request.turn_id !== request.client_thread_id
         || (turn.graph_write_receipt !== undefined && !isConversationGraphWriteReceipt(turn.graph_write_receipt)))
       throw new Error('The saved Graph operation does not match this command.');
-    if (turn.status !== 'completed') return {status:'graph', request, conversationId:turn.conversation_id, root:turn.turn_id} as const;
+    if (turn.status === 'unconfirmed' && state.status === 'effect_uncertain')
+      return {status:'graph', request, conversationId:turn.conversation_id, root:turn.turn_id} as const;
   } else if (turn.client_thread_id !== request.client_thread_id) {
     throw new Error('The saved reply does not match this World question.');
   }
