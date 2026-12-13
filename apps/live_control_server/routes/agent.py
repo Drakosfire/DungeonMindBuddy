@@ -3007,7 +3007,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
         StatblockExtractionError, extract_statblock,
     )
     from llm.generation_sync import run_awaitable_sync
-    from apps.live_control_server.services.build_pdf_region_render import read_region_text, request_page_renderer
+    from apps.live_control_server.services.build_pdf_region_render import request_pdf_tools
 
     from apps.live_control_server.services.hosted_native_graph_access import require_build_pdf_access
 
@@ -3041,7 +3041,7 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
     transcriptions = []
     embedded_texts = []
     authorized_regions = []
-    render_page = request_page_renderer()
+    render_page, read_region_text = request_pdf_tools()
     for locator in regions_body:
         pdf, region = _authorized_build_pdf_region(world_id, locator, request, hosted_read=True)
         png = _render_build_pdf_region(pdf, region, render_page=render_page)
