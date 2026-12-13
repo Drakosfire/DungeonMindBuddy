@@ -624,6 +624,13 @@ def read_turn_status(world: str, client_turn_id: str, *, expected_conversation_i
     try:
         with checked_unit_of_work() as conn:
             row = repository.turn_delivery_status(conn, world, world_turn_key(world, client_turn_id))
+            if (row and row["status"] in {"expired", "abandoned", "effect_uncertain"}
+                    and row["client_turn_id"] == client_turn_id
+                    and expected_conversation_id in (None, row["conversation_id"])):
+                from .service import TurnContinuation
+
+                if TurnContinuation.candidate(repository.get_turn(conn, world, row["turn_id"])):
+                    row["continuation"] = True
     except LockNotAvailable as exc:
         raise ApplicationStateConflictError("Turn is changing. Check again.") from exc
     if row is None:

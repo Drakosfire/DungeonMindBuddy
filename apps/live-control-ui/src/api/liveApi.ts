@@ -2901,6 +2901,12 @@ export function postWorldQuestion(
   return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
 }
 
+export function continueWorldTurn(request: import("./buildConstructionStream").StreamedWorldTurn,
+  continuation: {conversation_id:string; turn_id:string; revision:number}, signal: AbortSignal) {
+  const original = {...request, continuation};
+  return postWorldConversationTurn(original, undefined, () => undefined, () => undefined, undefined, signal);
+}
+
 export function getWorldTurnOutcome(world: string, turn: string, conversation: string | null,
   options?: {statusOnly?: boolean; signal?: AbortSignal}): Promise<unknown> {
   const query = new URLSearchParams({client_turn_id: turn});
@@ -2943,13 +2949,14 @@ async function postWorldConversationTurn(
   onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
   observer?: WorldReplyTransportObserver,
+  signal?: AbortSignal,
 ): Promise<WorldPlanAgentTurnResponse> {
   if ((!onRetrieval && request.primary_work?.kind !== "build")
     || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"
       || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {
     const result = await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
-      method: "POST", body: JSON.stringify(request),
+      method: "POST", body: JSON.stringify(request), signal,
     }, undefined, observer?.onDispatch);
     if (observer?.onTerminal && matchesTerminalReply(request, result)) {
       try { observer.onTerminal(); } catch { /* Observation only. */ }
@@ -2958,7 +2965,7 @@ async function postWorldConversationTurn(
   }
   try{
     return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
-      {method:"POST",body:JSON.stringify(request),headers: {
+      {method:"POST",body:JSON.stringify(request),signal,headers: {
         Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
         ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
       }},

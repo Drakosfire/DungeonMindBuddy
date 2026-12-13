@@ -1,3 +1,4 @@
+import {recoverSavedDelivery, type SavedRequest} from './turnDelivery';
 import {observeRecovery, observable} from './recoverySchedule';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
@@ -11,6 +12,8 @@ type HistoryObservation = {
   key: string | null;
   busy: {current: number | null};
   savedWork?: boolean;
+  requests?: readonly SavedRequest[];
+  world?: string | null;
 };
 
 export function useConversationRecovery(account: string | null, world: string | null,
@@ -26,8 +29,7 @@ export function useConversationRecovery(account: string | null, world: string | 
     current.current = null;
   }, []);
 
-  // All observations are reads. Neither an offline browser nor an exhausted
-  // budget determines whether a worker committed.
+  // A transport timeout cannot determine whether the server committed.
   const check = useCallback((): Check => {
     if (!account || !world || scope === null) return Promise.resolve(null);
     if (current.current) return current.current.read ?? Promise.resolve(undefined);
@@ -66,16 +68,17 @@ export function useConversationRecovery(account: string | null, world: string | 
         deadline = window.setTimeout(() => controller.abort(), 10000);
         const result = await recoverWorldQuestion(account,world,controller.signal,retained);
         if (current.current !== task) return;
-        if (result?.status === 'failed' && scope?.conversation === null) {
+        if ((result?.status === 'failed' || result?.status === 'unconfirmed') && scope?.conversation === null) {
           // Acceptance created a conversation. Rebind on the new history
           // pointer before releasing Send or retiring the first question.
           setPending('checking');
           refresh();
           return result;
         }
-        if (result?.status === 'failed') await forgetWorldQuestion(account,result.request);
+        if (result?.status === 'failed' || result?.status === 'unconfirmed')
+          await forgetWorldQuestion(account,result.request);
         if (current.current !== task) return;
-        if (result?.status === 'completed') {
+        if (result?.status === 'completed' || result?.status === 'unconfirmed') {
           setPending(null);
           refresh();
         } else {
@@ -144,6 +147,26 @@ export function useConversationRecovery(account: string | null, world: string | 
     return () => { active = false; stopObserving(); };
   }, [waiting, check, historyKey, busy, refresh]);
 
+  const requests = history?.requests;
+  const [unconfirmed, setUnconfirmed] = useState<{world:string;id:string;revision:number} | null>(null);
+  const lastChecked = useRef<string | null>(null);
+  useEffect(() => {
+    if (!account || !page || !requests?.length || page.world_id !== history?.world
+        || page.messages.at(-1)?.status !== 'unconfirmed') return;
+    const row = page.messages.at(-1)!;
+    const identity = JSON.stringify([account,page.world_id,page.conversation_id,row.turn_id,row.revision]);
+    if (lastChecked.current === identity) return;
+    const controller = new AbortController();
+    void recoverSavedDelivery(page, requests, correlation, controller.signal).then(result => {
+      if (!result || controller.signal.aborted) return;
+      if (result.sameRevision && ['expired','abandoned','effect_uncertain'].includes(result.status)) {
+        lastChecked.current = identity;
+        setUnconfirmed({world:page.world_id, id:result.requestId, revision:result.revision});
+      } else refresh();
+    }).catch(() => { /* Keep the exact request through a transient read failure. */ });
+    return () => controller.abort();
+  }, [account, page, requests, history?.world, correlation, refresh]);
+
   // A verified matching message can settle delivery, never grant edit or
   // retry authority. Graph commands still require their full receipt.
   useEffect(() => {
@@ -197,5 +220,5 @@ export function useConversationRecovery(account: string | null, world: string | 
   }
   const blocking = !!pending && (typeof pending === "string" || !["failed","unreadable"].includes(pending.status));
   return {pending, blocking, clearInterruption, check:start, paused, dismiss, retryGraph,
-    historyPaused: !!historyKey && pausedHistory === historyKey};
+    unconfirmed, historyPaused: !!historyKey && pausedHistory === historyKey};
 }

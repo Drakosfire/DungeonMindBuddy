@@ -3904,7 +3904,9 @@ export function WorldPlanAgentConversation({
     return ()=>{active=false;};
   }, [verifiedWorldId, sharedConversation?.setPendingTurn]);
 
+  const [stoppedAsk, setStoppedAsk] = useState<string | null>(null);
   const unresolvedPlanAskKey = pendingAsks.filter((item) => item.envelope
+    && item.envelope.request.turn_id !== stoppedAsk
     && !isPendingAskFailureConfirmed(item)).map(item => item.envelope!.request.turn_id).join("\u001f");
   const historyRequested = Boolean(isBuild && buildMode?.savedSource) || agent.paneState.isOpen || sending || newConversationSending
     || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn)
@@ -4215,9 +4217,34 @@ export function WorldPlanAgentConversation({
     && (checkingHistory || savedTurnId || readOnlyCheckKey || pendingAsk)
     ? JSON.stringify([verifiedWorldId, checkingHistory && checkingHistory.turn_id, checkingHistory && checkingHistory.revision,
         savedTurnId, readOnlyCheckKey, pendingAsk]) : null;
+  const savedRequests = useMemo(() => {
+    const copies = keptTurns?.world === verifiedWorldId ? keptTurns.items : [];
+    return [
+      ...copies.map(item => ({...item, storageKey:keptTurnKey(item), conversationId:item.originConversationId})),
+      ...(pendingPlayTurn ? [{...pendingPlayTurn, conversationId:pendingPlayTurn.originConversationId}] : []),
+      ...pendingAsks.flatMap(item => item.envelope ? [{storageKey:item.storageKey, serialized:item.serialized,
+        request:item.envelope.request, conversationId:item.envelope.origin.conversationId}] : []),
+    ];
+  }, [keptTurns, verifiedWorldId, pendingPlayTurn, pendingAsks]);
   const recovery = useConversationRecovery(account, authoringWorkspace ? verifiedWorldId : null,
     refreshWorldHistory, messagePage, worldTurnIdempotencyKey, questionScope,
-    {key: historyObservation, busy: historyReadBusy, savedWork: !!(readOnlyCheckKey || pendingAsk || savedTurnId)});
+    {key: historyObservation, busy: historyReadBusy,
+      world:visible && !sending && !conversationSwitching && !newConversationSending ? verifiedWorldId : null,
+      requests:savedRequests, savedWork: !!(readOnlyCheckKey || pendingAsk || savedTurnId)});
+  useEffect(() => {
+    const stopped = recovery.unconfirmed;
+    if (!stopped || stopped.world !== verifiedWorldId) return;
+    setObservedReadOnlyRecoveries(current => current.filter(item =>
+      item.stored.request.turn_id !== stopped.id || item.stored.request.owner_scope.world_id !== stopped.world));
+    setStoppedAsk(stopped.id);
+    sharedConversation?.setPendingTurn(current => current?.turnId === stopped.id ? null : current);
+    setSubmittedMessage(current => current?.id === stopped.id ? null : current);
+    const notice = uncertainPlanNoticeRef.current;
+    if (notice?.turnId === stopped.id) {
+      uncertainPlanNoticeRef.current = null;
+      setError(current => current === notice.message ? null : current);
+    }
+  }, [recovery.unconfirmed, verifiedWorldId, sharedConversation?.setPendingTurn]);
   const interruptedQuestion = typeof recovery.pending === "object" && recovery.pending?.status === "failed"
     ? recovery.pending.request : null;
   useEffect(() => {

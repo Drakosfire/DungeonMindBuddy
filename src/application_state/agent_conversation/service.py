@@ -669,13 +669,43 @@ class TurnContinuation:
     revision: int
     client_turn_id: str
 
+    @staticmethod
+    def frozen_intent(turn, submitted):
+        """The browser deliberately keeps the editor excerpt out of local storage."""
+        from .native_execution import NativeWorldActionV1
+        from .types import WorldQuestionIntentV1
+
+        if type(submitted) is WorldQuestionIntentV1 and submitted.working_text is None:
+            execution = getattr(turn, "graph_context_execution", None)
+            action = getattr(getattr(execution, "policy", None), "action", None)
+            if type(action) is NativeWorldActionV1:
+                return submitted.model_copy(update={"working_text": action.intent.working_text})
+        return submitted
+
+    @staticmethod
+    def candidate(turn):
+        """Offer only checkpoint continuation or a receipt lookup. Claim checks remain mandatory."""
+        from .native_execution import NativeBuildActionV1
+        from .native_plan_session import unstarted_opening
+        from .native_writer import recoverable_writer_handoff
+        from .writer_evidence_selection import safe_reclaimable_anchored_references
+
+        if not isinstance(turn, Turn):
+            return False
+        action = getattr(getattr(turn.graph_context_execution, "policy", None), "action", None)
+        return (turn.provenance.direct_graph_write or unstarted_opening(turn)
+                or recoverable_writer_handoff(turn) or safe_reclaimable_anchored_references(turn)
+                or (type(action) is NativeBuildActionV1 and action.write_capability is not None))
+
     def verify(self, conn, turn):
         from psycopg.errors import LockNotAvailable
 
         try:
             self._verify(conn, turn)
         except LockNotAvailable as exc:
-            raise ApplicationStateConflictError("The original request is changing") from exc
+            from application_state.errors import ApplicationStateUnavailableError
+
+            raise ApplicationStateUnavailableError("The original request is changing") from exc
 
     def _verify(self, conn, turn):
         if turn is None:
@@ -1561,12 +1591,6 @@ class AgentConversationService:
             raise ApplicationStateValidationError(
                 "submitted intent World does not match verified World"
             )
-        if isinstance(submitted_intent, GovernedTurnIntent):
-            digest_v1 = None
-            digest_v2 = submitted_turn_intent_fingerprint_v2(submitted_intent)
-        else:
-            digest_v1 = submitted_turn_intent_fingerprint_v1(submitted_intent)
-            digest_v2 = None
         dsn = _ready_dsn()
         with self._transaction(dsn) as conn:
             existing = repo.get_turn_by_world_key(conn, world_id, idempotency_key)
@@ -1577,6 +1601,14 @@ class AgentConversationService:
             turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
             turn_meta = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
             _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
+        if self.continuation is not None:
+            submitted_intent = self.continuation.frozen_intent(turn, submitted_intent)
+        if isinstance(submitted_intent, GovernedTurnIntent):
+            digest_v1 = None
+            digest_v2 = submitted_turn_intent_fingerprint_v2(submitted_intent)
+        else:
+            digest_v1 = submitted_turn_intent_fingerprint_v1(submitted_intent)
+            digest_v2 = None
         if stored_digest is None and stored_digest_v2 is None:
             raise ApplicationStateConflictError(
                 "legacy-receipt-unverifiable: the stored turn has no submitted-intent fingerprint"

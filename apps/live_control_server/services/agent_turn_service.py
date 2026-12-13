@@ -7812,6 +7812,9 @@ def execute_agent_turn(
                     request, owner=owner, turn=durable_turn, trace_builder=trace)
             if durable_turn is not None:
                 trace.bind_durable_turn(durable_turn)
+                if request.world_question and getattr(conversation_service, "continuation", None) is not None:
+                    submitted_intent = conversation_service.continuation.frozen_intent(durable_turn, submitted_intent)
+                    request = request.model_copy(update={"working_text": submitted_intent.working_text})
             if (durable_turn is not None and request.build_write_capability is not None
                     and _governed_build_turn(request)):
                 from application_state.agent_conversation.build_authoring import recover_prepared_proposal, recover_prepared_image
@@ -7836,7 +7839,8 @@ def execute_agent_turn(
                 except ApplicationStateError as exc:
                     raise AgentTurnServiceError(
                         'The retained Build object could not be verified. No request was replayed.',
-                        code='build_prepared_recovery_invalid',status_code=409,provider_dispatched=False) from exc
+                        code='build_prepared_recovery_invalid', status_code=503 if exc.status_code == 503 else 409,
+                        provider_dispatched=False) from exc
                 if recovered is not None:
                     durable_turn = recovered
             if durable_turn is not None and durable_turn.status == "completed":
