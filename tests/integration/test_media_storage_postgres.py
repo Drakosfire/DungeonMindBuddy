@@ -86,6 +86,36 @@ async def test_upload_verified_before_ready_and_reopens_without_upload(database,
 
 
 @pytest.mark.anyio
+async def test_default_save_reads_original_once_and_closes_client(database, asset, monkeypatch):
+    from unittest.mock import Mock
+
+    calls = []
+
+    def transport(request):
+        calls.append(request.method)
+        if len(calls) == 1:
+            return httpx.Response(404)
+        return httpx.Response(200, json=provider_result(asset))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(transport))
+    factory = Mock(return_value=client)
+    monkeypatch.setattr(httpx, 'AsyncClient', factory)
+    metadata = Mock(wraps=media.get_asset)
+    original = Mock(wraps=media.read_staged_bytes)
+    monkeypatch.setattr(media, 'get_asset', metadata)
+    monkeypatch.setattr(media, 'read_staged_bytes', original)
+
+    saved = await media_storage.save_asset(asset['asset_id'], 'owner-a', dsn=database)
+    assert saved['state'] == 'ready'
+    assert client.is_closed
+    metadata.assert_called_once()
+    assert await media_storage.save_asset(asset['asset_id'], 'owner-a', dsn=database) == saved
+    original.assert_called_once_with(asset['asset_id'], 'owner-a', dsn=database)
+    factory.assert_called_once_with(timeout=60, follow_redirects=False)
+    assert calls == ['GET', 'POST', 'GET']
+
+
+@pytest.mark.anyio
 async def test_timeout_reconciles_exact_object_without_reposting(database, asset):
     calls = []
     uploaded = False

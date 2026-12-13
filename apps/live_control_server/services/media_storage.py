@@ -6,6 +6,7 @@ import json
 import os
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -81,11 +82,18 @@ async def save_asset(
         if authorize_write is not None:
             authorize_write()
         return row
+    transport = nullcontext(client) if client is not None else httpx.AsyncClient(timeout=60, follow_redirects=False)
+    async with transport as active:
+        return await _save_pending(row, owner, active, dsn=dsn, authorize_write=authorize_write)
+
+
+async def _save_pending(
+    row: dict, owner: str, client: httpx.AsyncClient, *,
+    dsn: str | None, authorize_write: Callable[[], None] | None,
+) -> dict:
+    asset_id = row['asset_id']
     account, token = _configuration()
     content = media.read_staged_bytes(asset_id, owner, dsn=dsn)
-    if client is None:
-        async with httpx.AsyncClient(timeout=60, follow_redirects=False) as owned:
-            return await save_asset(asset_id, owner, dsn=dsn, client=owned, authorize_write=authorize_write)
     if authorize_write is not None:
         authorize_write()
     started = row['state'] == 'staged'
