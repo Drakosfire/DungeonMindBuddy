@@ -7,9 +7,14 @@ import {forgetWorldQuestion, recoverWorldQuestion, retainUnreadableQuestion, ret
 type Outcome = Awaited<ReturnType<typeof recoverWorldQuestion>>;
 type Pending = Exclude<Outcome, null | {status:'completed'}>;
 type Check = Promise<Outcome | undefined>;
-export function useWorldQuestionRecovery(account: string | null, world: string | null,
+type HistoryObservation = {
+  key: string | null;
+  busy: {current: number | null};
+};
+
+export function useConversationRecovery(account: string | null, world: string | null,
   refresh: () => void, page: ActiveConversationMessages | null,
-  correlation: (world:string, turn:string) => Promise<string|null>, scope?:QuestionScope|null) {
+  correlation: (world:string, turn:string) => Promise<string|null>, scope?:QuestionScope|null, history?:HistoryObservation) {
   const [pending, setPending] = useState<Pending | 'checking' | 'error' | null>(null);
   const [paused,setPaused] = useState(false);
   const current = useRef<{controller:AbortController; read?:Check} | null>(null);
@@ -115,14 +120,27 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     return () => { lifetime.current++; stop(); window.removeEventListener('storage',onStorage); };
   }, [account,world,start,stop,refresh,scope]);
 
-  const waiting = pending === 'error' || (pending && typeof pending !== 'string'
+  const waiting = pending === 'error' || (!!pending && typeof pending !== 'string'
     && (pending.status === 'pending' || pending.status === 'unseen'));
+  const historyKey = waiting ? null : history?.key;
+  const busy = history?.busy;
+  const [pausedHistory, setPausedHistory] = useState<string | null>(null);
+  // A local World request owns the exact status read. An active history
+  // observation takes over only once that request has settled.
   useEffect(() => {
-    if (waiting) return observeRecovery(async () => {
-      const result = await check();
-      return result?.status === 'pending' ? result.revision : undefined;
-    }, setPaused);
-  }, [waiting,check]);
+    setPausedHistory(null);
+    if (!waiting && !historyKey) return;
+    return observeRecovery(async () => {
+      if (waiting) {
+        const result = await check();
+        return result?.status === 'pending' ? result.revision : undefined;
+      }
+      if (busy?.current === null) refresh();
+    }, value => {
+      if (waiting) setPaused(value);
+      else setPausedHistory(value && historyKey ? historyKey : null);
+    });
+  }, [waiting, check, historyKey, busy, refresh]);
 
   // A verified matching message can settle delivery, never grant edit or
   // retry authority. Graph commands still require their full receipt.
@@ -176,5 +194,6 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     if (await start() === null) refresh();
   }
   const blocking = !!pending && (typeof pending === "string" || !["failed","unreadable"].includes(pending.status));
-  return {pending, blocking, clearInterruption, check:start, paused, dismiss, retryGraph};
+  return {pending, blocking, clearInterruption, check:start, paused, dismiss, retryGraph,
+    historyPaused: !!historyKey && pausedHistory === historyKey};
 }
