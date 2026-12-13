@@ -2327,6 +2327,9 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
   fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Read aloud"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  const mounted = () => (screen.getByTestId("world-owned-plan-markdown-editor")
+    .querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
+  const beforeSave = mounted();
   const prePromotionControls = capturedPlanControls();
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await waitFor(() => expect(screen.getByText("Saved to this World.")).toBeInTheDocument());
@@ -2357,12 +2360,22 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
   prePromotionControls.save();
   expect(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(savedJournal);
   expect(liveApi.createWorldOwnedPlan).toHaveBeenCalledTimes(1);
+  expect(mounted() === beforeSave).toBe(true);
+  vi.spyOn(beforeSave.view, "scrollToSelection").mockImplementation(() => {});
+  act(() => { expect(beforeSave.commands.undo()).toBe(true); });
+  expect(beforeSave.getText()).not.toContain("Read aloud");
+  const undone = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!);
+  expect(undone.document_id).toBe(record.document_id);
+  expect(undone.clean).toBe(false);
+  act(() => { expect(beforeSave.commands.redo()).toBe(true); });
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Read aloud");
+  const afterRedo = readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`);
   const postPromotionControls = capturedPlanControls();
   view.unmount();
   postPromotionControls.changeTitle({ target: { value: "Unmounted title" } });
   postPromotionControls.bold();
   postPromotionControls.save();
-  expect(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(savedJournal);
+  expect(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)).toBe(afterRedo);
   expect(liveApi.createWorldOwnedPlan).toHaveBeenCalledTimes(1);
 });
 

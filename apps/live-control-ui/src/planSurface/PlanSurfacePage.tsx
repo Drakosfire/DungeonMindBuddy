@@ -716,6 +716,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     presentationRef.current = next;
     setPresentation(next);
   };
+  // A first save changes the action target, but keeps the editor and its undo history.
+  // Loading, replacing or resetting the document already advances editorGeneration.
+  const editorMount = `${worldId}:${editorGeneration}${composing ? ":layout" : ""}`;
   const editorIdentity = `${worldId}:${documentId ?? localDraftId}:${editorGeneration}${composing ? ":layout" : ""}`;
   const importedMarkdown = useMemo(() => {
     const accepted = markdownState.validated;
@@ -3316,7 +3319,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
               openContextImage={documentId && status === "ready" && !fidelityBlocked && !recoveryConflict && !imageStudio.session
                 ? (view, position) => { imageStudio.open("", view, position); } : undefined}
               content={editorContent}
-              documentKey={editorIdentity}
+              documentKey={editorMount}
               editable={status === "ready" && !fidelityBlocked && (!composing || (!saving && !recoveryConflict))}
               extensions={documentEditingExtensions}
               onEditorChange={setCurrentEditor}
