@@ -964,6 +964,11 @@ describe("overlayRuntimeOnV2Ready", () => {
     expect(selected.beats[1].scenes[0].relevance).toBe("de-emphasized");
     expect(selected.beats[1].scenes[0].bodyContent).toBe(admitted.beats[1].scenes[0].bodyContent);
     expect(selected.beats[0].choices).toBe(admitted.beats[0].choices);
+    const switched = overlayRuntimeOnV2Ready(selected, {
+      ...run, progress: { ...run.progress, selections: { "choice:x": "option:x1" } },
+    });
+    expect(switched?.beats[1].scenes[0].relevance).toBe("default");
+    expect(switched?.beats[1].relevance).toBe("emphasized");
     expect(overlayRuntimeOnV2Ready(selected, run)?.beats).toEqual(admitted.beats);
   });
 
