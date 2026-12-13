@@ -36,7 +36,7 @@ import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
 import "./buildAutosave.css";
 import { useBuildMarkdownCanvasSlots } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SURFACE_LABEL } from "./buildSurfaceConfig";
-import { buildStarterContent } from "./buildStarterContent";
+import { blankPage, millExample } from "./buildStarterContent";
 import {
   BuildSourceReader,
   type BuildSourceNavigationTarget,
@@ -44,6 +44,10 @@ import {
 
 /** Rejected authority diagnostics stay in the page UI; Agent Interaction gets no UUID/rev/path/hash. */
 export const BUILD_AUTHORITY_REJECTION_AMBIENT = "Document rejected by Build authority";
+
+function hasDraftBody(draft: BuildStarterDraft) {
+  return Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
+}
 
 function isPresentableSourcePhase(phase: string): boolean {
   return !["unloaded", "loading", "load_error", "conflict"].includes(phase);
@@ -91,6 +95,10 @@ function BuildPresentableSourceView({
       if (readBuildDraft(loaded.storageKey) === stored) deleteBuildDraft(loaded.storageKey);
       sessionStorage.removeItem(key);
     }
+    if (!hasDraftBody(draft)) {
+      clearDraftTransfer(draft);
+      return;
+    }
     if (buildSaveStateFor(session) === "saved" && (
       appliedStarter.current === key || session.snapshot?.committed_markdown === tiptapJsonToSemanticMarkdown(draft.content)
     )) {
@@ -105,7 +113,6 @@ function BuildPresentableSourceView({
       if (editor.isEmpty && !session.snapshot?.markdown.trim() && !session.dirty) {
         if (!editor.commands.setContent(draft.content, false)) return;
         appliedStarter.current = key;
-        if (editor.isEmpty) clearDraftTransfer(draft);
         session.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false });
       }
     }, 0);
@@ -211,7 +218,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
     } catch {
       // Typing remains available if browser storage is restricted.
     }
-    return { title: "", content: buildStarterContent, storageKey };
+    return { title: "", content: blankPage, storageKey };
   });
   const draftRef = useRef(draft);
   const [editor, setEditor] = useState<import("@tiptap/core").Editor | null>(null);
@@ -234,9 +241,9 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
   const [browserStorageUnavailable, setBrowserStorageUnavailable] = useState(() => isVolatileBuildDraft(storageKey));
   const [resetGeneration, setResetGeneration] = useState(0);
   const [discardError, setDiscardError] = useState(false);
-  const hasBody = Boolean(draft.content.content?.some(node => node.type !== "paragraph" || node.content?.length));
+  const hasBody = hasDraftBody(draft);
   const canSave = Boolean(hasBody || draft.title.trim());
-  const changed = draft.content !== buildStarterContent || Boolean(draft.title.trim());
+  const changed = canSave || !!draft.allocation;
 
   const readWorkingTarget = useWorkingTarget({
     editor, surface: "build", worldId, localId: draftScope, generation: draft.generation ?? 0,
@@ -259,7 +266,7 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
       setDiscardError(true);
       return;
     }
-    const fresh = { title: "", content: buildStarterContent, storageKey, generation: (draftRef.current.generation ?? 0) + 1 };
+    const fresh = { title: "", content: blankPage, storageKey, generation: (draftRef.current.generation ?? 0) + 1 };
     draftRef.current = fresh;
     setDraft(fresh);
     setDiscardError(false);
@@ -316,6 +323,11 @@ export function BuildEmptyLanding({ loadStatus, saving, saveError, worldId, draf
         <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
           {saving ? "Creating page…" : "Save page"}
         </SurfaceContextAction>
+        {!hasBody && !draft.allocation && <SurfaceContextAction type="button" disabled={!editor || saving}
+          onClick={() => {
+            if (!editor?.isEditable || !editor.isEmpty) return;
+            editor.chain().focus().setContent(millExample(), true).run();
+          }}>Use mill example</SurfaceContextAction>}
         {unassigned && <SurfaceContextAction onClick={downloadUnassigned}>Download unassigned draft</SurfaceContextAction>}
         {changed && <SurfaceContextAction disabled={isLoading || saving} onClick={discardDraft}>Delete draft</SurfaceContextAction>}
         {changed && <SurfaceContextStatus tone={browserStorageUnavailable ? "warning" : "neutral"}>

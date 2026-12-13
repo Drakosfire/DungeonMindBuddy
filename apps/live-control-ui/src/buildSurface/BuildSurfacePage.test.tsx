@@ -315,7 +315,9 @@ describe("BuildSurfacePage", () => {
     expect(container.querySelector(".build-document-context-layout")).not.toBeInTheDocument();
     expect(screen.queryByText("Page details")).not.toBeInTheDocument();
     const toolbar = within(screen.getByTestId("surface-context-host"));
-    expect(toolbar.getByRole("button", { name: "Save page" })).toBeEnabled();
+    expect(toolbar.getByRole("button", { name: "Save page" })).toBeDisabled();
+    expect(toolbar.getByRole("button", { name: "Use mill example" })).toBeEnabled();
+    expect(within(landing).getByRole("textbox", {name:"Page text"})).toHaveTextContent(/^$/);
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
     expect(toolbar.getByRole("button", { name: "Import source" })).toBeInTheDocument();
@@ -408,8 +410,8 @@ describe("BuildSurfacePage", () => {
       authority_state: "draft",
       visibility_state: "internal",
     });
-    await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("The mill at dusk"));
-    expect(screen.getByTestId("build-navbar-save")).toBeEnabled();
+    expect(await screen.findByTestId("build-markdown-editor")).not.toHaveTextContent("The mill at dusk");
+    await waitFor(() => expect(screen.getByTestId("build-navbar-save")).toBeDisabled());
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
     // New starter drafts remain immediately editable.
     expect(await screen.findByTestId("build-markdown-editor")).toBeInTheDocument();
@@ -439,12 +441,30 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
   });
 
-  it("opens with native image, table and !Blocks in the starter and keeps edits and removals", async () => {
+  it("inserts and undoes the example without changing a title or saving", async () => {
+    const user = userEvent.setup();
+    renderBuildPage();
+    const body = await screen.findByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+    const title = screen.getByRole("textbox",{name:"Page title"});
+    await user.type(title,"Old bridge");
+    await user.click(screen.getByRole("button",{name:"Use mill example"}));
+    expect(body).toHaveTextContent("The mill at dusk");
+    act(()=>{body.editor.commands.undo();});
+    expect(body).toHaveTextContent(/^$/);
+    expect(title).toHaveValue("Old bridge");
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
+  });
+
+  it("loads the mill only on request with native image, table and !Blocks and keeps edits and removals", async () => {
     const user = userEvent.setup();
     mockUntitledDraftCreate();
     const { unmount } = renderBuildPage();
     const editable = await screen.findByRole("textbox", { name: "Page text" }) as HTMLElement & { editor: Editor };
 
+    expect(editable).toHaveTextContent(/^$/);
+    await user.click(screen.getByRole("button", { name: "Use mill example" }));
+    expect(screen.queryByRole("button", { name: "Use mill example" })).toBeNull();
+    expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(within(editable).getByRole("img", { name: "The old mill at dusk" })).toBeInTheDocument();
     expect(within(editable).getByRole("table")).toBeInTheDocument();
     expect(editable.querySelectorAll("details[data-md-callout][open]")).toHaveLength(4);
@@ -522,7 +542,7 @@ describe("BuildSurfacePage", () => {
         window.dispatchEvent(new PopStateEvent("popstate"));
       });
       expect(screen.getByRole("textbox", { name: "Page title" })).toHaveValue("");
-      expect(screen.getByRole("img", { name: "The old mill at dusk" })).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Page text" })).toHaveTextContent(/^$/);
       expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     } finally {
       confirm.mockRestore();

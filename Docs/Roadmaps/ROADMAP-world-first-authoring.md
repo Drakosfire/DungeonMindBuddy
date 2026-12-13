@@ -1,6 +1,6 @@
 # World-first conversation and authoring
 
-**In progress · 2026-12-12 · A2b Build live, Adventure in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
+**In progress · 2026-12-12 · A2b live, A3 in verification** · [Saved-path baseline](#saved-path-baseline) · [Design, diagrams and code audit](../Plans/PLAN-world-first-authoring.md) ·
 [Roadmap index](README.md)
 
 A GM can open Build or Adventure, ask about their World, write the first line
@@ -347,8 +347,20 @@ Adventure replaces manual candidate selection for new saves with one
 keyed transport retry. Keep recovery controls for pre-key uncertain work and terminal conflicts.
 Sixteen focused checks cover storage failure, late acknowledgments, Back,
 unsent message transfer, newer titles, reload,
-conflict, history, prior recovery and unreadable HTTP errors. Verify the
-signed-in handoff before A3.
+conflict, history, prior recovery and unreadable HTTP errors. [#6880](https://github.com/Drakosfire/DungeonMindBuddy/pull/6880)
+deployed at `8f53e086f36` in [49045859119](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49045859119)
+after an SSH timeout. Signed-in New Plan started empty. Third signal
+autosaved and reopened once with its title, paragraph, unsent message and
+both prior Graph receipts. Lost response and delayed typing were exercised
+in focused tests.
+
+### A3 blank start
+
+Build starts and resets to one empty paragraph. The mill is parsed only
+on **Use mill example** and can be undone. Retained content is never matched
+against the example. Title-only transfer skips the empty body write.
+Adventure already starts empty. Fifteen focused tests and TypeScript passed.
+Verify both layouts and reload in the signed-in browser.
 
 ## Evidence and closeout
 
@@ -378,7 +390,8 @@ Delete and verify only the run's own test conversations after recording proof.
 | 2026-12-12 | A1c | [Graph command checks](#a1c-deliberate-graph-writes). Pointer retest passed. | A2a |
 | 2026-12-12 | A2a | [Scoped targets](#a2a-scoped-targets) verified. | Saved Build isolation |
 | 2026-12-12 | A2a follow-up | [Saved Build isolation](#a2a-saved-build-isolation) verified. | A2b |
-| 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) and Build verified. Adventure in verification. | A2b Adventure |
+| 2026-12-12 | A2b allocation | [First-save service](#a2b-first-save) and Build verified. Adventure verified. | A3 |
+| 2026-12-12 | A3 | [Blank start](#a3-blank-start) in verification. | A4 |
 
 At A8, reconcile the index, link the final acceptance evidence and identify
 any separately owned follow-ups. Broader surface adoption is outside this

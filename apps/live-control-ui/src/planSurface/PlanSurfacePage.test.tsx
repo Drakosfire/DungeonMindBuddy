@@ -1125,6 +1125,7 @@ it("allows World chat on a blank Plan without starting a save", async () => {
     world_id: worldId,
     records: [],
   });
+  const create = vi.spyOn(liveApi,"createWorldOwnedPlan");
   const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}`}>
@@ -1142,6 +1143,8 @@ it("allows World chat on a blank Plan without starting a save", async () => {
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite");
   vi.useFakeTimers();
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(create).not.toHaveBeenCalled();
+  expect(screen.getByTestId("world-owned-plan-markdown-editor").querySelector(".ProseMirror")).toHaveTextContent(/^$/);
   expect(prepare).not.toHaveBeenCalled();
   expect(commit).not.toHaveBeenCalled();
 });
