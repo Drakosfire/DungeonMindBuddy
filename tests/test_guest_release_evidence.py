@@ -42,6 +42,12 @@ def test_relationship_citation_requires_exact_native_span_and_origin(monkeypatch
         evidence.verify_relationship_citation(**{**args, "evidence_id": "other"})
     with pytest.raises(evidence.GuestReleaseEvidenceError):
         evidence.verify_relationship_citation(**{**args, "expected_graph_revision": "other"})
+    with monkeypatch.context() as patch:
+        split = opened.span_start_byte + 1
+        patch.setattr(opened, "span_start_byte", split)
+        patch.setattr(opened, "span_sha256", hashlib.sha256(body.encode()[split:opened.span_end_byte]).hexdigest())
+        with pytest.raises(evidence.GuestReleaseEvidenceError, match="splits a character"):
+            evidence.verify_relationship_citation(**args)
     origin.revision_id = "registry-revision:1"
     with pytest.raises(evidence.GuestReleaseEvidenceError):
         evidence.verify_relationship_citation(**args)

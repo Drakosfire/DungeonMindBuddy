@@ -188,31 +188,36 @@ def test_inventory_denies_inflight_ownership_change(application_state_dsn, monke
 
 def test_independent_context_pagination_uses_exact_owner_source(monkeypatch):
     from apps.live_control_server.services import guest_release_selection as selection
+    from apps.live_control_server.services import guest_release_evidence
+    from hashlib import sha256
+    from unittest.mock import Mock
+
     document = uuid4()
     world = "world"
-    text = "\n".join(f"Line {index}" for index in range(205))
+    text = "\n".join(f"Line {index}" for index in range(205)) + "\nhttps://example.org\n" + "x" * 20001
+    digest = sha256(text.encode()).hexdigest()
     evidence = SimpleNamespace(evidence_role="context")
     parsed = SimpleNamespace(get_evidence=lambda key: evidence if key == "ev" else None)
-    access = SimpleNamespace(parsed=parsed)
+    access = SimpleNamespace(parsed=parsed, space_id="native", revision_id="revision")
     binding = SimpleNamespace(native_world_id="native")
     head = SimpleNamespace(head_revision_id="revision")
     source = SimpleNamespace(origin=SimpleNamespace(namespace="dungeonbuddy.workspace-document-registry",
         object_id=str(document), revision_id="registry-revision:1"),
-        source_revision=SimpleNamespace(content_sha256="a" * 64), evidence_ref_ids=["ev"])
+        source_revision=SimpleNamespace(content_sha256=digest), evidence_ref_ids=["ev"])
     catalog = SimpleNamespace(complete=True, sources=[source])
-    page = SimpleNamespace(page=SimpleNamespace(status="active", object_revision=1, title="Recap"),
+    page = SimpleNamespace(page=SimpleNamespace(work_object_id=document, status="active", object_revision=1, title="Recap"),
         metadata=SimpleNamespace(visibility_state="internal"),
-        revision=SimpleNamespace(content_sha256="a" * 64, revision_n=1, markdown=text))
+        revision=SimpleNamespace(content_sha256=digest, revision_n=1, markdown=text))
     monkeypatch.setattr(selection, "resolve_managed_world_binding", lambda _: binding)
     monkeypatch.setattr(selection.native_registry_source, "read_repository", lambda: SimpleNamespace(get_head=lambda _: head))
     monkeypatch.setattr(selection, "read_owner_graph", lambda **_: (binding, None,
         SimpleNamespace(listing=SimpleNamespace(admitted_assertion_ids=[])), access))
     monkeypatch.setattr(selection, "list_admitted_native_text_sources", lambda *_, **__: catalog)
     monkeypatch.setattr(selection, "committed_page", lambda *_, **__: page)
-    monkeypatch.setattr(selection, "open_admitted_native_text", lambda *_: SimpleNamespace(status="available", body_text=text,
-        span_start_byte=0, span_end_byte=len(text.encode())))
-    monkeypatch.setattr(selection, "selected_page_excerpt", lambda **kwargs: ({"id": "local", "text": kwargs["expected_excerpt"]}, ("local",) * 9))
-    monkeypatch.setattr(selection, "verify_source_citation", lambda **_: None)
+    opened = SimpleNamespace(status="available", body_text=text, body_sha256=digest,
+        span_start_byte=0, span_end_byte=len(text.encode()), span_sha256=digest)
+    read = Mock(return_value=opened)
+    monkeypatch.setattr(guest_release_evidence, "open_admitted_native_text", read)
     inventory = selection.selection_options(world_id=world)
     assert inventory["sources"] == [] and inventory["context_documents"] == [{"document_id": str(document), "title": "Recap"}]
     pages = [selection.selection_options(world_id=world, context_document_id=str(document), offset=offset)
@@ -221,3 +226,6 @@ def test_independent_context_pagination_uses_exact_owner_source(monkeypatch):
     assert [page["next_offset"] for page in pages] == [100, 200, None]
     assert [page["sources"][0]["excerpt"] for page in pages] == ["Line 0", "Line 100", "Line 200"]
     assert selection.selection_options(world_id=world, context_document_id=str(uuid4()))["sources"] == []
+    assert read.call_count == 3
+    opened.span_sha256 = "0" * 64
+    assert selection.selection_options(world_id=world, context_document_id=str(document))["sources"] == []

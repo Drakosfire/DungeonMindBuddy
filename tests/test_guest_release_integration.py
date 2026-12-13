@@ -98,6 +98,13 @@ def test_first_world_compiler_release_selection_preserves_inference(application_
     assert source["evidence_role"] == role
     selected_sources = [preparation.SourceSelection(**{key: source[key] for key in preparation.SourceSelection.model_fields})]
     if role == "context":
+        from application_state import unit_of_work
+        from unittest.mock import patch
+        with patch.object(unit_of_work, "connect", wraps=unit_of_work.connect) as connections:
+            first = discovery.selection_options(world_id=world, context_document_id=str(separate_page.page.work_object_id))
+        assert first["next_offset"] == 100
+        assert [row["excerpt"] for row in first["sources"]] == [f"Recap line {i}." for i in range(100)]
+        assert connections.call_count == 3
         independent = discovery.selection_options(world_id=world, context_document_id=str(separate_page.page.work_object_id), offset=200)
         safe = next(item for item in independent["sources"] if item["excerpt"] == "Recap line 200.")
         selected_sources.append(preparation.SourceSelection(**{key: safe[key] for key in preparation.SourceSelection.model_fields}))
