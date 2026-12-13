@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**R1–E1 merged · E2 in progress.** A GM asking the same World question in
+**R1–E2c deployed · signed-in E2 verification open.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -113,13 +113,19 @@ A World discussion receives explicit guidance to preserve the source and propose
 
 Preserve cutoff, campaign and explicit-source scope. Keep the existing handoff for authoring. 92 scope checks, eight Prep controls, six authoring contrasts, four selective preparation and authoring cases and the forged accounting control passed. The latter challenges the authorization presented for entry because the committed event now lives in the append-only checkpoint.
 
-World-only Build reached 68/72. E2c must restore the first actual source ballot after deferred discovery and recheck both World origins. Hold production until qualification.
+World-only Build reached 68/72. E2c must restore the first actual source ballot after deferred discovery and recheck both World origins. The E2c recheck below cleared the retrieval gates.
 
 ### E2c · Restore World keyword selection
 
 [E2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6939) landed at `11791f75f81`. World opening deferred discovery but incorrectly consumed the first keyword opportunity. Only a proven empty discovery can now precede the first keyword ballot. Remove the blanket veto after any decision.
 
 The [integrated qualification](../Reports/REPORT-shared-retrieval-qualification.md) records all 60 packets, 71/72 per arm, 18,872 exact reopens, zero whole-body options and zero recap violations. Both World origins recovered the Q03 and Q13 items. Controlled action replay was identical. Two live choices varied. The remaining release checks are signed-in answers, citation reopening, Mirathorn handoff, recovery and cleanup. Live Activity redesign and cross-document writes remain separate.
+
+### E2 release · signed-in verification open
+
+[#6940](https://github.com/Drakosfire/DungeonMindBuddy/pull/6940) landed at `c33251c6733`. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) and [production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) passed. The [release record](../Reports/REPORT-shared-retrieval-qualification.md#production) identifies the image, evidence and outstanding checks.
+
+Finish E2 by comparing signed-in Build and Prep sends, checking actual citation passages after reload, testing the Mirathorn revision and a supported draft change, and verifying recovery. Complete scoped chat cleanup. The signed-in browser disconnected during baseline Prep timing. Public readiness alone cannot close this gate.
 
 ### Before and after
 

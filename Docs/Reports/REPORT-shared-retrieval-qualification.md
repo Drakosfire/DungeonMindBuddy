@@ -44,6 +44,14 @@ The final comparison retains the unchanged saved Build measurement from `8ce7ff6
 
 The focused server run passed 53 controls including empty-work recovery, first save, deliberate Graph writes, dirty and saved Build, Run edition and audience checks. Eight native Prep, six authoring and 13 client cases passed. Two retired harness cases now exercise the current Prep factory boundary and World HTTP follow-up. The suite sizes differ from R1 because of replacement and additional controls. Delivery after a lost response is tested by recovering the committed answer with its original key, rejecting the wrong conversation and replaying without another writer call.
 
+## Production
+
+On 2026-12-13 UTC [publication 49082160195](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) built `c33251c6733db41f3e6a64ed125d488218eb0677`. [Deployment 49082392374](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) confirmed staged and live image `sha256:ebc73f35f35a941175287f25219b77b7ec23a7ba7b10c059f5bfd3fe0b19e09e` from registry digest `sha256:fb9b89798080ff3e6fb5712d7d91c276f3973debcd9b936e0b446c2370938ba7`. Preserved guest settings and document digest from `3404978a653c`. Use forward recovery because the prior reader cannot decode the new selector. Readiness and signed-out authentication passed. The final Play follow-up passed 30 scene, source, authorization and recovery controls.
+
+The pre-release blank Build question about the founding airship produced visible prose by 47.02 s. Trace showed 43.1 s. These are distinct from writer-ready times. The browser disconnected during blank Prep timing. Signed-in production answers, timing, reopening, the [Mirathorn handoff](../Design/DECISION-action-and-retrieval.md#mirathorn-action-control) and recovery remain unverified. Check the two baseline test titles in the local run inventory before cleanup. The temporary Core container and credential were removed. All disposable App receipts recorded cleanup.
+
+The seven changed server service files shrank by 75 lines relative to `da1bf6b4e6a`. The application-state files grew by 116 lines including decision descriptions, retained receipt validation, shared passage handling and checkpoint rules. Overall server code grew by 41 lines. The simplification is concentrated in source navigation and execution ownership.
+
 ## Per-question observations
 
 Appends give count and cumulative duration. Spans can overlap. Event bytes use compact UTF-8 JSON. A plus sign indicates a lower bound where the main trace overflowed. All reopens compare the selected ranges, including passage subsets of a broader read.
