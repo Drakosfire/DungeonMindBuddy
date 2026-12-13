@@ -97,8 +97,11 @@ def prospective_selection_types():
 def readonly_batch_enabled(execution, *, before_sequence=None):
     """Saved Prep admits work. World discussion must first settle actual discovery."""
     from .native_corpus import initial_source_discovery_enabled
+    from .native_execution import SurfaceNativeExecutionV1
     from .native_play_source_settlement import NativePlaySourceSettledV1
 
+    if type(execution) is not SurfaceNativeExecutionV1:
+        return False
     if execution.policy.action.surface_id == "world":
         return any(type(event) is NativePlaySourceSettledV1 for event in execution.events[:before_sequence])
     return initial_source_discovery_enabled(execution)

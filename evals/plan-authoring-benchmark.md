@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[Plan source reads](../tests/test_native_source_navigation_labels.py) with a source-only execution policy must preserve the selected document and its authorization through review. Only a surface execution can use the World discovery settlement check. Verify the same named document reaches the reader once.
+
 [Saved Prep scope and destination](right-action-intent.md#saved-prep-evidence-and-destination) share an opening ballot. A request to read another page can end in chat. A request to edit that page must keep its distinct destination. Verify that discussion of the current draft uses the supplied text, creates no reservation or proposal, and replays without dispatch. For a conflicting later write vote, request evidence in the first decision so a second decision actually runs. A conversation-only answer goes straight to the writer.
 
 [World discussion without work](../tests/test_plan_jev_harness.py) covers
