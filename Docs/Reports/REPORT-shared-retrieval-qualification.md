@@ -57,13 +57,32 @@ All eight turns returned HTTP 200 with no primary work and an unchanged source h
 | Build | 6 | 8,248 / 1,117 | 4 | 3,966 / 0 | 1,210 / 716 |
 | Prep | 6 | 8,164 / 1,117 | 4 | 3,871 / 0 | 1,006 / 568 |
 
-Jev cache counts and provider prices were unavailable. Signed-in verification with the full Elderwyld corpus remains open.
+Jev cache counts and provider prices were unavailable.
 
 ## Production
 
 On 2026-12-13 UTC [publication 49082160195](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) built `c33251c6733db41f3e6a64ed125d488218eb0677`. [Deployment 49082392374](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) confirmed staged and live image `sha256:ebc73f35f35a941175287f25219b77b7ec23a7ba7b10c059f5bfd3fe0b19e09e` from registry digest `sha256:fb9b89798080ff3e6fb5712d7d91c276f3973debcd9b936e0b446c2370938ba7`. Preserved guest settings and document digest from `3404978a653c`. Use forward recovery because the prior reader cannot decode the new selector. Readiness and signed-out authentication passed. The final Play follow-up passed 30 scene, source, authorization and recovery controls.
 
-The pre-release blank Build question about the founding airship produced visible prose by 47.02 s. Trace showed 43.1 s. These are distinct from writer-ready times. The browser disconnected during blank Prep timing. Signed-in production answers, timing, reopening, the [Mirathorn handoff](../Design/DECISION-action-and-retrieval.md#mirathorn-action-control) and recovery remain unverified. Check the two baseline test titles in the local run inventory before cleanup. The temporary Core container and credential were removed. All disposable App receipts recorded cleanup.
+### Signed-in Elderwyld checks
+
+On December 13, 2026, sent the same Mirathorn founding question from a new Build page and a new Adventure plan. Each used its own World conversation. The browser measured elapsed time from Send to the reply DOM, before paint.
+
+| Surface | Baseline trace | Release trace | Context ready | First usable reply | Saved reply rendered |
+|---|---:|---:|---:|---:|---:|
+| Build | 43.1 s | 16.5 s | 14.157 s | 17.598 s | 22.114 s |
+| Adventure Prep | 54.5 s | 9.7 s | 6.959 s | 9.038 s | 11.793 s |
+
+One sample per surface and revision. Baseline Build prose was visible by 47.02 s. Prep disconnected during baseline timing. Its saved trace recovered, but its browser render time is unknown. Trace windows and writer-off medians measure different intervals.
+
+After reload each chat showed one question and one answer. Both answers distinguished the founding flight from the unproven temple and crystal connection. All three citation buttons reopened only *Origin and History* in *The City of Mirathorn*, including the airship repair through the break with the Empire. The label still said **Full document**. Prep initially showed “Opening section…” for over three seconds. Both citations subsequently opened the correct text.
+
+**Revision handoff.** Build initially asked for the already cited passage. On “Do it” it supplied replacement wording, located the founding passage and disclosed that it could not save. It described the rebels repairing the ship secretly. Prep explicitly called them secret rebels and omitted the repair. Both retained the gnomish crew, escape, long flight and airship frequency. Neither claimed an edit or put the revision into the empty editor.
+
+**Supported edit.** “Start this page with exactly this sentence” in Build and “Start this plan with exactly this sentence” in Prep inserted the requested sentence into each editor. Build undo returned to an empty page. Prep automatically saved a new Plan. Undoing its only sentence produced an empty-Markdown validation error. Restored the test sentence, confirmed save, moved that Plan to Trash and verified it left the list.
+
+**Limits.** “Start this empty page…” returned chat prose on both surfaces. The [editor command matcher](../../apps/live-control-ui/src/agentInteraction/workingTarget.ts) is unchanged from R1 and excludes this wording. The isolated control supplied the opening intent directly. A subsequent free-form “Start this page with a sentence about dusk” in Prep returned a discussion segment and correctly left the plan unchanged. Track command recognition and proposal reliability separately from retrieval. Keep the literal edit as a positive control.
+
+Buddy permanently deleted the four owned test conversations (13 turns), with zero failures or skips. After reload, none of the four titles appeared in Recent. The temporary Core container and credential were removed. All disposable App receipts recorded cleanup.
 
 The seven changed server service files shrank by 75 lines relative to `da1bf6b4e6a`. The application-state files grew by 116 lines including decision descriptions, retained receipt validation, shared passage handling and checkpoint rules. Overall server code grew by 41 lines. The simplification is concentrated in source navigation and execution ownership.
 

@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**R1–E2c deployed · signed-in E2 verification open.** A GM asking the same World question in
+**R1–E2 closed · deployed and verified signed in.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -119,15 +119,17 @@ World-only Build reached 68/72. E2c must restore the first actual source ballot 
 
 [E2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/6939) landed at `11791f75f81`. World opening deferred discovery but incorrectly consumed the first keyword opportunity. Only a proven empty discovery can now precede the first keyword ballot. Remove the blanket veto after any decision.
 
-The [integrated qualification](../Reports/REPORT-shared-retrieval-qualification.md) records all 60 packets, 71/72 per arm, 18,872 exact reopens, zero whole-body options and zero recap violations. Both World origins recovered the Q03 and Q13 items. Controlled action replay was identical. Two live choices varied. The remaining release checks are signed-in answers, citation reopening, Mirathorn handoff, recovery and cleanup. Live Activity redesign and cross-document writes remain separate.
+The [integrated qualification](../Reports/REPORT-shared-retrieval-qualification.md) records all 60 packets, 71/72 per arm, 18,872 exact reopens, zero whole-body options and zero recap violations. Both World origins recovered the Q03 and Q13 items. Controlled action replay was identical. Two live choices varied. Live Activity redesign and cross-document writes remain separate.
 
-### E2 release · signed-in verification open
+### E2 release · signed-in results
 
-[#6940](https://github.com/Drakosfire/DungeonMindBuddy/pull/6940) landed at `c33251c6733`. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) and [production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) passed. The [release record](../Reports/REPORT-shared-retrieval-qualification.md#production) identifies the image, evidence and outstanding checks.
+[#6940](https://github.com/Drakosfire/DungeonMindBuddy/pull/6940) landed at `c33251c6733`. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) and [production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) passed. The [release record](../Reports/REPORT-shared-retrieval-qualification.md#production) identifies the image and release evidence.
 
 The [isolated Mirathorn check](../Reports/REPORT-shared-retrieval-qualification.md#mirathorn-in-isolated-conversations) verified both live-model handoffs, answer recovery and an explicit draft proposal. Prep omitted two original details from the proposed rewrite.
 
-Finish E2 by comparing signed-in Build and Prep sends, checking actual citation passages after reload, testing the Mirathorn revision and a supported draft change, and verifying recovery. Complete scoped chat cleanup. The signed-in browser disconnected during baseline Prep timing. Public readiness alone cannot close this gate.
+[Signed-in verification](../Reports/REPORT-shared-retrieval-qualification.md#signed-in-elderwyld-checks) on December 13 recovered one answer per surface after reload. All three citations reopened the exact founding passage despite the “Full document” label. First usable prose rendered in 17.60 s in Build and 9.04 s in Prep. Both retained the Mirathorn handoff through “Do it” and applied a separate literal opening in the intended editor. Removed all four test chats, undid the Build draft and moved the auto-saved test Plan to Trash.
+
+Keep Q06 escape coverage open against the earlier 72/72 target. Follow up on the citation label, slow initial opening in Prep, Build asking for previously cited text, inconsistent free-form draft actions and Prep undo after automatic first save. These observations are separate from the measured retrieval gates.
 
 ### Before and after
 
