@@ -44,7 +44,10 @@ export type ReadWorkingTarget = {
 // Only an explicit reference to the open draft opts into sharing editor text.
 export function discussionExcerpt(read: ReadWorkingTarget | undefined, message: string,
   account: string, world: string, surface: Workspace) {
-  if (!/\b(?:(?:this|my|our|current|open|unsaved) (?:page|plan|adventure|draft|document|selection|passage)|the (?:draft|selection)|selected (?:text|passage|paragraph|lines?))\b/i.test(message)) return;
+  if (/^(?:please )?create .* and connect /i.test(message.trim())) return;
+  const draft = /\b(?:this|my|current|unsaved) (?:page|draft|document|selection|passage)\b/i;
+  const selected = /\b(?:the selection|selected (?:text|passage|paragraph|lines?))\b/i;
+  if (!draft.test(message) && !selected.test(message)) return;
   const target = read?.();
   if (target?.account === account && target.worldId === world && target.surface === surface
       && target.documentId === null) return read?.excerpt();

@@ -7693,7 +7693,7 @@ def execute_agent_turn(
     # and Run operations keep their separate execution contracts.
     graph_command = (
         conversation_graph_write.parse_command(request.message)
-        if request.working_text is None and (request.world_question or request.surface.surface_id in {"build", "index"}) else None
+        if request.world_question or request.surface.surface_id in {"build", "index"} else None
     )
     if graph_command is not None:
         if (conversation_service is None or native_principal is None or native_principal.role != "gm"
@@ -7711,6 +7711,7 @@ def execute_agent_turn(
                 code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
             )
         request = request.model_copy(update={
+            "working_text": None,
             "graph_request": AgentTurnGraphNone(mode="none"),
             "graph_selection": None,
             "plan_context_policy": None,

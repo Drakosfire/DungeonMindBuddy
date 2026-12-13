@@ -370,7 +370,7 @@ table. One undo returned to empty. Reload kept the empty page and disabled Save.
 
 Removed the blanket exclusion of unsaved text. Explicit draft questions
 share a bounded excerpt with the writer. Ordinary questions skip capture.
-Eight route and service cases and eleven UI cases passed with TypeScript.
+Twelve route and service cases and eleven UI cases passed with TypeScript.
 Verify a conflicting draft and cited World fact live before A5a.
 
 ## Evidence and closeout

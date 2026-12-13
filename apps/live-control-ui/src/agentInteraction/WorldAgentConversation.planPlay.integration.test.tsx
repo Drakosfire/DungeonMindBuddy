@@ -6479,7 +6479,11 @@ it.each(["build","plan"] as const)("invalidates stale %s editor registrations an
     expect(populated()?.state).toBe("populated");
     const ask = (message:string, world= WORLD, account="user:gm") =>
       discussionExcerpt(populated, message, account, world, surface);
-    expect(ask("Who guards the keep?")).toBeUndefined();
+    for (const question of ["Who guards the keep?", "Where did our adventure end?",
+      "What do we know about The Draft House?",
+      "Please create a location named My Draft and connect it to Tower as located in."]) {
+      expect(ask(question)).toBeUndefined();
+    }
     expect(ask("Read this draft", "other")).toBeUndefined();
     expect(ask("Read this draft", WORLD, "other")).toBeUndefined();
     expect(initialProps.editor!.state.doc.textBetween).not.toHaveBeenCalled();
