@@ -2286,19 +2286,29 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }, [autoSavePaused, createUncertain, documentId, fidelityBlocked, localDraftId,
     markdown, presentation, recoveryConflict, saving, status, title, uncertainCreateDraft, worldId]);
 
-  const documentActions = useMemo(() => ({
-    onTitleChange: (next: string) => {
-      if (!isCurrentEditTarget(true) || getLiveFidelityWarnings(editorRef.current?.getJSON()).length > 0) return;
-      titleRef.current = next;
-      const generation = ++editGenerationRef.current;
-      setAutoSavePaused((pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current);
-      setTitle(next);
-      persistEditorDraftRef.current(next, markdownRef.current, generation);
-    },
-    onSave: () => {
-      if (isCurrentEditTarget()) void saveRef.current();
-    },
-  }), [getLiveFidelityWarnings, isCurrentEditTarget]);
+  const documentActions = useMemo(() => {
+    // ProseMirror replaces the immutable document on body changes. Only reuse a
+    // successful check for this editor target and its matching Markdown import.
+    let checkedDocument: Editor["state"]["doc"] | undefined;
+    return {
+      onTitleChange: (next: string) => {
+        if (!isCurrentEditTarget(true)) return;
+        const doc = editorRef.current?.state.doc;
+        if (!doc || checkedDocument !== doc || markdownRef.current !== markdown) {
+          if (getLiveFidelityWarnings().length) return;
+          checkedDocument = markdownRef.current === markdown ? doc : undefined;
+        }
+        titleRef.current = next;
+        const generation = ++editGenerationRef.current;
+        setAutoSavePaused((pendingWriteRef.current !== null || authoringHoldRef.current !== null) && !savingRef.current);
+        setTitle(next);
+        persistEditorDraftRef.current(next, markdownRef.current, generation);
+      },
+      onSave: () => {
+        if (isCurrentEditTarget()) void saveRef.current();
+      },
+    };
+  }, [getLiveFidelityWarnings, isCurrentEditTarget, markdown]);
   const layoutActions = useMemo(
     () => SHOW_PLAN_INLINE_TOOLBAR && composing && !cardsViewActive && editor && !editor.isDestroyed && editor.schema.nodes.pageRow
       ? pageComposerActions(editor).filter(action => action.id !== "image-text")
