@@ -196,19 +196,18 @@ def get_world_play_runs_v2(
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
     latest_only: bool = False,
-) -> dict[str, Any]:
+) -> WorldPlayRunsListResponse:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
     try:
-        response = list_world_play_runs(
+        return list_world_play_runs(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
             latest_only=latest_only,
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return response.model_dump(mode="json")
 
 
 @router.get(
@@ -217,7 +216,7 @@ def get_world_play_runs_v2(
 def get_world_play_active_run_v2(
     world_id: Annotated[str, Query(min_length=1)],
     request: Request = None,
-) -> dict[str, Any]:
+) -> WorldPlayActiveRunState:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
@@ -226,7 +225,7 @@ def get_world_play_active_run_v2(
     except PlayActiveRunError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     require_hosted_plan_world_context(request, world_id)
-    return state.model_dump(mode="json")
+    return state
 
 
 @router.put(
@@ -236,7 +235,7 @@ def put_world_play_active_run_v2(
     body: SetPlayActiveRunRequest,
     request: Request,
     world_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
+) -> WorldPlayActiveRunState:
     from functools import partial
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -252,7 +251,7 @@ def put_world_play_active_run_v2(
     except PlayActiveRunError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     authorize_world()
-    return state.model_dump(mode="json")
+    return state
 
 
 from application_state.play.session_encounter_types import WorldSessionCreateRequest, WorldSessionSourceRequest
@@ -346,7 +345,7 @@ def get_world_play_run_v2(
     run_id: str,
     world_id: Annotated[str, Query(min_length=1)],
     request: Request = None,
-) -> dict[str, Any]:
+) -> WorldPlayRunRecord:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
@@ -354,7 +353,7 @@ def get_world_play_run_v2(
         record = get_world_play_run(world_id=world_id, run_id=run_id)
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    return record.model_dump(mode="json")
+    return record
 
 
 @router.put(
@@ -365,7 +364,7 @@ def put_world_play_run_progress_v2(
     request: Request,
     body: ReplacePlayRunProgressRequest,
     world_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
+) -> WorldPlayRunRecord:
     from functools import partial
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -385,7 +384,7 @@ def put_world_play_run_progress_v2(
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     authorize_world()
-    return record.model_dump(mode="json")
+    return record
 
 
 @router.put(
@@ -396,7 +395,7 @@ def put_world_play_run_rebase_v2(
     body: RebasePlayRunRequest,
     request: Request,
     world_id: Annotated[str, Query(min_length=1)],
-) -> dict[str, Any]:
+) -> WorldPlayRunRecord:
     from functools import partial
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
@@ -416,7 +415,7 @@ def put_world_play_run_rebase_v2(
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     authorize_world()
-    return record.model_dump(mode="json")
+    return record
 
 
 @router.get(
