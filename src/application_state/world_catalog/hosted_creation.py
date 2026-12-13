@@ -27,22 +27,8 @@ from application_state.world_catalog.types import _validate_subject
 _KEY = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 
 
-def creation_enabled() -> bool:
-    """Read the shared enable flag; unavailable policy must not appear enabled."""
-    try:
-        with unit_of_work(load_runtime_dsn()) as conn:
-            row = conn.execute(
-                "SELECT enabled FROM workspace.hosted_world_creation_policy WHERE singleton=true"
-            ).fetchone()
-            if row is None:
-                raise ApplicationStateUnavailableError("hosted World policy unavailable")
-            return bool(row[0])
-    except psycopg.Error as exc:
-        raise ApplicationStateUnavailableError("hosted World policy unavailable") from exc
-
-
-def active_admitted_world_ids(subject: str) -> frozenset[str]:
-    """Read currently enabled dynamic admissions for their current owner."""
+def owner_admission(subject: str) -> tuple[frozenset[str], bool]:
+    """Read current owner-created IDs and creation availability in one snapshot."""
     try:
         subject = _validate_subject(subject)
     except ValueError as exc:
@@ -52,19 +38,18 @@ def active_admitted_world_ids(subject: str) -> frozenset[str]:
     try:
         with unit_of_work(load_runtime_dsn()) as conn:
             row = conn.execute(
-                "SELECT enabled FROM workspace.hosted_world_creation_policy WHERE singleton=true"
+                """SELECT enabled, CASE WHEN enabled THEN ARRAY(
+                       SELECT a.world_id FROM workspace.hosted_world_admission a
+                       JOIN workspace.managed_world w ON w.world_id = a.world_id
+                       WHERE a.creator_subject = %s AND w.owner_subject = %s
+                         AND a.revoked_at IS NULL
+                   ) END
+                   FROM workspace.hosted_world_creation_policy WHERE singleton=true""",
+                (subject, subject),
             ).fetchone()
             if row is None:
                 raise ApplicationStateUnavailableError("hosted World policy unavailable")
-            if not row[0]:
-                return frozenset()
-            rows = conn.execute(
-                "SELECT a.world_id FROM workspace.hosted_world_admission a "
-                "JOIN workspace.managed_world w ON w.world_id = a.world_id "
-                "WHERE a.creator_subject = %s AND w.owner_subject = %s AND a.revoked_at IS NULL",
-                (subject, subject),
-            ).fetchall()
-            return frozenset(row[0] for row in rows)
+            return frozenset(row[1] or ()), row[0]
     except psycopg.Error as exc:
         raise ApplicationStateUnavailableError("hosted World policy unavailable") from exc
 

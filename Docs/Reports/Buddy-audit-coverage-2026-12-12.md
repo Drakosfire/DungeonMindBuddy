@@ -477,3 +477,21 @@ fell from 27.92 to 14.33 ms median, 16 to 8 cursor executions and two to one
 catalog reads. No browser or network latency included. 28 focused checks
 and the timing probe passed, including transfer before route read, malformed
 requests, invalid admission markers, sanitized output and catalog failure.
+
+### Hosted admission snapshot at 779eb6375479
+
+Refreshed inventory for 9,931 paths. Reviewed hosted_creation.py 30–70,
+hosted_auth.py 435–469, hosted_native_graph_access.py 152–171, 1188–1199
+and 1466–1490 and test_hosted_world_creation_postgres.py 212–266.
+The picker queried the same singleton on two connections. Read the creation
+flag and currently owned, unrevoked dynamic IDs together in a single SQL
+statement. Keep the capability and static-only authorization shortcuts.
+On dynamic failure show only static candidates with creation unavailable,
+or return 503 when no static fallback exists. Keep the final owner check
+and the separate, locked policy check on creation. No cross-request cache.
+
+Eleven local HTTP reads of 75 admitted Worlds dropped from 14.72 to 10.24 ms
+median and eight to six cursor executions. This measures the mounted server
+and disposable PostgreSQL. 36 focused hosted creation, admission and artwork
+checks and the timing probe passed. Coverage includes disabled policy,
+revocation, ownership transfer, fallback and dynamic-only failure.

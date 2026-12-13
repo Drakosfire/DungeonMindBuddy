@@ -103,3 +103,38 @@ def test_listing_requires_exact_middleware_admission(hosted_client, marker):
         get_world_containers(request)
     assert denied.value.status_code == 403
     assert denied.value.detail == {"code": "owned_world_access_required"}
+
+
+def test_picker_uses_one_policy_read_and_preserves_static_fallback(hosted_client, application_state_dsn, monkeypatch):
+    from application_state.errors import ApplicationStateUnavailableError
+    from application_state.world_catalog import hosted_creation, service
+
+    service.create_world(name="Existing", owner_subject="alice")
+    hosted_creation.create_owned_world(subject="alice", name="Dynamic", request_key="request_key_0001")
+    reads = []
+    execute = psycopg.Cursor.execute
+
+    def track(cursor, query, *args, **kwargs):
+        if "hosted_world_creation_policy" in str(query):
+            reads.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", track)
+    headers = {"x-test-subject": "alice"}
+    listed = hosted_client.get(WORLD_COLLECTION_PATH, headers=headers).json()
+    assert listed["creation_available"] is True
+    assert [row["name"] for row in listed["records"]] == ["Dynamic", "Existing"]
+    assert len(reads) == 1
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE workspace.hosted_world_creation_policy SET enabled=false")
+    disabled = hosted_client.get(WORLD_COLLECTION_PATH, headers=headers).json()
+    assert disabled["creation_available"] is False
+    assert [row["name"] for row in disabled["records"]] == ["Existing"]
+
+    def unavailable(subject):
+        raise ApplicationStateUnavailableError("policy unavailable")
+
+    monkeypatch.setattr(hosted_creation, "owner_admission", unavailable)
+    assert hosted_client.get(WORLD_COLLECTION_PATH, headers=headers).json() == disabled
+    assert hosted_client.get(WORLD_COLLECTION_PATH, headers={"x-test-subject": "bob"}).status_code == 503
