@@ -156,3 +156,29 @@ it("keeps connected Events selectable when their chronology cannot load", async 
   fireEvent.click(event);
   expect(explore).toHaveBeenCalledWith("arrival");
 });
+
+it("updates selection without rebuilding recorded order and follows a new focus", async () => {
+  const graph = {
+    nodes: [{ id: "a", name: "Arrival", kind: "event" }, { id: "b", name: "Departure", kind: "event" }],
+    edges: [{ source_id: "x", target_id: "a" }, { source_id: "x", target_id: "b" }],
+  } as unknown as NativeGraph;
+  const predicate = vi.fn(() => "dungeonbuddy.custom:precedes");
+  const read = vi.fn(async () => ({
+    assertions: [{
+      assertion_id: "order", subject_entity_id: "a", get predicate() { return predicate(); },
+      value: { kind: "entity_ref", entity_id: "b" }, metadata: {},
+    }],
+    completeness: { status: "complete" },
+  } as unknown as NativeGraphChronology));
+  const props = { graph, read, strip: true, relatedTo: "x", onExplore: vi.fn() };
+  const view = render(<GraphChronology {...props} />);
+  await screen.findByText("Recorded before Departure");
+  predicate.mockClear();
+  view.rerender(<GraphChronology {...props} selectedEvent="b" connectedIds={new Set(["a"])} />);
+  expect(screen.getByRole("button", { name: "Departure" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Arrival" })).toHaveAttribute("data-connected", "true");
+  expect(predicate).not.toHaveBeenCalled();
+  view.rerender(<GraphChronology {...props} relatedTo="a" />);
+  expect(screen.queryByRole("button", { name: "Departure" })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(1);
+});
