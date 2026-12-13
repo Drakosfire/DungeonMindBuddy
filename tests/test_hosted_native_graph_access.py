@@ -2372,7 +2372,6 @@ def test_build_page_inventory_is_scoped_to_owned_world(hosted, monkeypatch, quer
         return []
 
     monkeypatch.setattr(workspace_documents, "list_workspace_documents", list_pages)
-    monkeypatch.setattr(workspace_documents, "list_workspace_page_campaign_tags", lambda **_: [])
     response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?{query}", session=session)
     assert response.status_code == expected, response.text
     assert calls == (["managed"] if expected == 200 else [])
@@ -2380,16 +2379,26 @@ def test_build_page_inventory_is_scoped_to_owned_world(hosted, monkeypatch, quer
         assert response.headers["cache-control"] == "no-store"
 
 
-def test_hosted_build_inventory_denies_ownership_transfer_during_read(hosted, monkeypatch):
-    def list_pages(*_, **__):
+@pytest.mark.parametrize("overflow", [False, True])
+def test_hosted_build_inventory_denies_ownership_transfer_during_read(hosted, monkeypatch, overflow):
+    def transfer():
         hosted.records["managed"] = hosted.records["managed"].model_copy(
             update={"owner_subject": OTHER_OWNER},
         )
-        return []
+
+    def list_pages(*_, **__):
+        if not overflow:
+            transfer()
+        return [SimpleNamespace(campaign_id="private-tag")] * (2 if overflow else 1)
+
+    def tags(**_):
+        assert overflow
+        transfer()
+        return ["private-tag"]
 
     monkeypatch.setattr(workspace_documents, "list_workspace_documents", list_pages)
-    monkeypatch.setattr(workspace_documents, "list_workspace_page_campaign_tags", lambda **_: ["private-tag"])
-    response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?world_id=managed")
+    monkeypatch.setattr(workspace_documents, "list_workspace_page_campaign_tags", tags)
+    response = hosted.client.request("GET", f"{access.BUILD_PAGE_INVENTORY_PATH}?world_id=managed&limit=1")
     assert response.status_code == 403, response.text
     assert "private-tag" not in response.text
 

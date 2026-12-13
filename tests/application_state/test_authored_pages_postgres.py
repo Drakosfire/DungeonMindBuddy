@@ -552,7 +552,7 @@ def test_page_inventory_keyset_preserves_world_scope_and_timestamp_ties(world, a
     assert all(row.metadata == metadata for row in first + second)
 
 
-def test_authored_page_inventory_route_continues_within_world(world):
+def test_authored_page_inventory_route_continues_within_world(world, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -587,6 +587,20 @@ def test_authored_page_inventory_route_continues_within_world(world):
     assert second["campaign_tags"] is None
     assert second["next_before_document_id"] is None
     assert second["next_before_updated_at"] is None
+
+    def unexpected_lookup(**filters):
+        pytest.fail("A complete inventory already contains every campaign tag")
+
+    monkeypatch.setattr(pages, "page_inventory_campaign_tags", unexpected_lookup)
+    for tag in ["another", "off-page"]:
+        pages.create_page(world_id=world, title="Tagged", campaign_id=tag, metadata=metadata)
+    complete = client.get(url, params={"world_id": world, "limit": 4})
+    assert complete.status_code == 200, complete.text
+    assert complete.json()["campaign_tags"] == ["another", "off-page"]
+    assert complete.json()["next_before_document_id"] is None
+    empty = client.get(url, params={"world_id": world, "campaign_id": "absent"})
+    assert empty.status_code == 200, empty.text
+    assert empty.json()["campaign_tags"] == []
 
 
 def test_committed_lore_page_joins_the_owner_transaction(world, application_state_dsn):

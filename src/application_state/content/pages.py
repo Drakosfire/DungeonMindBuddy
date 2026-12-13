@@ -33,7 +33,7 @@ from application_state.errors import (
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.world_catalog.service import get_world
 
 
@@ -633,14 +633,13 @@ def page_inventory_campaign_tags(
         if value is not None:
             clauses.append(f"{column} = %s")
             params.append(value)
-    with unit_of_work(_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         rows = conn.execute(
             "SELECT DISTINCT campaign_id FROM content.work_object WHERE "
-            + " AND ".join(clauses)
-            + " ORDER BY campaign_id",
+            + " AND ".join(clauses),
             params,
         ).fetchall()
-    return [row[0] for row in rows]
+    return sorted(row[0] for row in rows)
 
 
 def _committed_snapshot(conn, state: PageState) -> CommittedPageSnapshot:
