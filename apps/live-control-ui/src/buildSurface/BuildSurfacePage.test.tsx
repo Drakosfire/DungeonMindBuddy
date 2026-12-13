@@ -273,8 +273,7 @@ describe("BuildSurfacePage", () => {
     });
     try {
       renderBuildPage({ managedWorld: true });
-      expect(await screen.findByRole("region", { name: "PDF workspace" }))
-        .toHaveTextContent("MeatMindNode.pdf");
+      expect(await within(await screen.findByRole("region", { name: "PDF workspace" })).findByText("MeatMindNode.pdf")).toBeVisible();
       expect(within(screen.getByTestId("surface-context-host"))
         .getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
     } finally {
@@ -292,7 +291,7 @@ describe("BuildSurfacePage", () => {
     await screen.findByRole("button", {name: "Switch World: Elderwyld"});
     const canvas = await screen.findByRole("textbox", { name: "Page text" });
     fireEvent.drop(canvas, {dataTransfer: {files: [new File(["%PDF"], "creature.pdf", {type: "application/pdf"})]}});
-    expect(await screen.findByRole("region", {name: "PDF workspace"})).toHaveTextContent("creature.pdf");
+    expect(await within(screen.getByRole("region", {name: "PDF workspace"})).findByText("creature.pdf")).toBeVisible();
     expect(canvas).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", {name: "Close PDF"}));
     expect(screen.queryByText("creature.pdf")).not.toBeInTheDocument();

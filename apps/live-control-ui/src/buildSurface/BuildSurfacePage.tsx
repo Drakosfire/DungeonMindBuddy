@@ -13,8 +13,7 @@ import { homeDestination, rememberHomeContinuation } from "../home/homeContinuat
 import { MarkdownCanvasSessionProvider } from "../markdownCanvas/MarkdownCanvasSession";
 import { BUILD_MARKDOWN_CANVAS } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SAVE_CONFLICTS_WITH } from "./buildDocumentCommands";
-import { BuildPdfPreview } from "./BuildPdfPreview";
-import { BuildPdfStatblockReview } from "./BuildPdfStatblockReview";
+import { BuildPdfPreview, BuildPdfStatblockReview } from "./deferredPdf";
 import { BuildIngestToolbar } from "./BuildIngestToolbar";
 import { BuildSurfaceContext } from "./BuildSurfaceContext";
 import { BuildEmptyLanding, BuildSurfaceShell } from "./BuildSurfaceShell";
