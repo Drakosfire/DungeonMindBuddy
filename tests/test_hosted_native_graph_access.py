@@ -2251,6 +2251,43 @@ def test_entity_inspection_result_is_withheld_after_midread_revocation(
     _assert_unchanged(x, before, journal)
 
 
+def test_exact_world_lookup_reads_full_metadata_only_for_response(hosted, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    reads = []
+    original = catalog.get_world
+
+    def full_record(world_id):
+        reads.append(world_id)
+        return original(world_id)
+
+    monkeypatch.setattr(catalog, "get_world", full_record)
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda *_: (None, None))
+    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
+    assert response.status_code == 200
+    assert reads == ["managed"]
+    assert hosted.catalog_reads == ["managed"] * 3
+
+
+def test_exact_world_lookup_warmup_rechecks_owner_after_response(hosted, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    original = catalog.get_world
+    warmed = []
+
+    def transfer_before_warmup(world_id):
+        result = original(world_id)
+        hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
+        return result
+
+    monkeypatch.setattr(catalog, "get_world", transfer_before_warmup)
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda *args: warmed.append(args))
+    response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
+    assert response.status_code == 200
+    assert hosted.catalog_reads == ["managed"] * 3
+    assert not warmed
+
+
 def test_exact_world_lookup_returns_the_same_public_record(hosted):
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 200, response.text
@@ -2285,14 +2322,14 @@ def test_exact_world_lookup_rejects_unowned_or_ambiguous_selection(hosted, query
 
 
 def test_exact_world_lookup_denies_ownership_transfer_after_admission(hosted, monkeypatch):
-    original = catalog.get_world
+    original = catalog.get_world_owner
 
     def transfer_after_admission(world_id):
-        record = original(world_id)
+        owner = original(world_id)
         hosted.records[world_id] = hosted.records[world_id].model_copy(update={"owner_subject": OTHER_OWNER})
-        return record
+        return owner
 
-    monkeypatch.setattr(catalog, "get_world", transfer_after_admission)
+    monkeypatch.setattr(catalog, "get_world_owner", transfer_after_admission)
     response = hosted.client.request("GET", f"{COLLECTION}/lookup?managed_world_id=managed")
     assert response.status_code == 403, response.text
     assert hosted.catalog_reads == ["managed", "managed"]
@@ -7948,12 +7985,16 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         monkeypatch.setattr(access, "revalidate_hosted_owner_collection", owner_collection)
         monkeypatch.setattr(access, "_owned_world", owned_world)
 
+        monkeypatch.setattr(access, "_require_world_owner", owned_world)
+        lookup = get_request(access.WORLD_LOOKUP_PATH, b"managed_world_id=elderwyld")
+        assert await access.resolve_hosted_world_lookup(lookup) == "elderwyld"
+        assert lookup.state.hosted_world_lookup_id == "elderwyld"
         collection = await access.hosted_owner_collection(get_request(access.WORLD_COLLECTION_PATH))
         inventory = get_request(access.BUILD_PAGE_INVENTORY_PATH, b"world_id=elderwyld")
         assert await access.resolve_hosted_build_page_inventory(inventory) == "elderwyld"
         assert inventory.state.hosted_build_page_inventory_world == "elderwyld"
         assert collection == {"owner_listing": True}
-        assert len(catalog_threads) == 1
+        assert len(catalog_threads) == 2
         assert all(thread != event_loop_thread for thread in catalog_threads)
 
     asyncio.run(run())

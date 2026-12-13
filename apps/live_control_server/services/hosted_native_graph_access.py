@@ -546,7 +546,10 @@ def require_conversation_access(
         return
     if getattr(request.state, "hosted_conversation_world", None) != world_id:
         raise _denied()
-    subject = _hosted_subject(request)
+    _require_world_owner(_hosted_subject(request), world_id)
+
+
+def _require_world_owner(subject: str, world_id: str) -> None:
     hosted_auth.authorize_world_access(subject, frozenset({world_id}), access=hosted_auth.hosted_world_access())
     try:
         owner = catalog.get_world_owner(world_id)
@@ -1382,9 +1385,10 @@ async def resolve_hosted_world_lookup(request: Request) -> str:
     selectors = request.query_params.multi_items()
     if len(selectors) != 1 or selectors[0][0] != "managed_world_id" or await request.body():
         raise _denied()
-    world = _owned_world(subject, selectors[0][1])
-    request.state.hosted_world_lookup_id = world.world_id
-    return world.world_id
+    world_id = selectors[0][1]
+    await run_in_threadpool(_require_world_owner, subject, world_id)
+    request.state.hosted_world_lookup_id = world_id
+    return world_id
 
 
 async def resolve_hosted_graph_initialization(request: Request) -> str:
@@ -1411,7 +1415,7 @@ def _warm_hosted_world_sources(subject: str, world_id: str) -> None:
         return
     started = monotonic()
     try:
-        _owned_world(subject, world_id)
+        _require_world_owner(subject, world_id)
         principal = HostedOwnerGraphPrincipal(
             subject=f"hosted_dms:{subject}", dms_subject=subject, role="gm",
             auth_method="hosted_owner", managed_world_id=world_id,

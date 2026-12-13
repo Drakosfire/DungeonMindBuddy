@@ -495,3 +495,20 @@ median and eight to six cursor executions. This measures the mounted server
 and disposable PostgreSQL. 36 focused hosted creation, admission and artwork
 checks and the timing probe passed. Coverage includes disabled policy,
 revocation, ownership transfer, fallback and dynamic-only failure.
+
+### Open a signed-in World at f0eb3897a1a1
+
+Inventory refreshed for 9,931 paths. Reviewed hosted_native_graph_access.py
+179–193, 535–556, 1380–1387 and 1403–1443, hosted_auth.py 718–747,
+world_catalog/service.py 243–256 and test_hosted_native_graph_access.py
+2254–2299. Keep authoritative admission, fresh ownership at response and
+a separate check before background source preparation. Share the existing
+conversation owner query for admission and warmup. Move admission off the
+event loop. Only the synchronous response needs the full record.
+
+Eleven mounted requests for a dynamically admitted World among 75, excluding
+background preparation, went from 13 to 9 cursor executions, two to one
+full reads. Median 20.51 versus 20.39 ms is inconclusive for latency.
+13 focused tests passed including transfers on both sides of the route read,
+thread placement, selectors and conversation checks. Dynamic authorization
+still enumerates all admitted IDs even for one requested World.
