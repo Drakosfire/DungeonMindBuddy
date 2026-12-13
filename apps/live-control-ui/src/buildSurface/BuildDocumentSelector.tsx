@@ -263,10 +263,10 @@ export function BuildDocumentSelector({
     Boolean(!guest && worldId && ((needStatblocks && !currentCatalog) || (needAssociations && !associations) || (needReviews && !currentReviews) ||
       (needPdfs && (!currentPdfCatalog || currentPdfCatalog.pending)) || (needNative && !currentNativeCatalog)));
   const errors = [
-    needReviews && currentReviews?.error && "PDF extraction drafts unavailable",
-    ((needStatblocks && currentCatalog?.error) || (needAssociations && associations?.error)) && "Saved statblocks unavailable",
-    needPdfs && currentPdfCatalog?.error && "PDF documents unavailable",
-    needNative && currentNativeCatalog?.error && "Ingested text documents unavailable",
+    needReviews && currentReviews?.failedLoad && "PDF extraction drafts unavailable",
+    ((needStatblocks && currentCatalog?.failedLoad) || (needAssociations && associations?.failedLoad)) && "Saved statblocks unavailable",
+    needPdfs && currentPdfCatalog?.failedLoad && "PDF documents unavailable",
+    needNative && currentNativeCatalog?.failedLoad && "Ingested text documents unavailable",
   ].filter(Boolean);
 
   function closePicker() {
@@ -438,9 +438,9 @@ function withActive(ids: string[], activeId: string) {
   return [activeId, ...ids.filter(id => id !== activeId)].slice(0, 20);
 }
 
-async function loadPublishedRevisions(worldId: string) {
+async function loadPublishedRevisions(worldId: string, signal: AbortSignal) {
   const published = new Map<string, Set<string>>();
-  for (const { request, proof } of await listWorldMechanicsAssociations(worldId)) {
+  for (const { request, proof } of await listWorldMechanicsAssociations(worldId, signal)) {
     if (request.target.campaign_scope !== null) continue;
     const revisions = published.get(request.draft_id) ?? new Set<string>();
     revisions.add(proof.locator.revision_id);
@@ -453,14 +453,14 @@ function usePickerCatalog<T>(
   worldId: string | null, needed: boolean, load: (world: string, signal: AbortSignal, prior?: T) => Promise<T>,
   refresh: object | null = null, complete?: (value: T) => boolean,
 ) {
-  const [result, setResult] = useState<{ worldId: string; value?: T; error?: boolean; failedLoad?: typeof load; refresh: object | null }>();
+  const [result, setResult] = useState<{ worldId: string; value?: T; failedLoad?: typeof load; refresh: object | null }>();
   const current = result && result.worldId === worldId ? result : undefined;
   // Direct deletion must verify both the draft version and publication again.
   const pending = Boolean(current?.value && complete && !complete(current.value));
   const ready = Boolean(current && !pending && (!refresh || current.refresh === refresh));
   useEffect(() => {
-    // A failed continuation must not block a fresh Recent lookup.
-    if (result && (result.worldId !== worldId || (result.failedLoad && (result.failedLoad !== load || !needed)))) {
+    // Retry failures on reentry, keeping direct deletion stable until dismissal.
+    if (result && (result.worldId !== worldId || (result.failedLoad && (result.failedLoad !== load || (!needed && !refresh))))) {
       setResult(undefined);
       return;
     }
@@ -468,7 +468,7 @@ function usePickerCatalog<T>(
     const request = new AbortController();
     load(worldId, request.signal, result?.value).then(
       value => { if (!request.signal.aborted) setResult({ worldId, value, refresh }); },
-      () => { if (!request.signal.aborted) setResult({ worldId, error: true, failedLoad: complete ? load : undefined, refresh }); },
+      () => { if (!request.signal.aborted) setResult({ worldId, failedLoad: load, refresh }); },
     );
     return () => request.abort();
   }, [worldId, needed, refresh, ready, load, result]);

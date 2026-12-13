@@ -42,6 +42,11 @@ describe("BuildDocumentSelector", () => {
   it("finds a saved statblock by title and addresses its exact revision in Build", async () => {
     setNativeGraphAccessToken("fixture");
     const request = vi.spyOn(globalThis, "fetch").mockImplementation(async url => new Response(JSON.stringify(
+      String(url).includes("native-source-inspection/catalog") ? {
+        schema: "dmb_native_source_catalog_v1",
+        scope: { managed_world_id: "elderwyld", scope_mode: "world", campaign_id: null, native_world_id: "native", revision_id: "rev" },
+        catalogue: { space_id: "native", revision_id: "rev", sources: [] },
+      } :
       String(url).includes("world-mechanics/associations") ? [
         { request: { draft_id: "creature", target: { campaign_scope: null } },
           proof: { locator: { revision_id: "saved-revision" } } },
@@ -298,6 +303,41 @@ describe("BuildDocumentSelector", () => {
       request.mockRestore();
       localStorage.removeItem("buddy:build:recent:first");
       window.history.replaceState({}, "", previous);
+      setNativeGraphAccessToken(null);
+    }
+  });
+
+  it("cancels abandoned publication reads and retries only failures on category reentry", async () => {
+    setNativeGraphAccessToken("fixture");
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("statblock-reviews")) return Response.json({
+        reviews: [{ draft_id: "one", review_id: "review", name: "Recovered review" }],
+      });
+      signals.push(init?.signal);
+      if (signals.length === 1) return new Promise<Response>((_, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(new Error("cancelled"))));
+      return signals.length === 2 ? new Response("{}", { status: 503 }) : Response.json([]);
+    });
+    try {
+      render(<BuildDocumentSelector worldId="retry" documents={[]} listStatus="ready"
+        activeDocumentId={null} activeRecord={null} preferredCampaignId={null}
+        switching={false} onSelect={vi.fn()} />);
+      const dialog = within(openCategory("Statblock drafts"));
+      const switchTo = (name: string) => fireEvent.click(dialog.getByRole("button", { name }));
+      await waitFor(() => expect(signals).toHaveLength(1));
+      switchTo("Pages");
+      expect(signals[0]?.aborted).toBe(true);
+      switchTo("Statblock drafts");
+      await dialog.findByText("Saved statblocks unavailable");
+      expect(signals).toHaveLength(2);
+      switchTo("Pages");
+      switchTo("Statblock drafts");
+      await dialog.findByRole("button", { name: "Recovered review" });
+      expect(signals).toHaveLength(3);
+      expect(request).toHaveBeenCalledTimes(4);
+    } finally {
+      request.mockRestore();
       setNativeGraphAccessToken(null);
     }
   });

@@ -611,3 +611,9 @@ Reviewed apps/live-control-ui/src/api/liveApi.ts 3278–3298, planSurface/compon
 Reviewed BuildPdfStatblockReview.tsx 48–95, 136–300, 506–518 and 739–774, its tests 73–188 and 220–232, liveApi.ts 3286, server models/threat_draft.py 308–315 and 370–373 and routes/agent.py 3387–3439 and 3483–3524. Use the compact World list for manual acceptance so draft 51 is selectable. Clear missing or newly saved selections on conflict. Publish now skips the hidden manual list request on conflict and prompts for a deliberate retry with the current version. Focused UI checks passed (41), including versions 1 then 2 and zero manual reads on Publish retry.
 
 Correction for Adventure coverage. planSurface/config/planSurfaceConfig.ts 1–26 and PlanSurfacePage.tsx 1045–1046, 1110–1118, 1167–1174 and 3088–3091 gate the inline picker. Its production toolbar remains paused by #6683. Test overrides establish component behavior only.
+
+### Build picker request lifetime at 9fe16ee803d
+
+Reviewed BuildDocumentSelector.tsx 85–138, 248–311 and 441–476, BuildDocumentSelector.test.tsx 41–103 and 260–327, buildNativeDocuments.ts 1–23 and liveApi.ts 4409–4411 and 4661–4665. Pass the picker cancellation signal to the publication lookup. Drop failed reads once unused so reopening retries them. Keep direct deletion stable during verification and retain successful lists. The cache fixture previously returned draft data for native documents and silently cached a failure. Use a valid empty native catalogue instead.
+
+The regression failed on the missing abort signal before the change. Afterward, leaving the category aborted the first publication read, a 503 stayed visible without retrying in place, and returning recovered with one further read and no repeat PDF review fetch. This proves client cancellation only. 223 focused checks and tsc -b passed.
