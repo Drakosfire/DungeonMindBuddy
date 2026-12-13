@@ -115,3 +115,19 @@ def test_review_reference_requires_exact_ids(application_state_dsn, invalid):
                         VALUES ('w',%s,1,%s)""", (uuid4(), Jsonb({"regions": regions})))
         with pytest.raises(ApplicationStateIntegrityError):
             locked_review_inventory(conn, world_id="w", source_revision_id="one")
+
+
+def test_picker_collapses_only_identical_revision_digest_pairs(application_state_dsn):
+    from application_state.pdf_statblock_review import list_reviews
+
+    key = {"world_id": "catalog", "review_id": uuid4()}
+    first = dict(source_revision_id="one", content_sha256="a"*64, page=1)
+    regions = [first, dict(first, page=2), dict(first, content_sha256="b"*64),
+               dict(first, source_revision_id="two")]
+    saved = save_review(**key, expected_revision=0, definition={"identity": {"name": "Draft"}},
+                        regions=regions)
+    assert list_reviews(world_id="other") == []
+    [(review_id, name, refs)] = list_reviews(world_id="catalog")
+    assert (review_id, name) == (key["review_id"], "Draft")
+    assert sorted(refs) == [["one", "a"*64], ["one", "b"*64], ["two", "a"*64]]
+    assert read_review(**key) == saved

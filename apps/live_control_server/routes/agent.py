@@ -3194,11 +3194,11 @@ def list_pdf_statblock_reviews(world_id: str, request: Request):
     try:
         binding = _source_world_binding(None, world_id)
         candidates = [
-            (review_id, name, regions)
-            for review_id, name, regions in list_reviews(world_id=world_id)
-            if name and regions
+            (review_id, name, refs)
+            for review_id, name, refs in list_reviews(world_id=world_id)
+            if name and refs
         ]
-        needed = {region["source_revision_id"] for _, _, regions in candidates for region in regions}
+        needed = {revision for _, _, refs in candidates for revision, _ in refs}
         retained = set()
         if needed:
             repository = _repository()
@@ -3214,10 +3214,8 @@ def list_pdf_statblock_reviews(world_id: str, request: Request):
                 after = page[-1].source_revision_id
         reviews = [
             {"review_id": str(review_id), "name": name, "draft_id": str(_pdf_review_creature_draft_id(world_id, review_id))}
-            for review_id, name, regions in candidates
-            if all(
-                (region["source_revision_id"], region["content_sha256"]) in retained for region in regions
-            )
+            for review_id, name, refs in candidates
+            if all((revision, digest) in retained for revision, digest in refs)
         ]
         if _source_world_binding(None, world_id) != binding:
             raise HTTPException(status_code=409, detail="The World changed. Open the picker again.")

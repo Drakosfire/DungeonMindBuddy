@@ -428,16 +428,16 @@ def test_review_picker_only_scans_until_requested_revisions_are_known(monkeypatc
     with TestClient(app) as client:
         assert client.get(route).json() == {"reviews": []}
         assert not scans and accesses == ["world-a", "world-a"]
-        first = dict(source_revision_id="1", content_sha256="digest")
-        rows.extend([(uuid4(), "Saved", [first]), (uuid4(), "Stale", [dict(first, content_sha256="other")])])
+        first = ["1", "digest"]
+        rows.extend([(uuid4(), "Saved", [first]), (uuid4(), "Stale", [first, ["1", "other"]])])
         assert [r["name"] for r in client.get(route).json()["reviews"]] == ["Saved"]
         assert scans == [""]
         scans.clear()
-        rows.append((uuid4(), "Two pages", [first, dict(first, source_revision_id="101")]))
+        rows.append((uuid4(), "Two pages", [first, ["101", "digest"]]))
         assert [r["name"] for r in client.get(route).json()["reviews"]] == ["Saved", "Two pages"]
         assert scans == ["", "100"]
         scans.clear()
-        rows.append((uuid4(), "Missing", [first, dict(first, source_revision_id="999")]))
+        rows.append((uuid4(), "Missing", [first, ["999", "digest"]]))
         assert len(client.get(route).json()["reviews"]) == 2
         assert scans == ["", "100", "200"]
         bindings = iter([binding, SimpleNamespace(native_world_id="changed")])
