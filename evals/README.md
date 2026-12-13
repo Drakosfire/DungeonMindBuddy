@@ -5,6 +5,10 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [Adventure title admission](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
+  checks that a blank title can accept a suggestion. Entering even the literal
+  name “Plan” invalidates the earlier suggestion and blocks replacement.
+
 - [World command recovery](../tests/test_saved_turn_recovery.py) exercises
   owner-only create and connect without work in Build and Adventure. Pair
   with [Graph tests](../tests/test_native_graph_explorer.py) for atomicity,

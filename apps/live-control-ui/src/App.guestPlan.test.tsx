@@ -57,6 +57,7 @@ it("opens the normal Plan surface in the session World", async () => {
   }, { timeout: 8000 });
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
   expect(screen.getAllByText("New Adventure").length).toBeGreaterThan(0);
+  expect(screen.getByLabelText("Adventure title")).toHaveValue("");
   const host = await screen.findByTestId("world-owned-plan-markdown-editor");
   const editor = await waitFor(() => {
     const element = host.querySelector<HTMLElement & { editor: Editor }>(".ProseMirror");
@@ -67,6 +68,7 @@ it("opens the normal Plan surface in the session World", async () => {
   expect(host).toHaveTextContent("A clue.");
   fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(saved).toContain("A clue."));
+  expect(title).toBe("Untitled Adventure");
   for (const path of ["/api/live/workspace-documents/world-plans", "/api/live/tiptap/markdown-write/prepare", "/api/live/tiptap/markdown-write/commit"]) {
     const request = fetchMock.mock.calls.find(([url]) => String(url) === path);
     expect(new Headers(request?.[1]?.headers).get("X-DMB-Index-Graph-CSRF")).toBe("guest-csrf");

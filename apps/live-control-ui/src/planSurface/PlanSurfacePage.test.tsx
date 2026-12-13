@@ -480,6 +480,26 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   }
 });
 
+it("protects a literal Plan title from replacement on an otherwise empty Adventure", async () => {
+  mockSavedPlanForAgent();
+  const { records: [world] } = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "title-owner", displayName: null,
+  });
+  window.history.replaceState({}, "", `/adventure?world=${world.world_id}`);
+  render(<SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+  const title = await screen.findByLabelText("Adventure title");
+  await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.state).toBe("empty"));
+  const apply = planImageHostCapture.props.readWorkingTarget.prepare("title");
+  expect(apply).toBeTypeOf("function");
+  fireEvent.change(title, {target: {value: "Plan"}});
+  expect(planImageHostCapture.props.readWorkingTarget()?.state).toBe("populated");
+  expect(planImageHostCapture.props.readWorkingTarget.prepare("title")).toBeUndefined();
+  expect(apply("Another title")).toBe(false);
+  expect(title).toHaveValue("Plan");
+});
+
 it("keeps another signed-in account's blank Plan recovery out of the current draft", async () => {
   mockSavedPlanForAgent();
   const { records: [world] } = await liveApi.listWorldContainers();
@@ -499,9 +519,9 @@ it("keeps another signed-in account's blank Plan recovery out of the current dra
   window.history.replaceState({}, "", `/plan?world=${world.world_id}`);
   const tree = <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
   const current = render(tree);
-  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(""));
   expect(JSON.parse(localStorage.getItem(worldPlanLocalDraftKey(world.world_id, "account:current-account"))!)).toMatchObject({
-    history_scope: "account:current-account", title: "Plan", uncertain_create_draft: null,
+    history_scope: "account:current-account", title: "", uncertain_create_draft: null,
   });
   expect(localStorage.getItem(foreignKey)).toBe(foreign);
   current.unmount();
@@ -3004,6 +3024,36 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
   });
 });
 
+it("adopts the verified title after losing a blank-title commit response", async () => {
+  const record = mockSavedPlanForAgent();
+  record.title = "Plan";
+  const read = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
+  const receipt = await read(record.document_id);
+  read.mockClear().mockResolvedValue({...receipt, title: record.title, has_divergent_working_copy: false});
+  const key = `dmb:world-plan-local-draft:v2:${worldId}`;
+  localStorage.setItem(key, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: record.document_id, title: "", markdown: savedAgentPlanText,
+    revision: 6, edit_generation: 1, pending_write: {
+      phase: "commit", base_revision: 5, prepared_revision: 6,
+      base_markdown: "# Before\n", markdown: savedAgentPlanText, edit_generation: 1,
+      title: record.title, base_title: record.title,
+    },
+  }));
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
+  render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const retry = await screen.findByRole("button", { name: "Retry save" });
+  const writes = vi.spyOn(Storage.prototype, "setItem");
+  fireEvent.click(retry);
+  await screen.findByText("Saved to this World.");
+  expect(screen.getByLabelText("Adventure title")).toHaveValue(record.title);
+  expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({title: record.title, pending_write: null});
+  const documentWrites = writes.mock.calls.filter(([name]) => name === planDocumentDraftKey(key, record.document_id));
+  writes.mockRestore();
+  expect(documentWrites).toHaveLength(1);
+  expect(prepare).not.toHaveBeenCalled();
+});
+
 it.each(["server draft", "new revision", "new working copy", "different digest"] as const)(
   "preserves a pending save when a %s supersedes its evidence", async mode => {
     const record = mockSavedPlanForAgent();
@@ -4482,7 +4532,7 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     return;
   }
   if (scenario === "new Plan") {
-    expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan");
+    expect(screen.getByLabelText("Adventure title")).toHaveValue("");
     return;
   }
   if (scenario === "newer edit") {
@@ -6192,11 +6242,11 @@ it("never assigns an ownerless Plan to a signed-in account or keeps an editor th
   window.history.replaceState({}, "", "/plan?world="+world.world_id);
   const tree = () => <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
   const view = render(tree());
-  await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan"));
+  await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue(""));
   fireEvent.change(screen.getByLabelText("Adventure title"),{target:{value:"My notes"}});
   expect(screen.getByLabelText("Adventure title")).toHaveValue("My notes");
   auth.mockReturnValue({status:"authenticated",subject:"other-account",displayName:null});
   view.rerender(tree());
-  await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan"));
+  await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue(""));
   expect(localStorage.getItem(key)).toBe(raw);
 });

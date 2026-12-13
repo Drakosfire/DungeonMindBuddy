@@ -141,7 +141,7 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
         if (change === "section" && surface !== "build") return;
         if (change === "branch" && (surface !== "plan" || !createBranch || !editor.isEmpty)) return;
         const input = titleInput?.current;
-        if (change === "title" && (!input || input.disabled || (title.trim() && !(surface === "plan" && title === "Plan")))) return;
+        if (change === "title" && (!input || input.disabled || title.trim())) return;
         if (change === "opening" && !editor.isEmpty) return;
         const {doc, selection} = editor.state;
         const {from, to, $from, $to} = selection;
