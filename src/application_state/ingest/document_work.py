@@ -105,10 +105,8 @@ def pending_document_work(
         return [DocumentRevisionWork(**row) for row in cur.fetchall()]
 
 
-def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
-    """Find the automatic reader job for the current committed source, including finished work."""
-    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
-        assert_connection_at_head(conn)
+def _reader_work(conn, world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
+    with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""SELECT {_WORK_FIELDS}
                 FROM ingest.document_revision_work work
@@ -120,6 +118,33 @@ def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevi
         )
         row = cur.fetchone()
         return DocumentRevisionWork(**row) if row is not None else None
+
+
+def current_markdown_reader_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
+    """Find the automatic reader job for the current committed source, including finished work."""
+    with unit_of_work(load_runtime_dsn()) as conn:
+        assert_connection_at_head(conn)
+        return _reader_work(conn, world_id, source_id)
+
+
+def current_markdown_reader_input(world_id: str, source_id: UUID, *, pending: DocumentRevisionWork | None = None):
+    """Match a job to its saved Page without holding a transaction during recovery."""
+    from application_state.content.pages import saved_page_in_transaction
+
+    dsn = make_conninfo(load_runtime_dsn(), connect_timeout=5)
+    with unit_of_work(dsn) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+        assert_connection_at_head(conn)
+        work = _reader_work(conn, world_id, source_id)
+        if work is None or (pending is not None and (work.completed or work != pending)):
+            return None
+        saved = saved_page_in_transaction(conn, source_id, world_id=world_id)
+        if (saved is None or saved.revision is None
+                or saved.revision.work_revision_id != work.revision_id
+                or saved.revision.content_sha256 != work.content_sha256):
+            return None
+        return work, saved
 
 
 @contextmanager

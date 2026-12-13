@@ -668,6 +668,14 @@ def _committed_snapshot(conn, state: PageState) -> SavedPageContent:
     )
 
 
+def saved_page_in_transaction(conn, document_id: UUID, *, world_id: str) -> SavedPageContent | None:
+    """Read verified saved content inside the caller's repeatable read."""
+    state = _find_page(conn, str(document_id))
+    if state is None or state.page.world_id != world_id or state.page.status != "active":
+        return None
+    return _committed_snapshot(conn, state)
+
+
 def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
     """Read saved bytes and current CAS basis coherently, ignoring draft content."""
     with unit_of_work(load_runtime_dsn()) as conn:
