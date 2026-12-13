@@ -396,12 +396,17 @@ def test_workflow_uses_same_queue_and_pinned_receipts():
     job = workflow['jobs']['deploy']
     assert job['environment'] == 'buddy-production' and job['if'] == "github.ref == 'refs/heads/main'"
     run = job['steps'][1]['run']
+    for script in (ordinary['jobs']['deploy']['steps'][0]['run'], run):
+        assert script.count('ssh -') == 1
+        assert '-o ConnectionAttempts=2 -o ConnectTimeout=15' in script
+        assert '-o StrictHostKeyChecking=yes' in script
+        subprocess.run(['bash', '-n'], input=script, text=True, check=True)
     assert 'persist-credentials' in job['steps'][0]['with']
     assert 'app-fence-releases' in run and '< "$ssh_dir/release.json"' in run
     assert 'ssh -n' not in run
     assert 'secrets[format(' in job['steps'][1]['env']['RELEASE_DATA']
     assert 'unset RELEASE_DATA' in run
-    assert '${{ inputs.' not in run and 'StrictHostKeyChecking=yes' in run
+    assert '${{ inputs.' not in run
     assert 'BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST' in run
     assert 'BUDDY_LIVE $REVISION $CANDIDATE_ID' in run
     assert 'BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID' in run

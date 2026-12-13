@@ -113,7 +113,7 @@ jobs:
             -o BatchMode=yes -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
             -o UserKnownHostsFile="$ssh_dir/known_hosts" \
-            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            -o ConnectionAttempts=2 -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             "buddy-deploy@$DEPLOY_HOST" "$request" < "$ssh_dir/release.json" | tee "$ssh_dir/result"
           grep -Fxq "BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST" "$ssh_dir/result"
           grep -Fxq "BUDDY_APP_PREFLIGHT_PASSED $REVISION $CANDIDATE_ID" "$ssh_dir/result"
