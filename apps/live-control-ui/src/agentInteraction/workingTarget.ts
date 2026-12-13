@@ -46,21 +46,25 @@ export type ReadWorkingTarget = {
 
 type Change = NonNullable<Excerpt["requested_change"]>;
 
-function requestedChange(message: string): Change | undefined {
+export function requestedChange(message: string): Change | undefined {
   const instruction = message.trim().replace(/^please\s+/i, "");
   if (/\?|\b(?:chat|conversation|suggest|brainstorm|options|ideas|instead|without|based on|do not|don['’]t)\b/i.test(instruction)) return;
+  if (/^(?:replace|revise|rewrite|shorten|expand) (?:the |this |my )?(?:selection|selected (?:text|passage|paragraph|sentence|words?))\b/i.test(instruction)) return "replace_selection";
+  if (/^append (?:to (?:this|the|my) (?:page|draft|plan|adventure)\b|.+ to (?:this|the|my) (?:page|draft|plan|adventure)[.!]?$)/i.test(instruction)) return "append";
   if (/^(?:(?:title|name|call) (?:this|the|my) (?:page|draft|adventure|plan)|set (?:the |this |my )?(?:page |plan )?title to)\b/i.test(instruction)) return "title";
   if (/^(?:start|begin|open) (?:this|the|my) (?:page|draft|adventure|plan) with\b/i.test(instruction)
       || /^(?:(?:put|write|insert) .+ (?:on|into)|add .+ to) (?:this|the|my) (?:page|draft|plan)[.!]?$/i.test(instruction)) return "opening";
 }
 
 export function prepareDraftTurn(read: ReadWorkingTarget | undefined, message: string,
-  account: string, world: string, surface: Workspace) {
+  account: string, world: string, surface: Workspace,
+  basis?: {documentId: string; revision: number}) {
   const change = requestedChange(message);
   if (change && read) {
     const target = read();
     if (target?.account === account && target.worldId === world && target.surface === surface
-        && target.documentId === null) {
+        && (basis ? target.documentId === basis.documentId && target.revision === basis.revision
+          : target.documentId === null)) {
       const apply = read.prepare(change);
       const content = apply && read.excerpt();
       if (apply && content) return {content:{...content, requested_change:change}, apply};
@@ -112,11 +116,23 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
     const read = () => current.current === target ? target : null;
     return Object.assign(read, {
       prepare(change: Change) {
-        if (!read() || !editor?.isEditable || editor.isDestroyed || documentId !== null) return;
+        if (!read() || !editor?.isEditable || editor.isDestroyed) return;
+        if (documentId && (change === "opening" || change === "title")) return;
         const input = titleInput?.current;
-        if (change === "title" ? !input || input.disabled || (title.trim() && !(surface === "plan" && title === "Plan"))
-          : !editor.isEmpty) return;
-        const doc = editor.state.doc;
+        if (change === "title" && (!input || input.disabled || (title.trim() && !(surface === "plan" && title === "Plan")))) return;
+        if (change === "opening" && !editor.isEmpty) return;
+        const {doc, selection} = editor.state;
+        const {from, to, $from, $to} = selection;
+        let anchor: number | {from: number; to: number} = change === "append" ? doc.content.size : 1;
+        if (change === "replace_selection") {
+          if (selection.empty || to - from > 4000 || !$from.sameParent($to)
+              || $from.parent.type.name !== "paragraph") return;
+          const selected = doc.textBetween(from, to);
+          if (!selected.trim() || selected.length !== to - from) return;
+          // Double-click selection can include adjacent spaces that prose admission trims.
+          anchor = {from: to - selected.trimStart().length, to: from + selected.trimEnd().length};
+        }
+        if (change === "append" && editor.isEmpty) return;
         let consumed = false;
         return (text: string) => {
           if (consumed || !read() || editor.isDestroyed || !editor.isEditable || editor.state.doc !== doc
@@ -136,9 +152,10 @@ export function useWorkingTarget(copy: WorkingCopy): ReadWorkingTarget {
           const {content} = admitMarkdownInsertion(text);
           if (!content.length || content.some(block => block.type !== "paragraph"
               || block.content?.some(node => node.type !== "text" || node.marks?.length))) return false;
-          if (!read() || editor.state.doc !== doc || !editor.isEmpty) return false;
-          insertReviewedMarkdownAtAnchor(editor, 1, content, JSON.stringify(editor.getJSON()));
-          editor.commands.focus("end");
+          if (!read() || editor.state.doc !== doc) return false;
+          if (change === "replace_selection" && (editor.state.selection !== selection || content.length !== 1)) return false;
+          insertReviewedMarkdownAtAnchor(editor, anchor, content, JSON.stringify(editor.getJSON()));
+          editor.commands.focus(change === "replace_selection" ? undefined : "end");
           return true;
         };
       },

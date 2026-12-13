@@ -6557,3 +6557,45 @@ it.each(["build","plan"] as const)("writes once to the original empty %s editor 
     expect(editor.getText()).toBe("Dusk fell.");
   } finally {input.remove();hook.unmount();editor.destroy();guest.mockRestore();auth.mockRestore();}
 });
+
+it.each(["build","plan"] as const)("revises the exact %s selection and appends only once", surface => {
+  const guest = vi.spyOn(guestSession, "guestBuildActive").mockReturnValue(false);
+  const auth = vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status:"authenticated",subject:"gm",displayName:null,
+  });
+  const editor = new Editor({extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:"<p>The red door.</p><p>Knock twice.</p>"});
+  const basis = {documentId:"saved",revision:2};
+  const initialProps: Parameters<typeof useWorkingTarget>[0] = {editor, title:"Watch", surface, worldId:WORLD, localId:"draft", generation:0,
+    editable:true,populated:true,...basis,dirty:false};
+  const hook = renderHook(useWorkingTarget, {initialProps});
+  try {
+    const revise = "Replace the selected text with blue.";
+    const append = "Append a warning to this page.";
+    const prepare = (message:string, target=basis) =>
+      prepareDraftTurn(hook.result.current,message,"user:gm",WORLD,surface,target);
+    expect(prepare(revise).apply).toBeUndefined();
+    editor.commands.setTextSelection({from:5,to:8});
+    expect(prepare(revise,{...basis,revision:1}).apply).toBeUndefined();
+    const stale = prepare(revise);
+    expect(stale.content?.selection).toBe("red");
+    editor.commands.setTextSelection(1);
+    editor.commands.setTextSelection({from:5,to:8});
+    expect(stale.apply?.("old")).toBe(false);
+    editor.commands.setTextSelection({from:4,to:9});
+    const turn = prepare(revise);
+    expect(turn.apply?.("blue")).toBe(true);
+    expect(turn.apply?.("blue")).toBe(false);
+    expect(editor.getText()).toBe("The blue door.\n\nKnock twice.");
+    const add = prepare(append);
+    expect(add.apply?.("Beware.")).toBe(true);
+    expect(add.apply?.("Beware.")).toBe(false);
+    expect(editor.getText()).toBe("The blue door.\n\nKnock twice.\n\nBeware.");
+    editor.commands.undo();
+    expect(editor.getText()).toBe("The blue door.\n\nKnock twice.");
+    const changed = prepare(append);
+    hook.rerender({...initialProps,revision:3});
+    expect(changed.apply?.("Old")).toBe(false);
+    hook.rerender({...initialProps,documentId:null,revision:null});
+    expect(prepareDraftTurn(hook.result.current,append,"user:gm",WORLD,surface).apply?.("Wait.")).toBe(true);
+  } finally {hook.unmount();editor.destroy();guest.mockRestore();auth.mockRestore();}
+});
