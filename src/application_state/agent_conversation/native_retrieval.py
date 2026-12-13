@@ -94,6 +94,16 @@ def prospective_selection_types():
     return (NativeRetrievalSelectedV2, *NATIVE_PLAN_OPENING_SELECTION_TYPES)
 
 
+def readonly_batch_enabled(execution, *, before_sequence=None):
+    """Saved Prep admits work. World discussion must first settle actual discovery."""
+    from .native_corpus import initial_source_discovery_enabled
+    from .native_play_source_settlement import NativePlaySourceSettledV1
+
+    if execution.policy.action.surface_id == "world":
+        return any(type(event) is NativePlaySourceSettledV1 for event in execution.events[:before_sequence])
+    return initial_source_discovery_enabled(execution)
+
+
 def play_read_batch_enabled(execution, *, before_sequence=None):
     if getattr(getattr(execution.policy, 'action', None), 'surface_id', None) != 'play':
         return False
@@ -352,9 +362,8 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
                             for event in execution.events[:auth.sequence]):
         raise ValueError("Play intent ballot requires the first conversational request")
     if type(parent) is NativePlanBatchDecisionInputV3:
-        from .native_corpus import initial_source_discovery_enabled
-        if not initial_source_discovery_enabled(execution):
-            raise ValueError("Prospective read plans require current readonly Plan work")
+        if not readonly_batch_enabled(execution, before_sequence=auth.sequence):
+            raise ValueError("Prospective read plans require readonly Plan work or settled World discovery")
     if type(parent) is NativePlanBatchDecisionInputV3 and parent.bounded_continuation:
         from .native_batch_completion import selected_read_closure
 
@@ -894,8 +903,7 @@ def validate_decision_phases(execution):
                 auth, outcome = None, None
         elif isinstance(event, t.PlanJevRetrievalSelectionV1):
             if type(event) is NativeRetrievalSelectedV2:
-                from .native_corpus import initial_source_discovery_enabled
-                if not (pending_source or initial_source_discovery_enabled(execution)
+                if not (pending_source or readonly_batch_enabled(execution, before_sequence=event.sequence)
                         or play_read_batch_enabled(execution, before_sequence=event.sequence)):
                     raise ValueError("Prospective read plans require an eligible native source controller")
             if native_build and not (type(event) is NativeRetrievalSelectedV1

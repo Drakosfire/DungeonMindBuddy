@@ -111,7 +111,7 @@ class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
 
 
 class NativePlanBatchDecisionInputV3(NativeRetrievalDecisionInputV2):
-    """Readonly Plan may prospectively designate its successful final batch."""
+    """Readonly discussion may designate its successful final batch."""
     schema_: Literal["dmb_native_plan_batch_decision_input_v3"] = Field(
         default="dmb_native_plan_batch_decision_input_v3", alias="schema")
     bounded_continuation: UUID | None = Field(
@@ -211,8 +211,10 @@ def parse_native_retrieval_input(raw, *, surface_id):
         if isinstance(raw, dict) and raw.get("schema") == "dmb_native_build_retrieval_decision_input_v2"
         else NativeRetrievalDecisionInputV1)
     parent = codec.model_validate(raw)
-    if type(parent) in (NativePlanBatchDecisionInputV3, *NATIVE_PLAN_OPENING_INPUT_TYPES) and surface_id != 'plan':
-        raise ValueError('Prospective read batches belong only to readonly Plan')
+    if type(parent) in NATIVE_PLAN_OPENING_INPUT_TYPES and surface_id != 'plan':
+        raise ValueError('Plan work belongs only to Plan')
+    if type(parent) is NativePlanBatchDecisionInputV3 and surface_id not in ('plan', 'world'):
+        raise ValueError('Read planning requires World discussion or readonly Plan')
     if isinstance(parent, NativeBuildRetrievalDecisionInputV2) and surface_id != "build":
         raise ValueError("Build authoring relevance belongs only to its actual Build owner")
     if isinstance(parent,NativePlayRetrievalDecisionInputV1) and surface_id != 'play':

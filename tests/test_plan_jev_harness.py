@@ -362,6 +362,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 answer["answers"]["operation"].update(choice="discover_more",
                     probabilities={"discover_more": 1.0, "finish_retrieval": 0.0})
             for name, item in answer["answers"].items():
+                if name == "post_read_plan":
+                    choice = "finish_if_selected_reads_succeed" if published else "review_after_reads"
+                    item.update(choice=choice, probabilities={
+                        key:float(key == choice) for key in body["questions"][name]["criteria"]})
                 if name.startswith("candidate_"):
                     candidate = body["state"]["candidates"][int(name.split("_")[1])]
                     target = "Explicit admitted full-source read" if source else "Native Graph object"
@@ -554,7 +558,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert result["answer"]["text"] == replay["answer"]["text"]
     assert history.call_count == reads <= 1
     assert len(queries) == int(research) and len(wire.calls) == 1
-    assert len(decisions.calls) == int(research) + (2 if published or source else 1)
+    assert len(decisions.calls) == int(research) + (2 if source else 1)
     turn, = service.list_turns(world, wire.adapter.turn.conversation_id)
     assert turn.provenance.primary_work.resolution == "absent"
     assert turn.graph_context_execution.policy.action.intent.surface_id == surface
@@ -567,6 +571,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         prefix = execution.model_copy(update={"events": execution.events[:end]})
         return recoverable_writer_handoff(turn.model_copy(update={"status": "running", "graph_context_execution": prefix}))
 
+    from application_state.agent_conversation.native_retrieval import readonly_batch_enabled
+    from application_state.agent_conversation.native_play_source_settlement import NativePlaySourceSettledV1
+    if research:
+        settlement, = (e for e in execution.events if type(e) is NativePlaySourceSettledV1)
+        assert not readonly_batch_enabled(execution, before_sequence=settlement.sequence)
+        assert readonly_batch_enabled(execution, before_sequence=settlement.sequence + 1)
+    else:
+        assert not readonly_batch_enabled(execution)
     assert not can_resume(0)
     assert can_resume(start) and can_resume(start + 1)
     assert not can_resume(start + 2)
