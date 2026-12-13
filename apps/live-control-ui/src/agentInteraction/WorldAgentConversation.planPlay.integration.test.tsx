@@ -1395,6 +1395,35 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
   });
 
+  it.each(['', 'My newer question', 'Ask about the tower'])('does not repopulate dispatched Prep text after disconnect and reload (next draft: %s)', async next => {
+    let disconnect!: (error:Error)=>void;
+    vi.mocked(postWorldPlanAgentTurn).mockImplementationOnce((_req,_retrieval,observer)=> {
+      observer?.onDispatch?.();
+      return new Promise((_,reject)=>{disconnect=reject;});
+    });
+    const view=render(<Harness/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Ask about the tower'}});
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+    expect(input).toHaveValue('');
+    if (next) fireEvent.change(input,{target:{value:next}});
+    await act(async()=>disconnect(new Error('Reply stream disconnected')));
+    await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
+    expect(input).toHaveValue(next);
+    const key=Object.keys(localStorage).find(k=>k.startsWith('dmb:world-plan-pending-ask:v1:'))!;
+    const bytes=localStorage.getItem(key);
+    expect(bytes).toContain('Ask about the tower');
+    view.unmount();
+    render(<Harness/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await waitFor(()=>expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue(next));
+    expect(localStorage.getItem(key)).toBe(bytes);
+    expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
+  });
+
   it('allows a new Plan question after an uncertain request while keeping its original bytes', async () => {
     vi.mocked(postWorldPlanAgentTurn).mockRejectedValue(new Error('Connection lost'));
     render(<Harness/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));

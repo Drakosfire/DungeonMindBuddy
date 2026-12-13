@@ -58,7 +58,7 @@ Seven focused shutdown and activation tests passed. The pytest deployment check 
 
 ### D9 · Worker replacement proof
 
-[D9 forced losses](../../tests/turn_worker_loss.py) use the real streaming route, disposable APP PostgreSQL and synthetic provider transports. A Linux worker receives SIGKILL at the named boundary. The supervisor advances only that claim to expiry. The writer handoff keeps attempt 1 and advances the fenced revision. The Graph case acquires attempt 2 to attach the receipt. Every query counts all turn statuses. Counts come from a separate append-only transport log. Twelve Build and Prep checks passed including uninterrupted and prior checkpoint controls.
+[D9a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7004) merged at `be752d6c1444`. The [forced losses](../../tests/turn_worker_loss.py) use the real streaming route, disposable APP PostgreSQL and synthetic provider transports. A Linux worker receives SIGKILL at the named boundary. The supervisor advances only that claim to expiry. The writer handoff keeps attempt 1 and advances the fenced revision. The Graph case acquires attempt 2 to attach the receipt. Every query counts all turn statuses. Counts come from a separate append-only transport log. Twelve Build and Prep checks passed including uninterrupted and prior checkpoint controls.
 
 | Cut point per surface | Retrieval entries | Decision calls | Writer calls | Original turn after read |
 |---|---:|---:|---:|---|
@@ -69,7 +69,9 @@ Seven focused shutdown and activation tests passed. The pytest deployment check 
 
 The [Graph loss check](../../tests/test_graph_worker_loss.py) keeps a synthetic Graph authority and PostgreSQL operation journal alive. The supervisor kills the HTTP worker after the owner commits and before it acknowledges the mutation. Two continuations returned one root, one committed operation, one node, one edge, one matching receipt and one completed turn. Redispatch, preparation and confirmation are forbidden on recovery.
 
-Signed-in control in the disposable Graph Corpus Roadmap World on 2026-12-13 used one chat, `2e2e025c-4247-4a76-bbcc-96bfbb533d30`. First visible status within 283 ms. Build control and Build reload completed in 12.11 s and 10.50 s. Prep reload completed in 8.51 s. Each had attempt 1, four distinct provider attempts across different steps, one writer authorization and one completion. Build and Prep showed the same turn identities once after reload. The browser was reloaded during live retrieval in both cases. Prep restored the submitted question to the composer with Send enabled. Fix that before closure. The actual mid-turn deployment, cleanup and final measurements remain outstanding.
+Signed-in control in the disposable Graph Corpus Roadmap World on 2026-12-13 used one chat, `2e2e025c-4247-4a76-bbcc-96bfbb533d30`. First visible status within 283 ms. Build control and Build reload completed in 12.11 s and 10.50 s. Prep reload completed in 8.51 s. Each had attempt 1, four distinct provider attempts across different steps, one writer authorization and one completion. Build and Prep showed the same turn identities once after reload. The browser was reloaded during live retrieval in both cases. Prep restored the submitted question to the composer with Send enabled.
+
+D9b removes Prep’s unconditional draft restoration after a lost reply. Only a verified pre-dispatch refusal can restore the submitted text after the call, and the draft generation and conversation still have to match. The captured envelope remains available to the recovery coordinator. A focused regression failed on the prior code. All 17 cases passed after the change, including a replacement draft containing identical text, and both TypeScript projects passed. The actual mid-turn deployment, live retest, cleanup and final measurements remain outstanding.
 
 ## Closure gates
 

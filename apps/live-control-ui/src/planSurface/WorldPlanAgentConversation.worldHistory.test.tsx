@@ -3429,6 +3429,7 @@ describe("World Plan conversation consumer", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(await screen.findByText(/server confirmed provider dispatch did not begin/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Check the north gate.");
     expect(screen.getByText(/provider_envelope_over_budget/)).toBeInTheDocument();
     expect(screen.getByText(/no answer was saved/)).toBeInTheDocument();
     expect(screen.queryByText(/outcome of this Ask is uncertain/)).not.toBeInTheDocument();
