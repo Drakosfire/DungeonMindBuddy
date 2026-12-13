@@ -480,12 +480,9 @@ def test_lookup_rejects_a_different_opened_locator(revision_case, monkeypatch):
 
 
 def test_lookup_does_not_open_an_ambiguous_name(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    rows = [SimpleNamespace(draft_id=str(i), revision_id="rev_test") for i in range(2)]
-    monkeypatch.setattr(service, "saved_mechanics_draft_ids", lambda *a, **kw: tuple(row.draft_id for row in rows))
-    proof = SimpleNamespace(request_body={"definition": {"identity": {"name": "Meat Mind"}}})
-    monkeypatch.setattr(service, "_origin_with_proof", lambda *a: (rows[int(a[-1])], rows[0], proof))
+    monkeypatch.setattr(service, "iter_saved_mechanics", lambda *a, **kw: [
+        ("Meat Mind", "draft-1", None), ("Meat Mind", "draft-2", None),
+    ])
     assert service.find_saved_version(
         tmp_path, world_id="elderwyld", name="  meat   mind ",
     ) == {"status": "ambiguous"}
@@ -592,3 +589,22 @@ def test_delayed_pdf_append_leaves_no_portrait_or_intent(revision_case, applicat
             assert pdf_portraits.read(**portrait) is None
             assert service.operations.read(**key, operation_id=request.operation_id) is None
             assert p.manual.appends == 0
+
+
+def test_saved_inventory_reads_each_draft_once_and_rechecks_proof(revision_case, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    p = revision_case
+    reads = []
+    read = store._read_draft_file
+
+    def counted(root, key):
+        reads.append(key)
+        return read(root, key)
+
+    monkeypatch.setattr(store, "_read_draft_file", counted)
+    assert len(list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))) == 1
+    assert reads.count(p.draft.draft_id) == 1
+    monkeypatch.setattr(service, "list_acceptance_operations_for_draft", lambda *a, **kw: [])
+    with pytest.raises(service.ApplicationStateIntegrityError, match="unique acceptance proof"):
+        list(service.iter_saved_mechanics(p.root, world_id=p.draft.world_id))

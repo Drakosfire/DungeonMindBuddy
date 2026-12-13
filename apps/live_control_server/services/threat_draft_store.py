@@ -423,11 +423,13 @@ def read_committed_draft_version(root: Path, draft_id: str) -> int:
         return _load_draft_unlocked(root, committed_id).version
 
 
-def saved_mechanics_draft_ids(root: Path, *, world_id: str) -> tuple[str, ...]:
+def saved_mechanics_refs(root: Path, *, world_id: str) -> tuple[tuple[str, AcceptedMechanicsRefV1], ...]:
+    """Detach only saved identities before taking any acceptance journal lock."""
     with _store_lock(root):
-        drafts = (_load_draft_unlocked(root, key) for key in _load_index(root).draft_ids)
+        store_root = _resolved_store(root)
+        drafts = (_read_draft_file(store_root, key) for key in _load_index(root).draft_ids)
         return tuple(
-            draft.draft_id for draft in drafts
+            (draft.draft_id, draft.accepted_mechanics_ref) for draft in drafts
             if isinstance(draft, ThreatDraftV2)
             and draft.world_id == world_id
             and draft.workflow_state == "mechanics_saved"
