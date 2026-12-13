@@ -3561,10 +3561,10 @@ export function WorldPlanAgentConversation({
       followsLatestRef.current = nearBottom();
       const origin = replyFollowOrigin.current;
       if (origin?.viewport === viewport) {
-        const expected = origin.surface !== "build"
-          ? Math.min(origin.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight))
-          : origin.scrollTop;
-        if (Math.abs(expected - viewport.scrollTop) > (origin.surface !== "build" ? 1 : 0)) origin.moved = true;
+        // A shorter retrieval step can clamp the viewport on any surface.
+        const expected = Math.min(origin.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight));
+        if (Math.abs(expected - viewport.scrollTop) > 1) origin.moved = true;
+        else origin.scrollTop = viewport.scrollTop;
       }
       const preview = previewSeenInViewport.current;
       if (preview?.viewport === viewport) {
@@ -3678,6 +3678,7 @@ export function WorldPlanAgentConversation({
         || !viewport.contains(node)) return;
       const limit = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
       if (Math.abs(viewport.scrollTop - Math.min(origin.scrollTop, limit)) > 1) return;
+      origin.scrollTop = viewport.scrollTop;
       const bounds = viewport.getBoundingClientRect();
       const trail = node.getBoundingClientRect();
       const delta = Math.min(trail.bottom - bounds.bottom, trail.top - bounds.top);
