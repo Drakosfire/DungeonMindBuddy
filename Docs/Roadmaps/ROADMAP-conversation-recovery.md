@@ -36,9 +36,11 @@ History checks apparent interruptions in one short lock read against the exact r
 
 ### D6 · Fenced continuation
 
-The existing turn endpoint accepts the original request plus the observed conversation, turn and revision. A missing receipt cannot become a new send. Authorization, submitted intent and baseline use the normal execution boundary. Recheck the active conversation tail and lease under the claim lock. Reuse settled evidence only at the existing pre-writer checkpoints. Recover acknowledged Build proposals with their owners. For Graph, query the original operation before claiming. A missing or prepared operation cannot trigger a write through continuation.
+[D6a](https://github.com/Drakosfire/DungeonMindBuddy/pull/6987) merged at `a45eafee2435` with 16 focused tests including signed-in authorization and a conversation switch during prepared Build image and proposal completion. The existing turn endpoint accepts the original request plus the observed conversation, turn and revision. A missing receipt cannot become a new send. Authorization, submitted intent and baseline use the normal execution boundary. Recheck the active conversation tail and lease under the claim lock. Reuse settled evidence only at the existing pre-writer checkpoints. Recover acknowledged Build proposals with their owners. For Graph, query the original operation before claiming. A missing or prepared operation cannot trigger a write through continuation.
 
 Local coverage includes concurrent observers, stale completion, mismatched identity and revision, committed Graph response loss and Build and Prep writer handoffs with one retrieval and one writer call each. Browser coordination, earlier retrieval loss and real replacement still need proof.
+
+D6b covers a World question lost after acceptance or after claim, before the first retrieval decision. Only an empty execution with a pending World query qualifies. The original late first claim stays blocked. A fenced continuation reacquires a private checkpoint. Build and Prep each exercise both windows, replay the exact receipt, and ask a follow-up. Release verification follows browser integration.
 
 ## Closure gates
 

@@ -7946,8 +7946,14 @@ def execute_agent_turn(
     resume_anchored_references = (durable_turn is not None
         and safe_reclaimable_anchored_references(durable_turn))
     resume_writer_handoff = durable_turn is not None and recoverable_writer_handoff(durable_turn)
-    if getattr(conversation_service, "continuation", None) is not None and not (
-        resume_writer_handoff or resume_anchored_references
+    continuation = getattr(conversation_service, "continuation", None)
+    resume_opening = False
+    if continuation is not None:
+        from application_state.agent_conversation.native_plan_session import unstarted_opening
+
+        resume_opening = unstarted_opening(durable_turn)
+    if continuation is not None and not (
+        resume_opening or resume_writer_handoff or resume_anchored_references
     ):
         raise AgentTurnServiceError(
             "No verified checkpoint for this continuation.",
@@ -7964,7 +7970,7 @@ def execute_agent_turn(
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     prepare_deferred_discussion_query = None
     retained_pending = getattr(getattr(durable_turn, "graph_context_receipt", None), "native_query", None)
-    resumes_deferred = isinstance(retained_pending, NativeBuildQueryPendingV1)
+    resumes_deferred = resume_opening or isinstance(retained_pending, NativeBuildQueryPendingV1)
     selected_knowledge_context = None
     if request.selected_knowledge is not None:
         if conversation_service is None or not operator_subject:
