@@ -925,3 +925,22 @@ def test_connection_owned_plan_commit_preserves_world_scope_refusal(
                 expected_revision=created.object_revision,
                 expected_world_id="another-world",
             )
+
+
+def test_one_checked_connection_per_world_plan_operation(application_state_dsn):
+    from application_state.content import service
+    from application_state.storage_observation import observe_storage
+
+    world = "world-transaction-count"
+    with observe_storage() as metrics:
+        created = service.create_world_plan(title="Adventure", world_id=world)
+        key = str(created.work_object_id)
+        draft = service.autosave_plan(key, "Arrival", expected_world_id=world)
+        committed, revision = service.commit_plan(
+            key, "Arrival", expected_revision=draft.object_revision, expected_world_id=world,
+        )
+        service.read_current_world_plan_revision(
+            key, expected_world_id=world, expected_revision=committed.object_revision,
+            expected_revision_n=revision.revision_n, expected_content_sha256=revision.content_sha256,
+        )
+    assert metrics["connection"].count == 4

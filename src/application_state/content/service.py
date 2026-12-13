@@ -10,8 +10,6 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel
 
-from application_state.cli import assert_at_head, assert_connection_at_head
-from application_state.config import load_runtime_dsn
 from application_state.content import page_presentation as presentation
 from application_state.content import repository as repo
 from application_state.content.types import (
@@ -32,7 +30,7 @@ from application_state.errors import (
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 class CurrentWorldPlanRead(BaseModel):
@@ -119,9 +117,7 @@ def create_work_object(
         created_at=now,
         updated_at=now,
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         if authorize_world is not None:
             authorize_world(obj.world_id)
         if authorize_allocation is not None:
@@ -219,9 +215,7 @@ def create_runbook(
 
 def get_content_optional(document_id: str) -> WorkObject | None:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         return None if obj is None else _require_kind(obj, None)
 
@@ -271,9 +265,7 @@ def list_plans(
         raise ApplicationStateValidationError(
             "campaign_id and world_id are mutually exclusive scopes"
         )
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         return repo.list_work_objects(
             conn, kind="plan", campaign_id=campaign_id, world_id=world_id, status=status,
             limit=limit, before=before,
@@ -286,9 +278,7 @@ def list_runbooks(
     campaign_id: str | None = None,
     status: str | None = "active",
 ) -> list[WorkObject]:
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         return repo.list_work_objects(
             conn, kind="runbook", campaign_id=campaign_id, status=status
         )
@@ -316,9 +306,7 @@ def _snapshot_body(conn, obj: _StoredContentObject) -> tuple[str, str, bool, Wor
 
 def snapshot_content(document_id: str) -> ContentSnapshot:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    with unit_of_work(dsn) as conn:
-        assert_connection_at_head(conn)
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(f"workspace document not found: {document_id}")
@@ -382,9 +370,7 @@ def _update_metadata(
     authorize_world: Callable[[str | None], None] | None = None,
 ) -> WorkObject:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.lock_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -514,9 +500,7 @@ def _autosave(
     document_id: str, markdown: str, *, kind: AdmittedKind,
     expected_revision: int | None = None, expected_world_id: str | None = None,
 ) -> WorkObject:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return _autosave_in_connection(conn, document_id, markdown, kind=kind,
                                       expected_revision=expected_revision,
                                       expected_world_id=expected_world_id)
@@ -700,9 +684,7 @@ def _commit(
     authorize_world: Callable[[str | None], None] | None = None,
     authorize_commit: Callable | None = None,
 ) -> tuple[WorkObject, WorkRevision]:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return _commit_in_connection(
             conn, document_id, markdown, kind=kind,
             expected_revision=expected_revision,
@@ -768,9 +750,7 @@ def current_committed_revision(
     kind: AdmittedKind | None = None,
 ) -> CommittedPlayableRevision:
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -813,9 +793,7 @@ def exact_committed_revision(
     ):
         raise ApplicationStateValidationError("revision_n must be a positive integer")
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
@@ -899,9 +877,7 @@ def read_current_world_plan_revision(
         )
 
     work_object_id = _require_uuid(document_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         obj = repo.lock_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(
