@@ -1185,7 +1185,7 @@ class AgentConversationHistoryTurn(BaseModel):
     turn_id: UUID
     sequence: int = Field(ge=1)
     lifecycle_status: Literal[
-        "accepted", "running", "completed", "failed", "interrupted"
+        "accepted", "running", "completed", "failed", "interrupted", "unconfirmed", "checking"
     ]
     user_text: str
     assistant_text: str | None

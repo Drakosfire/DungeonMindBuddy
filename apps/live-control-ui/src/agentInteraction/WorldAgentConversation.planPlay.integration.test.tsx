@@ -4513,11 +4513,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const provenance={...prior.provenance,surface_instance_id:"first",primary_work:prior.provenance.selected_object,
       direct_graph_write:true as const,graph_write_root_turn_id:root};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([{...prior,turn_id:root,
-      assistant_text:null,lifecycle_status:"failed",user_text:request.message,provenance}]));
+      assistant_text:null,lifecycle_status:"unconfirmed",user_text:request.message,provenance}]));
     vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
       {status:"effect_uncertain",surface_id:"plan",surface_instance_id:"first",world_id:WORLD,conversation_id:history().conversation_id,
         turn_id:root,client_turn_id:"first",graph_write:true,revision:1} : {status:"found",saved_turn:{
-      schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+      schema:"dmb_saved_turn_v1",status:"unconfirmed",revision:1,turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
       client_turn_id:"first",provenance,user_text:request.message,assistant_text:null}});
     render(<Harness blank />);
     fireEvent.click(await screen.findByRole("button",{name:"Open"}));
@@ -4540,7 +4540,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
           {status:"effect_uncertain",surface_id:initial,surface_instance_id:req.turn_id,world_id:WORLD,conversation_id:history().conversation_id,
             turn_id:root,client_turn_id:req.turn_id,graph_write:true,revision:1} : {status:"found",saved_turn:{
-          schema:"dmb_saved_turn_v1",status:"failed",turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
+          schema:"dmb_saved_turn_v1",status:"unconfirmed",revision:1,turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
           client_turn_id:req.turn_id,provenance,user_text:message,assistant_text:null}});
         throw new Error("lost Graph receipt");
       }
@@ -6347,6 +6347,49 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await act(async()=>{if(change.startsWith('read-'))rejectRead(error);else finishCapture(insertionCapture());});
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
     if(change.startsWith('read-'))expect(bridge.capture).not.toHaveBeenCalled();
+  });
+
+  it.each(["plan", "play", "build"] as const)("shows unconfirmed %s delivery without offering a new attempt", async initial => {
+    const base = turn(initial === "play" ? "play" : "plan", 1, "");
+    const row = {...base, lifecycle_status: "unconfirmed" as const, assistant_text: null,
+      idempotency_key: "11111111-1111-4111-8111-000000000001",
+      provenance: initial !== "build" ? base.provenance : {...base.provenance, surface_id: "build",
+        primary_work: {...base.provenance.primary_work, kind: "build", object_id: "source-one"}}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(), schema:"dmb_agent_conversation_history_v3", turns:[row]});
+    render(<Harness initial={initial}/>);
+    fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    expect(await screen.findByText(/lost contact before it could confirm/)).toBeVisible();
+    expect(screen.queryByRole("button", {name:/retry|resume original request/i})).toBeNull();
+    fireEvent.click(screen.getByText("Trace",{selector:"summary"}));
+    await waitFor(() => expect(document.querySelector(".world-plan-agent-conversation__turn--interrupted")).toBeTruthy());
+    expect(screen.getByText(/lost contact before it could confirm/)).toBeVisible();
+    expect(screen.queryByRole("button", {name:/retry|resume original request/i})).toBeNull();
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    fireEvent.change(input, {target:{value:"My next question"}});
+    expect(screen.getByRole("button", {name:"Send message"})).toBeEnabled();
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+  });
+
+  it.each(["checking", "running"] as const)("rechecks a locked history row in a fresh tab without a local request (%s)", async status => {
+    const row = turn("plan", 1, "The worker finished.");
+    let locked = true;
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => history([
+      locked ? {...row, lifecycle_status:status, assistant_text:null} : row,
+    ]));
+    render(<Harness initial="plan"/>);
+    fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    if (status === "checking") expect(await screen.findByText("Checking the saved reply…")).toBeVisible();
+    else expect(await screen.findByText("plan question")).toBeVisible();
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    fireEvent.change(input, {target:{value:"Keep my draft"}});
+    locked = false;
+    expect(await screen.findByText("The worker finished.", {}, {timeout:3500})).toBeVisible();
+    expect(input).toHaveValue("Keep my draft");
+    expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
+    expect(postWorldQuestion).not.toHaveBeenCalled();
   });
 
   it("refreshes a lightweight page without revisiting previous revisions", async () => {

@@ -114,6 +114,60 @@ def test_chat_graph_write_migration_keeps_protected_turn_fingerprint(application
         assert _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id") == before
 
 
+def test_chat_graph_write_aged_opening_preserves_uncertain_owner(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation import library, repository
+    from application_state.unit_of_work import checked_unit_of_work
+
+    service = AgentConversationService()
+    world = "graph-uncertain"
+    conversation = _new_conversation(service, world)
+    key = uuid4()
+    accepted = service.accept_turn(_submission(
+        world, conversation.conversation_id, key,
+        provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ))
+    monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
+    with checked_unit_of_work() as conn:
+        assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
+        assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
+    message, = library.read_active_messages(world)["messages"]
+    assert message["status"] == "unconfirmed"
+    assert message["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert "graph_write_receipt" not in message
+    assert service.inspect_turn(world_id=world, turn_id=accepted.turn_id).status == "accepted"
+    service.begin_turn(world, conversation.conversation_id, accepted.turn_id, expected_revision=accepted.revision)
+    with checked_unit_of_work() as conn:
+        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s", (accepted.turn_id,))
+    with checked_unit_of_work() as conn:
+        assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
+        assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
+    assert library.read_active_messages(world)["messages"] == [{**message, "revision": message["revision"] + 1}]
+
+
+def test_chat_graph_write_unverified_failure_has_no_fresh_attempt(application_state_dsn):
+    from application_state.agent_conversation import library
+    from application_state.agent_conversation.types import TurnFailure
+
+    service = AgentConversationService()
+    world = "graph-unverified"
+    cid = _new_conversation(service, world).conversation_id
+    key = uuid4()
+    accepted = service.accept_turn(_submission(
+        world, cid, key, provenance=_provenance(world).model_copy(update={"direct_graph_write": True}),
+    ))
+    running = service.begin_turn(world, cid, accepted.turn_id, expected_revision=accepted.revision)
+    service.fail_turn(TurnFailure(
+        world_id=world, conversation_id=cid, turn_id=running.turn_id,
+        expected_revision=running.revision, failure_code="conversation_graph_write_unverified",
+    ))
+    assert library.read_active_messages(world)["messages"][0]["status"] == "unconfirmed"
+    assert library.read_turns(world, cid)["turns"][0]["status"] == "unconfirmed"
+    outcome = library.read_saved_outcome(world, key)
+    assert outcome["status"] == "unconfirmed"
+    assert outcome["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
+    assert outcome["failure_code"] == "conversation_graph_write_unverified"
+
+
 def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:
     from application_state.agent_conversation.library import read_active_messages
 

@@ -88,7 +88,7 @@ export function BuddyActivity({ worldId, conversationId, turnId, lifecycle, onIn
     && (candidate.kind === 'context_snapshot' && candidate.snapshot_kind !== 'validated_answer'
       || candidate.kind === 'prompt_reference' && candidate.provider === 'typesafe'
       || candidate.kind === 'provider_call' && candidate.provider === 'typesafe') ? focus : candidate
-  const failed = lifecycle === 'failed' || lifecycle === 'interrupted' || trace?.terminal_status === 'failed' || trace?.terminal_status === 'interrupted'
+  const failed = lifecycle === 'unconfirmed' || lifecycle === 'checking' || lifecycle === 'failed' || lifecycle === 'interrupted' || trace?.terminal_status === 'failed' || trace?.terminal_status === 'interrupted'
   const currentGraphRead = trace?.native_graph_read_progress?.find(read => read.current)
   const currentSourceRead = trace?.native_source_read_progress?.find(read => read.current)
   // A failed reply already has its own Trace disclosure alongside Retry.

@@ -59,6 +59,8 @@ After an interrupted Adventure Run message, verify that history checks resume au
 
 In Adventure Prep, clear question focus and refresh **Choose section**. Only headings fully inside the current Scene body should be offered. Verify that an inner heading selects its passage, and that the parent Beat and neighboring Scenes are absent before Send. Switch Scenes and reopen the picker. The previous headings must be gone even before refresh, including when the destination exists only in the draft. [Focused and whole-document checks](../apps/live-control-ui/src/planSurface/WorldPlanAgentReviewedEdit.integration.test.tsx)
 
+After worker expiry, compare the [same Build or Prep turn](../tests/test_plan_jev_harness.py) in active messages, transcript, full history and saved outcomes. All should show an unconfirmed outcome without a new-attempt action. Check that the ledger retains its original attempt, a locked worker remains inconclusive and observing history dispatches nothing.
+
 Drop the reply to a signed-in World question and reopen the conversation. Expect automatic recovery by original client turn key with no manual check or resend. Verify the recovered origin, one durable row and one provider dispatch. The check reads across an active-conversation switch. [Saved-turn recovery checks](../tests/test_saved_turn_recovery.py)
 
 In a focused Plan card, use Scene context to add a reviewed graph reference under its role and open it in the existing World viewer. Verify the same reference projects in Play from the saved scene and that removing an explicit scene reference preserves the other scenes. Reject a cross-World choice or a stale active scene. [Focused scene authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts)

@@ -372,8 +372,12 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
                 assert projection.count("graph_context_execution") == 1
                 assert projections.count(projection) == 1
                 projections = projections.replace(library._VARIANT_APPROVAL_PREVIEW_SELECT, "")
+            # Delivery reads only the opening surface discriminator, never the ledger.
+            delivery = repo.delivery_status_sql()
+            assert delivery.count("graph_context_execution") == 1
+            projections = projections.replace(delivery, "")
             assert "graph_context_execution" not in projections
-            if "graph_context_execution" in query:
+            if "graph_context_execution" in query.replace(delivery, ""):
                 assert "AS authored_reference_inputs" in query
                 assert "jsonb_path_query_array" in query
             if "graph_context_receipt" in query:

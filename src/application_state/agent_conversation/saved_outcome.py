@@ -198,7 +198,7 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
 
 def project_saved_turn(
     turn, *, client_turn_id, retry_context, retry_lineage,
-    plan_action_id=None, draft_available=False,
+    plan_action_id=None, draft_available=False, delivery_status=None,
 ):
     """Keep execution, prompts and current write authority at their owning reads."""
     meta, base = turn_parts(turn)
@@ -217,7 +217,7 @@ def project_saved_turn(
         **({"client_thread_id": intent.client_thread_id} if isinstance(intent, types.WorldQuestionIntentV1) else {}),
         "sequence": meta.sequence,
         "revision": meta.revision,
-        "status": meta.status,
+        "status": delivery_status or meta.status,
         "user_text": meta.user_text,
         "assistant_text": turn.assistant_text,
         "failure_code": meta.failure_code,

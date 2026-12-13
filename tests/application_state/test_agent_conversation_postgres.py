@@ -3212,7 +3212,7 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
     application_state_dsn: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from application_state.agent_conversation import repository as repo
+    from application_state.agent_conversation import library, repository as repo
 
     assert application_state_dsn
     service = AgentConversationService()
@@ -3295,6 +3295,7 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
         "claim_expires_at": renewed.claim_expires_at,
     })
     assert renewed.revision == first_claim.turn.revision + 1
+    assert library.read_active_messages(world_id)["messages"][0]["status"] == "running"
     stale_result = TurnResult(
         world_id=world_id,
         conversation_id=conversation.conversation_id,
@@ -3348,6 +3349,7 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
             renewal.result(timeout=3)
     assert service.inspect_turn(world_id=world_id, turn_id=accepted.turn_id) == renewed
 
+    assert library.read_active_messages(world_id)["messages"][0]["status"] == "unconfirmed"
     reclaimed = service.claim_turn(
         world_id,
         conversation.conversation_id,
@@ -3375,6 +3377,10 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
         )
     )
     assert completed.status == "completed"
+    assert library.read_active_messages(world_id)["messages"][0]["status"] == "completed"
+    assert repo.confirm_history_delivery(world_id, [
+        dict(turn_id=renewed.turn_id, revision=renewed.revision, status="running", delivery_status="expired"),
+    ]) == {renewed.turn_id: "checking"}
     assert completed.assistant_text == stale_result.assistant_text
 
 

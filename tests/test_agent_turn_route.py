@@ -217,7 +217,7 @@ def test_play_graph_history_uses_play_context_projection(
 
     class HistoryService:
         def read_active_turn_page(self, _world_id: str, **_kwargs: Any):
-            return pointer, conversation, [turn]
+            return pointer, conversation, [turn], {}
 
     monkeypatch.setattr(route, "enforce_native_graph_gm", lambda _request: None)
     monkeypatch.setattr(route, "_verified_world_id", lambda world_id: world_id)

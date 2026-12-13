@@ -1,3 +1,5 @@
+import {isConversationLifecycle} from "../../api/types";
+import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
 import {observeRecovery} from "../../agentInteraction/recoverySchedule";
 import {conversationAccount} from "../../agentInteraction/workingTarget";
 import {asksWorldOnly, prepareDraftTurn, requestedChange, usesLocalSavedEdit} from "../../agentInteraction/workingTarget";
@@ -1947,7 +1949,7 @@ function isHistoryTurn(
   if (!hasExactKeys(value, keys)
     || typeof value.turn_id !== "string" || !value.turn_id.trim()
     || !isPositiveRevision(value.sequence)
-    || !["accepted", "running", "completed", "failed", "interrupted"].includes(String(value.lifecycle_status))
+    || !isConversationLifecycle(value.lifecycle_status)
     || typeof value.user_text !== "string"
     || !isNullableString(value.assistant_text)
     || (schema === "dmb_agent_conversation_history_v3"
@@ -3973,7 +3975,8 @@ export function WorldPlanAgentConversation({
     const cachedPointer = historySnapshotRef.current;
     let backgroundRecovery = sameHistoryScope && cachedPointer?.world_id === verifiedWorldId
       && !pendingPlayTurn && !sharedConversation?.pendingTurn
-      && worldReadOnlyRecoveries.some(item => item.conversationId === cachedPointer.conversation_id);
+      && (worldReadOnlyRecoveries.some(item => item.conversationId === cachedPointer.conversation_id)
+        || messagesRef.current?.history.turns.some(row => ["checking", "accepted", "running"].includes(row.lifecycle_status)) === true);
     setHistoryLoading(!backgroundRecovery);
     historyReadBusy.current = generation;
     void readActiveConversationMessages(verifiedWorldId, undefined, controller.signal, observe)
@@ -4031,7 +4034,7 @@ export function WorldPlanAgentConversation({
         finishCorrelation?.();
         for (const row of metadata.turns) {
           // The light row owns live activity. Only terminal receipts can settle recovery.
-          if (row.lifecycle_status === "accepted" || row.lifecycle_status === "running") continue;
+          if (!["completed", "failed", "interrupted"].includes(row.lifecycle_status)) continue;
           const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id
             || worldReadOnlyRecoveries.some(item => row.turn_id === item.stored.request.turn_id);
           if ((!exactPendingTurn && !keys.has(row.idempotency_key))
@@ -4220,11 +4223,16 @@ export function WorldPlanAgentConversation({
 
   // Saved work and Run replies need the original document or edition basis.
   // Use one history read for all of them, only after the stream stops.
+  // A fresh tab may have no local request. Observe the server's page until
+  // the live claim settles, without racing an active sender or World observer.
+  const checkingHistory = !questionRecovery.blocking && messagePage?.world_id === verifiedWorldId
+    && messagePage?.messages.find(row => ["checking", "accepted", "running"].includes(row.status));
+  const observationKey = checkingHistory && [checkingHistory.turn_id, checkingHistory.revision].join("/");
   const savedTurnId = sharedConversation?.pendingTurn?.turnId;
   const pendingAsk = scopeMatches && documentId ? unresolvedPlanAskKey : null;
   useEffect(() => {
     if (!visible || verifiedWorldId !== worldId || !verifiedWorldId || sending
-        || (!savedTurnId && !readOnlyCheckKey && !pendingAsk)) return;
+        || (!observationKey && !savedTurnId && !readOnlyCheckKey && !pendingAsk)) return;
     setPausedReadOnlyCheck(null);
     return observeRecovery(() => {
       if (historyReadBusy.current === null) refreshWorldHistory();
@@ -4232,7 +4240,7 @@ export function WorldPlanAgentConversation({
       if (readOnlyCheckKey) setPausedReadOnlyCheck(paused
         ? {key:readOnlyCheckKey,offline:navigator.onLine === false} : null);
     });
-  }, [visible,verifiedWorldId,worldId,sending,savedTurnId,readOnlyCheckKey,pendingAsk,refreshWorldHistory]);
+  }, [visible,verifiedWorldId,worldId,sending,observationKey,savedTurnId,readOnlyCheckKey,pendingAsk,refreshWorldHistory]);
 
   useLayoutEffect(() => {
     const pending = proposalRequestRef.current;
@@ -6995,7 +7003,9 @@ export function WorldPlanAgentConversation({
           );
         })}
         <p className="world-plan-agent-conversation__context">
-          {graphExecutionGuidance(execution, completion !== null, terminalFailureConfirmed, terminalFailureRecorded)}
+          {turn.lifecycle_status === "unconfirmed" ? confirmedFailureExecutionGuidance(execution)
+            : turn.lifecycle_status === "checking" ? deliveryNotice(turn.lifecycle_status)
+            : graphExecutionGuidance(execution, completion !== null, terminalFailureConfirmed, terminalFailureRecorded)}
         </p>
       </section>
     );
@@ -7905,7 +7915,7 @@ export function WorldPlanAgentConversation({
     const open = Boolean(openedTraceTurns[key]);
     return <><ConversationReplyDetails key={`details:${scopeKey}:${turn.turn_id}`} id={`buddy-details-${turn.turn_id}`}
       open={open} onOpenChange={next => setOpenedTraceTurns(current => current[key] === next ? current : {...current, [key]: next})}
-      initialTab={turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
+      initialTab={deliveryNotice(turn.lifecycle_status) || turn.lifecycle_status === 'failed' || turn.lifecycle_status === 'interrupted' ? 'timeline' : 'evidence'}
       loaded={loaded} load={signal => inspectSavedMessage(turn, signal)} reviewLabel={savedReview ? 'Review new page' : undefined}
       showSources={Boolean(!previewReady && turn.assistant_text && turn.lifecycle_status === 'completed' && !buildCompose.items.some(item => item.originTurnId === turn.turn_id))}>
       {!guestBuildActive() && verifiedWorldId && history?.conversation_id && <BuddyContextTraceLoader enabled={open} replyDetails omitEvidence
@@ -8164,7 +8174,8 @@ export function WorldPlanAgentConversation({
         <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge: graphWrite.assertion_id})}>Open saved relationship</a>
       </p>
     </> : null;
-    const hasLightweightReply = Boolean(pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
+    const notice = deliveryNotice(turn.lifecycle_status);
+    const hasLightweightReply = Boolean(notice || pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
     if (!history || fullTurns.get(turn.turn_id) !== turn || !("idempotency_key" in turn)) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
       <article className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text ? 'complete' : turn.lifecycle_status}`} data-turn-id={turn.turn_id} data-sequence={turn.sequence} tabIndex={-1}>
         <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--user"><span className="world-plan-agent-conversation__speaker">You</span><p>{turn.user_text}</p>{turnReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={turnReferences.references} onChange={()=>{}}/>}</div>
@@ -8179,7 +8190,7 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {graphWriteReply ?? (clarifyContextualQuery ? contextualQueryPrompt : choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {graphWriteReply ?? (clarifyContextualQuery ? contextualQueryPrompt : choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : notice ? <p role="status">{notice}</p> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>))}
           {savedStatblockLinks}
           {draftEditor}
@@ -8258,7 +8269,7 @@ export function WorldPlanAgentConversation({
         conversationId={history?.conversation_id ?? ""} turnId={turn.turn_id}
         lifecycle={turn.lifecycle_status}>
       <article
-        className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text || hasObjectOnlyBuildReply(turn) ? "complete" : failed ? "failed" : interrupted ? "interrupted" : "pending"}`}
+        className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text || hasObjectOnlyBuildReply(turn) ? "complete" : failed ? "failed" : interrupted || notice ? "interrupted" : "pending"}`}
         data-sequence={turn.sequence}
         data-turn-id={turn.turn_id}
         tabIndex={-1}
@@ -8387,6 +8398,8 @@ export function WorldPlanAgentConversation({
               }} />}
             </>}
           </div>
+        ) : notice ? (
+          <div className="world-plan-agent-conversation__turn-status" role="status">{notice}</div>
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status" ref={node => observeSavedReply(node, turn)}>
           {clarifyContextualQuery ? contextualQueryPrompt
