@@ -1,10 +1,40 @@
 # Automatic conversation recovery
 
-**Closed · 2026-12-13 · D1–D4 deployed and verified** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**Reopened · 2026-12-13 · D1–D4 shipped · D5–D9 open** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
-## Why recovery changed
+## Goal
+
+Ship one recovery path for World questions, draft and saved Build, Adventure Prep and Run. During a deployment, finish the original turn once or recover it automatically from verified progress. After abrupt worker loss, resume only work proven safe. Never repeat an uncertain provider call or a committed edit. Show what happened, preserve the draft and keep the conversation usable.
+
+## Why we reopened
+
+A Build follow-up on 2026-12-13 UTC was accepted at 02:52:11. [Production replacement](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49058458984) began at 02:52:20. The writer recorded SDK entry at 02:52:25. The old container was gone by 02:52:31. No response or completion was recorded. The claim expired at 02:54:12. Replacement is the likely interruption. The ledger cannot establish what the external provider received.
+
+This predates D1–D4. After release the same identity still yielded expired by the [delivery predicate](../../src/application_state/agent_conversation/repository.py#L1198) and running in [history](../../src/application_state/agent_conversation/library.py#L375). The earlier tests proved browser recovery while a worker survived. Sharing timers left separate decisions about who could finish a turn.
+
+## Delivery plan
+
+Land serially from main. Each slice depends on its predecessor. Remove superseded code in the owning PR. Record its PR, deployed revision, focused tests, observed results, remaining gaps and deleted paths here before advancing.
+
+| Slice | Outcome and demolition | Proof required |
+| --- | --- | --- |
+| D5 · Open | Derive execution and effect state once on the server. Use it for status, history, saved outcomes, diagnostics and composer readiness. Remove raw running projections and competing expiry rules. Preserve the execution ledger. | Compare all reads for the same identity across renewal, contention, expiry, late completion and uncertain effects. An old expired turn opens truthfully in a fresh browser without local storage, writes or replay. |
+| D6 · Open | Give one fenced server owner responsibility for continuation. Reuse durable results and exact operation receipts. Resume only missing safe steps. Keep editor generation, document revision, World access, audience and session edition checks at their owners. | Race two observers, a late worker and a retry. One owner wins. Changed authority or target prevents application. SDK entry without a result remains unresolved unless the provider can reconcile it. |
+| D7 · Open | Route every surface through one browser coordinator. Delete independent World and saved-work settlement loops, error-type recovery gates, local-copy verdicts and manual status checks. Keep request-specific validation. | Disconnect, reload, change tabs and open fresh history across all surfaces. Preserve drafts and show each answer once. A stale turn cannot block Send. Measure healthy sends against baseline with no extra status, history or retrieval work. |
+| D8 · Open | Drain the retiring worker during planned cutover. Stop assigning it new work, bound the wait and hand unfinished work to the same recovery mechanism. Update the deployment runbook. | Exercise real replacement with an active turn and new arrivals. Prove readiness, bounded drain, forced termination fallback and safe recovery on the replacement. |
+| D9 · Open | Qualify the shipped path and remove any remaining bypasses. | Publish the evidence below, verify production signed in, clean up only owned test conversations and verify every recorded ID is absent. |
+
+## Closure gates
+
+- Reproduce the timing above with disposable data. Start a real turn before a planned deployment, record old and new worker identities and cutover times, and recover the original answer once without another Send. Verify in signed-in Build and Adventure after reload and in a fresh tab.
+- Separately kill an isolated worker during retrieval, after writer SDK entry, and after a mutation commits before acknowledgement. Include a recoverable saved result and an ambiguous external call. Exercise the deployed worker and database contracts. Never kill production to inject a fault.
+- For each case correlate the original turn, claim attempts, provider dispatches per step, operation IDs, receipts, durable effects and rendered answers. Compare with an uninterrupted control. Count dispatches independently at the provider boundary in fault tests. Duplicate work hidden by UI deduplication fails.
+- Require one logical turn, no repeated completed step, no blind retry, one effect per intended operation and one visible copy of each verified answer. Prove an expired worker cannot commit. An uncertain call must surface an honest interruption with preserved input and no false success. That case alone cannot satisfy the successful recovery gate.
+- Read historical user turns without replaying them. Keep test fixtures separate. Report failures and missing evidence explicitly. Leave the roadmap open until both planned and abrupt replacement pass.
+
+## Original D1–D4 scope
 
 At `4f44157921d`, a temporary variant of the [delayed-answer test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L4345) simulated a dropped response, remount and two running reads. After 3.5 seconds, history displayed the saved answer while the pending notice and local record remained. A manual check cleared both without resending. D1 reproduced this failure. D2 replaced the manual step with automatic settlement.
 
@@ -12,7 +42,7 @@ Two failures can look identical. The reproduction proves stale browser state. Se
 
 Keep the [stream worker](../../apps/live_control_server/services/build_construction_stream.py#L244), durable turns, access checks, claim fencing, original request identity, exact receipt validation and Graph idempotency. Preserve [unified retrieval](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution), first-save continuity and Play authority. Defer Live Activity redesign and cross-document edits.
 
-## Ownership
+## Target ownership
 
 The server determines whether work can still finish and which effects are verified. One browser coordinator reconciles delivery across Build and Adventure. The editor alone decides whether a proposal still matches its target and generation.
 
@@ -34,7 +64,7 @@ flowchart TD
   Owner -->|Offline or unknown| Offline[Keep drafts and reconnect automatically]
 ~~~
 
-## Delivery record
+## D1–D4 delivery record
 
 The four PRs landed serially after independent review. [PR #3816](https://github.com/Drakosfire/DungeonMindBuddy/pull/3816) separately proposes hiding saved-work options based on the last displayed turn. That row alone cannot establish whether a worker owns the request. This release leaves those exceptional controls with their existing owner.
 

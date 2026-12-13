@@ -7,6 +7,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 | Roadmap | Status and remaining gate |
 | --- | --- |
+| [Automatic conversation recovery](ROADMAP-conversation-recovery.md) | Reopened 2026-12-13. D5–D9 require one recovery decision across surfaces and proof during deployment and worker loss. |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
 | [Conversation experience](ROADMAP-conversation-experience.md) | Earlier cross-surface recovery accepted. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
@@ -16,7 +17,6 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Completed delivery
 
-- [Automatic conversation recovery](ROADMAP-conversation-recovery.md) closed 2026-12-13. D1–D4 shipped with signed-in Build and Prep verification. All three test conversations were permanently deleted and their absence verified.
 - [World-first retrieval and execution](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) closed 2026-12-13. All four routes reached 71/72 with signed-in Build and Prep verification. Q06 remains open against the earlier 72/72 target.
 - [World-first conversation and authoring](ROADMAP-world-first-authoring.md#a8-final-reconciliation) closed 2026-12-12. Build and Adventure share World chat from blank drafts through first save and Play. The independent [performance audit](ROADMAP-world-first-authoring.md#workspace-lifecycle-and-performance-lane) continues.
 - [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) closed 2026-12-12. G1–G6 and C1–C10 are complete, including hosted readback and test conversation cleanup.
