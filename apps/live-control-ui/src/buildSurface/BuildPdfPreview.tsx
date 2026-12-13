@@ -9,7 +9,7 @@ import type { PdfRegionTextRun } from "./parsePdfDiceTable";
 import { openRetainedPdf, PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 type PagePoint = { x: number; y: number };
@@ -113,6 +113,18 @@ function CropPreviewImage({ canvas, page }: { canvas: HTMLCanvasElement; page: n
   return <img src={url} alt={`Captured region of page ${page}`} style={{ maxWidth: "100%" }} />;
 }
 
+function capturePage(source: PDFPageProxy, page: number) {
+  let text: ReturnType<PDFPageProxy["getTextContent"]> | undefined;
+  return {
+    page,
+    viewport: source.getViewport({ scale: 1 }),
+    readText: () => text ??= source.getTextContent().catch(error => {
+      text = undefined;
+      throw error;
+    }),
+  };
+}
+
 export function PdfPages({ file, worldId, restored, onRetained, readOnly = false, navigationHost, toolbarControls }: {
   file: File; worldId?: string; restored?: PdfLocator;
   onRetained?: (locator: PdfLocator) => void;
@@ -165,7 +177,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   const [zoom, setZoom] = useState(100);
   const [page, setPage] = useState(restored?.page ?? 1);
   const [error, setError] = useState("");
-  const [renderedPage, setRenderedPage] = useState<number>();
+  const [renderedPage, setRenderedPage] = useState<ReturnType<typeof capturePage>>();
   const drag = useRef<{ pointerId: number; start: PagePoint } | undefined>(undefined);
   const [region, setRegion] = useState<{ start: PagePoint; end: PagePoint } | undefined>(
     restored && { start: { x: restored.left, y: restored.top },
@@ -254,13 +266,14 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         const source = await pdf.getPage(page);
         const target = canvas.current;
         if (cancelled || !target) return;
-        const natural = source.getViewport({ scale: 1 });
+        const ready = capturePage(source, page);
+        const natural = ready.viewport;
         const viewport = source.getViewport({ scale: 1000 / Math.max(natural.width, natural.height) });
         target.width = Math.ceil(viewport.width);
         target.height = Math.ceil(viewport.height);
         render = source.render({ canvas: target, viewport, annotationMode: 0 });
         await render.promise;
-        if (!cancelled) setRenderedPage(page);
+        if (!cancelled) setRenderedPage(ready);
       } catch {
         if (!cancelled) setError("This page could not be rendered.");
       }
@@ -273,13 +286,13 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   }, [document, page]);
 
   useEffect(() => {
-    if (!document || !capture) return;
+    if (!renderedPage || !capture) return;
     let cancelled = false;
-    async function readRegion(pdf: PDFDocumentProxy, region: PageRectangle) {
+    async function readRegion(ready: ReturnType<typeof capturePage>, region: PageRectangle) {
       try {
-        const source = await pdf.getPage(page);
-        const viewport = source.getViewport({ scale: 1 });
-        const { items } = await source.getTextContent();
+        const { viewport } = ready;
+        const { items } = await ready.readText();
+        if (cancelled) return;
         const runs = items.flatMap(item => {
           if (!("str" in item)) return [];
           const [a, b, c, d, x, y] = item.transform;
@@ -328,9 +341,9 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         if (!cancelled) setTextError(true);
       }
     }
-    void readRegion(document, capture.region);
+    void readRegion(renderedPage, capture.region);
     return () => { cancelled = true; };
-  }, [document, page, capture]);
+  }, [renderedPage, capture]);
 
   const navigation = document && <>
           <button type="button" disabled={page === 1} onClick={() => changePage(page - 1)} aria-label="Previous page" title="Previous page">{readOnly ? "‹" : "Previous page"}</button>
@@ -352,7 +365,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
           {toolbarControls}
           {!navigationHost && <strong>{file.name}</strong>}
           {navigationHost ? createPortal(navigation, navigationHost) : navigation}
-          {!readOnly && <><button type="button" disabled={!rectangle?.width || !rectangle.height} onClick={captureRegion}>
+          {!readOnly && <><button type="button" disabled={renderedPage?.page !== page || !rectangle?.width || !rectangle.height} onClick={captureRegion}>
             Capture region
           </button>
           {region && <button type="button" onClick={() => { setRegion(undefined); setCapture(undefined); }}>
@@ -436,7 +449,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
               aria-label={`PDF page ${page}`}
               style={{ display: "block", width: readOnly ? "100%" : undefined, maxWidth: "100%", height: "auto", touchAction: readOnly ? "auto" : "none", cursor: readOnly ? undefined : "crosshair" }}
               onPointerDown={event => {
-                if (readOnly || renderedPage !== page || event.button !== 0 || drag.current) return;
+                if (readOnly || renderedPage?.page !== page || event.button !== 0 || drag.current) return;
                 const start = pagePoint(event);
                 event.currentTarget.setPointerCapture(event.pointerId);
                 drag.current = { pointerId: event.pointerId, start };
