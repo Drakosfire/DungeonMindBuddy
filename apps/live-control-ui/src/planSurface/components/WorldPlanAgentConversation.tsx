@@ -6000,6 +6000,7 @@ export function WorldPlanAgentConversation({
     const originalGeneration = composerEditGenerationRef.current;
     const observer = observeReplyTransport(timing);
     let delivered = false;
+    let dispatched = false;
     try {
       setConversationNotice(null);
       const draft = prepareDraftTurn(readWorkingTarget, message, account, worldId, surface, basis);
@@ -6029,6 +6030,7 @@ export function WorldPlanAgentConversation({
         if (event.kind === "context_ready") timing.mark("context-ready");
         else paint.append(event);
       }, {...observer, onDispatch: () => {
+        dispatched = true;
         observer?.onDispatch();
         if (current() && originalGeneration === composerEditGenerationRef.current)
           setComposerMessage(previous => previous === composerMessage ? "" : previous);
@@ -6050,7 +6052,13 @@ export function WorldPlanAgentConversation({
       if (!current()) return;
       const outcome = await questionRecovery.check();
       if (!current() || outcome?.status === "completed") return;
-      if ((outcome === null || outcome?.status === "unseen" || outcome?.status === "failed")
+      // A peer can verify and retire the exact request before this tab loses
+      // its stream. Missing local storage does not mean the POST failed.
+      if (dispatched && outcome === null) {
+        refreshWorldHistory();
+        return;
+      }
+      if ((outcome === null || (outcome?.status === "failed" && outcome.request.turn_id === turn))
           && originalGeneration === composerEditGenerationRef.current)
         setComposerMessage(previous => previous || composerMessage);
       if (outcome === null) setError("Buddy couldn’t send your question. Your message was kept.");

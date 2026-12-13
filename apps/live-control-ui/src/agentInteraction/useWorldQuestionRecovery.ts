@@ -16,6 +16,7 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   const [paused,setPaused] = useState(false);
   const current = useRef<{controller:AbortController; read?:Check} | null>(null);
   const attempts = useRef(0);
+  const lifetime = useRef(0);
   const stop = useCallback(() => {
     current.current?.controller.abort();
     current.current = null;
@@ -33,7 +34,9 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     task.read = Promise.resolve().then(async () => {
       try {
         if (current.current !== task) return;
-        if (!observable() && storedQuestion(account,world)) {
+        const retained = storedQuestion(account,world);
+        if (retained) setPending(previous => previous ?? 'checking');
+        if (!observable() && retained) {
           setPaused(true);
           throw new Error('Recovery paused');
         }
@@ -70,12 +73,15 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
     const key = worldQuestionSlot(account,world);
     const onStorage = (event:StorageEvent) => {
       if (event.key !== key && event.key !== null) return;
+      // The dispatching tab owns its live stream. Only reconcile removal,
+      // never poll merely because a peer just started an ordinary Send.
+      if (event.newValue !== null) return;
       stop();
       void start().then(result => { if (result === null) refresh(); });
     };
     window.addEventListener('storage',onStorage);
     void start();
-    return () => { stop(); window.removeEventListener('storage',onStorage); };
+    return () => { lifetime.current++; stop(); window.removeEventListener('storage',onStorage); };
   }, [account,world,start,stop,refresh]);
 
   const waiting = pending === 'error' || (pending && typeof pending !== 'string'
@@ -108,7 +114,8 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
   // A verified matching message can settle delivery, never grant edit or
   // retry authority. Graph commands still require their full receipt.
   useEffect(() => {
-    if (!waiting || !account || !world || page?.world_id !== world || !page.conversation_id) return;
+    if ((!waiting && pending !== 'checking') || !account || !world
+        || page?.world_id !== world || !page.conversation_id) return;
     let stale = false;
     void (async () => {
       const item = storedQuestion(account,world);
@@ -128,16 +135,17 @@ export function useWorldQuestionRecovery(account: string | null, world: string |
       }
     })().catch(() => { /* The exact outcome read remains authoritative. */ });
     return () => { stale = true; };
-  }, [waiting,page,account,world,correlation,stop]);
+  }, [waiting,pending === 'checking',page,account,world,correlation,stop]);
 
   async function dismiss() {
     if (!account || !world || !pending || typeof pending === 'string'
         || (pending.status !== 'failed' && pending.status !== 'unreadable')) return;
+    const scope = lifetime.current;
     try {
       if (pending.status === 'unreadable') await retainUnreadableQuestion(account, world, pending.bytes);
       else if (pending.request.owner_scope.world_id === world) await forgetWorldQuestion(account, pending.request);
-      if (await start() === null) refresh();
-    } catch { setPending('error'); }
+      if (scope === lifetime.current && await start() === null && scope === lifetime.current) refresh();
+    } catch { if (scope === lifetime.current) setPending('error'); }
   }
   async function retryGraph() {
     if (!account || !world || !pending || typeof pending === 'string' || pending.status !== 'graph'

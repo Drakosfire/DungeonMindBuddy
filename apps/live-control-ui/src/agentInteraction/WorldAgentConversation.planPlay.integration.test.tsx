@@ -4342,7 +4342,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       createWorkspaceDocument,postWorldPlanDocumentEditProposal]) expect(fn).not.toHaveBeenCalled();
   });
 
-  it.each(["immediate","poll","remount"])("recovers a committed World answer automatically (%s)", async mode => {
+  it.each(["immediate","poll","unseen","peer","remount","stalled"])("recovers a committed World answer automatically (%s)", async mode => {
     const row = turn("plan", 2, "A courier lives there.");
     vi.mocked(postWorldQuestion).mockImplementationOnce(async (req, _frames, _reply, observer) => {
       observer?.onDispatch?.();
@@ -4352,7 +4352,18 @@ describe("one App-level World conversation host across Plan and Play", () => {
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([saved]));
       const status = {surface_id:"plan",surface_instance_id:req.turn_id,world_id:WORLD,conversation_id:history().conversation_id,
         turn_id:saved.turn_id,client_turn_id:req.turn_id,graph_write:false,revision:1};
-      if (mode !== "immediate") vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({...status,status:"running"});
+      if (mode === "peer") {
+        localStorage.removeItem("dmb:world-question:v1:local:"+WORLD);
+        throw new Error("peer recovered first");
+      }
+      if (mode === "unseen") vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({status:"unseen"});
+      else if (mode !== "immediate") vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({...status,status:"running"});
+      if (mode === "stalled") {
+        vi.mocked(getWorldTurnOutcome).mockImplementationOnce((_w,_t,_c,opts)=>new Promise((_resolve,reject)=>{
+          opts?.signal?.addEventListener('abort',()=>reject(new Error('aborted')));
+        }));
+        throw new Error("lost connection");
+      }
       if (mode === "remount") vi.mocked(getWorldTurnOutcome).mockResolvedValue({...status,status:"running"});
       else vi.mocked(getWorldTurnOutcome).mockResolvedValueOnce({...status,status:"completed"}).mockResolvedValueOnce({status:"found",saved_turn:{
         ...saved,schema:"dmb_saved_turn_v1",status:"completed",world_id:WORLD,conversation_id:history().conversation_id,
@@ -4366,7 +4377,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(box,{target:{value:"Who lives here?"}});
     await waitFor(() => expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     fireEvent.submit(box.closest("form")!);
-    if (mode === "remount") {
+    if (mode === "unseen") {
+      await screen.findByText("Recovering your reply…");
+      expect(box).toHaveValue("");
+      fireEvent.change(box,{target:{value:"New idea"}});
+    }
+    if (mode === "remount" || mode === "stalled") {
       await screen.findByText("Recovering your reply…");
       mounted.unmount();
       render(<Harness blank />);
@@ -4375,9 +4391,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByText(row.assistant_text,{}, {timeout:2500})).toBeVisible();
     await waitFor(() => expect(screen.queryByText("Recovering your reply…")).toBeNull());
     expect(screen.queryByRole("button",{name:"Check reply"})).toBeNull();
-    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue(mode === "unseen" ? "New idea" : "");
+    expect(screen.queryByText(/couldn’t send your question/)).toBeNull();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);
-    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(mode === "poll" ? 3 : 2);
+    expect(getWorldTurnOutcome).toHaveBeenCalledTimes(mode === "peer" ? 0 : mode === "poll" || mode === "unseen" ? 3 : 2);
+    if (mode === "stalled") expect(vi.mocked(getWorldTurnOutcome).mock.lastCall?.[3]?.signal?.aborted).toBe(true);
     expect(Object.keys(localStorage).filter(k=>k.startsWith("dmb:world-question:"))).toHaveLength(0);
   });
 

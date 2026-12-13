@@ -255,3 +255,25 @@ it('ignores a late response after account change and coalesces overlapping check
   expect(localStorage.length).toBe(1);
   hook.unmount();
 });
+
+it('leaves a peer live stream alone and ignores a late dismissal failure after sign out',async()=>{
+  const key='dmb:world-question:v1:gm:managed';
+  const refresh=vi.fn(), corr=vi.fn();
+  const hook=renderHook((user:string)=>useWorldQuestionRecovery(user,world,refresh,null,corr),{initialProps:'gm'});
+  await act(async()=>{});
+  const bytes=JSON.stringify(request);
+  localStorage.setItem(key,bytes);
+  await act(async()=>{window.dispatchEvent(new StorageEvent('storage',{key,newValue:bytes}));});
+  expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+  localStorage.setItem(key,'broken');
+  await act(async()=>{await hook.result.current.check();});
+  expect(hook.result.current.pending).toMatchObject({status:'unreadable'});
+  let reject!: ()=>void;
+  vi.stubGlobal('navigator',{locks:{request:()=>new Promise((_,fail)=>{reject=()=>fail(new Error('lost lock'));})}});
+  const dismissed=hook.result.current.dismiss();
+  await act(async()=>{hook.rerender('other');});
+  await act(async()=>{reject();await dismissed;});
+  expect(hook.result.current.pending).toBeNull();
+  expect(refresh).not.toHaveBeenCalled();
+  hook.unmount();
+});
