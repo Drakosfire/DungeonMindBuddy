@@ -344,8 +344,8 @@ on the original failed draft opened Keeper ledger. Its exact paragraph and
 unsent message survived autosave and another reload.
 
 Adventure replaces manual candidate selection for new saves with one
-keyed transport retry. Keep recovery controls for pre-key uncertain work.
-Fifteen focused checks cover storage failure, late acknowledgments, Back,
+keyed transport retry. Keep recovery controls for pre-key uncertain work and terminal conflicts.
+Sixteen focused checks cover storage failure, late acknowledgments, Back,
 unsent message transfer, newer titles, reload,
 conflict, history, prior recovery and unreadable HTTP errors. Verify the
 signed-in handoff before A3.

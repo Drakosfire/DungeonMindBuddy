@@ -59,6 +59,7 @@ import {
 } from "../tiptap/pageComposer/presentation";
 
 import {
+  LiveApiError,
   commitWorldOwnedPlanMarkdownWrite,
   createWorldOwnedPlan,
   getManagedWorldPlanContext,
@@ -1611,6 +1612,18 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         const created = await createWorldOwnedPlan(request).catch(reason => {
           if (!isCurrent() || !(reason instanceof TypeError) || retained()?.first_save?.id !== attempt.id) throw reason;
           return createWorldOwnedPlan(request);
+        }).catch(reason => {
+          const copy = retained();
+          if (reason instanceof LiveApiError && [409,422].includes(reason.status) && isCurrent()
+            && copy?.first_save?.id === attempt.id) {
+            // The operation cannot be replayed. Preserve its text for explicit recovery.
+            const recovery = {title:copy.title, markdown:copy.markdown, edit_generation:copy.edit_generation ?? 0};
+            persistDraft({...copy, first_save:undefined, create_uncertain:true, uncertain_create_draft:recovery},copy);
+            uncertainCreateDraftRef.current = recovery;
+            setUncertainCreateDraft(recovery);
+            setCreateUncertain(true);
+          }
+          throw reason;
         });
         const latest = retained();
         if (latest?.first_save?.id !== attempt.id || created.world_id !== worldId || created.campaign_id !== null
@@ -2184,6 +2197,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   const persistEditorDraft = (nextTitle: string, nextMarkdown: string, generation: number) => {
     if (statusRef.current !== "ready") return;
     const latest = documentIdRef.current === null ? readMountedBlank() : readDraft();
+    if (!documentIdRef.current && latest?.document_id) {
+      setAutoSavePaused(true);
+      setError("This draft was saved elsewhere. Copy your new changes before reopening the saved Plan.");
+      return;
+    }
     const saved = latest?.document_id === documentIdRef.current ? latest : null;
     const existingRecovery = saved?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
     const isPendingCreate = createUncertain || saved?.create_uncertain === true;
@@ -3100,7 +3118,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         ) : null}
         {createUncertain ? (
           <section role="alert">
-            <p>Plan creation may have succeeded, but its response was lost. Refresh Saved Plans and open a candidate if one appears. Its identity is not assumed; the recovered text stays separate until you explicitly restore it into a Plan or discard it. Automatic creation retry is blocked to avoid duplicates.</p>
+            <p>Buddy could not verify this first save. Open a saved Plan to restore the text, or discard the recovered draft.</p>
             <button type="button" onClick={() => void refreshSavedPlans()} disabled={saving || status !== "ready"}>Refresh Saved Plans</button>
             <button type="button" onClick={discardUncertainDraft} disabled={saving || status !== "ready"}>Discard recovered draft</button>
           </section>

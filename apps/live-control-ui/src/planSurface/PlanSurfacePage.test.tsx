@@ -2639,7 +2639,7 @@ it("persists the prepared revision before commit and retries against that exact 
   expect(commit.mock.calls.map(([request]) => request.expected_revision)).toEqual([2, 3]);
 });
 
-it.each(["conflict","delayed","storage blocked"])("retains the Plan allocation across reload after a lost response (%s)", async outcome => {
+it.each(["conflict","delayed","storage blocked","saved elsewhere"])("retains the Plan allocation across reload after a lost response (%s)", async outcome => {
   localStorage.setItem(`dmb:world-plan-local-draft:v2:${worldId}`, JSON.stringify({
     schema_version: "dmb_plan_promotion_recovery_v2",
     scope_mode: "world",
@@ -2675,6 +2675,18 @@ it.each(["conflict","delayed","storage blocked"])("retains the Plan allocation a
   );
   await screen.findByTestId("world-owned-plan");
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  if (outcome === "saved elsewhere") {
+    const key = worldPlanLocalDraftKey(worldId);
+    const draft = JSON.parse(readSelectedPlanDraft(key)!);
+    const saved = JSON.stringify({...draft, document_id:"other-tab",revision:1});
+    localStorage.setItem(planDocumentDraftKey(key,"other-tab"),saved);
+    localStorage.setItem(key,"plan:other-tab");
+    fireEvent.change(screen.getByLabelText("Plan title"),{target:{value:"Stale edit"}});
+    await screen.findByText(/Copy your new changes/);
+    expect(readSelectedPlanDraft(key)).toBe(saved);
+    expect(create).not.toHaveBeenCalled();
+    return;
+  }
   if (outcome === "storage blocked") {
     const writes = vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("Storage blocked");});
     try {
@@ -2712,6 +2724,11 @@ it.each(["conflict","delayed","storage blocked"])("retains the Plan allocation a
     await waitFor(()=>expect(prepare).toHaveBeenCalledWith(expect.objectContaining({title:"Newer title",document_id:"bound"})));
   } else {
     await screen.findByText(/Already changed/);
+    const key = worldPlanLocalDraftKey(worldId);
+    expect(JSON.parse(readSelectedPlanDraft(key)!).uncertain_create_draft.markdown).toBe("# Plan\n");
+    fireEvent.click(screen.getByRole("button",{name:"Discard recovered draft"}));
+    await screen.findByText("Recovered draft discarded.");
+    expect(JSON.parse(readSelectedPlanDraft(key)!).first_save).toBeUndefined();
     expect(prepare).not.toHaveBeenCalled();
   }
   expect(create).toHaveBeenCalledTimes(3);
@@ -2805,7 +2822,7 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await screen.findByText(/Plan creation may have succeeded/);
+  await screen.findByText(/Buddy could not verify this first save/);
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft.markdown).toBe("# Plan\n");
 
   fireEvent.click(screen.getByRole("button", { name: "Refresh Saved Plans" }));
@@ -2945,7 +2962,7 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await screen.findByText(/Plan creation may have succeeded/);
+  await screen.findByText(/Buddy could not verify this first save/);
   const pendingRecovery = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   pendingRecovery.uncertain_create_draft.bound_document_id = "recovery-plan-a";
   localStorage.setItem(key, JSON.stringify(pendingRecovery));
