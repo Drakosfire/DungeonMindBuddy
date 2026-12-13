@@ -215,6 +215,8 @@ a missing response. Never search by title or mint a replacement key on
 timeout. Content serializes matching requests and returns the untouched
 allocation only. APP 0244 retains the consumed UUID across deletion.
 A conflicting or deleted allocation requires recovery, never overwrite.
+Verify [runtime permissions](../Runbooks/RUNBOOK-application-state-authority-recovery.md#first-save-allocation-permissions)
+separately from migration success.
 
 Build stores the attempt and original title with the World draft before
 sending. Keep body editing available during Save. At activation, verify the
