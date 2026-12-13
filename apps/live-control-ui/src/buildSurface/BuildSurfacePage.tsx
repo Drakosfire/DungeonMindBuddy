@@ -1,7 +1,7 @@
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { BuildNativeDocument } from "./BuildNativeDocument";
-import { readRetainedPdfDocuments } from "../api/retainedPdfRegions";
+import { pdfShortcuts } from "../api/retainedPdfRegions";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { SavedStatblockFullView } from "../statblocks/StatblockPage";
 import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
@@ -66,7 +66,7 @@ export function BuildSurfacePage() {
   const nativeDocumentId = params.get("world") === worldId ? params.get("nativeDocument") : null;
   const pdfId = params.get("world") === worldId ? params.get("pdf") : null;
   const localPdf = useMemo(() => !hosted && worldId && pdfId
-    ? readRetainedPdfDocuments(worldId).find(entry => entry.locator.source_revision_id === pdfId)
+    ? pdfShortcuts(worldId, pdfId).get(pdfId)
     : undefined, [hosted, worldId, pdfId]);
   const graphPointer = useMemo(() => parseBuildGraphPointerFromLocation(entrySearch), [entrySearch]);
   const nativeObject = graphPointer?.nativePin;

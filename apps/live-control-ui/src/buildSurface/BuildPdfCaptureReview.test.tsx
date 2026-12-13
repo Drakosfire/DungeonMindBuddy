@@ -220,3 +220,27 @@ it.each([true, false])("restores a saved crop only on the exact digest (matches 
     localStorage.removeItem(key);
   }
 });
+
+it("reads only the requested revision's shortcuts and restores the earliest page", async () => {
+  const target = { ...region, source_revision_id: 'srev:"one' };
+  const entries = [
+    { ...target, page: target.page + 1 },
+    target,
+    ...Array.from({ length: 100 }, (_, i) => ({ ...target, source_revision_id: target.source_revision_id + i })),
+  ];
+  const keys = entries.map(entry => retainedPdfKey("world") + pdfRegionKey(entry));
+  entries.forEach((locator, i) => localStorage.setItem(keys[i], JSON.stringify({ name: "test.pdf", locator })));
+  const reads = vi.spyOn(Storage.prototype, "getItem");
+  try {
+    const headers = { "X-Pdf-Sha256": target.content_sha256, "X-Pdf-Created-At": "2026-12-12T00:00:00Z" };
+    vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({
+      response: new Response("pdf", { headers }), csrf: null, requestEpoch: 1,
+    });
+    const opened = await openRetainedPdf("world", target.source_revision_id);
+    expect(opened?.restored).toEqual(target);
+    expect(reads.mock.calls.filter(([key]) => keys.includes(key))).toHaveLength(2);
+  } finally {
+    reads.mockRestore();
+    keys.forEach(key => localStorage.removeItem(key));
+  }
+});
