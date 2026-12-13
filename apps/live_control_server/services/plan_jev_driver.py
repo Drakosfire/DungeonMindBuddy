@@ -379,7 +379,8 @@ class PlanJevDriver:
             if (type(dispatch.parent) is NativePlayIntentDecisionInputV1
                     or type(self.adapter.native_query) is NativePlayWorldPendingV1):
                 self._prepare_discussion_source(admitted)
-                self.adapter.turn = self.adapter.fence.finish_shared_opening()
+                if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
+                    self.adapter.turn = self.adapter.fence.finish_shared_opening()
                 return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
             self.discovered = True
