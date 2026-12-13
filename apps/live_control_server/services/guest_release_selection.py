@@ -10,17 +10,34 @@ from uuid import UUID, uuid4
 
 from dungeonmind.application.vnext import (
     ParsedEntityRefValue, ParsedLiteralValue, ParsedTermRefValue,
-    list_admitted_native_text_sources, open_admitted_native_text,
+    list_admitted_native_text_sources,
 )
 
 from application_state.content.pages import committed_page
 from application_state.errors import ApplicationStateError
 from apps.live_control_server.integrations.dungeonmind import native_registry_source
 from apps.live_control_server.services.guest_release_assertions import GuestReleaseAssertionError, _assertion, _term_label, _text
-from apps.live_control_server.services.guest_release_evidence import GuestReleaseEvidenceError, verify_source_citation
+from apps.live_control_server.services.guest_release_evidence import GuestReleaseEvidenceError, verified_native_span
 from apps.live_control_server.services.guest_release_native_graph import GuestNativeGraphError, read_owner_graph
-from apps.live_control_server.services.guest_release_sources import GuestReleaseSourceError, selected_page_excerpt
+from apps.live_control_server.services.guest_release_sources import contains_unsupported_destination
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
+
+
+def _eligible_page(source, world_id: str):
+    origin = source.origin
+    if origin is None or origin.namespace != "dungeonbuddy.workspace-document-registry":
+        return None
+    try:
+        document_id = str(UUID(origin.object_id))
+        page = committed_page(document_id, world_id=world_id)
+        if (origin.object_id != document_id or page.revision is None or page.page.status != "active"
+            or page.metadata.visibility_state not in {"internal", "player_safe"}
+            or origin.revision_id != f"registry-revision:{page.page.object_revision}"
+            or page.revision.content_sha256 != source.source_revision.content_sha256):
+            return None
+    except (ValueError, ApplicationStateError):
+        return None
+    return page
 
 
 def _context_ranges(body: str, start: int, end: int):
@@ -42,7 +59,7 @@ def selection_options(*, world_id: str, context_document_id: str | None = None, 
         raise GuestNativeGraphError("Native Graph head is unavailable")
     revision_id = head.head_revision_id
     current_binding, context, support, access = read_owner_graph(managed_world_id=world_id, revision_id=revision_id)
-    if current_binding != binding:
+    if current_binding != binding or access.space_id != binding.native_world_id or access.revision_id != revision_id:
         raise GuestNativeGraphError("Native Graph binding changed")
     ids = set(support.listing.admitted_assertion_ids)
     if len(ids) > 5000:
@@ -75,19 +92,10 @@ def selection_options(*, world_id: str, context_document_id: str | None = None, 
     documents = {}
     independent_ids = set()
     for source in catalog.sources:
-        origin = source.origin
-        if origin is None or origin.namespace != "dungeonbuddy.workspace-document-registry":
+        page = _eligible_page(source, world_id)
+        if page is None:
             continue
-        try:
-            document_id = str(UUID(origin.object_id))
-            page = committed_page(document_id, world_id=world_id)
-            if (page.revision is None or page.page.status != "active"
-                or page.metadata.visibility_state not in {"internal", "player_safe"}
-                or origin.revision_id != f"registry-revision:{page.page.object_revision}"
-                or page.revision.content_sha256 != source.source_revision.content_sha256):
-                continue
-        except (ValueError, ApplicationStateError):
-            continue
+        document_id = str(page.page.work_object_id)
         context_ids = {identity for identity in source.evidence_ref_ids
                        if (evidence := access.parsed.get_evidence(identity)) is not None
                        and evidence.evidence_role == "context"}
@@ -110,27 +118,18 @@ def selection_options(*, world_id: str, context_document_id: str | None = None, 
         if not catalog.complete or len(matches) != 1:
             continue
         source = matches[0]
-        origin = source.origin
-        if origin is None or origin.namespace != "dungeonbuddy.workspace-document-registry":
+        page = _eligible_page(source, world_id)
+        if page is None:
             continue
+        document_id = str(page.page.work_object_id)
         try:
-            document_id = str(UUID(origin.object_id))
-            page = committed_page(document_id, world_id=world_id)
-            if (page.revision is None or page.page.status != "active"
-                or page.metadata.visibility_state not in {"internal", "player_safe"}
-                or origin.revision_id != f"registry-revision:{page.page.object_revision}"
-                or page.revision.content_sha256 != source.source_revision.content_sha256):
-                continue
-            opened = open_admitted_native_text(access, evidence_id)
-            if opened.status != "available" or opened.body_text != page.revision.markdown:
-                continue
-            raw = opened.body_text.encode("utf-8")
-            start = len(raw[:opened.span_start_byte].decode("utf-8"))
-            end = len(raw[:opened.span_end_byte].decode("utf-8"))
-        except (ValueError, UnicodeDecodeError, ApplicationStateError, GuestReleaseSourceError, GuestReleaseEvidenceError):
+            body, start, end = verified_native_span(access, evidence_id, page.revision.content_sha256)
+        except GuestReleaseEvidenceError:
+            continue
+        if body != page.revision.markdown:
             continue
         if evidence.evidence_role == "context":
-            candidates = _context_ranges(opened.body_text, start, end)
+            candidates = _context_ranges(body, start, end)
         else:
             candidates = [(start, end)]
         for selected_start, selected_end in candidates:
@@ -140,16 +139,10 @@ def selection_options(*, world_id: str, context_document_id: str | None = None, 
             if scanned > (offset + 100 if context_document_id else 2000):
                 truncated = True
                 break
-            text = opened.body_text[selected_start:selected_end]
-            try:
-                excerpt, proof = selected_page_excerpt(world_id=world_id, document_id=document_id,
-                    revision_n=page.revision.revision_n, expected_sha256=page.revision.content_sha256,
-                    start=selected_start, end=selected_end, expected_excerpt=text)
-                excerpt["evidence_role"] = evidence.evidence_role
-                verify_source_citation(evidence_id=evidence_id, access=access, excerpt=excerpt,
-                    source_binding=proof[:9], expected_native_world_id=binding.native_world_id,
-                    expected_graph_revision=revision_id)
-            except (ValueError, ApplicationStateError, GuestReleaseSourceError, GuestReleaseEvidenceError):
+            text = body[selected_start:selected_end]
+            # Discovery only offers slices of the verified span. Preparation
+            # independently binds each choice to current visibility generations.
+            if len(text) > 20_000 or not text.strip() or contains_unsupported_destination(text):
                 continue
             if len(sources) >= 500:
                 truncated = True

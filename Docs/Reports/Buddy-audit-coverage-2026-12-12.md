@@ -765,3 +765,9 @@ Separate verified saved content from the write basis. Keep layout and revision i
 Reviewed apps/live_control_server/services/automatic_markdown_reader.py 1–38 and 50–219, routes/build_extraction.py 129–146, automatic_recap_reader.py 48–88 and automatic_markdown_publication.py 311–312. Checked src/application_state/ingest/document_work.py 1–55 and 80–146, content/pages.py 654–695 and tests/test_build_worldbuilding_launch.py 102–228 and 313–357.
 
 Read the current job and active saved Page together at status entry and after worker claim. Release the snapshot before recovery. Keep the later revision check and publication fences. The status fixture measured three connections before and two after excluding recovery. Thirteen focused checks passed including a save during recovery, foreign World exclusion, stale worker rejection and recap replay.
+
+### Owner guest-release selection at 8405d0ef7d4b
+
+Reviewed apps/live_control_server/services/guest_release_selection.py 1–178, guest_release_evidence.py 1–67, guest_release_sources.py 1–69, guest_release_preparation.py 102–133 and routes/guest_releases.py 111–137. Checked tests/test_guest_release_integration.py 30–111, test_guest_release_evidence.py 1–54 and test_guest_release_routes.py 188–224.
+
+Owner discovery used the staging path per displayed line. Keep owner generation checks around discovery, exact origin, current saved Page and native bytes checks per evidence span, and independent fresh checks at preparation. Slice only verified character ranges and reject unsafe excerpts. The first 100 of 205 recap lines used 103 application unit-of-work connections before and three after, excluding route guards. One native open per span per request in the pagination fixture. 31 focused checks passed. Catalog and evidence still read the Page separately and request draft counters. Assess those separately.
