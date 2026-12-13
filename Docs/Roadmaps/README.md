@@ -8,8 +8,8 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | Roadmap | Status and remaining gate |
 | --- | --- |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
-| [Conversation experience](ROADMAP-conversation-experience.md) | Recovery finished. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
-| [World-first retrieval and execution](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) | Design proposed. Qualify World-only and document-aware requests in Build and Adventure Prep before changing execution. |
+| [Conversation experience](ROADMAP-conversation-experience.md) | Earlier cross-surface recovery accepted. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
+| [Automatic conversation recovery](ROADMAP-conversation-recovery.md) | D1 next. Reconcile interrupted replies automatically and scope blocking to the affected operation. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
 | [First-World onboarding](ROADMAP-first-world-onboarding.md) | The desktop path was demonstrated. Broader new-user qualification and teaching materials remain. |
 | [Document window](ROADMAP-document-window.md) | Reading, search, media, editing and recovery shipped. Final uncoached desktop and narrow rehearsal and entry-point disposition remain. |
@@ -17,6 +17,7 @@ before dispatching work and use its recorded release evidence for hosted claims.
 
 ## Completed delivery
 
+- [World-first retrieval and execution](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) closed 2026-12-13. All four routes reached 71/72 with signed-in Build and Prep verification. Q06 remains open against the earlier 72/72 target.
 - [World-first conversation and authoring](ROADMAP-world-first-authoring.md#a8-final-reconciliation) closed 2026-12-12. Build and Adventure share World chat from blank drafts through first save and Play. The independent [performance audit](ROADMAP-world-first-authoring.md#workspace-lifecycle-and-performance-lane) continues.
 - [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) closed 2026-12-12. G1–G6 and C1–C10 are complete, including hosted readback and test conversation cleanup.
 - [Original shared retrieval release](ROADMAP-shared-retrieval.md) closed after demolition, 72/72 required evidence items and signed-in Build, Prep and Run verification.

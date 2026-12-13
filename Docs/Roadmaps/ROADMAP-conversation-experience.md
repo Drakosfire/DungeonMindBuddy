@@ -1,5 +1,7 @@
 # Conversation experience roadmap
 
+[Automatic conversation recovery](ROADMAP-conversation-recovery.md) owns the follow-up for stale pending notices, execution ownership and composer availability after reconnect. The earlier evidence below covers its original scope.
+
 **Closeout audit, 2026-12-11.** Cross-surface recovery is complete within its
 accepted scope. Build and Plan streaming and Build’s one-click clarification have
 signed-in witnesses. The remaining work is broader contextual-routing qualification
