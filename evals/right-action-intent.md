@@ -154,7 +154,7 @@ decision. It accounts for every surface ID in the
 | Surface | First decision or operator boundary | Benchmark disposition |
 | --- | --- | --- |
 | Build | The [native Build owner](../src/application_state/agent_conversation/build_intentional_response.py) offers the scoped requested-work ballot. Specific proposal, review and save paths have their own authority. | 36 intent cases. Edits that refer to selected text pin the page and exact selection. |
-| Plan | The [Plan harness](../apps/live_control_server/services/plan_jev_harness.py) sends the requested-work ballot first. Captured page and selection state can inform intent. Placement and source questions run downstream. | Eight frozen cases. Ordinary request evidence covers both contextual and composed Plan input. |
+| Plan | The [Plan harness](../apps/live_control_server/services/plan_jev_harness.py) asks for requested work and evidence scope together on fresh deferred Prep turns. Placement and acquisition follow only as needed. | Eight frozen cases. Ordinary request evidence covers both contextual and composed Plan input. |
 | Play | The [Play harness](../apps/live_control_server/services/play_jev_harness.py) sends the shared intent menu. Live scene revision goes through the [Play proposal control](../apps/live_control_server/routes/play_runs.py). | Discussion, lookup, clarification and handoff cases. Scene-edit intent scores referral to review. |
 | Index | The [Index composer](../apps/live-control-ui/src/agentInteraction/IndexAgentConversation.tsx) submits an ordinary conversation turn with no work object and no Graph request. The [runtime selector](../apps/live_control_server/services/agent_turn_service.py) routes it to Hermes. | The [ordinary HTTP test](../tests/test_agent_turn_route.py) verifies a conversation-only Hermes dispatch, with a simulated host, an empty tool menu, and no Graph scope. Paired Jev scoring requires an Index intent route. |
 | Ingest | The [Ingest surface](../apps/live-control-ui/src/ingestSurface/MemoryIngestPage.tsx) presents operator review and publication controls. A selected-knowledge conversation uses a distinct input contract in the agent turn request. | Score review and publication in workflow benchmarks. The [ordinary selected-knowledge test](../tests/test_agent_selected_knowledge_context.py) verifies a Hermes conversation with zero tools and no Graph scope. The selection is review context, with no publication authority. This route has no Jev ballot. |
@@ -556,3 +556,12 @@ move recovered, while the hypothetical still selected an edit. The
 action-only and wording-only variants each fixed a different case.
 Neither showed a gain on held-out fixtures, so the new action remains
 experimental.
+
+
+## Saved Prep evidence and destination
+
+Use the actual `NativePlanIntentInputV1.prepare()` with the fresh `v5` source question. Keep the action menu filtered by explicit operation. Compare both returned choices. Do not add a classification round. The initial input contains the utterance and applicable dialogue, title or selection. A factual question can require evidence even when it mentions an object by name. An explicit limit to supplied material still controls.
+
+At R2a Jev 1.14.0 selected discussion with external evidence for 15/15 registered questions. The older isolated decision selected external evidence for 7/15, compared with 8/15 in the R1 ordinary run. The eight Plan rows in [the surface cohort](right_action_intent/surface-cohort.json) retained their intended actions. Ten development contrasts covered no search, chat drafting, the current Plan, a different saved page, past events, hypothetical continuity and Rules. All ten selected their expected scopes and destinations. A separate ten fresh prompts also passed, including a witnessed bridge collapse, a proposed eclipse date, and a page-limited gate question. These are decision checks. The full writer-off run owns the evidence score.
+
+The implemented 33 decisions consumed 24,375 input and 3,372 output tokens. The ten fresh decisions consumed 7,273 and 1,022. Five metered exploratory arms totaled 119,961 and 16,864. Cached input was zero and cost unavailable. The first two exploratory arms recorded decisions and timing but missed token observations. No writer ran in these comparisons.

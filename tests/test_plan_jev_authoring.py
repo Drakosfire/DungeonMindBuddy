@@ -101,6 +101,12 @@ class SemanticWire(httpx2.AsyncBaseTransport):
             expected_state |= {"candidates", "relevance_guidance", "conditional_read_plan_policy"}
             if self.expect_examined:
                 expected_state.add("examined_subjects")
+            from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+            if any(isinstance(event, NativePlanAuthorScopeObservedV1)
+                   and event.scope_observation.source_use in {"source_needed", "saved_page_only"}
+                   for event in current.graph_context_execution.events):
+                expected_state.add("required_source_policy")
+                assert "evidence gap" in body["state"]["required_source_policy"]
         if self.adapter.request.authored_references is not None:
             expected_state.add("author_selected_references")
         if self.adapter.request.plan_requested_operation is not None:
@@ -1621,7 +1627,8 @@ def _shared_plan_authoring_case(
             reason="native_graph_head_unavailable",
         ),
     )
-    source_free = ordinary_caret or routing in {"discuss", "clarify"} or failure == "changed_opening_intent"
+    # A conflicting second vote is reachable only when the first vote needs evidence.
+    source_free = ordinary_caret or routing in {"discuss", "clarify"}
     if source_free:
         from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -1683,9 +1690,20 @@ def _shared_plan_authoring_case(
 
         monkeypatch.setattr(actions, "finish_authoring_result", expired)
 
+    graph_votes = []
+
     class Choices(Finish):
         async def handle_async_request(self, request):
             body = json.loads(request.content)
+            if set(body["questions"]) == {"graph_need"}:
+                assert not source_free and not graph_votes and len(self.calls) == 1
+                graph_votes.append(request)
+                options = body["questions"]["graph_need"]["criteria"]
+                return httpx2.Response(200, request=request, json={
+                    "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
+                    "answers": {"graph_need": {"type": "choice", "choice": "require_graph", "confidence": 1,
+                        "probabilities": {key: float(key == "require_graph") for key in options}}},
+                })
             if body["state"].get("surface") == "plan":
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
@@ -1961,7 +1979,8 @@ def _shared_plan_authoring_case(
             capture_ms = (perf_counter() - started) * 1000
             assert response.answer.status == "ok" and response.plan_proposal is None
             assert "plan_proposal" not in response.model_dump(mode="json")
-            assert len(writer.calls) == 1 and len(decisions.calls) == 1 + author_scope_calls
+            assert len(writer.calls) == 1
+            assert len(decisions.calls) == (1 if routing == "discuss" else 1 + author_scope_calls)
         if routing == "clarify" and author_scope_calls:
             import os
             from pathlib import Path
@@ -1976,17 +1995,21 @@ def _shared_plan_authoring_case(
         assert turn.user_text == plan_adapter.request.message
         selected = [event for event in turn.graph_context_execution.events
             if isinstance(event, t.PlanRequestedWorkSelectedV2)]
-        assert len(selected) == 1
         if author_scope_calls:
             from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
             scopes = [event for event in turn.graph_context_execution.events
-                if type(event) is NativePlanAuthorScopeObservedV1]
+                      if type(event) is NativePlanAuthorScopeObservedV1]
             assert len(scopes) == author_scope_calls
             assert scopes[0].scope_observation.requested_work is not None
+        if routing == "discuss":
+            assert not selected and not graph_votes
+            assert scopes[0].scope_observation.requested_work == "discuss"
+        else:
+            assert len(selected) == 1
             if contextual:
                 assert selected[0].author_scope_binding.observation_event_id == scopes[-1].event_id
-        assert selected[0].requested_work == ("write_current_page" if routing == "write_without_capture" else routing)
-        assert selected[0].original_capture_sha256 == (None if routing == "write_without_capture" else capture.sha256)
+            assert selected[0].requested_work == ("write_current_page" if routing == "write_without_capture" else routing)
+            assert selected[0].original_capture_sha256 == (None if routing == "write_without_capture" else capture.sha256)
         action = PlanActionDialogueService().get_by_key(
             capture.world_id, capture.idempotency_key
         )

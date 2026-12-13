@@ -261,11 +261,22 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
     from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1, decode_author_scope_decision
 
     older = NativePlanIntentInputV1(question="Which context should we use?", source_use_version="v2")
-    current = NativePlanIntentInputV1(question=older.question, source_use_version="v4")
+    previous = NativePlanIntentInputV1(question=older.question, source_use_version="v4")
+    current = NativePlanIntentInputV1(question=older.question, source_use_version="v5")
     assert older.prepare().questions[-1].options == ("conversation_only", "source_needed", "uncertain", "saved_page_only")
     assert current.prepare().questions[-1].options == ("conversation_only", "source_needed", "saved_page_only")
     scopes = current.prepare().questions[-1].option_descriptions
-    assert "including questions about its saved page" in scopes["conversation_only"]
+    previous_work, previous_scope = previous.prepare().questions
+    work, source = current.prepare().questions
+    assert "including questions about its saved page" in previous_scope.option_descriptions["conversation_only"]
+    assert "avoid lookup" in scopes["conversation_only"]
+    assert "continuity" in scopes["source_needed"]
+    assert "Never assume" in source.question
+    assert "summarizing another page" in work.option_descriptions["discuss"]
+    assert "Draft, revise" in previous_work.option_descriptions["write_current_page"]
+    assert work.options == previous_work.options
+    assert source.options == previous_scope.options
+    assert current.prepare().state == previous.prepare().state
     assert "different saved authored page" in scopes["saved_page_only"]
     for work, scope in (("discuss", "source_needed"), ("discuss", "saved_page_only"), ("clarify", "conversation_only")):
         answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=work),
@@ -277,6 +288,19 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
     assert decode_author_scope_decision(SimpleNamespace(intent_opening=older), uncertain).source_use == "uncertain"
     with pytest.raises(ValueError, match="did not offer this source scope"):
         decode_author_scope_decision(SimpleNamespace(intent_opening=current), uncertain)
+
+
+@pytest.mark.parametrize("operation", ["write_current_page", "discuss"])
+def test_plan_evidence_decision_preserves_explicit_operation(operation):
+    from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1
+    from application_state.agent_conversation.surface_action_catalog import opening_action_menu
+
+    request = NativePlanIntentInputV1(question="What do we know about the harbor?",
+                                     requested_operation=operation, source_use_version="v5").prepare()
+    action, evidence = request.questions
+    assert action.option_descriptions == opening_action_menu("plan", plan_operation=operation)
+    assert request.state["explicit_editor_operation"] == operation
+    assert evidence.name == "source_use"
 
 
 def test_conversation_only_intent_refuses_request_source_grant():

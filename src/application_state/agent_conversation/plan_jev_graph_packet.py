@@ -174,18 +174,19 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
             or not isinstance(proof,dict) or set(proof) != {'plan_markdown','session_evidence','dialogue'}):
         raise ValueError('Native Plan work requires its actual work, submission and exact body proof')
     choices=[e for e in execution.events if type(e) in (t.PlanRequestedWorkSelectedV2, *NATIVE_PLAN_WORK_SELECTION_TYPES)]
+    from .plan_composed_targeting import ComposedPlanPlacementCatalogV1
+    original, catalog = action.authoring_capture, action.placement_catalog
     if not choices and anchored_discussion(execution) is not None:
-        return {
-            **project_work_records(work.plan_basis, provenance, submission_idempotency_key,
-                markdown=proof['plan_markdown'], sessions=proof['session_evidence'], dialogue=proof['dialogue']),
-            'requested_work': 'discuss',
-        }
-    if len(choices) != 1:
+        requested_work = "discuss"
+        capture = None if isinstance(catalog, ComposedPlanPlacementCatalogV1) else original
+        label = None
+    elif len(choices) == 1:
+        requested_work = choices[0].requested_work
+        capture, label = resolve_writer_placement(original, catalog, choices[0],
+            original_wire=original.model_dump(mode='json', by_alias=True) if original is not None else None,
+            catalog_wire=catalog.model_dump(mode='json', by_alias=True) if catalog is not None else None)
+    else:
         raise ValueError('Native Plan writer requires its unique semantic destination')
-    original,catalog=action.authoring_capture,action.placement_catalog
-    capture,label=resolve_writer_placement(original,catalog,choices[0],
-        original_wire=original.model_dump(mode='json',by_alias=True) if original is not None else None,
-        catalog_wire=catalog.model_dump(mode='json',by_alias=True) if catalog is not None else None)
     basis=work.plan_basis
     if capture is not None and (capture.world_id,capture.conversation_id,capture.document_id,
             capture.base_revision,capture.base_content_sha256) != (provenance.world_id,conversation_id,
@@ -193,14 +194,11 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
         raise ValueError('Native Plan working draft differs from its actual conversation and saved basis')
     frame = {**project_work_records(basis,provenance,submission_idempotency_key,
         markdown=proof['plan_markdown'],sessions=proof['session_evidence'],dialogue=proof['dialogue'],
-        capture=capture,placement_label=label), 'requested_work':choices[0].requested_work}
+        capture=capture,placement_label=label), 'requested_work':requested_work}
+    if requested_work != 'write_current_page':
+        return frame
     from .native_execution import NativePlanActionV3
-    from .plan_composed_targeting import ComposedPlanPlacementCatalogV1
-    if (
-        capture is not None
-        and capture.playable_target is not None
-        and choices[0].requested_work == 'write_current_page'
-    ):
+    if capture is not None and capture.playable_target is not None:
         frame['focused_edit_target']['fragment_scope'] = {
             'operation': 'replace_playable_body',
             'instruction': (
@@ -208,7 +206,7 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
                 "Keep unchanged blocks in their original order. Do not repeat the body as a second draft."
             ),
         }
-    elif type(action) is NativePlanActionV3 and choices[0].requested_work == 'write_current_page':
+    elif type(action) is NativePlanActionV3:
         replace = capture.target_kind == 'replace_selection'
         fragment_scope = dict(
             operation='replace_selected_text' if replace else 'insert_new_content',
