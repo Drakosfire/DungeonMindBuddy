@@ -390,7 +390,14 @@ survived local reload. Adventure title undo and redo passed without creation.
 Adventure returned the first sentence in chat but the empty document had
 no text position. Reproduced with a mounted Plan. Inserting at zero broke
 undo, so both surfaces now share the editor’s empty paragraph. Eighteen
-focused tests and TypeScript passed. Recheck the Adventure opening live.
+focused tests and TypeScript passed. [PR 6892](https://github.com/Drakosfire/DungeonMindBuddy/pull/6892)
+shipped in [49049801757](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49049801757).
+“Put that sentence about the sleeping ferryman on this page” inserted the
+prior sentence, autosaved River Watch and survived reload (7,460 input,
+1,308 output, $0.000246 partial cost). First save reset Undo by remounting
+the editor. Removed document ID from the mount key only. Eleven focused
+cases passed including Undo, Redo, journal ownership and navigation.
+Recheck Undo after first autosave live.
 
 | First live sample | Input / output | Partial list cost | Validated |
 | --- | ---: | ---: | ---: |

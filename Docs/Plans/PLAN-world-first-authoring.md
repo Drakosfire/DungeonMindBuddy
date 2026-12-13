@@ -235,6 +235,9 @@ untouched Plan and retain its binding before preparing content. A newer
 edit gets its own autosave. Keep manual recovery for terminal conflicts and previously
 unidentified creations where replay could duplicate work.
 
+In Adventure, preserve the editor on first allocation. Rebind commands
+to the saved ID immediately. Remount on content replacement or layout
+change so history cannot cross documents.
 Record the draft generation submitted for first save. Bind only the matching
 acknowledgment and preserve newer edits as dirty. Clear only the acknowledged
 draft copy after durable content is verified. A late acknowledgment cannot
