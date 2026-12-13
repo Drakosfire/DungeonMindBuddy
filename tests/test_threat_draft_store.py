@@ -1695,3 +1695,30 @@ def test_list_accepts_internal_link_and_rejects_non_file_target(tmp_path, monkey
     target.mkdir()
     with pytest.raises(ThreatDraftStoreError, match="index integrity failure"):
         list_threat_drafts(tmp_path)
+
+
+def test_locked_batch_checks_one_index_and_rejects_uncommitted_file(tmp_path, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    first, second = [create_threat_draft(tmp_path, _world_create_request()) for _ in range(2)]
+    original = store._load_index
+    reads = []
+
+    def count_read(root):
+        reads.append(root)
+        return original(root)
+
+    monkeypatch.setattr(store, "_load_index", count_read)
+    alias = first.draft_id.upper()
+    with store.locked_threat_drafts(tmp_path, [alias, second.draft_id, alias]) as batch:
+        assert batch == {alias: first, second.draft_id: second}
+    assert reads == [tmp_path]
+
+    index = original(tmp_path)
+    index.draft_ids.remove(second.draft_id)
+    store._save_index(tmp_path, index)
+    assert _draft_path(tmp_path, second.draft_id).is_file()
+    with pytest.raises(ThreatDraftStoreError) as error:
+        with store.locked_threat_drafts(tmp_path, [first.draft_id, second.draft_id]):
+            pytest.fail("A partial or uncommitted batch reached the caller")
+    assert error.value.status_code == 404

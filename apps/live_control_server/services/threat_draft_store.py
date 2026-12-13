@@ -180,8 +180,11 @@ def _save_index(root: Path, index: ThreatDraftIndexV1) -> None:
 def _require_committed_draft_id(root: Path, draft_id: str) -> str:
     """Index membership is the commit authority for durable reads/updates."""
     cleaned = _validated_draft_id(draft_id)
-    index = _load_index(root)
-    if cleaned not in index.draft_ids:
+    return _require_index_member(cleaned, _load_index(root).draft_ids)
+
+
+def _require_index_member(cleaned: str, committed: list[str] | set[str]) -> str:
+    if cleaned not in committed:
         raise ThreatDraftStoreError("threat draft not found", status_code=404)
     return cleaned
 
@@ -369,8 +372,17 @@ def locked_threat_draft(root: Path, draft_id: str) -> Iterator[ThreatDraft]:
 def locked_threat_drafts(root: Path, draft_ids: list[str]) -> Iterator[dict[str, ThreatDraft]]:
     """One store lock for a batch CAS recheck. No nested lock or external IO."""
     with _store_lock(root):
-        yield {draft_id: _load_draft_unlocked(root, _require_committed_draft_id(root, draft_id))
-               for draft_id in draft_ids}
+        drafts: dict[str, ThreatDraft] = {}
+        committed = None
+        for key in draft_ids:
+            cleaned = _validated_draft_id(key)
+            if committed is None:
+                ids = _load_index(root).draft_ids
+                committed = set(ids) if len(draft_ids) > 1 else ids
+            _require_index_member(cleaned, committed)
+            if key not in drafts:
+                drafts[key] = _load_draft_unlocked(root, cleaned)
+        yield drafts
 
 
 def get_threat_draft(root: Path, draft_id: str) -> ThreatDraft:
