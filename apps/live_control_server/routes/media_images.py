@@ -474,8 +474,7 @@ def image_metadata(asset_id: UUID, request: Request, response: Response):
 def image_original(asset_id: UUID, request: Request) -> Response:
     owner = _saved_artwork_owner(request, asset_id)
     try:
-        row = media.get_asset(asset_id, owner)
-        content = media.read_staged_bytes(asset_id, owner)
+        row, content = media.read_original(asset_id, owner)
     except ApplicationStateError as error:
         raise HTTPException(error.status_code, detail='Media asset could not be opened.') from error
     return Response(
@@ -494,10 +493,8 @@ def image_record(asset_id: UUID, request: Request, response: Response):
     owner = _saved_artwork_owner(request, asset_id)
     response.headers['Cache-Control'] = 'no-store'
     try:
-        row = media.get_asset(asset_id, owner)
+        row, content = media.read_original(asset_id, owner)
         record = _public_record(row)
-        # Original preview remains owner-authorized even before CDN Save.
-        content = media.read_staged_bytes(asset_id, owner)
         record['data_url'] = f"data:{row['mime_type']};base64,{base64.b64encode(content).decode('ascii')}"
         if _saved_artwork_owner(request, asset_id) != owner:
             raise HTTPException(403, detail="Image access denied.")

@@ -133,12 +133,33 @@ def test_one_concurrent_upload_claim_and_unknown_is_not_retryable(database):
     assert media.read_staged_bytes(aid, "concurrent-owner", dsn=database) == png()
 
 
-def test_corrupt_staging_fails_closed(database):
+def test_original_uses_one_owner_scoped_read(database, monkeypatch):
+    owner = "hosted_world:one"
+    content = png()
+    asset = media.stage_image(content, owner, {}, dsn=database)["asset_id"]
+    expected = media.get_asset(asset, owner, dsn=database)
+    statements = []
+    execute = psycopg.Cursor.execute
+
+    def count(cursor, query, *args, **kwargs):
+        if "media." in str(query):
+            statements.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    assert media.read_original(asset, owner, dsn=database) == (expected, content)
+    assert len(statements) == 1
+    with pytest.raises(ApplicationStateNotFoundError):
+        media.read_original(asset, "hosted_world:two", dsn=database)
+
+
+@pytest.mark.parametrize("replacement", [b"not an image", bytes(len(png()))])
+def test_corrupt_staging_fails_closed(database, replacement):
     row = media.stage_image(png(), "corrupt-owner", {}, dsn=database)
     with psycopg.connect(database) as conn:
         conn.execute(
             "UPDATE media.storage SET staged_bytes=%s WHERE asset_id=%s",
-            (b"not an image", row["asset_id"]),
+            (replacement, row["asset_id"]),
         )
     with pytest.raises(ApplicationStateIntegrityError):
         media.read_staged_bytes(row["asset_id"], "corrupt-owner", dsn=database)
