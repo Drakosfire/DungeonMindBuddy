@@ -1927,13 +1927,10 @@ def test_native_recap_pages_reauthorize_exact_span_after_withdrawal(inspection):
     }).status_code == 401
 
 
-def _shared_anchor_reuse_fixture(x, monkeypatch):
+def _count_graph_reads(x, monkeypatch):
     from dungeonmind.application.vnext import native_source_access
     from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
-    from apps.live_control_server.routes.world_graph_retrieval import router
 
-    monkeypatch.delenv("DMB_NATIVE_NEIGHBORHOOD_WORLD", raising=False)
-    x.app.include_router(router)
     monkeypatch.setattr(service, "_shared_parsed_cache", NativeParsedRevisionCache())
     counts = {"parse": 0, "revision": 0, "source": 0}
     parse = native_source_access._parse_revision
@@ -1955,6 +1952,15 @@ def _shared_anchor_reuse_fixture(x, monkeypatch):
     monkeypatch.setattr(native_source_access, "_parse_revision", counted_parse)
     monkeypatch.setattr(x.lane.repo, "get_revision", counted_revision)
     monkeypatch.setattr(x.lane.repo, "open_native_source_view", counted_source)
+    return counts
+
+
+def _shared_anchor_reuse_fixture(x, monkeypatch):
+    from apps.live_control_server.routes.world_graph_retrieval import router
+
+    monkeypatch.delenv("DMB_NATIVE_NEIGHBORHOOD_WORLD", raising=False)
+    x.app.include_router(router)
+    counts = _count_graph_reads(x, monkeypatch)
     space = x.lane.bound["native_world_id"]
     query = {
         "schema": "dmb_world_graph_neighborhood_request_v1",
@@ -2135,6 +2141,28 @@ def test_object_index_reuses_head_proof_but_rechecks_source_visibility(inspectio
     assert after["scope"] == before["scope"]
     assert after["objects"] == []
     assert owners == [service.native.source_verification_caches.for_scope(space, None)] * 2
+
+
+def test_details_and_chronology_share_parse_but_recheck_sources(inspection, monkeypatch):
+    x = inspection
+    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    counts = _count_graph_reads(x, monkeypatch)
+    entity = {"kind": "entity", "entity_id": x.objects["object:0"]}
+    before = read(x, pin, entity)
+    assert before.status_code == 200, before.text
+    chronology = read(x, pin, {"kind": "chronology"})
+    assert chronology.status_code == 200, chronology.text
+    assert chronology.json()["scope"] == pin
+    assert read(x, pin, entity).json() == before.json()
+    x.lane.repo.withdraw_native_source(
+        space_id=pin["native_world_id"],
+        source_artifact_id=x.lane.receipt.source_artifact_id,
+        source_revision_id=x.lane.receipt.source_revision_id,
+    )
+    after = read(x, pin, entity)
+    assert after.status_code == 409, after.text
+    assert "Object 0" not in after.text
+    assert counts == {"parse": 1, "revision": 4, "source": 4}
 
 
 def test_standalone_inspection_does_not_inject_source_verification_cache(inspection, monkeypatch):
