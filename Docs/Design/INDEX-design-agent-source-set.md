@@ -3,7 +3,7 @@
 **Status:** ACTIVE REFERENCE / process index
 **Created:** 2026-08-02
 **Repository authority refresh:** 2026-09-26 DEMO reconciliation (repository adoption; Project Sources unchanged)
-**Repository export refresh:** 2026-11-19 — current README/DEMO roadmap copies and export-manifest navigation synchronized; Campaign roadmap retired as a historical forwarding record; all mapped copies checked against canonical files. This was not a full design/corpus audit, and user-managed Project Sources were not changed
+**Repository export refresh** 2026-12-13 — Rechecked all mapped copies. User-managed Project Sources remain unchanged.
 **Project Sources snapshot date:** 2026-08-02 — advance only after the operator actually replaces/re-observes the user-managed set
 **Repo-resident export mirror:** [`Docs/Sources/design-agent/`](../Sources/design-agent/)
 **Document class:** curated source index — not architecture or sequencing authority
