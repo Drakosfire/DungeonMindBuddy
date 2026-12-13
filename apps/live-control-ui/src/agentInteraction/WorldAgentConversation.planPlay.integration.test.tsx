@@ -3110,7 +3110,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(envelope).not.toBeNull();
     fireEvent.change(input, { target: { value: "My next thought" } });
     await act(async () => { reject(new LiveApiError("Local session changed during this reply. Check the saved request.", 401, { code: "local_graph_session_changed" })); });
-    expect(localStorage.getItem(retained)).toBe(envelope);
+    await waitFor(() => expect(localStorage.getItem(retained)).toBe(envelope));
     expect(input).toHaveValue("My next thought");
     openConversationOptions();
     await screen.findByLabelText("Requests kept for later");
