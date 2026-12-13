@@ -2812,6 +2812,7 @@ export interface CreateWorldContainerRequest {
 }
 
 export interface CreateWorkspaceDocumentRequest {
+  first_save_id?: string;
   title: string;
   campaign_id: string;
   world_id?: string | null;

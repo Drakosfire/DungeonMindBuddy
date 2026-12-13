@@ -1807,6 +1807,69 @@ describe("BuildSurfacePage", () => {
     } finally { user.mockRestore(); hostedWorld.mockRestore(); }
   });
 
+  it.each(["open", "switch", "changed"])("reuses the World allocation after reload and keeps edits during first save (%s)", async outcome => {
+    const auth = await import("../auth/HostedAuthGate");
+    const { composerDraftStorageKey } = await import("../agentInteraction/conversationComposerDrafts");
+    const user = vi.spyOn(auth,"useHostedAuthStatus").mockReturnValue({status:"authenticated",subject:"first",displayName:null});
+    const world = "elderwyld";
+    const key = composerDraftStorageKey(world);
+    sessionStorage.setItem(key, JSON.stringify({schema:"dmb_conversation_composer_drafts_v1",world_id:world,
+      drafts:{"build:unavailable":"Still typing","plan:unsaved":"Adventure"}}));
+    vi.spyOn(liveApi,"getHostedWorldContainer").mockResolvedValue({schema_version:"dmb_world_container_record_v1",
+      world_id:world,name:world,source_root_relpath:"",created_at:""});
+    window.history.replaceState({}, "", "/build?world="+world+"&localDraft=keeper");
+    mockUntitledDraftCreate(DOC_ID, world);
+    const snapshot = await liveApi.getWorkspaceDocumentSnapshot(DOC_ID);
+    const record = {...snapshot.record,world_id:world,title:"Keeper"};
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...snapshot,record});
+    let resolve!: (value:typeof record)=>void;
+    const pending = new Promise<typeof record>(done => {resolve=done;});
+    const create = vi.mocked(liveApi.createWorkspaceDocument).mockRejectedValueOnce(new Error("Reply lost")).mockReturnValueOnce(pending);
+    const save = () => screen.getByRole("button",{name:"Save page"});
+    try {
+      const first = renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      fireEvent.change(await screen.findByRole("textbox",{name:"Page title"}),{target:{value:"Keeper"}});
+      fireEvent.click(save());
+      await waitFor(()=>expect(create).toHaveBeenCalledTimes(1));
+      const request = create.mock.calls[0][0];
+      expect(request.first_save_id).toMatch(/^[a-f0-9-]{36}$/);
+      expect(await screen.findByText(/Reply lost/)).toHaveTextContent("same title");
+      expect(window.location.search).toContain("localDraft=keeper");
+      first.unmount();
+      renderBuildPage({managedWorld:true});
+      await screen.findByRole("button",{name:"Switch World: "+world});
+      await screen.findByRole("textbox",{name:"Page text"});
+      fireEvent.click(save());
+      await waitFor(()=>expect(create).toHaveBeenCalledTimes(2));
+      expect(create.mock.calls[1][0]).toEqual(request);
+      const body = screen.getByRole("textbox",{name:"Page text"}) as HTMLElement & {editor:Editor};
+      act(()=>{body.editor.commands.insertContent("The keeper waits.");});
+      if (outcome === "switch") {
+        act(() => {
+          window.history.replaceState({}, "", "/build?world=elderwyld&localDraft=other");
+          window.dispatchEvent(new PopStateEvent("popstate"));
+        });
+      } else if (outcome === "changed") {
+        vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({...snapshot,record,loaded_revision:2});
+      }
+      await act(async()=>{resolve(record);await pending;});
+      if (outcome !== "open") {
+        if (outcome === "switch") {
+          expect(window.location.search).toContain("localDraft=other");
+          expect(screen.getByRole("textbox",{name:"Page title"})).toHaveValue("");
+        } else {
+          expect(await screen.findByText(/draft or saved page changed/)).toBeVisible();
+          expect(body).toHaveTextContent("The keeper waits.");
+        }
+        expect(JSON.parse(sessionStorage.getItem(key)!).drafts["build:unavailable"]).toBe("Still typing");
+        return;
+      }
+      await waitFor(()=>expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("The keeper waits."));
+      expect(JSON.parse(sessionStorage.getItem(key)!).drafts).toEqual({["build:"+DOC_ID]:"Still typing","plan:unsaved":"Adventure"});
+    } finally { user.mockRestore(); }
+  });
+
   it("keeps the same local page ID separate across Worlds, accounts and unassigned storage", async () => {
     const auth = await import("../auth/HostedAuthGate");
     const {buildDraftKey,buildUnsavedStarterPrefix,retainBuildDraft} = await import("./buildStudioActions");

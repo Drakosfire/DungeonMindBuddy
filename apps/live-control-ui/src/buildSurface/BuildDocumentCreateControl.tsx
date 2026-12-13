@@ -203,10 +203,10 @@ export function BuildDocumentCreateControl({
   }, [destinationOptions, suggestedDestinationValue]);
 
   useEffect(() => {
-    if (createError || activationError) {
+    if (!starterDraft?.allocation && (createError || activationError)) {
       setCreateOpen(true);
     }
-  }, [createError, activationError]);
+  }, [createError, activationError, starterDraft?.allocation]);
 
   useEffect(() => {
     if (importError) {

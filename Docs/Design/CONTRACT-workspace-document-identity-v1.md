@@ -30,6 +30,10 @@ Only an active, untouched revision 1 without committed
 content or working copy can replay. A conflict returns 409 without writing.
 The response verifies allocation only. Verify saved content independently.
 
+Build binds a World draft only after reading the expected empty revision 1.
+An uncertain response retains the original title and attempt in this tab.
+The editor can still accept body edits. A second Save reuses that request.
+
 Guests, connected pages and imports keep their own creation paths. Ordinary
 requests without this key allocate independently. Never reuse a title as a key.
 

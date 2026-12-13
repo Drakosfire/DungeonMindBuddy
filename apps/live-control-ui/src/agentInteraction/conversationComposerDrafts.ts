@@ -81,3 +81,17 @@ export function useConversationComposerDrafts(worldId:string|null): {
   },[owner,worldId,epoch]);
   return {composerDrafts:snapshot.drafts,setComposerDrafts,composerDraftWarning:snapshot.warning};
 }
+
+/** Move only this tab's unsent message, without subscribing the editor to typing. */
+export function useBindComposerDraft(worldId: string | null) {
+  const owner = useContext(DraftOwner);
+  return useCallback((from: string, to: string) => {
+    if (!worldId) return;
+    owner?.update(worldId, drafts => {
+      if (!drafts[from] || drafts[to]) return drafts;
+      const next = { ...drafts, [to]: drafts[from] };
+      delete next[from];
+      return next;
+    });
+  }, [owner, worldId]);
+}
