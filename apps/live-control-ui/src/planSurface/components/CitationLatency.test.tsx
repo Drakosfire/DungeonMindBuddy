@@ -94,3 +94,37 @@ it('invalidates a prepared source without background rereads on each edit',async
   await act(async()=>{click()})
   expect(load).toHaveBeenCalledTimes(2)
 })
+
+it('does not retain unscoped PDF reads in the title disclosure',async()=>{
+  const load=vi.fn().mockResolvedValue({pngBase64:'iVBORw0KGgo',title:'PDF excerpt'})
+  const pdf:CitationChoice={key:'pdf',number:1,title:'PDF',label:'Read 1',kind:'section',load}
+  render(<SourceCitationEvidence prefetchTitles identity="trace" statements={[{choices:[pdf]}]}/>)
+  click()
+  await screen.findByRole('img')
+  click()
+  click()
+  await screen.findByRole('img')
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
+it('discards pending and settled chat reads on hide',async()=>{
+  let finish!:(text:string)=>void
+  const load=vi.fn().mockImplementationOnce(()=>new Promise<string>(resolve=>{finish=resolve}))
+    .mockResolvedValue('verified')
+  const hidden=vi.spyOn(document,'hidden','get').mockReturnValue(true)
+  try {
+    render(answer(load,'alice',false))
+    click()
+    await waitFor(()=>expect(load).toHaveBeenCalledTimes(1))
+    fireEvent(document,new Event('visibilitychange'))
+    await act(async()=>finish('stale'))
+    expect(screen.queryByText('stale')).toBeNull()
+    click()
+    await screen.findByText('verified')
+    fireEvent(document,new Event('visibilitychange'))
+    expect(screen.queryByText('verified')).toBeNull()
+    click()
+    await screen.findByText('verified')
+    expect(load).toHaveBeenCalledTimes(3)
+  } finally { hidden.mockRestore() }
+})

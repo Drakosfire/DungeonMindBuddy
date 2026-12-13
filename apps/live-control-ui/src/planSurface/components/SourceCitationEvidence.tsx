@@ -41,7 +41,7 @@ function CitationEvidenceInner({identity,warmed,evidenceScope,warmFirst,statemen
       expiry.current.clear();
     };
     const hide=()=>{if(document.hidden){clear();setOpened(null);setTitles({});}};
-    if(!evidenceScope && !prefetchTitles)return clear;
+    if(!evidenceScope)return clear;
     document.addEventListener('visibilitychange',hide);
     return()=>{document.removeEventListener('visibilitychange',hide);clear();};
   },[]);
@@ -50,7 +50,7 @@ function CitationEvidenceInner({identity,warmed,evidenceScope,warmFirst,statemen
     const existing=cache.get(choice.key);
     if(existing)return existing;
     const pending=Promise.resolve().then(choice.load);
-    if(prefetchTitles || (evidenceScope && choice.retainText)) {
+    if((prefetchTitles && choice.resolveTitle) || (evidenceScope && choice.retainText)) {
       cache.set(choice.key,pending);
       const forget=()=>{if(cache.get(choice.key)===pending)cache.delete(choice.key);};
       void pending.then(()=>{
