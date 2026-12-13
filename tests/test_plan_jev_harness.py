@@ -89,47 +89,6 @@ def test_output_limit_failure_is_durable_with_prompt_and_usage_and_no_retry(plan
     assert any(row.kind=='provider_call' and row.input_tokens==600 and row.output_tokens==100 for row in trace.observations)
 
 
-def test_owner_loads_completed_canonical_dialogue_once_for_followup(plan_adapter,tmp_path,monkeypatch):
-    from uuid import uuid4
-    harness,decisions,wire,kwargs=route_case(plan_adapter,tmp_path)
-    first=execute_agent_turn(plan_adapter.request,**kwargs)
-    assert first.answer.status == 'ok'
-    service=kwargs['conversation_service']
-    original=service.list_turns
-    reads=[]
-    def counted(*args,**kwargs):
-        reads.append((args,kwargs))
-        return original(*args,**kwargs)
-    monkeypatch.setattr(service,'list_turns',counted)
-    navigation_reads=[]
-    original_navigation=service.retained_graph_navigation
-    def navigation_counted(**kwargs):
-        navigation_reads.append(kwargs)
-        return original_navigation(**kwargs)
-    monkeypatch.setattr(service,'retained_graph_navigation',navigation_counted)
-    second=plan_adapter.request.model_copy(update={'turn_id':str(uuid4()),
-        'message':'Ground that location in the journal.'})
-    response=execute_agent_turn(second,**kwargs)
-    assert response.answer.status == 'ok'
-    assert len(reads)==1
-    assert len(navigation_reads)==1
-    assert len(navigation_reads[0]['previous_turns'])==1
-    assert navigation_reads[0]['conversation_id']==wire.adapter.turn.conversation_id
-    expected=[{'role':'user','content':plan_adapter.request.message},
-              {'role':'assistant','content':first.answer.text}]
-    state=json.loads(decisions.calls[-1].content)['state']
-    assert state['question']==second.message
-    assert state['dialogue_reference']==expected
-    writer=json.loads(wire.calls[-1].content)
-    frame=json.loads(writer['input'][0]['content'])
-    assert frame['dialogue_reference']==expected
-    assert len(decisions.calls)==4 and len(wire.calls)==2
-    # Replay exits before re-reading history or paying for another decision.
-    replay=execute_agent_turn(second,**kwargs)
-    assert replay.plan_context.delivery_replay and len(reads)==1
-    assert len(decisions.calls)==4 and len(wire.calls)==2
-
-
 @pytest.mark.parametrize('include_graph',[False,True])
 def test_owner_followup_retains_full_actual_rules_completion(plan_adapter,tmp_path,include_graph):
     import asyncio
@@ -172,24 +131,6 @@ def test_owner_followup_retains_full_actual_rules_completion(plan_adapter,tmp_pa
     assert json.loads(decisions.calls[0].content)['state']['dialogue_reference']==expected
     assert json.loads(json.loads(wire.calls[0].content)['input'][0]['content'])['dialogue_reference']==expected
     assert support.excerpt_text in expected[1]['content']
-
-
-def test_ordinary_governed_plan_selects_jev_and_replay_skips_factory(plan_adapter,tmp_path,monkeypatch):
-    from apps.live_control_server.services import plan_jev_harness,agent_turn_service
-    harness,decisions,wire,kwargs=route_case(plan_adapter,tmp_path)
-    kwargs.pop('runtime')
-    constructions=[]
-    def factory():
-        constructions.append(True)
-        return harness
-    monkeypatch.setattr(plan_jev_harness,'default_plan_jev_runtime',factory)
-    monkeypatch.setattr(agent_turn_service,'default_hermes_agent_runtime',lambda:pytest.fail('Unexpected Plan fallback'))
-    result=execute_agent_turn(plan_adapter.request,**kwargs)
-    assert result.answer.status=='ok' and len(constructions)==1
-    assert len(decisions.calls)==2 and len(wire.calls)==1
-    replay=execute_agent_turn(plan_adapter.request,**kwargs)
-    assert replay.plan_context.delivery_replay and len(constructions)==1
-    assert len(decisions.calls)==2 and len(wire.calls)==1
 
 
 def test_ordinary_plan_factory_failure_does_not_fallback_or_dispatch(plan_adapter,tmp_path,monkeypatch):
@@ -363,6 +304,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             fence = wire.adapter.fence
             turn = fence.turn
             assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
+            if evidence == "source" and preparations and len(self.calls) == 1:
+                with fence.renewer._lock:
+                    renewed = fence.renewer._session.renew(expected_revision=fence.turn.revision, lease_seconds=120)
+                    fence.renewer._turn = renewed
+                    renewals.append(renewed.revision)
             body = json.loads(req.content)
             response = await super().handle_async_request(req)
             answer = response.json()
@@ -441,6 +387,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                            for i, frame in enumerate(frames))
             return httpx.Response(200, request=req, headers={"content-type": "text/event-stream"}, content=body)
 
+    renewals = []
     decisions = SelectEvidence()
     wire = Answer(None, "", phase="final_answer")
 
@@ -607,6 +554,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert bool(replay["plan_context"]["completion"]["native_assertion_citations"]) == published
     work = json.loads(json.loads(wire.calls[0].content)["input"][0]["content"])
     assert work.get("current_draft") == draft
+    if evidence == "source":
+        assert len(renewals) == 1
+    instructions = json.loads(wire.calls[0].content)["instructions"]
+    assert ("A citation does not select an edit target" in instructions) == (not (draft and draft.get("requested_change")))
     if evidence == "opening":
         assert result["plan_context"]["completion"]["answer_segments"][0]["text"] == "Dusk settled over the wall."
         assert result["plan_context"]["completion"]["answer_segments"][0]["kind"] == "proposal"
@@ -633,9 +584,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         baseline = capture_pointer()
         assert baseline["expected_active_conversation_id"] == str(conversation)
         history.reset_mock()
+        navigation = Mock(wraps=service.retained_graph_navigation)
+        monkeypatch.setattr(service, "retained_graph_navigation", navigation)
         follow = asyncio.run(post())
         assert follow.status_code == 200, follow.text[:500]
         assert follow.json()["plan_context"]["completion"]["native_assertion_citations"]
         assert history.call_count == 1
         assert len(preparations) == len(queries) == len(wire.calls) == 2
-        assert "What did B do?" in wire.calls[-1].content.decode()
+        navigation.assert_not_called()  # No legacy bootstrap on the World route.
+        for content in (decisions.calls[-1].content, wire.calls[-1].content):
+            assert "What did B do?" in content.decode()
+            assert result["answer"]["text"] in content.decode()
+        counts = len(decisions.calls), len(wire.calls)
+        assert asyncio.run(post()).status_code == 200
+        assert (len(decisions.calls), len(wire.calls)) == counts
+        assert history.call_count == 1
+        navigation.assert_not_called()

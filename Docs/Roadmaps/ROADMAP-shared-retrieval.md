@@ -2,7 +2,7 @@
 
 ## World-first retrieval and execution
 
-**R1–R3 merged · E1 in progress.** A GM asking the same World question in
+**R1–E1 merged · E2 in progress.** A GM asking the same World question in
 Build or Adventure should get equally precise evidence at comparable cost,
 whether the editor is empty, dirty or saved. Explicit page and scene requests
 keep their own context and permissions. Follow the [design and deletion boundaries](../Design/DECISION-action-and-retrieval.md#world-first-execution-design)
@@ -100,6 +100,12 @@ World-only Prep Q01/Q09/Q15 compared with R2b, including R3 changes, retained 18
 | Q15 | 69 → 37 | 3,486,868 → 2,624,851 | 12,669 → 996 | 93 → 7 | 477 → 490 | 80 → 54 |
 
 Reads still vary with acquisition and permission checks. E2 must repeat all four arms.
+
+### E2a · Qualify the action boundary
+
+[E1](https://github.com/Drakosfire/DungeonMindBuddy/pull/6937) landed at `f5b880ef761`. A forced lease renewal after World source settlement now exercises the verified checkpoint on both surfaces. Replace two retired Plan harness checks with the current Prep replay factory guard and World HTTP follow-up checks. Confirm one history read, dialogue in decision and writer, no legacy navigation and no repeated provider call on replay.
+
+A World discussion receives explicit guidance to preserve the source and proposed meaning and hand off an unsupported revision honestly. A requested draft change retains its own instructions. No capability or edit target is inferred. E2b owns the four-arm measurements and signed-in proof including Mirathorn.
 
 ### Before and after
 

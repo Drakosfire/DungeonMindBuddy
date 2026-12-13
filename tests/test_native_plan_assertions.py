@@ -1317,6 +1317,8 @@ def _ordinary_native_case(
             [authorization, entry, outcome.model_copy(update={'outcome': 'outcome_unknown'}), intent],
         ):
             assert anchored_discussion(execution.model_copy(update={'events': prefix})) is None
+        monkeypatch.setattr(plan_jev_harness, 'default_plan_jev_runtime',
+                            lambda: pytest.fail('Replay must skip runtime construction'))
         replay = client.post('/api/live/agent/turn', json=wire_request)
         assert replay.status_code == 200, replay.text
         assert replay.json()['plan_context']['completion'] == response.json()['plan_context']['completion']
