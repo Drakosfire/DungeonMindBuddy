@@ -100,6 +100,19 @@ def _read(
     return row
 
 
+def match_asset_owner(asset_id: str | UUID, owners: list[str]) -> str | None:
+    """Resolve only an admitted owner, without fetching provenance or image bytes."""
+    if not owners:
+        return None
+    with unit_of_work() as conn:
+        row = conn.execute(
+            "SELECT a.owner_id FROM media.asset a JOIN media.storage s USING(asset_id) "
+            "WHERE a.asset_id = %s AND a.owner_id = ANY(%s)",
+            (_uuid(asset_id), [_owner(owner) for owner in owners]),
+        ).fetchone()
+        return row[0] if row else None
+
+
 def get_asset(
     asset_id: str | UUID, owner: str, *, dsn: str | None = None
 ) -> dict[str, Any]:

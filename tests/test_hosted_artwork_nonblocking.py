@@ -62,11 +62,11 @@ class TestHostedArtworkNonblocking(TestCase):
             patch.object(access, "_hosted_subject", return_value="owner"),
             patch.object(access, "_owner_world_candidates", side_effect=slow_candidates),
             patch.object(access, "_owned_world") as owned,
-            patch("application_state.media.get_asset") as get_asset,
+            patch("application_state.media.match_asset_owner", return_value="hosted_world:world") as match,
         ):
             asyncio.run(exercise())
         owned.assert_called_once_with("owner", "world")
-        get_asset.assert_called_once_with(req.state.hosted_route_asset_id, access.hosted_world_media_owner("world"))
+        match.assert_called_once_with(req.state.hosted_route_asset_id, ["hosted_world:world"])
 
     def test_empty_candidates_still_deny(self):
         with (
@@ -92,9 +92,63 @@ class TestHostedArtworkNonblocking(TestCase):
             patch.object(access, "_hosted_subject", return_value="owner"),
             patch.object(access, "_owner_world_candidates", return_value=frozenset({"world"})),
             patch.object(access, "_owned_world", side_effect=access._denied()),
-            patch("application_state.media.get_asset"),
+            patch("application_state.media.match_asset_owner", return_value="hosted_world:world"),
         ):
             with self.assertRaises(HTTPException) as caught:
                 asyncio.run(access.resolve_hosted_saved_artwork(req))
         self.assertEqual(caught.exception.status_code, 403)
         self.assertFalse(hasattr(req.state, "hosted_saved_artwork"))
+
+    def test_storage_unavailable_does_not_bind_a_world(self):
+        from application_state.errors import ApplicationStateUnavailableError
+
+        req = request()
+        with (
+            patch.object(access, "_hosted_subject", return_value="owner"),
+            patch.object(access, "_owner_world_candidates", return_value=frozenset({"world"})),
+            patch("application_state.media.match_asset_owner", side_effect=ApplicationStateUnavailableError("down")),
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                asyncio.run(access.resolve_hosted_saved_artwork(req))
+        self.assertEqual(caught.exception.status_code, 503)
+        self.assertFalse(hasattr(req.state, "hosted_saved_artwork"))
+
+
+def test_many_worlds_match_once_and_foreign_asset_stays_private(application_state_dsn, monkeypatch):
+    import io
+
+    import psycopg
+    import pytest
+    from PIL import Image
+    from application_state import media
+
+    req = request()
+    image = io.BytesIO()
+    Image.new("RGB", (2, 2)).save(image, format="PNG")
+    media.stage_image(image.getvalue(), "hosted_world:z", {}, asset_id=req.state.hosted_route_asset_id)
+    worlds = {f"world-{i}" for i in range(49)}
+    statements = []
+    execute = psycopg.Cursor.execute
+
+    def count(cursor, query, *args, **kwargs):
+        if "media.asset" in str(query):
+            statements.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    with (
+        patch.object(access, "_hosted_subject", return_value="owner"),
+        patch.object(access, "_owner_world_candidates", side_effect=lambda _: frozenset(worlds)),
+        patch.object(access, "_owned_world") as owned,
+    ):
+        with pytest.raises(HTTPException) as caught:
+            asyncio.run(access.resolve_hosted_saved_artwork(req))
+        assert caught.value.status_code == 403
+        assert not hasattr(req.state, "hosted_saved_artwork")
+        owned.assert_not_called()
+        assert len(statements) == 1
+        statements.clear()
+        worlds.add("z")
+        assert asyncio.run(access.resolve_hosted_saved_artwork(req)) == "z"
+        assert len(statements) == 1
+        owned.assert_called_once_with("owner", "z")
