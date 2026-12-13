@@ -295,12 +295,21 @@ def verify_published_recap_excerpt(catalog, excerpt):
 
 def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
     """Reuse the existing Markdown selector over a verified native source body."""
-    from .native_source_catalog import section_catalog
+    from .native_source_catalog import INSPECTED_SOURCE_SELECTOR, SELECTOR, section_catalog
     source.verify_body(markdown)
     artifact, revision = source.artifact, source.revision
-    selected = section_catalog(markdown, source_artifact_id=artifact.source_artifact_id,
-        native_source_revision_id=revision.source_revision_id,
-        content_sha256=revision.content_sha256, selector_policy=selector_policy)
+    identity = dict(source_artifact_id=artifact.source_artifact_id,
+        native_source_revision_id=revision.source_revision_id, content_sha256=revision.content_sha256)
+    # A direct read must share handles with lexical hits. Only subdivide a
+    # document that would otherwise have no selectable section at all.
+    inspect = selector_policy == INSPECTED_SOURCE_SELECTOR
+    if inspect:
+        selector_policy = SELECTOR
+    selected = section_catalog(markdown, **identity, selector_policy=selector_policy)
+    if inspect and len(selected) == 1:
+        passages = section_catalog(markdown, **identity, selector_policy=INSPECTED_SOURCE_SELECTOR)
+        if len(passages) > 1:
+            selector_policy, selected = INSPECTED_SOURCE_SELECTOR, passages
     sections, cursor = [], 0
     for row in selected:
         end = cursor + len(markdown[row.char_start:row.char_end].encode("utf-8"))

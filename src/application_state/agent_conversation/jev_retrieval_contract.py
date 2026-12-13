@@ -364,7 +364,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
     if type(request) in _NATIVE_TYPES or _planned_input(request):
         previews = [(row, candidate.reviewed_passage)
             for row, candidate in zip(state["candidates"], request.candidates, strict=True)
-            if (candidate.kind == "Exact source section" and candidate.handle.startswith("native-body:")
+            if (candidate.kind in {"Exact source section", "Select passage from inspected source"}
+                and candidate.handle.startswith("native-body:")
                 and candidate.reviewed_passage)]
         for row, preview in previews:
             row["preview"] = preview

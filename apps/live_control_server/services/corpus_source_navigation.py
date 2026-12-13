@@ -748,6 +748,8 @@ class NativeBodyNavigation:
                     for handle in selection.selected_handles}
         passages = uses_passage_selection(execution)
         if passages:
+            from application_state.agent_conversation.native_source_catalog import INSPECTED_SOURCE_SELECTOR
+
             for read, catalog in acquired:
                 if read.excerpt.selector_policy != "native_full_document_v1":
                     continue
@@ -757,7 +759,9 @@ class NativeBodyNavigation:
                         continue
                     rows.append(RetrievalCandidate(handle=handle,
                         label=self._source_name(catalog) + f" · {section.label} · lines {section.line_start}–{section.line_end}",
-                        kind="Select passage from inspected source"))
+                        kind="Select passage from inspected source",
+                        reviewed_passage=(read.excerpt.text[section.char_start:min(section.char_end, section.char_start + 240)]
+                            if catalog.selector_policy == INSPECTED_SOURCE_SELECTOR else None)))
                     attempted.add(handle)
         if grant is None:
             query = lexical_query_text(execution, turn.user_text)

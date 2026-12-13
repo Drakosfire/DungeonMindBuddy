@@ -58,7 +58,7 @@ def body_handle(read):
 
 def _writer_assertion_reads(execution, *, passages_only):
     records = assertions.selected_read_records(execution)
-    if not passages_only or not records:
+    if not records or not (passages_only or _discussion_passages(execution)):
         return records
     campaigns = {support.catalog.source.registered_campaign_id
                  for support in bodies.writer_passage_supports(execution, body_handle)}
