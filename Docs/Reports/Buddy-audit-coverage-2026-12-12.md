@@ -228,3 +228,42 @@ confirms that binding a retained region can be read-only. First publication
 still needs the atomic path under discussion in Core #343 and WorldKeeper #24.
 Check the Graph before prepare, after abandonment and after failed confirmation.
 Preserve historical evidence and existing deletion holds.
+
+## 891798ad9be8
+
+Inventory against 767fe504f92 has 9,931 paths, 2,733,377 nonbinary lines,
+116 binary candidates and 13 removed paths. #6885 belongs to authoring and
+remains outside these reviewed ranges.
+
+### Saved images
+
+A staged image in Build requests metadata and then original bytes. Each
+request used to try the owner's admitted Worlds in sorted order. For an
+asset in the last of 50 Worlds that meant 100 ownership probes across
+the pair. [#6887](https://github.com/Drakosfire/DungeonMindBuddy/pull/6887)
+reduces those to two. No permission result is cached across requests.
+
+Median milliseconds over seven local resolver calls with disposable PostgreSQL,
+fixed candidate membership and a stubbed final authorization check. The asset
+was in the last sorted World. The single-World case showed no speedup.
+
+| Candidate Worlds | Before | After |
+| ---: | ---: | ---: |
+| 1 | 3.94 | 4.33 |
+| 10 | 36.42 | 4.14 |
+| 50 | 169.94 | 3.83 |
+
+After authorization, [#6886](https://github.com/Drakosfire/DungeonMindBuddy/pull/6886)
+reads original metadata and verified bytes together. Three media statements
+on two connections became one statement on one connection. Median of 13
+local storage reads fell from 7.37 to 3.36 ms for a 3,172-byte PNG and from
+9.10 to 5.59 ms for a 788,082-byte PNG. Neither benchmark times the browser.
+
+Reviewed ranges at this revision, with server paths under `apps/live_control_server/`.
+
+* `apps/live-control-ui/src/media/useSavedMediaImage.ts` 1–50 verifies generation, identity and headers. Ready images without a requested digest can use the CDN.
+* `services/hosted_native_graph_access.py` 152–170 and 1155–1212 builds the admitted owner set and checks the matched World again. `routes/media_images.py` 454–506 keeps metadata byte-free and the original private.
+* `src/application_state/media.py` 84–122 and 194–216 checks the owner in SQL, then length and digest outside the transaction. Keep storage membership in the lookup. Tests in `tests/test_hosted_artwork_nonblocking.py` 1–end and `tests/integration/test_media_catalog_postgres.py` 136–165 cover event loop responsiveness, denial, revocation, one lookup, and corrupted bytes.
+* `src/application_state/migrations/versions/20261016_0027_media_catalog.py` 14–42 defines asset and storage identities. Hosted ownership uses the exact `hosted_world:<world_id>` key. Local principal ownership alone cannot identify a World.
+* `services/media_storage.py` 39–end binds a public CDN object to the asset UUID and verifies provenance. For deletion, reconcile uploading and unknown outcomes before releasing the local identity. Retain the receipt until external cleanup can be verified. The default Save path re-enters with a new HTTP client after already reading the original. Remove the repeated read without moving upload authorization or losing receipt recovery.
+* `services/guest_release_preparation.py` 151–179 sanitizes originals into distinct release asset IDs. Trace guest release retention separately. Removing the original row cannot prove removal of these copies or of the CDN object.
