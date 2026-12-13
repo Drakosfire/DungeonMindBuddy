@@ -6,6 +6,11 @@ Record release-host and public validation outcomes using the [release rehearsal 
 
 ## 1. Prepare the release record
 
+Both production workflows use one SSH invocation. [OpenSSH](https://man.openbsd.org/ssh_config#ConnectionAttempts)
+can try twice to establish the connection with a 15-second timeout per attempt.
+It does not replay the deployment command. If a session drops after connecting,
+check the live revision and deployment receipts before deciding whether to rerun.
+
 Routine image staging and App-fence image pulls refuse to start when the Docker
 storage filesystem has less than 8 GiB available, and check again after a pull.
 Routine retries can reuse an already-staged exact image even below the floor;
