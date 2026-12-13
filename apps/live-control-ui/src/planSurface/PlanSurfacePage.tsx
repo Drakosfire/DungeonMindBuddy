@@ -84,6 +84,7 @@ import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/ma
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
 import { requestedWorldSelection, useAdmittedPlanSnapshot, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
 import { isCanonicalUuid, CANONICAL_SHA256_RE } from "../playSurface/runbook/nativeRunbookProjection";
+import { PLAYABLE_ELEMENT_MARKER_PREFIX } from "../tiptap/playable/playableElementIdentity";
 import { WorldPlanSurfaceContext } from "./components/PlanSurfaceContext";
 import {
   useWorldPlanGraphReferenceActivation,
@@ -2353,6 +2354,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     && (markdown !== serverMarkdownRef.current || title !== serverTitleRef.current);
   const savedPlanDirty = Boolean(documentId && (title !== serverTitleRef.current || markdown !== serverMarkdownRef.current
     || presentationFingerprint(presentation) !== presentationFingerprint(serverPresentationRef.current)));
+  const layoutSource = !composing && !cardsViewActive && !sourceEditing && documentId
+    && savedBasis.status === "verified" && !savedPlanDirty && !fidelityBlocked ? markdown : null;
+  const canComposeLayout = useMemo(() => layoutSource !== null && !composerDisabledReason(layoutSource), [layoutSource]);
   const titleInput = useRef<HTMLInputElement>(null);
   const readWorkingTarget = useWorkingTarget({
     editor, titleInput, title, createBranch: createAdventureBranch, surface: "plan", worldId, localId: documentId ?? localDraftId, generation: editGenerationRef.current,
@@ -2638,6 +2642,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
   }, [documentSceneJump, cardsViewActive, sourceEditing, editor, editorIdentity, isCurrentEditTarget, setPaneOpen]);
   const savedCardProjection = useMemo(() => {
     if (savedBasis.status !== "verified" || !documentId) return null;
+    // Without markers there can be no saved scene targets, even if the draft has gained some.
+    if (!serverMarkdownRef.current.includes(PLAYABLE_ELEMENT_MARKER_PREFIX)) return null;
     const imported = markdownToTiptapDoc(serverMarkdownRef.current);
     return buildWorldPlanCardProjectionModel({
       document: imported.doc,
@@ -2655,16 +2661,15 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     }
     return undefined;
   }
-  const selectableTargetKeys = useMemo(() => {
-    if (savedBasis.status !== "verified" || !savedCardProjection) return new Set<string>();
-    const currentKeys = worldPlanCardTargetKeys(currentCardProjection);
-    const savedKeys = worldPlanCardTargetKeys(savedCardProjection);
-    return new Set([...currentKeys].filter((key) => savedKeys.has(key)));
-  }, [currentCardProjection, savedBasis, savedCardProjection]);
   const editableTargetKeys = useMemo(() => {
     if (savedBasis.status !== "verified") return new Set<string>();
     return worldPlanCardTargetKeys(currentCardProjection);
   }, [currentCardProjection, savedBasis]);
+  const savedTargetKeys = useMemo(() => savedCardProjection
+    ? worldPlanCardTargetKeys(savedCardProjection) : null, [savedCardProjection]);
+  const selectableTargetKeys = useMemo(() => savedTargetKeys
+    ? new Set([...editableTargetKeys].filter(key => savedTargetKeys.has(key)))
+    : new Set<string>(), [editableTargetKeys, savedTargetKeys]);
   const selectedTargetBasisMatches = Boolean(selectedPlayableTarget
     && selectedPlayableTarget.worldId === worldId
     && selectedPlayableTarget.documentId === documentId
@@ -3218,8 +3223,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             }} /> : null}
           <div className={status === "ready" && !sourceEditing ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
           <div className="world-plan-visual-editor" hidden={sourceEditing && !cardsViewActive}>
-          {!composing && !cardsViewActive && !sourceEditing && documentId && savedBasis.status === "verified"
-            && !savedPlanDirty && !fidelityBlocked && !composerDisabledReason(markdown) ? (
+          {canComposeLayout ? (
             <button type="button" disabled={saving || recoveryConflict || autoSavePaused}
               onClick={() => { setComposing(true); }}>Compose layout</button>
           ) : null}

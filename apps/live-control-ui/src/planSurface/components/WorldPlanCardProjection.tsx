@@ -127,6 +127,7 @@ export function worldPlanCardTargetKeys(model: WorldPlanCardProjectionModel): Se
 function scanSourceMarkers(markdown: string): { versions: Set<string>; diagnostics: ProjectionDiagnostic[] } {
   const versions = new Set<string>();
   const diagnostics: ProjectionDiagnostic[] = [];
+  if (!markdown.includes(PLAYABLE_ELEMENT_MARKER_PREFIX)) return { versions, diagnostics };
   let fence: { char: string; length: number } | null = null;
   const {markdown: body, removedLength} = stripLeadingYamlFrontmatter(markdown);
   const lineOffset = (markdown.slice(0, removedLength).match(/\r\n|\r|\n/g) ?? []).length;
