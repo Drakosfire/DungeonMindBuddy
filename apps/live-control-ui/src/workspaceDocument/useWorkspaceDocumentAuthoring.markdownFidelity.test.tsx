@@ -484,8 +484,11 @@ describe("useWorkspaceDocumentAuthoring Markdown fidelity", () => {
     expect(commitTiptapMarkdownWrite).not.toHaveBeenCalled();
     expect(result.current.error).toMatch(/sealed projection/i);
 
-    act(() => {
-      result.current.reimportFromAuthoritativeMarkdown();
+    const review = result.current.prepareDraftRecovery();
+    expect(review.canUsePreserved).toBe(true);
+    expect(result.current.exportedMarkdownAuthoritative).toBe(true);
+    await act(async () => {
+      await result.current.confirmDraftRecovery(review, "source");
     });
     await waitFor(()=>expect(result.current.exportedMarkdownAuthoritative).toBe(false));
     expect(result.current.editorContent).not.toEqual(lossyProjection);

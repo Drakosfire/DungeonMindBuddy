@@ -113,12 +113,6 @@ export interface WorkspaceDocumentAuthoringValue {
   markDirty: () => void;
   saveMarkdown: () => Promise<void>;
   flushLocalDraft: () => Promise<void>;
-  /**
-   * Rebase TipTap from sealed `exported_markdown` and clear the authority bit
-   * when the current parser can import that source without blocking diagnostics.
-   * Required before Save while `exported_markdown_authoritative` is true.
-   */
-  reimportFromAuthoritativeMarkdown: () => void;
   reloadFromSnapshot: () => Promise<void>;
   discardLocalDraft: () => Promise<void>;
   /**
@@ -470,56 +464,6 @@ export function useWorkspaceDocumentAuthoring(
     editorMutationGenerationRef.current += 1;
     persistEditorState(json, requiresManualSave(_nextEditor));
   }, [persistEditorState]);
-
-  const reimportFromAuthoritativeMarkdown = useCallback(() => {
-    const current = localStateRef.current;
-    if (!current?.exported_markdown_authoritative) return;
-    if (current.page_presentation != null) {
-      dispatch({type:"SAVE_FAILED",message:"Use protected source recovery to restore this page together with its layout."});
-      return;
-    }
-    if (hasBlockingMarkdownImportDiagnostics(current.exported_markdown)) {
-      dispatch({
-        type: "SAVE_FAILED",
-        message:
-          "Sealed source Markdown is still not safely representable by the rich editor. "
-          + "Discard the local draft, or wait until that syntax is supported, before saving.",
-      });
-      return;
-    }
-    const imported = markdownToTiptapDoc(current.exported_markdown);
-    const snap = snapshotRef.current;
-    const editableBody = tiptapJsonToSemanticMarkdown(imported.doc);
-    const exportedMarkdown = preserveLeadingYamlFrontmatter(current.exported_markdown, editableBody);
-    const matchesSnapshot = snap != null
-      && exportedMarkdown === snap.markdown
-      && current.base_revision === snap.loaded_revision
-      && current.base_content_sha256 === snap.content_sha256;
-    const now = new Date().toISOString();
-    const next: WorkspaceDocumentLocalState = {
-      ...current,
-      tiptap_json: imported.doc,
-      exported_markdown: exportedMarkdown,
-      exported_markdown_authoritative: false,
-      dirty: !matchesSnapshot,
-      updated_at: now,
-      last_local_save_at: now,
-    };
-    const generation=editorMutationGenerationRef.current;
-    const original={...current,tiptap_json:editor?.getJSON()??current.tiptap_json};
-    void draftWriter.run(()=>{
-      if(requestedDocument.current!==args.documentId || localStateRef.current!==current || generation!==editorMutationGenerationRef.current)
-        throw new Error("The page changed before reimport. Review it again.");
-      appendDraftRecoveryCopies(storage,args.documentId,[{label:"Before source reimport",state:original},{label:"Reimported working draft",state:next}]);
-      writeVerifiedLocalState(storage,next);
-      localDirtyRef.current = next.dirty;
-      localStateRef.current = next;
-      if(!recoveryMounted.current)return;
-      setLocalState(next);
-      setDocumentKey(`${current.document_id}:${current.base_revision}:${next.dirty ? "dirty" : "clean"}:reimport`);
-      dispatch({ type: "OPEN_READY", dirty: next.dirty });
-    },{refusedSnapshot:original}).catch(()=>{});
-  }, [args.documentId,dispatch,storage,draftWriter,editor]);
 
   const conflictFence = useCallback(() => {
     const current = localStateRef.current;
@@ -1112,7 +1056,6 @@ export function useWorkspaceDocumentAuthoring(
     markDirty,
     saveMarkdown,
     flushLocalDraft: () => draftWriter.drain(),
-    reimportFromAuthoritativeMarkdown,
     reloadFromSnapshot,
     discardLocalDraft,
     adoptMetadataUpdate,
