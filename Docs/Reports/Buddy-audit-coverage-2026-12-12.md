@@ -667,3 +667,9 @@ In apps/live-control-ui/src/playSurface reviewed PlaySurfacePage.tsx 836–869 a
 ### Adventure progress updates at e0c11c4cc5e
 
 Under apps/live-control-ui/src/playSurface reviewed PlaySurfacePage.tsx 1236–1256 and 1386–1408, runbook/nativeRunbookProjection.ts 695–753 and 877–910, and runbook/v2RuntimeProjection.ts 146–173. Keep binding and scene membership checks before accepting progress. Note saves, rolls and navigation with unchanged choices now reuse the entire beat list. Changed selections update beat and scene relevance without slicing the document or rebuilding choices and options. Three regressions failed before and passed after. Verified selection removal, activation precedence, edited content and note recovery among 216 focused tests. TypeScript passed. No elapsed time claim.
+
+### PDF creature review at b38ef8bb9f7
+
+Reviewed apps/live_control_server/services/native_pdf_evidence.py and build_pdf_region_render.py in full, native_threat_creation.py 151–219 and tests/test_native_threat_creation.py 226–356 and 392–465. Reuse the extraction reader within one creature review. Continue authorizing and reopening each crop before reader reuse. Empty selections need no tools. Keep separate receipts for distinct regions and preserve source withdrawal checks. Event first publication remains separate under DungeonOverMind #119.
+
+Two crops in two reviews yielded four reader constructions before and two after, with four opens. Eleven focused checks passed, including both signed review HTTP paths with loopback available. PostgreSQL readback was not rerun. Local text extraction on pages 1–10 of a synthetic blank 800-page PDF (400 by 600 points, full page, three runs with pdftotext) fell from a median 210 ms to 71 ms. This excludes authorization, source loading, persistence and rendering.
