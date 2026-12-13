@@ -230,7 +230,7 @@ it("scans for pending applications once on admission and checks again before sav
   const keys = vi.spyOn(Storage.prototype, "key");
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const save = await screen.findByRole("button", { name: "Save Plan" });
+  const save = await screen.findByRole("button", { name: "Save Adventure" });
   await waitFor(() => expect(save).toBeEnabled());
   const visits = () => keys.mock.results.filter(result => result.value === marker).length;
   expect(visits()).toBe(1);
@@ -375,13 +375,13 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     act(() => navigatePrimaryAppHref(`/adventure?world=${world.world_id}&documentId=${first.document_id}`));
     expect(read).toHaveBeenCalledExactlyOnceWith(first.document_id);
   }
-  fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+  fireEvent.change(screen.getByRole("combobox", { name: "Adventure document" }), {
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
   await waitFor(() => expect(planImageHostCapture.props.readWorkingTarget()?.localId).toBe(second.document_id));
   if (explicitWorld) {
-    fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+    fireEvent.change(screen.getByRole("combobox", { name: "Adventure document" }), {
       target: { value: third.document_id },
     });
     await screen.findByText("The guard returns.");
@@ -410,9 +410,9 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
     first.document_id, second.document_id, ...(explicitWorld ? [third.document_id] : []),
     first.document_id, second.document_id,
   ]);
-  fireEvent.click(screen.getByRole("button", { name: "New Plan", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "New Adventure", exact: true }));
   await waitFor(() => expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument());
-  fireEvent.change(await screen.findByLabelText("Plan title"), { target: { value: "Unsaved history draft" } });
+  fireEvent.change(await screen.findByLabelText("Adventure title"), { target: { value: "Unsaved history draft" } });
   const draftSurface = screen.getByTestId("world-owned-plan-markdown-editor");
   const draftEditor = (draftSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
   const opening = planImageHostCapture.props.readWorkingTarget.prepare("opening");
@@ -431,12 +431,12 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   expect(read).toHaveBeenLastCalledWith(second.document_id);
   expect(readBlank()).toBeNull();
   act(() => window.history.forward());
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Unsaved history draft"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Unsaved history draft"));
   await screen.findByText("Notes for the next game.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   await screen.findByRole("option", { name: second.title });
-  fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+  fireEvent.change(screen.getByRole("combobox", { name: "Adventure document" }), {
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
@@ -471,7 +471,7 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
       ...first, revision:1, content_status:"draft", document_id: "newly-promoted-draft", title: "Unsaved history draft",
     });
     const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop after verifying promotion input"));
-    fireEvent.click(screen.getByRole("button", { name: "Save Plan", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Save Adventure", exact: true }));
     await waitFor(() => expect(prepare).toHaveBeenCalled());
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: "Unsaved history draft" }));
     expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ markdown: expect.stringContaining("More notes.") }));
@@ -499,7 +499,7 @@ it("keeps another signed-in account's blank Plan recovery out of the current dra
   window.history.replaceState({}, "", `/plan?world=${world.world_id}`);
   const tree = <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
   const current = render(tree);
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan"));
   expect(JSON.parse(localStorage.getItem(worldPlanLocalDraftKey(world.world_id, "account:current-account"))!)).toMatchObject({
     history_scope: "account:current-account", title: "Plan", uncertain_create_draft: null,
   });
@@ -508,7 +508,7 @@ it("keeps another signed-in account's blank Plan recovery out of the current dra
   auth.mockReturnValue({ status: "authenticated", subject: "different-account", displayName: null });
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
   render(tree);
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Foreign title"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Foreign title"));
 });
 
 function savedWorldPlanConversation() {
@@ -1365,8 +1365,8 @@ it("clears the Cards route when opening a different saved Plan identity", async 
   const page = await screen.findByTestId("world-owned-plan");
   await screen.findByRole("region", { name: "Focused Plan scene" });
 
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: documentB } });
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Second Plan"));
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: documentB } });
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Second Plan"));
   expect(new URLSearchParams(window.location.search).get("documentId")).toBe(documentB);
   expect(new URLSearchParams(window.location.search).get("view")).toBeNull();
   expect(screen.queryByRole("button", { name: "Cards" })).not.toBeInTheDocument();
@@ -1950,10 +1950,10 @@ it("isolates Plan conversations when switching saved documents and after reload"
   await openPlanConversation();
   await waitFor(() => expect(screen.getByText("Plan A transcript answer")).toBeInTheDocument());
 
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: documentB } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: documentB } });
   await waitFor(() => expect(screen.getByText("Plan B transcript answer")).toBeInTheDocument());
   expect(screen.queryByText("Plan A transcript answer")).not.toBeInTheDocument();
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: documentA } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: documentA } });
   await waitFor(() => expect(screen.getByText("Plan A transcript answer")).toBeInTheDocument());
   expect(screen.queryByText("Plan B transcript answer")).not.toBeInTheDocument();
 
@@ -2008,13 +2008,13 @@ it("retains a completed pending turn with its original Plan provenance after cha
   await waitFor(() => expect(postTurn).toHaveBeenCalledTimes(1));
   const request = postTurn.mock.calls[0][0];
 
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: documentB } });
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(recordB.title));
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: documentB } });
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(recordB.title));
   await act(async () => resolveTurn(worldPlanAgentResponse(request)));
 
   await screen.findByText("The keeper is below the black arch.");
   expect(serverHistoryTurns[0].provenance.primary_work.object_id).toBe(documentA);
-  expect(screen.getByLabelText("Plan document")).toHaveValue(documentB);
+  expect(screen.getByLabelText("Adventure document")).toHaveValue(documentB);
   expect(postTurn).toHaveBeenCalledOnce();
   expect(localStorage.getItem(threadStorageKey(planAgentNamespace(documentA), request.client_thread_id))).toBeNull();
   expect(localStorage.getItem(activeThreadStorageKey(planAgentNamespace(documentA), "plan", documentA))).toBeNull();
@@ -2042,7 +2042,7 @@ it("does not send the prepared revision while its Plan save is still committing"
   expect(await screen.findByTestId("world-owned-plan")).toBeInTheDocument();
   await openPlanConversation();
   expect(await screen.findByLabelText("Message DungeonBuddy")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(prepare).toHaveBeenCalledTimes(1));
   expect(screen.getByText("Conversation paused while the Plan is saving.")).toBeInTheDocument();
   expect(messageDungeonBuddyField()).toBeEnabled();
@@ -2316,7 +2316,7 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
     </SelectedWorldProvider>,
   );
   expect(await screen.findByTestId("world-owned-plan")).toBeInTheDocument();
-  expect(await screen.findByRole("combobox", { name: "Plan document" })).toBeInTheDocument();
+  expect(await screen.findByRole("combobox", { name: "Adventure document" })).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled());
   expect(screen.getByRole("button", { name: "Read aloud" })).toBeEnabled();
   expect(screen.getByTestId("world-owned-plan-editor")).toHaveClass("plan-surface-canvas");
@@ -2326,12 +2326,12 @@ it("saves a blank managed World Plan through the exact World-scoped V2 contract"
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
   fireEvent.click(screen.getByRole("button", { name: "Read aloud" }));
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Read aloud"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
   const mounted = () => (screen.getByTestId("world-owned-plan-markdown-editor")
     .querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
   const beforeSave = mounted();
   const prePromotionControls = capturedPlanControls();
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(screen.getByText("Saved to this World.")).toBeInTheDocument());
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${record.document_id}`));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
@@ -2438,8 +2438,8 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldA })));
 
   window.history.pushState({}, "", `/plan?world=${worldB}`);
@@ -2448,7 +2448,7 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
       <VerifiedPlanPage />
     </SelectedWorldProvider>,
   );
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("B plan"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("B plan"));
 
   resolveCreate({...worldPlanRecord("created-in-a", worldA, 1), title:"A plan", content_status:"draft"});
   await waitFor(() => {
@@ -2639,16 +2639,16 @@ it("persists the prepared revision before commit and retries against that exact 
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await screen.findByText("commit response failed");
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     revision: 2,
     pending_write: { phase: "commit", base_revision: 1, prepared_revision: 2 },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
-  fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Newer title edit" } });
+  fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Newer title edit" } });
   const journalWhileCommitPending = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   expect(journalWhileCommitPending.title).toBe("Newer title edit");
   resolveCommit(commitReceipt);
@@ -2696,14 +2696,14 @@ it.each(["conflict","delayed","storage blocked","saved elsewhere"])("retains the
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
   if (outcome === "saved elsewhere") {
     const key = worldPlanLocalDraftKey(worldId);
     const draft = JSON.parse(readSelectedPlanDraft(key)!);
     const saved = JSON.stringify({...draft, document_id:"other-tab",revision:1});
     localStorage.setItem(planDocumentDraftKey(key,"other-tab"),saved);
     localStorage.setItem(key,"plan:other-tab");
-    fireEvent.change(screen.getByLabelText("Plan title"),{target:{value:"Stale edit"}});
+    fireEvent.change(screen.getByLabelText("Adventure title"),{target:{value:"Stale edit"}});
     await screen.findByText(/Copy your new changes/);
     expect(readSelectedPlanDraft(key)).toBe(saved);
     expect(create).not.toHaveBeenCalled();
@@ -2712,19 +2712,19 @@ it.each(["conflict","delayed","storage blocked","saved elsewhere"])("retains the
   if (outcome === "storage blocked") {
     const writes = vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("Storage blocked");});
     try {
-      fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
       await screen.findByText(/could not retain a safe retry/);
       expect(create).not.toHaveBeenCalled();
     } finally { writes.mockRestore(); }
     return;
   }
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await screen.findByText(/network lost/);
   expect(create).toHaveBeenCalledTimes(2);
   const first = create.mock.calls[0][0];
   expect(first.first_save_id).toMatch(/^[a-f0-9-]{36}$/);
   expect(create.mock.calls[1][0]).toEqual(first);
-  fireEvent.change(screen.getByLabelText("Plan document"),{target:{value:"different"}});
+  fireEvent.change(screen.getByLabelText("Adventure document"),{target:{value:"different"}});
   await screen.findByText(/Retry this Plan’s first save/);
   page.unmount();
   let resolve!: (record:WorldOwnedPlanRecordV2)=>void;
@@ -2734,15 +2734,15 @@ it.each(["conflict","delayed","storage blocked","saved elsewhere"])("retains the
   else create.mockRejectedValue(new liveApi.LiveApiError("Already changed",409));
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
   await screen.findByTestId("world-owned-plan");
-  fireEvent.click(await screen.findByRole("button", {name:"Save Plan"}));
+  fireEvent.click(await screen.findByRole("button", {name:"Save Adventure"}));
   await waitFor(()=>expect(create).toHaveBeenCalledTimes(3));
   if (outcome === "delayed") {
-    fireEvent.change(screen.getByLabelText("Plan title"), {target:{value:"Newer title"}});
+    fireEvent.change(screen.getByLabelText("Adventure title"), {target:{value:"Newer title"}});
     await act(async()=>{resolve({...worldPlanRecord("bound",worldId), content_status:"draft"});await delayed;});
-    expect(screen.getByLabelText("Plan title")).toHaveValue("Newer title");
+    expect(screen.getByLabelText("Adventure title")).toHaveValue("Newer title");
     expect(prepare).not.toHaveBeenCalled();
     expect(new URLSearchParams(location.search).get("documentId")).toBe("bound");
-    fireEvent.click(screen.getByRole("button",{name:"Save Plan"}));
+    fireEvent.click(screen.getByRole("button",{name:"Save Adventure"}));
     await waitFor(()=>expect(prepare).toHaveBeenCalledWith(expect.objectContaining({title:"Newer title",document_id:"bound"})));
   } else {
     await screen.findByText(/Already changed/);
@@ -2847,9 +2847,9 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
   await screen.findByText(/Buddy could not verify this first save/);
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft.markdown).toBe("# Plan\n");
 
-  fireEvent.click(screen.getByRole("button", { name: "Refresh Saved Plans" }));
+  fireEvent.click(screen.getByRole("button", { name: "Refresh Saved Adventures" }));
   await screen.findByRole("option", { name: "Plan" });
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: documentId } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: documentId } });
   const restoreButton = await screen.findByRole("button", { name: "Restore recovered draft into this Plan" });
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: documentId,
@@ -2862,9 +2862,9 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
     markdown: "# Plan\n",
     uncertain_create_draft: { markdown: "# Plan\n", bound_document_id: documentId },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
-  fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Edited during commit" } });
+  fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Edited during commit" } });
   const newerRecovery = JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft;
   expect(newerRecovery).toMatchObject({
     bound_document_id: documentId,
@@ -2895,7 +2895,7 @@ it("quarantines lost-create text until explicit Plan binding, then saves and reo
     markdown: "# Plan\n",
     uncertain_create_draft: { title: "Edited during commit", bound_document_id: documentId },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft).toBeNull());
 
@@ -2988,14 +2988,14 @@ it("preserves a quarantined draft when opening an unrelated existing Plan", asyn
   const pendingRecovery = JSON.parse(readSelectedPlanDraft(key) ?? "null");
   pendingRecovery.uncertain_create_draft.bound_document_id = "recovery-plan-a";
   localStorage.setItem(key, JSON.stringify(pendingRecovery));
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: unrelatedId } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: unrelatedId } });
   await screen.findByRole("button", { name: "Restore recovered draft into this Plan" });
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: unrelatedId,
     markdown: "# Other Plan\n",
     uncertain_create_draft: { markdown: "# Keep these notes\n", bound_document_id: "recovery-plan-a" },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await screen.findByText("Saved to this World.");
   expect(create).not.toHaveBeenCalled();
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null").uncertain_create_draft).toMatchObject({
@@ -3180,9 +3180,9 @@ it("does not bind an unbound recovery to the empty-ID blank Plan while editing i
     </SelectedWorldProvider>,
   );
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
-  fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "New blank edit" } });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
+  fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "New blank edit" } });
   expect(JSON.parse(readSelectedPlanDraft(key) ?? "null")).toMatchObject({
     document_id: null,
     title: "New blank edit",
@@ -3192,7 +3192,7 @@ it("does not bind an unbound recovery to the empty-ID blank Plan while editing i
       bound_document_id: null,
     },
   });
-  expect(screen.getByRole("button", { name: "Save Plan" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save Adventure" })).toBeDisabled();
 });
 
 it("preserves a blank recovery journal and keeps Plan actions locked after context failure", async () => {
@@ -3257,9 +3257,9 @@ it("preserves a blank recovery journal and keeps Plan actions locked after conte
   const editor = screen.getByTestId("world-owned-plan-markdown-editor").querySelector("[contenteditable]");
   expect(editor).not.toBeNull();
   expect(editor).toHaveAttribute("contenteditable", "false");
-  expect(screen.queryByRole("button", { name: "Save Plan" })).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Plan document")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "New Plan" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Save Adventure" })).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Adventure document")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "New Adventure" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Restore recovered draft into this Plan" })).toBeDisabled();
   const discardButtons = screen.getAllByRole("button", { name: "Discard recovered draft" });
   expect(discardButtons.length).toBeGreaterThan(0);
@@ -3267,7 +3267,7 @@ it("preserves a blank recovery journal and keeps Plan actions locked after conte
   const retry = screen.getByRole("button", { name: "Retry Plan load" });
   expect(retry).toBeEnabled();
 
-  fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
   fireEvent.click(screen.getByRole("button", { name: "Restore recovered draft into this Plan" }));
   fireEvent.click(discardButtons[0]);
   expect(readSelectedPlanDraft(draftKey)).toBe(originalJournal);
@@ -3276,7 +3276,7 @@ it("preserves a blank recovery journal and keeps Plan actions locked after conte
   await screen.findByText("B saved body");
   expect(getContext).toHaveBeenCalledTimes(2);
   expect(screen.queryByText("A private draft")).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Plan document")).toBeEnabled();
+  expect(screen.getByLabelText("Adventure document")).toBeEnabled();
 });
 
 it("keeps another Plan's draft out of a failed document load and retries without changing its journal", async () => {
@@ -3341,8 +3341,8 @@ it("keeps another Plan's draft out of a failed document load and retries without
   expect(readSelectedPlanDraft(draftKey)).toBe(originalJournal);
   expect(screen.queryByText("A private draft body")).not.toBeInTheDocument();
   expect(screen.queryByText("Plan A private title")).not.toBeInTheDocument();
-  expect(screen.getByLabelText("Plan document")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "New Plan" })).toBeDisabled();
+  expect(screen.getByLabelText("Adventure document")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "New Adventure" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeEnabled();
 
   fireEvent.click(screen.getByRole("button", { name: "Retry Plan load" }));
@@ -3405,22 +3405,22 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
       <VerifiedPlanPage />
     </SelectedWorldProvider>,
   );
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${firstId}`));
   const firstIdentity = screen.getByTestId("world-plan-publication").getAttribute("data-instance-key");
-  const outgoingTitle = screen.getByLabelText("Plan title");
+  const outgoingTitle = screen.getByLabelText("Adventure title");
   const outgoingControls = capturedPlanControls();
   const outgoingEditor = screen.getByTestId("world-owned-plan-markdown-editor").querySelector("[contenteditable]");
   expect(outgoingEditor).not.toBeNull();
   expect(outgoingEditor).toHaveAttribute("contenteditable", "true");
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: secondId } });
   expect(outgoingEditor).toHaveAttribute("contenteditable", "false");
   await waitFor(() => expect(screen.getByText("Loading World Plan…")).toBeInTheDocument());
   expect(screen.getByText("Loading World Plan…")).toBeVisible();
   expect(outgoingEditor).not.toBeVisible();
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", "none"));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(firstIdentity!);
-  expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Adventure title")).not.toBeInTheDocument();
   fireEvent.change(outgoingTitle, { target: { value: "Wrong destination" } });
   outgoingControls.changeTitle({ target: { value: "Wrong callback title" } });
   outgoingControls.bold();
@@ -3432,14 +3432,14 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
     markdown: "# A saved body\n",
   });
   resolveSecond(snapshot(secondRecord, "# B saved body\n"));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("B saved body"));
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBeVisible();
   expect(screen.getByTestId("world-owned-plan-markdown-editor").querySelector("[contenteditable]")).not.toBe(outgoingEditor);
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${secondId}`));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
   const secondIdentity = screen.getByTestId("world-plan-context-identity").textContent;
-  expect(screen.getByLabelText("Plan title")).toHaveValue("Plan");
+  expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan");
   expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null")).toMatchObject({
     document_id: secondId,
     markdown: "# B saved body\n",
@@ -3451,21 +3451,21 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   outgoingControls.save();
   expect(readSelectedPlanDraft(draftKey)).toBe(secondJournal);
   vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockRejectedValueOnce(new Error("Snapshot unavailable"));
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: firstId } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: firstId } });
   await waitFor(() => expect(screen.getByText("Snapshot unavailable")).toBeInTheDocument());
   expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", "none");
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(secondIdentity!);
   expect(screen.getByTestId("world-plan-context-identity")).not.toHaveTextContent(firstIdentity!);
-  expect(screen.getByLabelText("Plan document")).toHaveValue(secondId);
-  expect(screen.getByLabelText("Plan document")).toBeDisabled();
-  expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Adventure document")).toHaveValue(secondId);
+  expect(screen.getByLabelText("Adventure document")).toBeDisabled();
+  expect(screen.queryByLabelText("Adventure title")).not.toBeInTheDocument();
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).not.toBeVisible();
   expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeEnabled();
 
   fireEvent.click(screen.getByRole("button", { name: "Retry Plan load" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  expect(screen.getByLabelText("Plan document")).toHaveValue(firstId);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
+  expect(screen.getByLabelText("Adventure document")).toHaveValue(firstId);
   expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${firstId}`);
 });
 
@@ -3518,7 +3518,7 @@ it("migrates a legacy blank World draft to one stable canvas and context identit
   const firstKey = screen.getByTestId("world-plan-publication").getAttribute("data-instance-key");
   expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `plan-local-draft:${migrated.local_draft_id}`);
   await waitFor(() => expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(firstKey!));
-  fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Renamed local draft" } });
+  fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Renamed local draft" } });
   expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null")).toMatchObject({
     local_draft_id: migrated.local_draft_id,
     title: "Renamed local draft",
@@ -3531,7 +3531,7 @@ it("migrates a legacy blank World draft to one stable canvas and context identit
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-instance-key", firstKey));
   expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").local_draft_id).toBe(migrated.local_draft_id);
   const retiredBlankControls = capturedPlanControls();
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: "" } });
   await waitFor(() => expect(JSON.parse(readSelectedPlanDraft(draftKey) ?? "null").local_draft_id).not.toBe(migrated.local_draft_id));
   const newDraft = JSON.parse(readSelectedPlanDraft(draftKey) ?? "null");
   expect(newDraft.local_draft_id).toMatch(new RegExp(`^local-plan:${worldId}:`));
@@ -3621,7 +3621,7 @@ it("keeps the checked-in Session 29 linked Plan safely editable after root-quote
   );
 
   const editorSurface = await screen.findByTestId("world-owned-plan-markdown-editor");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeEnabled());
   expect(screen.queryByRole("alert", { name: "Markdown preservation warning" })).not.toBeInTheDocument();
   expect(editorSurface.querySelector(".ProseMirror")).toHaveAttribute("contenteditable", "true");
   expect(editorSurface).toHaveTextContent("Session 29 is about giving the table ownership again.");
@@ -3758,7 +3758,7 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   expect(screen.queryByRole("button", { name: "Recaps", exact: true })).not.toBeInTheDocument();
   expect(within(bar).queryByRole("button", { name: /^(Document|Markdown|Download Plan)$/ })).not.toBeInTheDocument();
   expect(within(page).queryByRole("group", { name: "Plan view" })).not.toBeInTheDocument();
-  expect(within(page).queryByText("Plan changes stay local until you choose Save Plan.")).not.toBeInTheDocument();
+  expect(within(page).queryByText("Plan changes stay local until you choose Save Adventure.")).not.toBeInTheDocument();
   await screen.findByRole('region',{name:'Focused Plan scene'});
   const mountedEditor=screen.getByTestId('world-owned-plan-markdown-editor');
   expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
@@ -3937,7 +3937,7 @@ it("preserves unsupported source and recovery bytes and refuses Save before prep
   );
 
   const editorSurface = await screen.findByTestId("world-owned-plan-markdown-editor");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeDisabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save Adventure" })).toBeDisabled());
   expect(screen.getByRole("alert", { name: "Markdown preservation warning" })).toHaveTextContent(/cannot safely preserve/i);
   expect(screen.getByRole("alert", { name: "Markdown preservation warning" })).toHaveTextContent("Use Repair Markdown");
   expect(editorSurface.querySelector(".ProseMirror")).toHaveAttribute("contenteditable", "false");
@@ -4025,7 +4025,7 @@ it.each(["append","promote","decision"])("authors playable structure through Pla
     await screen.findByTestId("world-owned-plan");
     const beat=await screen.findByRole("button",{name:"Add Beat",exact:true});
     await waitFor(()=>expect(beat).toBeEnabled());
-    fireEvent.change(screen.getByRole("textbox",{name:"Plan title",exact:true}),{target:{value:"Renamed typed Plan"}});
+    fireEvent.change(screen.getByRole("textbox",{name:"Adventure title",exact:true}),{target:{value:"Renamed typed Plan"}});
     expect(screen.getByRole("button",{name:"Add Scene to this Beat"})).toBeDisabled();
     const oldAction=(chromeCapture.editorTools as {tools:{sections:Array<{actions:Array<{label:string;onClick:()=>void}>}>}}).tools.sections.flatMap(section=>section.actions).find(action=>action.label === "Add Beat")!.onClick;
     if(mode!=='promote') {
@@ -4053,7 +4053,7 @@ it.each(["append","promote","decision"])("authors playable structure through Pla
     const beatNodes = screen.getByTestId("world-owned-plan-markdown-editor").querySelectorAll('[data-dmb-playable-kind="beat"]');
     expect(Array.from(beatNodes, node => node.textContent)).toEqual([mode !== "promote" ? "New Beat" : "Preparation"]);
     expect(prepare).not.toHaveBeenCalled();expect(commit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button",{name:"Save Plan",exact:true}));
+    fireEvent.click(screen.getByRole("button",{name:"Save Adventure",exact:true}));
     await waitFor(()=>expect(commit).toHaveBeenCalledOnce());
     await screen.findByText("Saved to this World.");
     expect(saved.startsWith(envelope)).toBe(true);
@@ -4075,7 +4075,7 @@ it.each(["append","promote","decision"])("authors playable structure through Pla
 });
 
 
-it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "legacy"] as const)("persists Plan title intent through %s save recovery", async (mode) => {
+it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "legacy"] as const)("persists Adventure title intent through %s save recovery", async (mode) => {
   const conflict = mode === "conflict" || mode === "conflict after reload";
   const record = mockSavedPlanForAgent();
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
@@ -4117,15 +4117,15 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   }
   let mounted = render(tree);
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Plan" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Adventure" })).toBeEnabled());
   if (mode !== "legacy") {
     const reads = vi.spyOn(Storage.prototype, "getItem");
-    fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "  Renamed Plan  " } });
+    fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "  Renamed Plan  " } });
     const draftReads = reads.mock.calls.filter(([name]) => name === planDocumentDraftKey(key, savedAgentPlanId));
     reads.mockRestore();
     expect(draftReads).toHaveLength(1);
   }
-  fireEvent.click(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: mode === "legacy" ? "Retry save" : "Save Adventure" }));
   if (mode === "legacy") {
     await screen.findByText("Saved to this World.");
     expect(prepare).not.toHaveBeenCalled(); expect(commit).not.toHaveBeenCalled();
@@ -4137,7 +4137,7 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   expect(commit).toHaveBeenCalledWith(expect.objectContaining({ title: "Renamed Plan", markdown: savedAgentPlanText }));
   if (mode === "newer") {
     expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan", base_title: record.title } });
-    fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Newer local title" } });
+    fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Newer local title" } });
     await act(async () => resolveCommit());
   }
   if (mode === "lost" || conflict) {
@@ -4152,7 +4152,7 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
       await screen.findByText(/previous save outcome cannot be proven/);
       expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ pending_write: { title: "Renamed Plan" } });
       fireEvent.click(screen.getByRole("button", { name: "Use saved Plan version" }));
-      expect(screen.getByLabelText("Plan title")).toHaveValue(serverRecord.title);
+      expect(screen.getByLabelText("Adventure title")).toHaveValue(serverRecord.title);
       expect(document.querySelector(".durable-save-status time")).toHaveAttribute("dateTime", "2026-10-18T16:45:00.000Z");
       expect(screen.getByRole("option", { name: serverRecord.title })).toBeInTheDocument();
       expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ revision: 9, title: serverRecord.title, pending_write: null });
@@ -4164,7 +4164,7 @@ it.each(["ordinary", "lost", "newer", "conflict", "conflict after reload", "lega
   expect(JSON.parse(readSelectedPlanDraft(key)!)).toMatchObject({ title: mode === "newer" ? "Newer local title" : "Renamed Plan", pending_write: null });
   mounted.unmount(); render(tree);
   await screen.findByTestId("world-owned-plan");
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(mode === "newer" ? "Newer local title" : "Renamed Plan"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(mode === "newer" ? "Newer local title" : "Renamed Plan"));
   expect(commit).toHaveBeenCalledOnce();
 });
 
@@ -4406,22 +4406,22 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     </SelectedWorldProvider>,
   );
   const firstEditor = await screen.findByTestId("world-owned-plan-markdown-editor");
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Of Conks Session Plan"));
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue("Of Conks Session Plan"));
   vi.useFakeTimers();
   fireEvent.input(firstEditor.querySelector("[contenteditable]")!, {
     target: { textContent: "First Plan edited before switching." },
   });
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-  const switchPlan = () => fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
+  const switchPlan = () => fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: secondId } });
   if (scenario === "failed save" || scenario === "other tab lost receipt") commit.mockRejectedValueOnce(new Error("Lost receipt"));
   await act(async () => {
     if (scenario.startsWith("other tab")) {
-      fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
       if (scenario !== "other tab during commit") localStorage.setItem(key, otherDraft);
       return;
     }
     if (scenario === "in flight") await vi.advanceTimersByTimeAsync(700);
-    if (scenario === "new Plan") fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
+    if (scenario === "new Plan") fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
     else switchPlan();
   });
   expect(prepare).toHaveBeenCalledTimes(1);
@@ -4440,14 +4440,14 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
   if (scenario === "failed save") {
     expect(screen.getByText("Lost receipt")).toBeInTheDocument();
     switchPlan();
-    expect(screen.getByLabelText("Plan title")).toHaveValue(firstRecord.title);
+    expect(screen.getByLabelText("Adventure title")).toHaveValue(firstRecord.title);
     expect(commit).toHaveBeenCalledTimes(1);
     return;
   }
-  expect(screen.getByLabelText("Plan title")).toHaveValue("Of Conks Session Plan");
+  expect(screen.getByLabelText("Adventure title")).toHaveValue("Of Conks Session Plan");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("First Plan edited before switching.");
   if (scenario === "other tab during prepare") expect(readSelectedPlanDraft(key)).toBe(otherDraft);
-  if (scenario === "newer edit" || scenario === "other tab during commit") fireEvent.change(screen.getByLabelText("Plan title"), { target: { value: "Still editing" } });
+  if (scenario === "newer edit" || scenario === "other tab during commit") fireEvent.change(screen.getByLabelText("Adventure title"), { target: { value: "Still editing" } });
   if (scenario === "other tab during commit") {
     localStorage.setItem(planDocumentDraftKey(key, secondId), otherDraft);
     localStorage.setItem(key, `plan:${secondId}`);
@@ -4469,31 +4469,31 @@ it.each(["in flight", "before debounce", "new Plan", "newer edit", "failed save"
     diagnostics: [],
   }));
   if (scenario.startsWith("other tab")) {
-    expect(screen.getByLabelText("Plan title")).toHaveValue(scenario.endsWith("commit") ? "Still editing" : firstRecord.title);
+    expect(screen.getByLabelText("Adventure title")).toHaveValue(scenario.endsWith("commit") ? "Still editing" : firstRecord.title);
     expect(readSelectedPlanDraft(key)).toBe(otherDraft);
     return;
   }
   if (scenario === "wrong receipt") {
     expect(screen.getByText(/Commit receipt did not preserve/)).toBeInTheDocument();
-    expect(screen.getByLabelText("Plan document")).toHaveValue(firstId);
+    expect(screen.getByLabelText("Adventure document")).toHaveValue(firstId);
     const retained = JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`) ?? "null");
     expect(retained.document_id).toBe(firstId);
     expect(retained.pending_write.markdown).toContain("First Plan edited before switching.");
     return;
   }
   if (scenario === "new Plan") {
-    expect(screen.getByLabelText("Plan title")).toHaveValue("Plan");
+    expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan");
     return;
   }
   if (scenario === "newer edit") {
-    expect(screen.getByLabelText("Plan title")).toHaveValue("Still editing");
+    expect(screen.getByLabelText("Adventure title")).toHaveValue("Still editing");
     return;
   }
   if (scenario === "in flight") {
     expect(screen.getByText("Saved", { exact: true })).toBeInTheDocument();
     await act(async () => { switchPlan(); });
   }
-  expect(screen.getByLabelText("Plan title")).toHaveValue("Second Plan");
+  expect(screen.getByLabelText("Adventure title")).toHaveValue("Second Plan");
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Second Plan");
   expect(document.querySelector(".durable-save-status time")).toHaveAttribute(
     "dateTime",
@@ -4786,11 +4786,11 @@ it.each(["direct", "picker"])("does not resurrect discarded recovery when return
   render(<SelectedWorldProvider locationSnapshot={window.location.href}><VerifiedPlanPage /></SelectedWorldProvider>);
   await screen.findByRole("button", { name: "Discard recovered draft" });
   await screen.findByRole("option", { name: b.title });
-  if (route === "picker") fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: b.document_id } });
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(b.title));
+  if (route === "picker") fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: b.document_id } });
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(b.title));
   fireEvent.click(screen.getByRole("button", { name: "Discard recovered draft" }));
-  fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: a.document_id } });
-  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue(a.title));
+  fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: a.document_id } });
+  await waitFor(() => expect(screen.getByLabelText("Adventure title")).toHaveValue(a.title));
   expect(screen.queryByRole("button", { name: "Discard recovered draft" })).not.toBeInTheDocument();
 });
 
@@ -4810,7 +4810,7 @@ it("imports the new Plan after switching identity and refuses the previous valid
   await act(async () => { editor.commands.insertContentAt(editor.state.doc.content.size - 1, " Accepted in A only."); });
   await act(async () => { editor.commands.undo(); });
   imports.mockClear();
-  await act(async () => { fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: b.document_id } }); });
+  await act(async () => { fireEvent.change(screen.getByLabelText("Adventure document"), { target: { value: b.document_id } }); });
   expect(surface).toHaveTextContent("A bell sounds above the water.");
   expect(surface).not.toHaveTextContent("Accepted in A only.");
   expect(imports.mock.calls.some(([source]) => source === bodyB)).toBe(true);
@@ -4987,9 +4987,9 @@ it("opens playable material on a card with Contents and without mode toggles", a
   const scene = await screen.findByRole("region", { name: "Focused Plan scene" });
   const editor = within(scene).getByTestId("world-owned-plan-markdown-editor");
   expect(screen.getByRole("navigation", { name: "Contents" })).toBeVisible();
-  const controls = within(screen.getByRole("group", { name: "Plan controls" }));
+  const controls = within(screen.getByRole("group", { name: "Adventure controls" }));
   expect(controls.getByRole("navigation", { name: "Card navigation" })).toBeVisible();
-  expect(controls.getAllByRole("button", { name: "Save Plan" })).toHaveLength(1);
+  expect(controls.getAllByRole("button", { name: "Save Adventure" })).toHaveLength(1);
   for (const name of ["Cards", "Context", "Add a choice"]) {
     expect(controls.queryByRole("button", { name, exact: true })).not.toBeInTheDocument();
   }
@@ -5042,7 +5042,7 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   act(() => { editor.commands.setTextSelection(2); editor.commands.insertContent("unsaved native Rules draft "); });
   const before = editor.getJSON(), selection = editor.state.selection.toJSON();
   expect(catalog).not.toHaveBeenCalled();
-  const controls = within(screen.getByRole("group", { name: "Plan controls" }));
+  const controls = within(screen.getByRole("group", { name: "Adventure controls" }));
   expect(controls.queryByRole("button", { name: "Statblocks", exact: true })).not.toBeInTheDocument();
   expect(controls.queryByRole("button", { name: "Rules Lookup", exact: true })).not.toBeInTheDocument();
   const toolbox = controls.getByRole("button", { name: "Toolbox", exact: true });
@@ -5088,7 +5088,7 @@ it("root Plan exposes World selection instead of the campaign inventory and pres
   const legacyRead = vi.spyOn(liveApi, "getPlanView");
   render(<PlanSurfacePage />);
   expect(await screen.findByRole("link", {name: /Elderwyld/})).toHaveAttribute("href", "/adventure?world=elderwyld");
-  expect(screen.queryByRole("combobox", {name: "Plan document"})).toBeNull();
+  expect(screen.queryByRole("combobox", {name: "Adventure document"})).toBeNull();
   expect(legacyRead).not.toHaveBeenCalled();
   expect(readSelectedPlanDraft(recoveryKey)).toBe(oldDraft);
 });
@@ -5310,7 +5310,7 @@ it('connects a named choice from the selected scene without using the editor cur
   fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
   const scene = within(await screen.findByRole('region', {name: 'Focused Plan scene'}));
   const prep = within(scene.getByRole('region', {name: 'Prepare Warehouse'}));
-  expect(within(screen.getByRole('group', {name: 'Plan controls'})).queryByRole('button', {name: 'Add a choice'})).not.toBeInTheDocument();
+  expect(within(screen.getByRole('group', {name: 'Adventure controls'})).queryByRole('button', {name: 'Add a choice'})).not.toBeInTheDocument();
   fireEvent.click(prep.getByRole('button', {name: 'Add a choice'}));
   fireEvent.click(prep.getByRole('button', {name: 'Cancel'}));
   expect(prep.getByRole('button', {name: 'Add a choice'})).toHaveFocus();
@@ -5991,7 +5991,7 @@ it('rejects a changed bound Plan before replacing the current editor and URL thr
  mount();await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
  fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));fireEvent.click(await screen.findByRole('button',{name:'Open the bound plan'}));
  await screen.findByText(/exact bound Plan version is unavailable/);
- expect(screen.getByLabelText('Plan document')).toHaveValue(savedAgentPlanId);expect(new URLSearchParams(window.location.search).get('documentId')).toBe(savedAgentPlanId);
+ expect(screen.getByLabelText('Adventure document')).toHaveValue(savedAgentPlanId);expect(new URLSearchParams(window.location.search).get('documentId')).toBe(savedAgentPlanId);
  expect(readWalkthrough(localStorage,worldId)?.record.bindings.plan?.objectId).toBe(otherId);
 });
 it("blocks a retained exact draft on guided route entry", async () => {
@@ -6006,7 +6006,7 @@ it("blocks a retained exact draft on guided route entry", async () => {
  render(<SelectedWorldProvider locationSnapshot={window.location.pathname+window.location.search}><GuidedTourProvider worldId={worldId}><MarkRoute/><VerifiedPlanPage/></GuidedTourProvider></SelectedWorldProvider>);
  await screen.findByText(/Open the Plan directly/);
  expect(localStorage.getItem(key)).toBe(draft);
- expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
+ expect(screen.queryByLabelText("Adventure title")).not.toBeInTheDocument();
 });
 
 it('refuses an unavailable exact Plan version on guided route entry before admitting a newer snapshot',async()=>{
@@ -6094,7 +6094,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
   expect(surface().querySelectorAll("[data-page-row]")).toHaveLength(1);
   const rowBeforeUndo = editor.state.doc.firstChild?.toJSON();
   if (receipt === "exact") {
-    fireEvent.click(screen.getByRole("button", { name: "New Plan" }));
+    fireEvent.click(screen.getByRole("button", { name: "New Adventure" }));
     expect(screen.getByText("Save or resolve this Plan’s layout draft before opening another Plan.")).toBeInTheDocument();
     expect(surface().querySelectorAll("[data-page-row]")).toHaveLength(1);
     expect(JSON.parse(readSelectedPlanDraft(`dmb:world-plan-local-draft:v2:${worldId}`)!).document_id).toBe(savedAgentPlanId);
@@ -6104,7 +6104,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
   act(() => { editor.commands.redo(); });
   expect(surface().querySelectorAll("[data-page-row]")).toHaveLength(1);
   expect(editor.state.doc.firstChild?.toJSON()).toEqual(rowBeforeUndo);
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   if (receipt === "altered prepare" || receipt === "altered commit") {
     await screen.findByText(receipt === "altered prepare"
       ? "Plan write could not be prepared." : "Commit receipt did not preserve World-owned Plan scope.");
@@ -6171,7 +6171,7 @@ it.each(["exact", "altered prepare", "altered commit", "lost acknowledgement", "
     await waitFor(() => expect(source).toBeEnabled());
     fireEvent.click(source);
     await scoped.findByRole("textbox", { name: "Plan Markdown" });
-    fireEvent.change(scoped.getByLabelText("Plan document"), { target: { value: savedAgentPlanId } });
+    fireEvent.change(scoped.getByLabelText("Adventure document"), { target: { value: savedAgentPlanId } });
     await waitFor(() => expect(scoped.getByTestId("world-owned-plan-markdown-editor").querySelector("[data-page-row]")).not.toBeNull());
     expect(scoped.getByRole("button", { name: "Edit Markdown source", exact: true })).toBeDisabled();
     expect(scoped.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
@@ -6192,11 +6192,11 @@ it("never assigns an ownerless Plan to a signed-in account or keeps an editor th
   window.history.replaceState({}, "", "/plan?world="+world.world_id);
   const tree = () => <SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>;
   const view = render(tree());
-  await waitFor(()=>expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
-  fireEvent.change(screen.getByLabelText("Plan title"),{target:{value:"My notes"}});
-  expect(screen.getByLabelText("Plan title")).toHaveValue("My notes");
+  await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan"));
+  fireEvent.change(screen.getByLabelText("Adventure title"),{target:{value:"My notes"}});
+  expect(screen.getByLabelText("Adventure title")).toHaveValue("My notes");
   auth.mockReturnValue({status:"authenticated",subject:"other-account",displayName:null});
   view.rerender(tree());
-  await waitFor(()=>expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  await waitFor(()=>expect(screen.getByLabelText("Adventure title")).toHaveValue("Plan"));
   expect(localStorage.getItem(key)).toBe(raw);
 });

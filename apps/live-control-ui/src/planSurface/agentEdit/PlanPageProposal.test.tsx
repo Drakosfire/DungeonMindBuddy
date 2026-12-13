@@ -122,7 +122,7 @@ it("shows and submits the same below-title placement for a first suggestion", as
     capture, target: { editor: h.editor },
   }) as Awaited<ReturnType<typeof h.bridge.restoreAuthoring>>);
   render(<PlanPageProposal {...h.props} />);
-  await screen.findByText("This suggestion goes below the Plan title.");
+  await screen.findByText("This suggestion goes below the Adventure title.");
   expect(h.bridge.restoreAuthoring).not.toHaveBeenCalled();
   expect(h.command).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));

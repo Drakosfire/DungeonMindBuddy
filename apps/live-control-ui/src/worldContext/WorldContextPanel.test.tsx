@@ -234,14 +234,14 @@ it("saves ordinary Plan typing through the document window without submitting a 
   </DocumentReferenceProvider>);
   fireEvent.click(screen.getByRole("link", { name: "Read Plan" }));
   fireEvent.click(await screen.findByRole("button", { name: "Edit Plan" }));
-  await screen.findByLabelText("Saved Plan body");
+  await screen.findByLabelText("Saved Adventure body");
   const mounted = await waitFor(() => {
     if (!documentEditor) throw new Error("Plan editor is loading");
     return documentEditor;
   });
   mounted.setOptions({ editorProps: { ...mounted.options.editorProps, handleScrollToSelection: () => true } });
   act(() => { mounted.chain().insertContent("Updated ").setTextSelection(mounted.state.doc.content.size - 1).splitBlock().run(); });
-  const save = screen.getByRole("button", { name: "Save Plan" });
+  const save = screen.getByRole("button", { name: "Save Adventure" });
   await waitFor(() => expect(save).toBeEnabled());
   fireEvent.click(save);
   await waitFor(() => expect(commitWorldOwnedPlanMarkdownWrite).toHaveBeenCalledTimes(1));

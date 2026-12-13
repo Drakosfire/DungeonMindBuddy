@@ -44,7 +44,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-it("routes World Plan title and Save through the visible toolbar at 390×844", async () => {
+it("routes World Adventure title and Save through the visible toolbar at 390×844", async () => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
@@ -142,22 +142,22 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   const structureActions = vi.spyOn(authoring, "planStructureActions");
   const sceneCue = vi.spyOn(authoring, "canInsertAfterSceneCue");
   renderPlan();
-  const navbar = await screen.findByRole("group", { name: "Plan document actions" });
-  await waitFor(() => expect(within(navbar).getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  const navbar = await screen.findByRole("group", { name: "Adventure document actions" });
+  await waitFor(() => expect(within(navbar).getByRole("button", { name: "Save Adventure" })).toBeEnabled());
   expect(screen.queryByTestId("markdown-editor-toolbar")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Idea title")).not.toBeInTheDocument();
   const planPage = screen.getByTestId("world-owned-plan");
-  expect(within(planPage).getByRole("heading", { level: 1, name: "New Plan" })).toHaveClass("sr-only");
+  expect(within(planPage).getByRole("heading", { level: 1, name: "New Adventure" })).toHaveClass("sr-only");
   expect(within(planPage).queryByText("WORLD PLAN")).not.toBeInTheDocument();
-  expect(within(planPage).queryByText("Plan changes stay local until you choose Save Plan.")).not.toBeInTheDocument();
-  expect(within(screen.getByRole("group", { name: "Plan controls" })).getByText("Unsaved changes")).toBeInTheDocument();
-  expect(screen.getByLabelText("Plan document")).toBeInTheDocument();
-  expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Unsaved Plan draft");
+  expect(within(planPage).queryByText("Plan changes stay local until you choose Save Adventure.")).not.toBeInTheDocument();
+  expect(within(screen.getByRole("group", { name: "Adventure controls" })).getByText("Unsaved changes")).toBeInTheDocument();
+  expect(screen.getByLabelText("Adventure document")).toBeInTheDocument();
+  expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Unsaved Adventure draft");
   const localId = JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id;
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`plan-local-draft:${localId}`));
-  expect(within(navbar).getByLabelText("Plan title")).toHaveValue("Plan");
+  expect(within(navbar).getByLabelText("Adventure title")).toHaveValue("Plan");
   const indexDocument = vi.spyOn(playable, "indexPlayableStructureV2");
-  fireEvent.change(within(navbar).getByLabelText("Plan title"), { target: { value: "Edited title" } });
+  fireEvent.change(within(navbar).getByLabelText("Adventure title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
   expect(indexDocument).not.toHaveBeenCalled();
   expect([structureActions.mock.calls.length, sceneCue.mock.calls.length]).toEqual([0, 0]);
@@ -168,10 +168,10 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   for (const name of ["Bold", "Read aloud", "Insert roll table", "Add Beat"]) {
     expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   }
-  fireEvent.click(within(navbar).getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(within(navbar).getByRole("button", { name: "Save Adventure" }));
   await screen.findByText("Saved to this World.");
   expect(screen.getByRole("heading", { level: 1, name: "Edited title" })).toHaveClass("sr-only");
-  expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Plan editor");
+  expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Adventure editor");
   expect(screen.getByTestId("plan-authoring-identity")).not.toHaveTextContent("Edited title");
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldId, title: "Edited title" }));
   expect(commit).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldId, document_id: savedRecord.document_id }));

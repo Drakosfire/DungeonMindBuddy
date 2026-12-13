@@ -164,7 +164,7 @@ describe("BuildSurfaceContext", () => {
     sessionMock.current = makeSession();
   });
 
-  it.each(["copied", "error", "dirty", "foreign"] as const)("handles saved page transfer to Plan: %s", async scenario => {
+  it.each(["copied", "error", "dirty", "foreign"] as const)("handles saved page transfer to Adventure: %s", async scenario => {
     const user = userEvent.setup();
     const clipboard = vi.spyOn(navigator.clipboard, "writeText");
     try {
@@ -180,10 +180,10 @@ describe("BuildSurfaceContext", () => {
       };
       renderBuildContext();
       if (scenario === "foreign") {
-        expect(screen.queryByRole("button", { name: "Copy for Plan" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Copy for Adventure" })).not.toBeInTheDocument();
         return;
       }
-      const button = screen.getByRole("button", { name: "Copy for Plan" });
+      const button = screen.getByRole("button", { name: "Copy for Adventure" });
       if (scenario === "dirty") {
         expect(button).toBeDisabled();
         expect(clipboard).not.toHaveBeenCalled();
@@ -193,10 +193,10 @@ describe("BuildSurfaceContext", () => {
       expect(clipboard).toHaveBeenCalledWith("The ferryman wants his bell back.");
       expect(session.saveMarkdown).not.toHaveBeenCalled();
       if (scenario === "copied") {
-        expect(await screen.findByRole("link", { name: "Open Plan" })).toHaveAttribute("href", "/adventure?world=elderwyld");
+        expect(await screen.findByRole("link", { name: "Open Adventure" })).toHaveAttribute("href", "/adventure?world=elderwyld");
       } else {
         expect(await screen.findByText(/Could not copy the page/)).toBeInTheDocument();
-        expect(screen.queryByRole("link", { name: "Open Plan" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Open Adventure" })).not.toBeInTheDocument();
       }
     } finally {
       clipboard.mockRestore();

@@ -195,7 +195,7 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
       editorJson={review.capture.editor_json} placementId={`plan-proposal:${action}`} revealKey={1} busy={locked}
       onMove={!composed&&bridge.captureAuthoringAt?move:undefined}
       onStale={()=>{if(running.current)return;setPlacement(null);setError('The page changed. Inspect it and choose a new placement for this retained suggestion.');}}>
-      {firstDraftBelowTitle && <p className="plan-proposal-placement">This suggestion goes below the Plan title.</p>}
+      {firstDraftBelowTitle && <p className="plan-proposal-placement">This suggestion goes below the Adventure title.</p>}
       <SurfaceProposalReview markdown={text} busy={locked||Boolean(pending)} error={error}
         onChange={next=>{try{cache(next,review.revision);setText(next);textRef.current=next;}catch(reason){setError(String(reason));}}}
         onSave={keep} onDiscard={()=>{void work(async(saved,epoch)=>{const result=await command(saved,{operation:'discard'},saved.origin_sha256,epoch);

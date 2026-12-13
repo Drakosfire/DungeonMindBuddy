@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { Editor } from "@tiptap/core";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 
@@ -55,12 +56,16 @@ it("opens the normal Plan surface in the session World", async () => {
     }
   }, { timeout: 8000 });
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
-  expect(screen.getAllByText("New Plan").length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Edit Markdown source" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Plan Markdown" }), { target: { value: "# Guest Plan\n\nA clue." } });
-  expect(screen.getByRole("textbox", { name: "Plan Markdown" })).toHaveValue("# Guest Plan\n\nA clue.");
-  fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
+  expect(screen.getAllByText("New Adventure").length).toBeGreaterThan(0);
+  const host = await screen.findByTestId("world-owned-plan-markdown-editor");
+  const editor = await waitFor(() => {
+    const element = host.querySelector<HTMLElement & { editor: Editor }>(".ProseMirror");
+    if (!element?.editor) throw new Error("Adventure editor is not ready");
+    return element.editor;
+  });
+  act(() => { editor.commands.insertContent("<h1>Guest Plan</h1><p>A clue.</p>"); });
+  expect(host).toHaveTextContent("A clue.");
+  fireEvent.click(screen.getByRole("button", { name: "Save Adventure" }));
   await waitFor(() => expect(saved).toContain("A clue."));
   for (const path of ["/api/live/workspace-documents/world-plans", "/api/live/tiptap/markdown-write/prepare", "/api/live/tiptap/markdown-write/commit"]) {
     const request = fetchMock.mock.calls.find(([url]) => String(url) === path);
