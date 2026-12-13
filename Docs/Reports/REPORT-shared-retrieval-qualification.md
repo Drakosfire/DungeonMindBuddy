@@ -44,6 +44,21 @@ The final comparison retains the unchanged saved Build measurement from `8ce7ff6
 
 The focused server run passed 53 controls including empty-work recovery, first save, deliberate Graph writes, dirty and saved Build, Run edition and audience checks. Eight native Prep, six authoring and 13 client cases passed. Two retired harness cases now exercise the current Prep factory boundary and World HTTP follow-up. The suite sizes differ from R1 because of replacement and additional controls. Delivery after a lost response is tested by recovering the committed answer with its original key, rejecting the wrong conversation and replaying without another writer call.
 
+## Mirathorn in isolated conversations
+
+On 2026-12-13, the [World conversation harness](../../tests/test_plan_jev_harness.py) ran with the deployed server code, live Jev and the configured OpenAI writer. A local variant used disposable App databases and an in-memory source containing the founding passage under *The City of Mirathorn* and an unrelated section. It kept the Graph unavailable and forbade loading editor work. These were action checks, separate from the writer-off matrix.
+
+Both Build and Prep started with no saved work. Each answered the airship question with passage citations and distinguished the unproven temple and crystal connection. The second message named the source and requested a gnomish crew of secret rebels escaping on a long-haul flight in a world where airships were neither rare nor common. Both responses supplied replacement wording and disclosed that the source could not be changed. On “Do it” both repeated their proposed meaning and named the founding passage without claiming a save. Prep omitted the repair and the Empire from its proposed rewrite. The check establishes continuity of the requested change, not fidelity to every unchanged fact.
+
+All eight turns returned HTTP 200 with no primary work and an unchanged source head. Follow-ups read history once. On each third turn, outcome recovery and replay returned the original answer with no additional history read. An explicit fourth request for a dusk opening with an editable draft yielded a one-sentence proposal on each surface. The harness did not apply a browser edit. The disposable databases were removed.
+
+| Origin | Jev 1.14.0 calls | Jev input / output | GPT-6 Luna calls | Writer uncached / cached input | Writer output / reasoning subset |
+|---|---:|---:|---:|---:|---:|
+| Build | 6 | 8,248 / 1,117 | 4 | 3,966 / 0 | 1,210 / 716 |
+| Prep | 6 | 8,164 / 1,117 | 4 | 3,871 / 0 | 1,006 / 568 |
+
+Jev cache counts and provider prices were unavailable. Signed-in verification with the full Elderwyld corpus remains open.
+
 ## Production
 
 On 2026-12-13 UTC [publication 49082160195](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) built `c33251c6733db41f3e6a64ed125d488218eb0677`. [Deployment 49082392374](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) confirmed staged and live image `sha256:ebc73f35f35a941175287f25219b77b7ec23a7ba7b10c059f5bfd3fe0b19e09e` from registry digest `sha256:fb9b89798080ff3e6fb5712d7d91c276f3973debcd9b936e0b446c2370938ba7`. Preserved guest settings and document digest from `3404978a653c`. Use forward recovery because the prior reader cannot decode the new selector. Readiness and signed-out authentication passed. The final Play follow-up passed 30 scene, source, authorization and recovery controls.

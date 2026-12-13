@@ -125,6 +125,8 @@ The [integrated qualification](../Reports/REPORT-shared-retrieval-qualification.
 
 [#6940](https://github.com/Drakosfire/DungeonMindBuddy/pull/6940) landed at `c33251c6733`. [Publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082160195) and [production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49082392374) passed. The [release record](../Reports/REPORT-shared-retrieval-qualification.md#production) identifies the image, evidence and outstanding checks.
 
+The [isolated Mirathorn check](../Reports/REPORT-shared-retrieval-qualification.md#mirathorn-in-isolated-conversations) verified both live-model handoffs, answer recovery and an explicit draft proposal. Prep omitted two original details from the proposed rewrite.
+
 Finish E2 by comparing signed-in Build and Prep sends, checking actual citation passages after reload, testing the Mirathorn revision and a supported draft change, and verifying recovery. Complete scoped chat cleanup. The signed-in browser disconnected during baseline Prep timing. Public readiness alone cannot close this gate.
 
 ### Before and after
