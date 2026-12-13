@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["graph", "reclaim", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["graph", "reclaim", "abandon", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -285,7 +285,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     request = AgentTurnRequest.model_validate(dict(
         schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
         working_text=draft, surface=dict(surface_id=surface, instance_id="empty"),
-        message="No lookup. Say hello." if evidence == "direct" else
+        message="No lookup. Say hello." if evidence in {"direct", "abandon"} else
                 "Can you clarify what you need from me?" if evidence == "clarify" else
                 "Draft three scenes in this adventure with combat only if talks fail." if evidence == "branch" else
                 "Add a section about dusk to this page." if evidence == "section" else
@@ -473,6 +473,40 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
     monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    if evidence == "abandon":
+        from application_state.agent_conversation import library, repository
+        from application_state.agent_conversation.types import ConversationDeleteCommand, ConversationTrashCommand
+        from application_state.errors import ApplicationStateConflictError
+
+        lost_claim = Mock(side_effect=ApplicationStateConflictError("worker stopped before claiming"))
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "_claim_turn", lost_claim)
+            response = asyncio.run(post())
+            assert response.status_code in {409, 503}, response.text[:350]
+        lost_claim.assert_called_once()
+        assert not decisions.calls and not wire.calls
+        restarted = AgentConversationService()
+        pending = library.read_turn_status(world, request.turn_id)
+        assert pending["status"] == "accepted"
+        conversation = pending["conversation_id"]
+
+        def command(cls):
+            pointer = restarted.get_world_pointer(world)
+            return cls(world_id=world, command_id=uuid4(), conversation_id=conversation,
+                       expected_pointer_revision=pointer.revision,
+                       expected_active_conversation_id=pointer.active_conversation_id)
+
+        with pytest.raises(ApplicationStateConflictError):
+            restarted.delete_conversation(command(ConversationDeleteCommand))
+        monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
+        assert library.read_turn_status(world, request.turn_id)["status"] == "abandoned"
+        with pytest.raises(ApplicationStateConflictError, match="claim expired"):
+            restarted.claim_turn(world, conversation, pending["turn_id"], expected_revision=pending["revision"])
+        if surface == "plan":
+            restarted.set_conversation_trash(command(ConversationTrashCommand), restore=False)
+        restarted.delete_conversation(command(ConversationDeleteCommand))
+        assert library.read_turn_status(world, request.turn_id) == {"status": "unseen"}
+        return
     if reclaim:
         from tests.test_plan_jev_writer import interrupt_unstarted_writer
 
@@ -481,7 +515,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         from apps.live_control_server.services.build_construction_stream import reply_sink
         token = reply_sink.set(lambda *_: None)
         try:
-            interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            lost = interrupt_unstarted_writer(monkeypatch, application_state_dsn, lambda: asyncio.run(post()))
+            from application_state.agent_conversation import library
+            expired = library.read_turn_status(world, request.turn_id, expected_conversation_id=lost.conversation_id)
+            assert expired["status"] == "expired" and expired["turn_id"] == lost.turn_id
+            assert AgentConversationService().inspect_turn(world_id=world, turn_id=lost.turn_id).status == "running"
         finally:
             reply_sink.reset(token)
         assert len(queries) == 1 and not wire.calls

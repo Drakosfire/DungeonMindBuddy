@@ -1184,14 +1184,68 @@ def list_conversations(
     return [Conversation.model_validate(row) for row in rows]
 
 
+# Only an unclaimed World discussion can time out before dispatch. Other
+# owners (notably Graph writes) retain their own recovery protocols. Use
+# the same predicate at observation, first claim and conversation removal.
+WORLD_OPENING_SECONDS = 60
+
+
+def _world_opening_expired():
+    return f"""accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) <= clock_timestamp()
+                AND graph_context_execution #>> '{{policy,action,surface_id}}' = 'world'"""
+
+
+def turn_delivery_status(conn, world_id: str, key: UUID):
+    """Serialize with in-flight renewal/completion before reporting lease loss.
+
+    No execution decoding, retry projection, pointer switch or claim acquisition.
+    A locked worker can still commit, so a timeout is never evidence of loss.
+    """
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            SELECT t.turn_id, t.conversation_id, t.revision, t.surface_id, t.surface_instance_id,
+                   i.client_turn_id, g.root_turn_id IS NOT NULL AS graph_write,
+                   CASE
+                     WHEN t.status='accepted' AND g.root_turn_id IS NOT NULL
+                       AND t.accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) <= clock_timestamp()
+                       THEN 'effect_uncertain'
+                     WHEN t.status='accepted' AND ({_world_opening_expired()}) THEN 'abandoned'
+                     WHEN t.status='running' AND NOT coalesce(t.claim_expires_at > clock_timestamp(), false)
+                       THEN 'expired'
+                     ELSE t.status::text
+                   END AS status
+              FROM agent.turn t
+              LEFT JOIN agent.turn_client_identity i ON i.turn_id=t.turn_id
+              LEFT JOIN agent.turn_graph_write g ON g.turn_id=t.turn_id
+             WHERE t.world_id=%s AND t.idempotency_key=%s
+             FOR SHARE OF t NOWAIT
+            """, (world_id, key),
+        )
+        return cur.fetchone()
+
+
+def retire_abandoned_openings_for_erasure(conn, world_id: str, conversation_id: UUID):
+    # The erasure trigger protects all accepted turns. Retire only openings
+    # already fenced from their first claim, atomically with deletion.
+    conn.execute(
+        f"""UPDATE agent.turn SET status='interrupted', revision=revision+1,
+                   failure_code='opening_abandoned', completed_at=clock_timestamp(), updated_at=clock_timestamp()
+             WHERE world_id=%s AND conversation_id=%s AND status='accepted' AND attempt=0
+               AND ({_world_opening_expired()})
+               AND NOT EXISTS (SELECT 1 FROM agent.turn_graph_write g WHERE g.turn_id=agent.turn.turn_id)""",
+        (world_id, conversation_id),
+    )
+
+
 def conversation_has_live_reply(
     conn: psycopg.Connection, *, world_id: str, conversation_id: UUID,
 ) -> bool:
     return conn.execute(
-        """SELECT EXISTS(
+        f"""SELECT EXISTS(
             SELECT 1 FROM agent.turn
             WHERE world_id=%s AND conversation_id=%s
-              AND (status='accepted'
+              AND ((status='accepted' AND ({_world_opening_expired()}) IS NOT TRUE)
                 OR (status='running' AND claim_expires_at>clock_timestamp()))
         )""",
         (world_id, conversation_id),
@@ -1881,6 +1935,12 @@ def insert_turn(
     graph_context_receipt = getattr(submission, "graph_context_receipt", None)
     graph_context_execution = getattr(submission, "graph_context_execution", None)
     play_context_receipt = getattr(submission, "play_context_receipt", None)
+    # Start the initial claim window at database insertion, after any
+    # admission and lock waits. Keep the other owners' timestamp contract.
+    world_opening = (type(graph_context_execution) is SurfaceNativeExecutionV1
+                     and graph_context_execution.policy.action.surface_id == "world"
+                     and status == "accepted")
+    admission_time = None if world_opening else now
     native_ack = (reuse_native_submission and type(submission) is TurnSubmission
         and type(graph_context_receipt) is SurfaceNativeContextReceiptV1
         and type(graph_context_execution) is SurfaceNativeExecutionV1
@@ -1907,7 +1967,7 @@ def insert_turn(
                 %s, %s, %s, %s, %s, %s,
                 1, %s, %s, %s, %s, %s, %s, %s, %s,
                 %s, %s, %s, %s, %s, %s, %s,
-                %s, NULL, %s, %s, %s
+                %s, NULL, COALESCE(%s, statement_timestamp()), %s, COALESCE(%s, statement_timestamp())
             )
             RETURNING {_TURN_COLS}
             """,
@@ -1934,9 +1994,9 @@ def insert_turn(
                 Jsonb(payloads["graph_context_execution"]) if graph_context_execution is not None else None,
                 Jsonb(payloads["play_context_receipt"]) if play_context_receipt is not None else None,
                 attempt,
-                now,
+                admission_time,
                 now if status in {"completed", "failed", "interrupted"} else None,
-                now,
+                admission_time,
             ),
         )
         row = cur.fetchone()
@@ -1963,6 +2023,8 @@ def insert_turn(
     if row is None:
         raise ApplicationStateIntegrityError("turn insert did not persist")
     if native_ack:
+        if world_opening:
+            now = row["accepted_at"]
         # The ordinary acceptance owner has a private validated submission.
         # The deployed turn and reference write guards do not rewrite these
         # inserted rows. Reuse their typed values after checking the returned
@@ -2055,7 +2117,8 @@ def claim_turn(
                 completed_at = NULL, updated_at = clock_timestamp()
             WHERE world_id = %s AND turn_id = %s AND revision = %s
               AND (
-                    status IN ('accepted', 'failed', 'interrupted')
+                    (status = 'accepted' AND ({_world_opening_expired()}) IS NOT TRUE)
+                    OR status IN ('failed', 'interrupted')
                     OR (
                         status = 'running'
                         AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp())
