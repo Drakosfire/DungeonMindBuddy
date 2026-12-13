@@ -1796,6 +1796,13 @@ def test_conversation_graph_write_commits_once_with_original_turn_id(explorer, m
     monkeypatch.setattr(service, "confirm", lose_commit_response)
     with pytest.raises(chat.GraphWriteUnverified):
         chat.execute(command, **turn)
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "_publication_state", lambda *_: ("uncertain", None))
+        with pytest.raises(chat.GraphReceiptUnavailable):
+            chat.recover_committed(command, **turn)
+        patch.setattr(service, "operation", lambda *a, **kw: {"status":"unknown", "recovery_action":"retry_prepare"})
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.recover_committed(command, **turn)
     reply = chat.recover_committed(command, **turn)
     assert isinstance(reply, chat.CommittedGraphWrite)
     assert "in one Graph commit" in reply.text

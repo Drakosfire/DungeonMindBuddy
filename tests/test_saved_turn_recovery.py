@@ -476,12 +476,13 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
                    "continuation": {k: uncertain[k] for k in ("conversation_id", "turn_id", "revision")}}
         lookups = []
 
-        def lookup(identity, principal):
+        def lookup(identity, principal, *, receipt_only):
+            assert receipt_only
             lookups.append(identity)
             if len(lookups) == 1:
                 raise commands.explorer.NativeGraphExplorerError("binding_unavailable", "Busy", 503)
             if len(lookups) == 2:
-                return {"status": "unknown"}
+                raise commands.explorer.NativeGraphExplorerError("receipt_unavailable", "Busy", 503)
             return {"status": "committed", "created_node_id": "witness", "assertion_id": "witness-at-tower"}
 
         monkeypatch.setattr(commands.explorer, "operation", lookup)

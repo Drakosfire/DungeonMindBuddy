@@ -4373,12 +4373,16 @@ describe("one App-level World conversation host across Plan and Play", () => {
       assistant_text:null,lifecycle_status:"unconfirmed",user_text:request.message,provenance}]));
     vi.mocked(getWorldTurnOutcome).mockImplementation(async (_w,_t,_c,options) => options?.statusOnly ?
       {status:"effect_uncertain",surface_id:"plan",surface_instance_id:"first",world_id:WORLD,conversation_id:history().conversation_id,
-        turn_id:root,client_turn_id:"first",graph_write:true,revision:1} : {status:"found",saved_turn:{
+        turn_id:root,client_turn_id:"first",graph_write:true,revision:1,continuation:true} : {status:"found",saved_turn:{
       schema:"dmb_saved_turn_v1",status:"unconfirmed",revision:1,turn_id:root,world_id:WORLD,conversation_id:history().conversation_id,
       client_turn_id:"first",provenance,user_text:request.message,assistant_text:null}});
+    vi.mocked(continueWorldTurn).mockRejectedValue(Object.assign(new Error("Preparation incomplete"),{status:409}));
     render(<Harness blank />);
     fireEvent.click(await screen.findByRole("button",{name:"Open"}));
-    await waitFor(()=>expect(getWorldTurnOutcome).toHaveBeenCalled());
+    await waitFor(()=>expect(continueWorldTurn).toHaveBeenCalled());
+    await waitFor(()=>expect(localStorage.getItem("dmb:world-question:v2:local:"+WORLD+":first")).toBeNull());
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:"My next question"}});
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Send message"})).toBeEnabled());
     expect(screen.queryByRole("button",{name:"Retry Graph change"})).toBeNull();
     expect(postWorldQuestion).not.toHaveBeenCalled();
     vi.mocked(getWorldTurnOutcome).mockReset();

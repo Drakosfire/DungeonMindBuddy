@@ -131,13 +131,11 @@ def _identity(world_id, turn_id):
 def recover_committed(command, *, principal, world_id, turn_id):
     """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
     try:
-        result = explorer.operation(_identity(world_id, turn_id), principal)
+        result = explorer.operation(_identity(world_id, turn_id), principal, receipt_only=True)
     except explorer.NativeGraphExplorerError as exc:
         if exc.status >= 500 or exc.status in (408, 429):
             raise GraphReceiptUnavailable("Graph receipt lookup unavailable") from exc
         raise GraphWriteUnverified("No confirmed Graph receipt") from exc
-    if result["status"] == "unknown":
-        raise GraphReceiptUnavailable("Graph receipt not yet verified")
     if result["status"] != "committed":
         raise GraphWriteUnverified("No confirmed Graph receipt")
     return _committed_reply(command, result)
