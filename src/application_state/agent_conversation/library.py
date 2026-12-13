@@ -353,10 +353,9 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
             (world, conversation, before_sequence, before_sequence, limit + 1),
         ).fetchall()
     page = list(reversed(rows[:limit]))
-    interrupted = repo.confirm_history_interruptions(world, page)
+    delivery = repo.confirm_history_delivery(world, page)
     for row in page:
-        if row["turn_id"] in interrupted:
-            row["status"] = "interrupted"
+        row["status"] = delivery.get(row["turn_id"], row["status"])
     with storage_phase("history_message_references"):
         references = repo._turn_reference_page(conn, page) if metadata else {}
     lineage = {}
@@ -511,14 +510,14 @@ def read_active_messages(
     }
 
 
-def _turn_row(turn, world, conversation, interrupted):
+def _turn_row(turn, world, conversation, delivery):
     from .authored_graph_references import reference_input
 
     meta = getattr(turn, "envelope", turn)
     row = {
         "turn_id": str(meta.turn_id),
         "sequence": meta.sequence,
-        "status": "interrupted" if meta.turn_id in interrupted else meta.status,
+        "status": delivery.get(meta.turn_id, meta.status),
         "user_text": meta.user_text,
         "assistant_text": turn.assistant_text,
         "reply_object": _reply_object(turn, world, conversation),
@@ -545,9 +544,9 @@ def read_turns(
             connection=conn,
         )
         contexts = library_contexts(conn, world, conversation, turns)
-        from .repository import interrupted_history_ids
-        interrupted = interrupted_history_ids(conn, world, turns)
-    rows = [_turn_row(turn, world, conversation, interrupted) for turn in turns]
+        from .repository import history_delivery_overrides
+        delivery = history_delivery_overrides(conn, world, turns)
+    rows = [_turn_row(turn, world, conversation, delivery) for turn in turns]
     for row, retry_context in zip(rows, contexts, strict=True):
         row["retry_context"] = retry_context
     return {
@@ -599,12 +598,12 @@ def _project_saved_turns(conn, world, owner, turns):
                 (world, conversation, draft_candidates),
             ).fetchall()
         }
-    interrupted = repository.interrupted_history_ids(conn, world, metadata)
+    delivery = repository.history_delivery_overrides(conn, world, metadata)
     retries = saved_turn_retries(conn, world, conversation, turns, active=active)
     return [
         project_saved_turn(
             turn,
-            interrupted=meta.turn_id in interrupted,
+            delivery_status=delivery.get(meta.turn_id),
             client_turn_id=client_turn_ids.get(meta.turn_id),
             retry_context=retry_context,
             retry_lineage=lineage,
@@ -633,8 +632,6 @@ def read_turn_status(world: str, client_turn_id: str, *, expected_conversation_i
         raise ApplicationStateConflictError("The saved turn has no matching client identity")
     if expected_conversation_id is not None and row["conversation_id"] != expected_conversation_id:
         raise ApplicationStateConflictError("The saved turn belongs to another conversation")
-    if row["graph_write"] and row["status"] not in {"accepted", "running", "completed"}:
-        row["status"] = "effect_uncertain"
     return {"world_id": world, **row}
 
 
@@ -703,9 +700,9 @@ def read_retry_attempts(
         )
         rows = []
         contexts = library_contexts(conn, world, conversation, turns)
-        interrupted = repo.interrupted_history_ids(conn, world, turns)
+        delivery = repo.history_delivery_overrides(conn, world, turns)
         for item, retry_context in zip(turns, contexts, strict=True):
-            row = _turn_row(item, world, conversation, interrupted)
+            row = _turn_row(item, world, conversation, delivery)
             row["retry_context"] = retry_context
             rows.append(row)
         return {

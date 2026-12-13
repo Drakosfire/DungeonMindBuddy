@@ -1,3 +1,4 @@
+import {isConversationLifecycle} from './types';
 export type SavedStatblockPdfSources = {
   scope: import('./nativeGraphInspection').InspectionPin;
   support: { assertion_id: string; evidence_ref_id: string }[];
@@ -115,7 +116,7 @@ export async function verifyExportTurns(
 export function decodeLibraryTurns(value:any,world:string,id:string,before?:number):LibraryTurns {
  if(!exactObject(value,['schema','world_id','conversation_id','turns','next_before_sequence'])||value.schema!=='dmb_conversation_library_turns_v3'||value.world_id!==world||value.conversation_id!==id||!Array.isArray(value.turns)||value.turns.length>50
   ||!(value.next_before_sequence===null||Number.isInteger(value.next_before_sequence)&&value.next_before_sequence>0))throw new Error('Transcript differs from the selected conversation.');
- let last=0;for(const t of value.turns){if(!exactObject(t,['turn_id','sequence','status','user_text','assistant_text','reply_object','retry_context',...(Object.hasOwn(t,'authored_references')?['authored_references']:[])])||!uuid(t.turn_id)||!Number.isInteger(t.sequence)||t.sequence<=last||(before!==undefined&&t.sequence>=before)||typeof t.user_text!=='string'||typeof t.status!=='string'||!(t.assistant_text===null||typeof t.assistant_text==='string'))throw new Error('Transcript order or content is invalid.');if(Object.hasOwn(t,'authored_references')&&!isAuthoredReferences(t.authored_references,world))throw new Error('Transcript reference input is invalid.');validateReplyObject(t.reply_object,world,id,t);decodeRetryContext(t.retry_context,world,id,t.turn_id);last=t.sequence;}
+ let last=0;for(const t of value.turns){if(!exactObject(t,['turn_id','sequence','status','user_text','assistant_text','reply_object','retry_context',...(Object.hasOwn(t,'authored_references')?['authored_references']:[])])||!uuid(t.turn_id)||!Number.isInteger(t.sequence)||t.sequence<=last||(before!==undefined&&t.sequence>=before)||typeof t.user_text!=='string'||!isConversationLifecycle(t.status)||!(t.assistant_text===null||typeof t.assistant_text==='string'))throw new Error('Transcript order or content is invalid.');if(Object.hasOwn(t,'authored_references')&&!isAuthoredReferences(t.authored_references,world))throw new Error('Transcript reference input is invalid.');validateReplyObject(t.reply_object,world,id,t);decodeRetryContext(t.retry_context,world,id,t.turn_id);last=t.sequence;}
  if (value.next_before_sequence !== null && value.next_before_sequence !== value.turns[0]?.sequence) {
   throw new Error('Transcript cursor differs from its page.');
  }
@@ -172,7 +173,7 @@ export async function readConversationMessages(world:string,id:string,before?:nu
  const value=await read(path(world)+'/'+encodeURIComponent(id)+'/messages?'+q,{signal});
  if(!exactObject(value,['schema','world_id','conversation_id','messages','next_before_sequence'])||value.schema!=='dmb_conversation_messages_v1'||value.world_id!==world||value.conversation_id!==id||!Array.isArray(value.messages)||value.messages.length>50
   ||!(value.next_before_sequence===null||Number.isInteger(value.next_before_sequence)&&value.next_before_sequence>0))throw new Error('Message preview differs from the selected conversation.');
- let last=0;for(const t of value.messages){if(!exactObject(t,['turn_id','sequence','status','user_text','assistant_text'])||!uuid(t.turn_id)||!Number.isInteger(t.sequence)||t.sequence<=last||(before!==undefined&&t.sequence>=before)||!['accepted','running','completed','failed','interrupted'].includes(t.status)||typeof t.user_text!=='string'||!(t.assistant_text===null||typeof t.assistant_text==='string'))throw new Error('Message preview order or content is invalid.');last=t.sequence;}
+ let last=0;for(const t of value.messages){if(!exactObject(t,['turn_id','sequence','status','user_text','assistant_text'])||!uuid(t.turn_id)||!Number.isInteger(t.sequence)||t.sequence<=last||(before!==undefined&&t.sequence>=before)||!isConversationLifecycle(t.status)||typeof t.user_text!=='string'||!(t.assistant_text===null||typeof t.assistant_text==='string'))throw new Error('Message preview order or content is invalid.');last=t.sequence;}
  if(value.next_before_sequence!==null&&(!value.messages.length||value.next_before_sequence!==value.messages[0].sequence))throw new Error('Message preview cursor differs from its page.');
  return value;
 }
@@ -211,7 +212,7 @@ function validateActiveMessages(v: any, world: string, before: number | undefine
   let last = 0; for (const t of v.messages) {
 if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'graph_write_receipt') ? ['graph_write_receipt'] : []), ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
       || !uuid(t.turn_id) || !uuid(t.idempotency_key) || !Number.isSafeInteger(t.revision) || t.revision < 1 || !Number.isSafeInteger(t.sequence) || t.sequence <= last
-      || before !== undefined && t.sequence >= before || !['accepted', 'running', 'completed', 'failed', 'interrupted'].includes(t.status)
+      || before !== undefined && t.sequence >= before || !isConversationLifecycle(t.status)
       || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
         || t.provenance?.surface_id !== 'build' || t.provenance?.primary_work?.kind !== 'build'))
       || typeof t.user_text !== 'string' || !(t.assistant_text === null || typeof t.assistant_text === 'string') || t.provenance?.world_id !== world) throw new Error('Active message metadata is invalid.');

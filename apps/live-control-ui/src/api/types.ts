@@ -1741,12 +1741,13 @@ export interface AgentConversationTurnProvenanceV1 {
   selected_object: AgentConversationHistoryReferenceV1;
 }
 
-export type AgentConversationTurnLifecycleV1 =
-  | "accepted"
-  | "running"
-  | "completed"
-  | "failed"
-  | "interrupted";
+export const conversationLifecycles = [
+  "accepted", "running", "completed", "failed", "interrupted", "checking", "unconfirmed",
+] as const;
+export type AgentConversationTurnLifecycleV1 = typeof conversationLifecycles[number];
+export function isConversationLifecycle(value: unknown): value is AgentConversationTurnLifecycleV1 {
+  return conversationLifecycles.some(state => state === value);
+}
 
 export interface ConversationGraphWriteReceipt {
   node_id: string;

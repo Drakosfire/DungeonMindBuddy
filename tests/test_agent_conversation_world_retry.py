@@ -131,10 +131,17 @@ def test_chat_graph_write_aged_opening_preserves_uncertain_owner(application_sta
         assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
         assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
     message, = library.read_active_messages(world)["messages"]
-    assert message["status"] == "interrupted"
+    assert message["status"] == "unconfirmed"
     assert message["provenance"]["graph_write_root_turn_id"] == str(accepted.turn_id)
     assert "graph_write_receipt" not in message
     assert service.inspect_turn(world_id=world, turn_id=accepted.turn_id).status == "accepted"
+    service.begin_turn(world, conversation.conversation_id, accepted.turn_id, expected_revision=accepted.revision)
+    with checked_unit_of_work() as conn:
+        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s", (accepted.turn_id,))
+    with checked_unit_of_work() as conn:
+        assert repository.turn_delivery_status(conn, world, key)["status"] == "effect_uncertain"
+        assert repository.conversation_has_live_reply(conn, world_id=world, conversation_id=conversation.conversation_id)
+    assert library.read_active_messages(world)["messages"] == [{**message, "revision": message["revision"] + 1}]
 
 
 def test_chat_graph_write_retains_operation_root_after_reload(application_state_dsn: str) -> None:

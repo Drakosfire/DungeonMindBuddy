@@ -1198,53 +1198,56 @@ def _world_opening_expired():
 def delivery_status_sql():
     """Effective delivery of t, independent of its durable retry/claim state."""
     return f"""CASE
-        WHEN t.status='running' AND (t.claim_expires_at > clock_timestamp()) IS NOT TRUE
-            THEN 'expired'
-        WHEN t.status='accepted' AND t.accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) <= clock_timestamp()
-            AND EXISTS (SELECT 1 FROM agent.turn_graph_write w WHERE w.turn_id=t.turn_id)
+        WHEN t.status='completed' THEN 'completed'
+        WHEN t.status='running' AND t.claim_expires_at > clock_timestamp() THEN 'running'
+        WHEN t.status='accepted' AND t.accepted_at + make_interval(secs => {WORLD_OPENING_SECONDS}) > clock_timestamp()
+            THEN 'accepted'
+        WHEN EXISTS (SELECT 1 FROM agent.turn_graph_write w WHERE w.turn_id=t.turn_id)
             THEN 'effect_uncertain'
+        WHEN t.status='running' THEN 'expired'
         WHEN t.status='accepted' AND ({_world_opening_expired()}) THEN 'abandoned'
         ELSE t.status::text END"""
 
 
-def interrupted_history_ids(conn, world_id, turns):
+def history_delivery_overrides(conn, world_id, turns):
     """Resolve only pending envelopes. Never change the turn used for authorizing retries."""
     envelopes = (getattr(turn, "envelope", turn) for turn in turns)
     pending = {meta.turn_id: meta.revision for meta in envelopes if meta.status in ("accepted", "running")}
     if not pending:
-        return set()
+        return {}
     with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(f"""SELECT turn_id,revision,{delivery_status_sql()} AS delivery_status
+        cur.execute(f"""SELECT turn_id,revision,status,{delivery_status_sql()} AS delivery_status
                          FROM agent.turn t WHERE world_id=%s AND turn_id=ANY(%s)""",
                     (world_id, list(pending)))
         rows = cur.fetchall()
-    if {row["turn_id"]: row["revision"] for row in rows} != pending:
-        raise ApplicationStateConflictError("Turn changed during history read.")
-    return confirm_history_interruptions(world_id, rows)
+    overrides = confirm_history_delivery(world_id, rows)
+    observed = {row["turn_id"]: row["revision"] for row in rows}
+    for key, revision in pending.items():
+        if observed.get(key) != revision:
+            overrides[key] = "checking"
+    return overrides
 
 
-def confirm_history_interruptions(world_id, rows):
-    """A read-only history snapshot cannot lock a worker. Confirm apparent loss
-    against the exact version in a short current read before reporting interruption.
-    Normal reads, including healthy active replies, need no second connection.
+def confirm_history_delivery(world_id, rows):
+    """Confirm apparent lease loss without blocking the page or granting retry.
+
+    Only stale candidates need a second connection. A read-only snapshot cannot
+    lock a worker. A locked or replaced revision must be observed again.
     """
-    candidates = {r['turn_id']: r['revision'] for r in rows
-                  if r['delivery_status'] in ('abandoned', 'expired', 'effect_uncertain')}
+    candidates = {r["turn_id"]: r["revision"] for r in rows
+                  if r["status"] in ("accepted", "running")
+                  and r["delivery_status"] not in ("accepted", "running")}
     if not candidates:
-        return set()
+        return {}
     from application_state.unit_of_work import checked_unit_of_work
-    try:
-        with checked_unit_of_work() as current:
-            confirmed = current.execute(f"""
-                SELECT turn_id,revision FROM agent.turn t
-                WHERE world_id=%s AND turn_id=ANY(%s)
-                  AND ({delivery_status_sql()}) IN ('abandoned','expired','effect_uncertain')
-                FOR SHARE OF t NOWAIT""", (world_id, list(candidates))).fetchall()
-    except psycopg.errors.LockNotAvailable as exc:
-        raise ApplicationStateConflictError("Turn is changing. Check again.") from exc
-    if dict(confirmed) != candidates:
-        raise ApplicationStateConflictError("Turn changed during history read.")
-    return set(candidates)
+    with checked_unit_of_work() as current:
+        confirmed = dict(current.execute(f"""
+            SELECT turn_id,revision FROM agent.turn t
+            WHERE world_id=%s AND turn_id=ANY(%s)
+              AND ({delivery_status_sql()}) IN ('abandoned','expired','effect_uncertain')
+            FOR SHARE OF t SKIP LOCKED""", (world_id, list(candidates))).fetchall())
+    return {key: "unconfirmed" if confirmed.get(key) == revision else "checking"
+            for key, revision in candidates.items()}
 
 
 def turn_delivery_status(conn, world_id: str, key: UUID):

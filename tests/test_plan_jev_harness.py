@@ -487,10 +487,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         ]
         assert {row["turn_id"] for row in rows} == {str(info["turn_id"])}
         assert [row["status"] for row in rows] == [expected] * len(rows)
-        pointer, conversation, turns, interrupted = service.read_active_turn_page(
+        pointer, conversation, turns, delivery = service.read_active_turn_page(
             world, limit=50, before_sequence=None)
         history_page = agent._project_conversation_history(
-            service, world, pointer, conversation, turns, 50, True, interrupted)
+            service, world, pointer, conversation, turns, 50, True, delivery)
         assert history_page.turns[-1].lifecycle_status == expected
 
     if evidence == "abandon":
@@ -521,7 +521,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             restarted.delete_conversation(command(ConversationDeleteCommand))
         monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", -1)
         assert library.read_turn_status(world, request.turn_id)["status"] == "abandoned"
-        check_delivery_reads(pending, "interrupted")
+        check_delivery_reads(pending, "unconfirmed")
         with pytest.raises(ApplicationStateConflictError, match="claim expired"):
             restarted.claim_turn(world, conversation, pending["turn_id"], expected_revision=pending["revision"])
         if surface == "plan":
@@ -546,11 +546,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
             with psycopg.connect(application_state_dsn) as worker:
                 worker.execute("SELECT 1 FROM agent.turn WHERE turn_id=%s FOR UPDATE", (lost.turn_id,))
-                with pytest.raises(ApplicationStateConflictError, match="changing"):
-                    library.read_active_messages(world)
+                check_delivery_reads(expired, "checking")
                 with pytest.raises(ApplicationStateConflictError, match="changing"):
                     library.read_turn_status(world, request.turn_id)
-            check_delivery_reads(expired, "interrupted")
+            check_delivery_reads(expired, "unconfirmed")
             assert AgentConversationService().inspect_turn(world_id=world, turn_id=lost.turn_id).status == "running"
         finally:
             reply_sink.reset(token)

@@ -3349,7 +3349,7 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
             renewal.result(timeout=3)
     assert service.inspect_turn(world_id=world_id, turn_id=accepted.turn_id) == renewed
 
-    assert library.read_active_messages(world_id)["messages"][0]["status"] == "interrupted"
+    assert library.read_active_messages(world_id)["messages"][0]["status"] == "unconfirmed"
     reclaimed = service.claim_turn(
         world_id,
         conversation.conversation_id,
@@ -3378,10 +3378,9 @@ def test_turn_claim_renewal_expiry_reclaim_and_stale_fences(
     )
     assert completed.status == "completed"
     assert library.read_active_messages(world_id)["messages"][0]["status"] == "completed"
-    with pytest.raises(ApplicationStateConflictError, match="changed during history"):
-        repo.confirm_history_interruptions(world_id, [
-            dict(turn_id=renewed.turn_id, revision=renewed.revision, delivery_status="expired"),
-        ])
+    assert repo.confirm_history_delivery(world_id, [
+        dict(turn_id=renewed.turn_id, revision=renewed.revision, status="running", delivery_status="expired"),
+    ]) == {renewed.turn_id: "checking"}
     assert completed.assistant_text == stale_result.assistant_text
 
 

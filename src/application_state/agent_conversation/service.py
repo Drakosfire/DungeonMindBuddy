@@ -897,7 +897,7 @@ class AgentConversationService:
 
     def read_active_turn_page(
         self, world_id: str, *, limit: int, before_sequence: int | None,
-    ) -> tuple[WorldPointer, Conversation | None, list[TurnReadModel], set[UUID]] | None:
+    ) -> tuple[WorldPointer, Conversation | None, list[TurnReadModel], dict[UUID, str]] | None:
         """Return None if the active pointer changed during this read attempt."""
         world_id = _world_id(world_id)
         _validate_turn_page(limit, before_sequence)
@@ -921,7 +921,7 @@ class AgentConversationService:
                 return None
             return after or WorldPointer(
                 world_id=world_id, active_conversation_id=None, revision=0
-            ), active, turns, repo.interrupted_history_ids(conn, world_id, turns)
+            ), active, turns, repo.history_delivery_overrides(conn, world_id, turns)
 
     def get_conversation(self, world_id: str, conversation_id: UUID) -> Conversation:
         world_id = _world_id(world_id)
