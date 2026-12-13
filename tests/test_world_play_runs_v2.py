@@ -1129,6 +1129,9 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         assert response.status_code == 200, response.text
         return [item["run_id"] for item in response.json()["records"]]
 
+    library = {"world_id": world, "view": "library"}
+    assert [row["run_id"] for row in client.get(path, params=library).json()] == [WORLD_RUN_ID_2, WORLD_RUN_ID]
+    assert client.get(path, params={**library, "latest_only": False}).status_code == 422
     assert runs() == [WORLD_RUN_ID_2]
     assert runs(world_id="demo-world-b") == []
     assert runs(playable_artifact_id=str(uuid4())) == []
@@ -1139,7 +1142,9 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         assert runs(latest_only=False) == [WORLD_RUN_ID_2, WORLD_RUN_ID]
         conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (WORLD_RUN_ID,))
         assert runs() == [WORLD_RUN_ID_2]
+        assert [row["run_id"] for row in client.get(path, params=library).json()] == [WORLD_RUN_ID_2]
         conn.execute("DELETE FROM play.run_manifest WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params=library).status_code == 500
         assert client.get(path, params={
             "world_id": world, "playable_artifact_id": str(plan.work_object_id), "latest_only": True,
         }).status_code == 500

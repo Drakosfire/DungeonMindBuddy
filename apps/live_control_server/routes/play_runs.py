@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 from uuid import UUID
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -190,24 +192,47 @@ def get_play_run_route(
     return _record_response(record)
 
 
-@router.get("/world-play-runs/v2", response_model=WorldPlayRunsListResponse)
+class SessionSummary(BaseModel):
+    world_id: str
+    run_id: str
+    run_revision: int
+    playable_artifact_id: str
+    created_at: str
+    title: str | None
+
+
+@router.get("/world-play-runs/v2")
 def get_world_play_runs_v2(
     world_id: Annotated[str, Query(min_length=1)],
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
     latest_only: bool = False,
-) -> WorldPlayRunsListResponse:
+    view: Literal["library"] | None = None,
+) -> WorldPlayRunsListResponse | list[SessionSummary]:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
+    if view and sorted(request.query_params.multi_items()) != [("view", "library"), ("world_id", world_id)]:
+        raise HTTPException(status_code=422, detail="Expected one World for the session library")
     try:
-        return list_world_play_runs(
+        result = list_world_play_runs(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
             latest_only=latest_only,
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+    if not view:
+        return result
+    require_hosted_plan_world_context(request, world_id)
+    return [
+        SessionSummary(
+            world_id=run.world_id, run_id=run.run_id, run_revision=run.run_revision,
+            playable_artifact_id=run.playable_artifact_id, created_at=run.created_at,
+            title=result.source_titles.get(run.playable_artifact_id),
+        )
+        for run in result.records
+    ]
 
 
 @router.get(

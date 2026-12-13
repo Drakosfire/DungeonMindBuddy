@@ -4266,6 +4266,25 @@ export async function putPlayRunProgress(
   );
 }
 
+type SessionSummary = Pick<WorldPlayRunRecordV2,
+  "world_id" | "run_id" | "run_revision" | "playable_artifact_id" | "created_at"
+> & { title: string | null };
+
+export async function listLibrarySessions(worldId: string, signal: AbortSignal): Promise<SessionSummary[]> {
+  const rows = await apiFetch<SessionSummary[]>(
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}&view=library`, { signal },
+  );
+  if (!Array.isArray(rows) || rows.some(row =>
+    row?.world_id !== worldId || "campaign_id" in row ||
+    typeof row.run_id !== "string" || !CANONICAL_API_UUID.test(row.run_id) ||
+    typeof row.playable_artifact_id !== "string" || !CANONICAL_API_UUID.test(row.playable_artifact_id) ||
+    !Number.isSafeInteger(row.run_revision) || row.run_revision < 1 ||
+    typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
+    (row.title !== null && typeof row.title !== "string")
+  )) throw new TypeError("Session list does not match the selected World.");
+  return rows;
+}
+
 export async function listWorldPlayRuns(
   worldId: string,
   { artifactId, signal, latestOnly }: { artifactId?: string | null; signal?: AbortSignal; latestOnly?: boolean } = {},
