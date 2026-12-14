@@ -393,6 +393,26 @@ function isStoredBuildDraftContext(value:unknown,request:Record<string,unknown>)
     &&capability.basis.editor_sha256===snapshot.editor_sha256&&capability.basis.draft_generation===snapshot.draft_generation);
 }
 
+function answerText(answers: (string | null)[]): string {
+  return answers.length === 1 ? answers[0] ?? ""
+    : answers.flatMap((answer, i) => answer === null ? [] : [`${i+1}. ${answer}`]).join("\n");
+}
+
+function storedBuildReply(choice: unknown, draft: unknown, message: unknown): boolean {
+  if (!isRecord(choice) || !isRecord(draft) || !commandUuid(choice.turn_id)
+    || !isPositiveRevision(choice.pointer_revision) || choice.pointer_revision !== draft.expected_pointer_revision) return false;
+  if ("answers" in choice) {
+    const answers = choice.answers;
+    return hasExactKeys(choice, ["turn_id", "pointer_revision", "answers"])
+      && Array.isArray(answers) && answers.some(Boolean)
+      && answers.every(a => a === null || (typeof a === "string" && a.trim()))
+      && answerText(answers) === message;
+  }
+  return hasExactKeys(choice, ["turn_id", "pointer_revision", "option_index"])
+    && typeof choice.option_index === "number" && Number.isInteger(choice.option_index)
+    && choice.option_index >= 0 && choice.option_index < 5;
+}
+
 function parsePendingPlayTurn(worldId: string, serialized: string|null, storageKey = pendingPlayTurnStorageKey(worldId)): StoredPendingPlayTurn | null {
   if (serialized === null) return null;
   const value: unknown = JSON.parse(serialized);
@@ -442,13 +462,7 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
       || !isRecord(value.request.graph_request) || value.request.graph_request.mode !== "world"
       || !isRecord(value.request.build_draft_context) || "retry_of" in value.request || "reviewed_step" in value.request
       || "build_image_move_capture" in value.request || "build_authored_references" in value.request
-      || !hasExactKeys(value.request.clarification_choice, ["turn_id", "pointer_revision", "option_index"])
-      || !commandUuid(value.request.clarification_choice.turn_id)
-      || !isPositiveRevision(value.request.clarification_choice.pointer_revision)
-      || value.request.clarification_choice.pointer_revision !== value.request.build_draft_context.expected_pointer_revision
-      || typeof value.request.clarification_choice.option_index !== "number"
-      || !Number.isInteger(value.request.clarification_choice.option_index)
-      || value.request.clarification_choice.option_index < 0 || value.request.clarification_choice.option_index >= 5))
+      || !storedBuildReply(value.request.clarification_choice, value.request.build_draft_context, value.request.message)))
     || ("build_image_move_capture" in value.request && (value.request.surface.surface_id !== 'build'
       || value.request.client_work_state !== 'saved_clean' || !isRecord(value.request.graph_request) || value.request.graph_request.mode !== 'world'
       || 'reviewed_step' in value.request || 'retry_of' in value.request
@@ -8041,18 +8055,7 @@ export function WorldPlanAgentConversation({
           choiceUnavailable={!useWorldGraphForAsk || !buildMode?.composeBridge
             ? "Open an editable Build page with World context to continue with a choice."
             : undefined}
-          onChoose={index => {
-            const option = questions.questions[0].options?.[index];
-            if (!option || !useWorldGraphForAsk || !buildMode?.composeBridge) {
-              setError("Open an editable Build page with World context to continue this request.");
-              return;
-            }
-            const request = contextualChoiceRequests?.[index] ?? option;
-            void submitPlay(undefined, false, request, undefined, undefined, undefined, {
-              turn_id: turn.turn_id, pointer_revision: history.pointer_revision, option_index: index,
-            }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
-          }}
-          onAdd={text => {
+          onReply={reply => {
             const pointer = historySnapshotRef.current;
             const messages = messagesRef.current?.source;
             if (!latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.buildSurface
@@ -8065,11 +8068,12 @@ export function WorldPlanAgentConversation({
               || pointer.turns.some(later => later.sequence > turn.sequence)
               || (messages && sameHistoryPointer(messages, pointer)
                 && messages.messages.some(later => later.sequence > turn.sequence))) return false;
-            retireComposerReferenceSubmission();
-            composerEditGenerationRef.current += 1;
-            const message = `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\n${text}`;
-            setComposerMessage(current => current.trim() ? `${current}\n\n${message}` : message);
-            return true;
+            const message = "answers" in reply ? answerText(reply.answers)
+              : contextualChoiceRequests?.[reply.option_index] ?? questions.questions[0].options?.[reply.option_index];
+            if (!message || !useWorldGraphForAsk || !buildMode?.composeBridge) return;
+            void submitPlay(undefined, false, message, undefined, undefined, undefined, {
+              turn_id: turn.turn_id, pointer_revision: history.pointer_revision, ...reply,
+            }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
           }} />
       ) : null;
     const hideChoiceIntro = singleChoice && questionWorkbook && contextualChoiceRequests;

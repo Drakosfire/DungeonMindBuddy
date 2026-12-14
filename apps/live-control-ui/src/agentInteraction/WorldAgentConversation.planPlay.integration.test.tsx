@@ -3827,9 +3827,61 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
+  it('negative retrieval Build inline question answer and send witness', async()=>{
+    const base=turn('plan',1,'');
+    const question={...base,turn_id:'22222222-2222-4222-8222-000000000001',
+      user_text:'Ask which shop I want to develop.',
+      provenance:{...base.provenance,surface_id:'build' as const,surface_instance_id:'build-instance',
+        primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',content_sha256:SHA}}};
+    const read = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    vi.mocked(readActiveConversationMessages).mockImplementation(async (...args)=>{
+      const page=await read(...args);
+      return {...page,messages:page.messages.map(m=>m.turn_id!==question.turn_id?m:{...m,
+        reply_object:{kind:'questions' as const,questions:[{text:'Which shop should we develop?'}],
+          source:{world_id:WORLD,conversation_id:page.conversation_id!,turn_id:m.turn_id,
+            document_id:'source-one',surface_id:'build' as const}}})};
+    });
+    onTestFinished(()=>vi.mocked(readActiveConversationMessages).mockImplementation(read));
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([question]));
+    const bridge=retryBridge();
+    const open=async()=>{
+      const view=render(<Harness initial="build" buildBridge={bridge}/>);
+      fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+      expect(await screen.findByLabelText('Question 1')).toHaveValue('Which shop should we develop?');
+      return view;
+    };
+    const first=await open();
+    fireEvent.change(screen.getByLabelText('Answer 1'),{target:{value:'The harbour shop.'}});
+    first.unmount();
+    const second=await open();
+    expect(screen.getByLabelText('Answer 1')).toHaveValue('The harbour shop.');
+    const reply='The harbour shop is ready for review.';
+    vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(async request=>{
+      const saved={...question,sequence:2,turn_id:request.turn_id,user_text:request.message,assistant_text:reply,
+        idempotency_key:await expectedHistoryCorrelationKey(WORLD,request.turn_id)};
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([question,saved]));
+      throw new TypeError('Lost HTTP response after completion');
+    });
+    fireEvent.click(screen.getByRole('button',{name:'Send answer'}));
+    await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+      surface:{surface_id:'build'},message:'The harbour shop.',
+      clarification_choice:{turn_id:question.turn_id,pointer_revision:1,answers:['The harbour shop.']},
+    });
+    await screen.findByText(reply);
+    second.unmount();
+    await open();
+    expect(await screen.findByText('The harbour shop.',{selector:'article[data-turn-id] p'})).toBeVisible();
+    expect(screen.getByText(reply)).toBeVisible();
+    expect(screen.getByLabelText('Answer 1')).toBeDisabled();
+    expect(screen.queryByText(/Retry this saved request/)).toBeNull();
+    expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+    expect(bridge.insert).not.toHaveBeenCalled();
+  });
+
   it.each(['empty', 'intro', 'superseded', 'other page'])('restores saved Build questions without opening details (%s)', async state => {
     const base = turn('plan', 1, state === 'intro' ? 'Before writing.' : '');
-    const row = {...base, provenance: {...base.provenance, surface_id: 'build' as const,
+    const row = {...base, turn_id:"22222222-2222-4222-8222-000000000001", provenance: {...base.provenance, surface_id: 'build' as const,
       primary_work: {...base.provenance.primary_work, kind: 'build', object_id: state === 'other page' ? 'source-two' : 'source-one'}}};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history(
       state === 'superseded' ? [row, turn('plan', 2, 'Later answer')] : [row]));
@@ -3853,6 +3905,23 @@ describe("one App-level World conversation host across Plan and Play", () => {
       else expect(screen.getByLabelText(field)).toBeEnabled();
     }
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    if (state === 'empty' || state === 'intro') {
+      const composer = screen.getByLabelText('Message DungeonBuddy');
+      fireEvent.change(composer,{target:{value:'Unrelated work'}});
+      expect(screen.getByLabelText('Question 1')).toHaveAttribute('readonly');
+      if (state === 'intro') fireEvent.change(screen.getByLabelText('Answer 1'),{target:{value:'Comic'}});
+      fireEvent.change(screen.getByLabelText('Answer 2'),{target:{value:'The lantern'}});
+      const send = screen.getByRole('button',{name:'Send answers'});
+      vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(()=>new Promise(()=>{}));
+      fireEvent.click(send);
+      fireEvent.click(send);
+      await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+        message:state === 'intro' ? '1. Comic\n2. The lantern' : '2. The lantern',
+        clarification_choice:{turn_id:row.turn_id,pointer_revision:1,answers:[state === 'intro' ? 'Comic' : null,'The lantern']},
+      });
+      expect(composer).toHaveValue('Unrelated work');
+    }
   });
 
   it.each(['active', 'superseded', 'rejected', 'contextual', 'command', 'lost', 'malformed'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {

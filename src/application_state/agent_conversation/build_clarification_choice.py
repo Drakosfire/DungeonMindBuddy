@@ -27,6 +27,16 @@ def validate_choice(conn, submission, pointer, intent):
             or reply["source"]["surface_id"] != "build"
             or reply["source"]["document_id"] != submission.provenance.primary_work.object_id):
         raise BuildClarificationChoiceUnavailable("This conversation has no selectable question for the current page.")
+    if choice.answers is not None:
+        if len(choice.answers) != len(reply["questions"]):
+            raise BuildClarificationChoiceUnavailable("The saved questions have changed.")
+        # Preserve positions even when the author skips a question.
+        expected = (choice.answers[0] if len(choice.answers) == 1 else
+                    "\n".join(f"{i}. {answer}" for i, answer in enumerate(choice.answers, 1)
+                              if answer is not None))
+        if submission.user_text != expected:
+            raise BuildClarificationChoiceUnavailable("The submitted answers differ from the message.")
+        return
     if len(reply["questions"]) != 1:
         raise BuildClarificationChoiceUnavailable("This question has no single selectable answer.")
     question = reply["questions"][0]

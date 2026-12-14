@@ -948,7 +948,8 @@ def test_first_saved_offer_support_without_history(lane, tmp_path, monkeypatch):
     assert offer.evidence[0].artifact.startswith("page:")
 
 
-def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("written", [False, True])
+def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkeypatch, written):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation import AgentConversationService
 
@@ -964,8 +965,9 @@ def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkey
     assert case.response.status_code == 200, case.response.text
     service = AgentConversationService()
     pointer = service.get_world_pointer(case.world)
-    choice = dict(turn_id=str(case.turn.turn_id), pointer_revision=pointer.revision, option_index=1)
-    body = case.request | dict(turn_id=str(uuid4()), message="Return", clarification_choice=choice,
+    choice = dict(turn_id=str(case.turn.turn_id), pointer_revision=pointer.revision)
+    choice.update({"answers": ["Somewhere else"]} if written else {"option_index": 1})
+    body = case.request | dict(turn_id=str(uuid4()), message="Somewhere else" if written else "Return", clarification_choice=choice,
         build_authored_references=None, build_draft_context=case.request["build_draft_context"] |
         dict(expected_pointer_revision=pointer.revision))
     prior_decisions = len(case.decisions.calls)
