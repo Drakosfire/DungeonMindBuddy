@@ -161,8 +161,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P8b.1](../Reports/REPORT-pi-conversation.md#p8b1-saved-revision-recall) checks for a completed offer in the existing Prep decision and returns the original link on repeat.
   [Signed-in replay](https://github.com/Drakosfire/DungeonMindBuddy/pull/7095#issuecomment-7710174721) verified the original link after deployment and reload, one save and no second writer. Indirect lookup missed the silver bell account.
 - [P8b.2](../Reports/REPORT-pi-conversation.md#p8b2-accept-an-offer-in-prep) carries pending offers into saved Prep and uses the shared paragraph writer. Verify an unrelated Plan, a fresh tab, stale targets, original citations and retry.
-  [Signed-in acceptance and history repair](../Reports/REPORT-pi-conversation.md#p8b2-prep-history-repair) verified the save. Require a usable composer after reload and repeat the acceptance without another edit.
-- P8b.3 must originate grounded offers in saved Prep and prove the reverse transition to Build. Keep the refusal for unrelated destinations without a verified target.
+  [Signed-in acceptance and history repair](../Reports/REPORT-pi-conversation.md#p8b2-prep-history-repair) verified the save. [#7097](https://github.com/Drakosfire/DungeonMindBuddy/pull/7097#issuecomment-7710852986) restored the composer and verified repeat acceptance after reload with zero additional writes.
+- [P8b.3](../Reports/REPORT-pi-conversation.md#p8b3-offer-a-revision-in-prep) enables grounded offers in saved Prep. Verify acceptance from unrelated Build and fresh readback. Keep the refusal for unrelated destinations without a verified target.
 
 ### Release evidence
 

@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -257,8 +257,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     naming = evidence == "title_offer"
     compare = evidence in {"discover_offer", "prep_compare"} or naming
     quoted = evidence == "quoted_offer"
+    prep_offer = evidence == "prep_offer"
     prep_repeat = evidence == "prep_repeat"
-    accepting = prep_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
+    accepting = prep_offer or prep_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
     if compare:
         from application_state.agent_conversation import revision_destination as destinations
         from application_state.agent_conversation.revision_selection import RevisionSelection
@@ -277,9 +278,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
         monkeypatch.setattr(destinations, "bind_destination", with_lead)
     revocations = []
-    if accepting:
+    if accepting and not prep_offer:
         evidence = "offer"
-    source = evidence in {"source", "note", "reordered", "offer"}
+    source = prep_offer or evidence in {"source", "note", "reordered", "offer"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -346,18 +347,22 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
-            if (prep_accept or prep_repeat) and body["state"].get("surface") == "plan":
+            if (prep_offer or prep_accept or prep_repeat) and body["state"].get("surface") == "plan":
                 self.calls.append(req)
-                if reply_relation == "accept":
-                    if revoke:
-                        revocations.append("after_vote")
-                    assert "three bells" in body["state"]["pending_revision"]
+                if prep_offer:
+                    assert "pending_revision" not in body["state"]
+                    choices = {"requested_work": "discuss", "source_use": "conversation_only"}
                 else:
-                    assert body["state"]["pending_revision"]["status"] == "saved"
-                choices = {"requested_work": "write_current_page", "source_use": "source_needed",
-                           "revision_reply": "accept" if reply_relation == "accept" else "repeat"}
-                if reply_relation == "new_topic":
-                    choices.update(requested_work="discuss", source_use="conversation_only", revision_reply="new_topic")
+                    if reply_relation == "accept":
+                        if revoke:
+                            revocations.append("after_vote")
+                        assert "three bells" in body["state"]["pending_revision"]
+                    else:
+                        assert body["state"]["pending_revision"]["status"] == "saved"
+                    choices = {"requested_work": "write_current_page", "source_use": "source_needed",
+                               "revision_reply": "accept" if reply_relation == "accept" else "repeat"}
+                    if reply_relation == "new_topic":
+                        choices.update(requested_work="discuss", source_use="conversation_only", revision_reply="new_topic")
                 answers = {name: dict(type="choice", choice=c, confidence=1,
                            probabilities={key: float(key == c) for key in body["questions"][name]["criteria"]})
                            for name, c in choices.items()}
@@ -424,6 +429,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class Answer(WriterWire):
         async def handle_async_request(self, req):
             packet = json.loads(req.content)
+            if prep_offer and reply_relation == "offer":
+                assert "revision_offer" in packet["instructions"]
+                self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[
+                    dict(kind="revision_offer", author_quote="Éphanna heard three bells",
+                         basis_quote="Éphanna heard the guard.", text="Shall I revise the account to say Éphanna heard three bells?")],
+                    limitations=[], requested_detail_gaps=[]))
+                return await super().handle_async_request(req)
             if prep_stale and reply_relation == "accept":
                 assert "Nothing was saved" in packet["instructions"]
                 assert packet["text"]["format"]["name"] != "revise_paragraph"
@@ -928,6 +940,29 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert not accepts(graph_context_receipt="graph_context_receipt #- '{work_context,origin_surface_id}'")
         assert not accepts(graph_context_execution="graph_context_execution #- '{policy,action,intent,primary_work}'")
         assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")
+    if prep_offer:
+        from application_state.agent_conversation.dialogue_projection import opening_dialogue
+        blank = request
+        reply_relation = "offer"
+        request = switch_to_prep("Correction: Éphanna heard three bells. How would you revise that account?")
+        baseline = capture_pointer()
+        response = asyncio.run(post())
+        assert response.status_code == 200, response.text[:400]
+        turns = service.list_turns(world, conversation)
+        assert turns[-1].completion.revision_offer.basis_quote == "Éphanna heard the guard."
+        _, focus = opening_dialogue(turns, world_id=world, conversation_id=conversation)
+        assert focus.citations[0].turn_id == turn.turn_id
+        assert pages.snapshot_page(str(before.page.work_object_id), world_id=world).markdown == before.markdown
+        reply_relation = "accept"
+        request = blank.model_copy(update={"turn_id": str(uuid4()), "message": "Do it."})
+        baseline = capture_pointer()
+        saved = asyncio.run(post())
+        assert saved.status_code == 200, saved.text[:400]
+        assert asyncio.run(post()).status_code == 200
+        updated = pages.snapshot_page(str(before.page.work_object_id), world_id=world)
+        assert updated.markdown == before.markdown.replace("Éphanna heard the guard.", "Éphanna heard three bells.")
+        assert updated.page.object_revision == before.page.object_revision + 1
+        return
     if evidence == "offer":
         from application_state.agent_conversation.dialogue_projection import opening_dialogue
         from application_state.agent_conversation.revision_objective import verify_focus_locked
