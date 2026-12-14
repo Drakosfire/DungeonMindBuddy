@@ -844,6 +844,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                               ("Which change?", "explain"), (closing, relation_at_close),
                               ("What did we just decide?", None)):
         case.writer.revision_relation = relation
+        case.writer.limitations = (["partial_retrieval", "unresolved_conflict"]
+                                   if relation == "explain" and not attach else [])
         data = case.request | {"turn_id": str(uuid4()), "message": message}
         calls = len(case.decisions.calls), len(case.writer.calls)
         if attach and message == "Which change?":
@@ -869,6 +871,11 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
             assert opening.requested_work == "discuss"
             assert opening.revision_response.relation == relation
             assert opening.revision_response.objective.offer_turn_id == offered
+            if not data["build_authored_references"]:
+                assert "partial retrieval" not in turn.assistant_text
+                if relation == "explain":
+                    assert [s.code for s in turn.completion.answer_segments if s.kind == "limitation"] == [
+                        "unresolved_conflict"]
             assert str(offered) not in json.dumps(wire)
         else:
             assert opening.revision_response is None

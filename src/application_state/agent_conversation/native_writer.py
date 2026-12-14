@@ -142,6 +142,23 @@ def recoverable_writer_handoff(turn):
                     for event in events))
 
 
+def _build_input_status(execution, source, query):
+    """Distinguish work on supplied material from an incomplete source search."""
+    from .build_intentional_response import uses_anchored_page
+
+    if (isinstance(query, statements.NativePlanQueryUnavailableV1)
+            or bodies.body_input_partial(execution) or statements.input_partial_records(query, execution)
+            or assertions.input_partial_records(query, execution)):
+        return "partial"
+    if source is not None:
+        return "complete"
+    work = [e for e in execution.events if type(e) is t.BuildRequestedWorkResolutionV1]
+    if len(work) == 1 and (uses_anchored_page(work[0])
+                           or work[0].requested_work in {"clarify_request", "clarify_creation"}):
+        return "not_requested"
+    return "partial"
+
+
 def _build_request_model_frame(execution, *, schema, passages_only):
     from .build_source_free import pending_passage_forwarding
     from .native_execution import NativeBuildSourceSettledV1
@@ -160,14 +177,11 @@ def _build_request_model_frame(execution, *, schema, passages_only):
         body_frame['source_authority_status'] = 'not_prepared'
     body_frame['excerpts'].extend(bodies.model_body_frame_rows(
         authority, (), body_handle, passage_supports=native_supports(execution))['excerpts'])
-    partial = (source is None or isinstance(query, statements.NativePlanQueryUnavailableV1)
-        or bodies.body_input_partial(execution) or statements.input_partial_records(query, execution)
-        or assertions.input_partial_records(query, execution))
     statement_frame = statements.model_frame_records(query, execution)
     if source is None:
         statement_frame['status'] = 'not_prepared'
     return dict(schema=schema, answer_policy=assertions.POLICY,
-        input_status='partial' if partial else 'complete',
+        input_status=_build_input_status(execution, source, query),
         user_question=execution.policy.action.intent.message, native_body_evidence=body_frame,
         native_statements=statement_frame,
         native_assertions=assertions.model_frame_records(query, execution,

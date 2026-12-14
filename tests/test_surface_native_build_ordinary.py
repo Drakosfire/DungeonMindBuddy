@@ -131,6 +131,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert set(opening["questions"]) == {"requested_work", "source_need"}
     assert case.turn.status == "completed"
     assert case.turn.completion.collaboration.kind == "questions"
+    assert "partial retrieval" not in case.turn.assistant_text
     intent, = [event for event in case.turn.graph_context_execution.events
                if type(event) is t.BuildOpeningIntentSelectedV1]
     assert intent.requested_work == "clarify_request"
@@ -1846,7 +1847,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     content=''.join('data: '+json.dumps(e)+'\n\n' for e in events).encode())
             candidate = dict(schema=NATIVE_ANSWER_POLICY,
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
-                limitations=[], requested_detail_gaps=[], collaboration=self.review)
+                limitations=getattr(self, "limitations", []), requested_detail_gaps=[], collaboration=self.review)
             if cite_optional_page and (current_work == 'discuss'
                     or (current_work == 'write_current_page' and self.adapter.request.build_write_capability is None)):
                 assert len(work['related_pages']) == len(optional_contents)
@@ -7393,6 +7394,7 @@ def test_anchored_chat_draft_from_captured_page(lane, tmp_path, monkeypatch, sna
     assert case.turn.status == "completed"
     writer_wire = case.writer.calls[0].content.decode()
     assert ("An unsaved orchid possibility." in writer_wire) == snapshot
+    assert "not_requested" in writer_wire
     assert ("A proposed conversation." in writer_wire) != snapshot
     events = case.turn.graph_context_execution.events
     assert any(event.kind == "build_draft_context_captured_v1" for event in events) == snapshot
@@ -7404,6 +7406,10 @@ def test_anchored_chat_draft_from_captured_page(lane, tmp_path, monkeypatch, sna
         prefix = execution.model_copy(update={"events": (*events[:work.sequence], lookup)})
         assert pending_source_free_terminal(prefix) is None
     assert not any("source_settled" in event.kind or "retrieval" in event.kind for event in events)
+    draft = case.client.get(
+        f"/api/live/agent/worlds/{case.world}/conversations/{case.turn.conversation_id}/drafts/{case.turn.turn_id}")
+    assert draft.status_code == 200
+    assert draft.json()["markdown"] == case.turn.assistant_text == "Only the novices remain indoors."
     assert AgentConversationService().conversation_draft_turn_ids(
         case.world, case.turn.conversation_id, [case.turn.turn_id]) == {case.turn.turn_id}
     counts = len(case.decisions.calls), len(case.writer.calls)

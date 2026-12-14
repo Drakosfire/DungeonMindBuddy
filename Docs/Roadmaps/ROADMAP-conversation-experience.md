@@ -100,7 +100,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [#7046](https://github.com/Drakosfire/DungeonMindBuddy/pull/7046) restored anchored chat drafts on saved pages. Signed-in Build reopened the editable draft after reload with the saved page still at revision 2.
 - [P3g](https://github.com/Drakosfire/DungeonMindBuddy/pull/7047) shipped in [5eede1eabd8](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49214585379). Saved Build cited the right sentence and preserved the offer after reload. The [stored explanation was misclassified as acceptance](../Reports/REPORT-pi-conversation.md#p3g-live-verification-and-p3h-reply-decisions).
-- **P3h open.** Prove a fresh citation without earlier evidence, then verify the stored explanation and cancellation against the same offer. Preserve revision 2. Keep writes disabled for this flow.
+- [P3h](https://github.com/Drakosfire/DungeonMindBuddy/pull/7048) shipped in [0bf0be8b58a](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49216336400/attempts/2). [Two signed-in exchanges](../Reports/REPORT-pi-conversation.md#p3h-live-continuity) preserved the correct offer across explanation and cancellation, including an offer made before deployment and a newer one alongside a historical offer. Test chat cleanup remains pending.
+
+### P4 delivery record
+
+- **P4a open.** [Remove false retrieval warnings](../Reports/REPORT-pi-conversation.md#p4a-dialogue-warnings) from dialogue and editable chat drafts. Keep real evidence gaps. P4b binds options and custom replies to the saved question. P4c handles ordinary follow-ups without length gates or generated continuation prose.
 
 ### Release evidence
 
