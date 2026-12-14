@@ -423,7 +423,7 @@ def test_actual_mixed_unclaimed_completion_retains_approved_rules_dialogue_witho
     assert value.history[0].user_text == turn.user_text
     assert value.history[0].assistant_text == completed.assistant_text
     assert not value.history[0].base_approved
-    assert not value.history[0].proposal_context
+    assert value.history[0].proposed_work is None and not value.history[0].proposal_context
     assert not value.authored_context and not value.native_context
 
 
@@ -468,7 +468,9 @@ def test_actual_approved_mixed_http_reply_retains_visible_questions(lane, tmp_pa
         turn_id=uuid4(), sequence=envelope.sequence + 1, attempt=1, graph_context_execution=NS(events=()))
     value = capture(current, (completed,))
     assert value.history[0].assistant_text == completed.assistant_text
-    assert value.history[0].proposal_context == ('Proposed questions', 'Where should the lamp stand?')
+    assert value.history[0].proposed_work.model_dump(mode='json') == case.writer.review
+    from application_state.agent_conversation.repository import _build_dialogue_item
+    assert _build_dialogue_item(completed)['collaboration'] == case.writer.review
     wire = json.dumps(retained.dialogue_messages(NS(events=(value,))))
     assert str(envelope.turn_id) not in wire
     assert str(completed.accepted_binding_sha256) not in wire
@@ -486,3 +488,161 @@ def test_discussion_reuse_is_versioned_and_fresh_lookup_keeps_acquisition():
     assert type(value) is t.BuildPriorBodyEvidenceAdmittedV3
     assert t.BuildPriorBodyEvidenceAdmittedV3.model_validate_json(value.model_dump_json()) == value
     assert len(retained.dialogue_messages(NS(events=(value,)))) == 16
+
+
+def test_question_with_options_survives_frozen_and_retained_history():
+    from application_state.agent_conversation.collaboration import ProposedQuestions
+    from application_state.agent_conversation import dialogue_projection as projection
+    from application_state.agent_conversation.repository import _build_dialogue_item
+
+    current, turns = fixture_closure(2)
+    card = {"kind": "questions", "questions": [{"text": "Which section?", "options": ["Origin", "Return"]}]}
+    turns[0].assistant_text = '{"proposed_work":{"kind":"questions"}}'
+    turns[1].assistant_text = ""
+    turns[1].completion = NS(collaboration=ProposedQuestions.model_validate(card))
+    frozen = [_build_dialogue_item(turn) for turn in turns]
+    assert frozen[1]["assistant_sha256"] == sha256(b"").hexdigest()
+    assert projection.semantic_pairs(frozen)[1]["proposed_work"] == card
+    assert "proposed_work" not in projection.semantic_pairs(frozen)[0]
+    scope = dict(world_id=current.world_id, conversation_id=current.conversation_id)
+    messages = projection.completed_dialogue(turns, **scope)
+    assert messages == list(projection.dialogue_messages(frozen))
+    assert messages[1]["content"] == turns[0].assistant_text
+    assert json.loads(messages[-1]["content"]) == {"conversation": "", "proposed_work": card}
+    saved = capture(current, turns)
+    reopened = type(saved).model_validate_json(saved.model_dump_json(by_alias=True))
+    writer = retained.dialogue_messages(NS(events=(reopened,)))
+    assert json.loads(writer[-1]["content"])["proposed_work"] == card
+    for field in scope:
+        with pytest.raises(ValueError, match="authorized conversation"):
+            projection.completed_dialogue(turns, **(scope | {field: uuid4()}))
+    turns[1].status = 'interrupted'
+    assert projection.completed_dialogue(turns, **scope) == messages[:2]
+    assert _build_dialogue_item(turns[1]) is None
+
+
+def test_empty_prose_question_reopens_in_actual_build_decision_and_writer(lane, tmp_path, monkeypatch):
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.dialogue_projection import completed_dialogue
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        message="Can you do that to the picture?", requested_work="clarify_request",
+        image_move="clarification", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    chat = case.turn.conversation_id
+    turns = AgentConversationService().list_turns(case.world, chat)
+    question, = turns
+    assert question.assistant_text == ""
+    card = question.completion.collaboration.model_dump(mode="json")
+    assert card["kind"] == "questions"
+    governed = completed_dialogue(turns, world_id=case.world, conversation_id=chat)
+    assert json.loads(governed[1]["content"])["proposed_work"] == card
+    response = case.client.post('/api/live/agent/turn', json=case.request | {
+        'turn_id': str(uuid4()), 'message': 'Can you explain what you meant?'})
+    assert response.status_code == 200, response.text
+    opening = json.loads(case.decisions.calls[-1].content)["state"]["interaction"]
+    assert opening["history"] == [{"user": question.user_text, "assistant": "", "proposed_work": card}]
+    writer = json.loads(case.writer.calls[-1].content)["input"]
+    assert json.loads(writer[1]["content"]) == json.loads(governed[1]["content"])
+
+
+def test_retained_proposal_preserves_selection_and_never_exposes_a_read_handle():
+    from application_state.agent_conversation.collaboration import ProposedPlanV3, ProposedConnectedPage
+    from application_state.agent_conversation.dialogue_projection import completed_dialogue
+    current, turns = fixture_closure(2)
+    turns[0].completion = NS(collaboration=ProposedPlanV3.model_validate(dict(
+        kind="plan", objective="Investigate", steps=[
+            dict(kind="discuss", text="Check the date", selected=True),
+            dict(kind="prepare_insertion", text="Revise", selected=False)])))
+    handle = str(uuid4())
+    turns[1].completion = NS(collaboration=ProposedConnectedPage.model_validate(dict(
+        kind="connected_page", title="The mill", read_id=handle, quote="The old mill",
+        person_label=None, relationships=[], instructions="Describe the mill.")))
+    governed = completed_dialogue(turns, world_id=current.world_id, conversation_id=current.conversation_id)
+    saved = capture(current, turns)
+    reopened = type(saved).model_validate_json(saved.model_dump_json(by_alias=True))
+    writer = retained.dialogue_messages(NS(events=(reopened,)))
+    assert handle not in json.dumps([writer, governed])
+    for index in (1, 3):
+        assert json.loads(writer[index]["content"])["proposed_work"] == json.loads(governed[index]["content"])["proposed_work"]
+    plan = json.loads(writer[1]["content"])["proposed_work"]
+    assert [s["selected"] for s in plan["steps"]] == [True, False]
+
+
+def test_flat_retained_question_is_reopened_from_original_turn(application_state_dsn):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.collaboration import ProposedQuestions
+
+    current, turns = fixture_closure(1)
+    turns[0].assistant_text = ""
+    turns[0].completion = NS(collaboration=ProposedQuestions.model_validate({
+        "kind": "questions", "questions": [{"text": "Where?", "options": ["Here", "There"]}]}))
+    typed = capture(current, turns)
+    legacy = typed.model_copy(update={"history": (typed.history[0].model_copy(update={
+        "proposed_work": None, "proposal_context": ("Proposed questions", "Where?")}),)})
+    with psycopg.connect(application_state_dsn) as conn:
+        for event, lossy in ((legacy, True), (typed, False)):
+            execution = Jsonb({"events": [event.model_dump(mode="json", by_alias=True)]})
+            assert conn.execute("SELECT %s @? %s::jsonpath", (execution, repository._FLAT_REVIEW_PATH)).fetchone() == (lossy,)
+    producing = NS(**vars(current))
+    producing.status, producing.user_text, producing.assistant_text = "completed", "Explain", "Choose a section."
+    producing.graph_context_execution = NS(events=(legacy,))
+    old = retained.dialogue_messages(producing.graph_context_execution)
+    assert json.loads(old[-1]["content"])["proposed_review_context"] == ["Proposed questions", "Where?"]
+    successor = NS(**(vars(current) | {"sequence": 3, "turn_id": uuid4()}))
+    reopened = capture(successor, (*turns, producing))
+    assert reopened.history[0].proposed_work.questions[0].options == ("Here", "There")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monkeypatch, reverse):
+    import httpx
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation import contextual_followup
+
+    first = "Where should this go?"
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "options_only", False, False, False,
+        message=first, requested_work=lambda message: "clarify_request" if message == first else "discuss",
+        dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.assistant_text == ""
+    original = contextual_followup.build_followup_input
+    captures = []
+    def capture(**kwargs):
+        if reverse:
+            from copy import deepcopy
+            kwargs["history"] = deepcopy(kwargs["history"])
+            kwargs["history"][0]["collaboration"]["questions"][0]["options"].reverse()
+        captured = original(**kwargs)
+        captures.append(captured)
+        return captured
+
+    dispatched = []
+    async def respond(request):
+        dispatched.append(json.loads(json.loads(request.content)["input"].split("\n", 1)[1]))
+        return httpx.Response(200, request=request, json={
+            "id": "resp_choice", "object": "response", "created_at": 1,
+            "model": "gpt-6-luna", "status": "completed", "output": [{
+                "type": "message", "id": "choice", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "annotations": [], "text": json.dumps(
+                    {"route": "reply_user", "reply": "We can discuss the return."})}],
+            }],
+        })
+    monkeypatch.setattr(contextual_followup, "build_followup_input", capture)
+    monkeypatch.setattr(case.writer, "handle_async_request", respond)
+    response = case.client.post("/api/live/agent/turn", json=case.request | {
+        "turn_id": str(uuid4()), "message": "The second", "build_authored_references": None})
+    assert len(captures) == 1, response.text
+    if reverse:
+        assert response.status_code in (409, 503) and not dispatched
+    else:
+        assert response.status_code == 200, response.text
+        assert dispatched[0][1]["text"] == ""
+        assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]

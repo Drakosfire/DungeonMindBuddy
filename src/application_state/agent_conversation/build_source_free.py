@@ -544,7 +544,7 @@ def pending_semantic_context(receipt, execution, initial_request_json):
     if (not isinstance(interaction, dict) or not isinstance(interaction.get('history'), list)
             or not isinstance(interaction.get('current_page_title'), str)):
         raise ValueError('App page selection requires captured dialogue and page navigation')
-    from .build_intentional_response import semantic_collaboration
+    from .dialogue_projection import semantic_collaboration
     history = []
     for row in interaction['history']:
         if (not isinstance(row, dict) or set(row) - {'user', 'assistant', 'proposed_work'}
@@ -556,7 +556,9 @@ def pending_semantic_context(receipt, execution, initial_request_json):
             # The opening already projected this card; it is not an original
             # full lore proposal and cannot be decoded as one a second time.
             if isinstance(card, dict) and card.get('kind') == 'lore_page':
-                if set(card) != {'kind', 'title'} or not isinstance(card['title'], str) or not card['title']:
+                if (set(card) - {'kind', 'title', 'open_questions'} or not isinstance(card.get('title'), str)
+                        or not card['title'] or not isinstance(card.get('open_questions', []), list)
+                        or any(not isinstance(q, str) or not q.strip() for q in card.get('open_questions', []))):
                     raise ValueError('App page selection requires the captured semantic lore proposal')
                 proposed = deepcopy(card)
             else:

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[Structured follow-ups](../tests/test_build_retained_conversation.py) preserve question text, options and proposed steps even with an empty answer. Check the actual next decision and writer after reopening. Proposals are conversation context only. Verify acceptance, authority and the resulting receipt separately.
+
 [Short follow-ups](right-action-short-followup.md#pre-pi-full-context-replay) distinguish resolution, clarification and acknowledgement. Route selection grants no edit authority. Require a bound target and offer before execution.
 
 [Run destination controls](../Docs/Reports/REPORT-pre-pi-decisions.md) include requests to edit Build and Prep from Play. Verify target identity and unchanged live scene independently of the chosen action label.

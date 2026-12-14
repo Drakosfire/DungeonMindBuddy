@@ -1542,26 +1542,18 @@ _build_dialogue_lock = Lock()
 
 
 def _build_dialogue_item(turn):
-    envelope = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
-    completion = getattr(envelope, "completion", None)
-    collaboration = getattr(completion, "collaboration", None)
-    object_only = getattr(completion, "schema_", None) in {
-        "dmb_build_intentional_response_completion_v1",
-        "dmb_build_intentional_response_completion_v2",
-        "dmb_build_intentional_response_completion_v3",
-        "dmb_surface_native_completion_v1",
-    } and collaboration is not None
-    if envelope.status != "completed" or (not turn.assistant_text and not object_only):
+    from .dialogue_projection import completed_pair
+    from .native_statement_input import digest
+
+    result = completed_pair(turn)
+    if result is None:
         return None
-    result = {
-        "turn_id": str(envelope.turn_id), "user": envelope.user_text, "assistant": turn.assistant_text,
-        "user_sha256": sha256(envelope.user_text.encode()).hexdigest(),
-        "assistant_sha256": sha256(turn.assistant_text.encode()).hexdigest(),
-    }
-    if object_only:
-        from .native_statement_input import digest
-        payload = collaboration.model_dump(mode="json")
-        result.update(collaboration=payload, collaboration_sha256=digest(payload))
+    envelope = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
+    result.update(turn_id=str(envelope.turn_id),
+        user_sha256=sha256(result["user"].encode()).hexdigest(),
+        assistant_sha256=sha256(result["assistant"].encode()).hexdigest())
+    if "collaboration" in result:
+        result["collaboration_sha256"] = digest(result["collaboration"])
     return result
 
 
@@ -1602,6 +1594,9 @@ def list_build_dialogue(conn, world_id: str, conversation_id: UUID) -> list[dict
     )) is not None]
 
 
+_FLAT_REVIEW_PATH = "$.events[*].history[*].proposal_context[0]"
+
+
 def list_retained_build_turns(conn, current):
     """Freeze the complete prior terminal row set once, without a recent-window cap.
 
@@ -1620,6 +1615,9 @@ def list_retained_build_turns(conn, current):
             WHERE s.world_id=%s AND s.conversation_id=%s AND s.sequence<%s
               AND s.status='completed' AND s.answer_composition_kind='base'
               AND s.graph_context_execution @? '$.events[*] ? (@.kind == "build_prior_body_evidence_admitted_v2" || @.kind == "build_prior_body_evidence_admitted_v3")'
+              -- A flat review cannot reconstruct its options. Reopen the original
+              -- turns once, then resume prefix reuse with the typed admission.
+              AND NOT (s.graph_context_execution @? '{_FLAT_REVIEW_PATH}')
               AND NOT EXISTS (
                 SELECT 1 FROM agent.turn p
                 LEFT JOIN LATERAL (

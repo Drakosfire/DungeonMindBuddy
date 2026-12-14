@@ -250,7 +250,7 @@ class BuildJevHarness:
             measure = getattr(getattr(adapter, "trace", None), "phase_before_first_jev", nullcontext)
             with measure("build_first_jev_driver_creation"):
                 driver = adapter.create_build_jev_driver(with_actions=True)
-            from application_state.agent_conversation.dialogue_projection import expand_dialogue
+            from application_state.agent_conversation.dialogue_projection import expand_dialogue, dialogue_messages
             with measure("build_first_jev_dialogue_expansion"):
                 history = expand_dialogue(driver._interaction["history"])
             adapter.build_frozen_history = history
@@ -347,8 +347,7 @@ class BuildJevHarness:
                 from .build_graph_reference import BuildGraphReferenceDriver, prepare_build_graph_reference_decision
 
                 try:
-                    dialogue = tuple(RetrievalDialogue(role=role, content=row[role])
-                                     for row in history for role in ("user", "assistant"))
+                    dialogue = tuple(RetrievalDialogue(**message) for message in dialogue_messages(history))
                     nomination = prepare_build_graph_reference_decision(
                         adapter._broker_execution(), adapter.native_query_context.principal,
                         title=driver._interaction["current_page"]["title"], dialogue=dialogue,
@@ -649,8 +648,8 @@ class BuildJevHarness:
             rules = PlanRulesRuntime(adapter, self.rules_capability)
             # Use the same frozen pairs as Build work selection and writing. Prior
             # dialogue resolves follow-up references; it is never source evidence.
-            dialogue = tuple({'role': role, 'content': pair[role]}
-                for pair in adapter.build_frozen_history for role in ('user', 'assistant'))
+            from application_state.agent_conversation.dialogue_projection import dialogue_messages
+            dialogue = tuple(dialogue_messages(adapter.build_frozen_history))
         retrieval = None
         writer = None
         try:
@@ -674,7 +673,8 @@ class BuildJevHarness:
                 from .build_image_writer import prepare_image
                 return prepare_image(self,adapter,work_driver,native_rules=rules,native_proof=proof)
             self.failure_stage = "writer_prepare"
-            writer = PlanJevWriter(adapter,proof,rules,dialogue=dialogue)
+            writer = PlanJevWriter(adapter, proof, rules,
+                dialogue=dialogue_messages(adapter.build_frozen_history, writer=True))
             if question is not None:
                 writer.instructions += (
                     "\nPlacement is unresolved. Return only the inline questions review. "

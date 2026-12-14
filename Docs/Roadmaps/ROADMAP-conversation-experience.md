@@ -88,6 +88,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P2a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7035) isolates the [Pi 1.10.0 worker](../../apps/pi-worker/README.md). Four process tests cover multi-round selection, writer handoff, warm reuse, cancellation, failures and malformed input.
 - [P2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7036) shipped in [2817e0690da](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49194246634/attempts/2). [Verification](../Reports/REPORT-pi-conversation.md#p2-verification--2026-12-14-utc) traced all six unsaved Build and Prep questions to Pi. All replies survived reload. Post-commit worker loss on both origins preserved the saved answer. Build exposed six Graph citations for two distinct snippets. Keep the citation and mounted gaps open. Cleanup of four P2b chats is pending.
 
+### P3 delivery record
+
+- **P3a** carries validated questions, options and proposals through [shared dialogue](../../src/application_state/agent_conversation/dialogue_projection.py), including replies without prose. [Evidence](../Reports/REPORT-pi-conversation.md#p3a--structured-dialogue) tracks route checks and outstanding baseline failures.
+- **P3b remains open.** Freeze the objective, decisions, outstanding offer and any verified source revision. A historical question or proposal alone grants no write authority.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.
