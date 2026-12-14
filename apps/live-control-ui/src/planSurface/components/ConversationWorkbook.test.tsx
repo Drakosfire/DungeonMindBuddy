@@ -9,6 +9,15 @@ function mount(onAdd=vi.fn(),extra={}) {render(<ConversationWorkbook {...binding
 beforeEach(()=>{vi.clearAllMocks();window.sessionStorage.clear()})
 afterEach(()=>vi.restoreAllMocks())
 describe('author conversation workbook',()=>{
+ it('keeps answers without claiming success if the active question changed',()=>{
+  const add=mount(vi.fn().mockReturnValue(false),{collaboration:{kind:'questions',questions:[{text:'Which shop?'}]}})
+  const answer=screen.getByLabelText('Answer 1')
+  fireEvent.change(answer,{target:{value:'The bakery'}})
+  fireEvent.click(screen.getByRole('button',{name:'Add to message'}))
+  expect(add).toHaveBeenCalledOnce()
+  expect(screen.queryByText(/Added to your message/)).toBeNull()
+  expect(answer).toHaveValue('The bakery')
+ })
  it('edits/selects steps and adds only reviewed steps without sending',()=>{
   const add=mount();fireEvent.click(screen.getByRole('button',{name:'Review plan'}))
   fireEvent.change(screen.getByLabelText('Step 1'),{target:{value:'Read the latest saved Edge table.'}})

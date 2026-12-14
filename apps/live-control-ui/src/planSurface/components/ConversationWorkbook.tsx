@@ -44,7 +44,7 @@ function WorkbookTextArea(props:ComponentProps<'textarea'>) {
   return <textarea {...props} ref={ref}/>
 }
 function Card({source, identity, mode, items, onAdd, disabled, onSavePlan}: {
-  source: string; identity: string; mode: Mode; items: Row[]; onAdd: (text: string) => void; disabled: boolean; onSavePlan?:(rows:ReviewedRow[])=>Promise<void>
+  source: string; identity: string; mode: Mode; items: Row[]; onAdd: (text: string) => void | boolean; disabled: boolean; onSavePlan?:(rows:ReviewedRow[])=>Promise<void>
 }) {
   const storageKey = `dmb:conversation-workbook:v1:${identity}:${mode}`
   const [notes, setNotes] = useState<Notes>(() => {
@@ -90,7 +90,7 @@ function Card({source, identity, mode, items, onAdd, disabled, onSavePlan}: {
     <button type="button" disabled={disabled} onClick={()=>change([...notes.rows,{text:'',include:true,answer:''}])}>Add {mode==='plan'?'step':'question'}</button>{' '}
     <button type="button" disabled={disabled||!selected.length} onClick={()=>{
       const body=selected.map((row,index)=>mode==='plan'?`${index+1}. ${row.text.trim()}`:`Question: ${row.text.trim()}\nMy answer: ${row.answer.trim()}`).join('\n\n')
-      onAdd(`${mode==='plan'?'My reviewed plan':'My answers to your clarifying questions'}:\n\n${body}`);setAdded(true)
+      setAdded(onAdd(`${mode==='plan'?'My reviewed plan':'My answers to your clarifying questions'}:\n\n${body}`) !== false)
     }}>Add to message</button>
     {mode==='plan'&&onSavePlan&&<button type="button" disabled={disabled||!notes.rows.length||notes.rows.some(row=>!row.text.trim())} onClick={()=>{void onSavePlan(notes.rows)}}>Save reviewed plan</button>}
     {added&&<p role="status">Added to your message. Review it and Send when ready.</p>}

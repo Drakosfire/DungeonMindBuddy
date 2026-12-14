@@ -236,3 +236,9 @@ Mounted p4a-8a005be2 median 2,656 ms against 2,830 ms pre-Pi. PAGE-EDIT-3 and st
 Signed-in Build on cbfca539471 reopened the Veiled Star draft as editable Markdown after reload. It contained exactly the two requested sentences about novices and the western causeway. No retrieval warning or page save. One completed turn in 5.64 s, three calls, 5,001 input and 396 output tokens.
 
 The request to ask about the village shop’s tone and conflict before drafting completed once in 3.44 s, two calls, 2,613 input and 291 output tokens. Pricing unavailable for both turns. Both questions were stored and visible on delivery. Reload showed only introductory prose. The compact transcript already carried both questions, but Build rendered only single-option groups. The full reply used that same restriction to decide whether to show a no-answer fallback. Retain this chat through P4 verification.
+
+### P4b1 question display
+
+Mounted p4b-c28829ad at a051a348178 showed the tone and conflict questions exactly once on the empty-prose CLARIFY-1 reply. CLARIFY-2 asked only about conflict. Neither displayed the fallback or changed the page. Both remain unproven for appropriateness, relevance and side effects (partial owner coverage). PAGE-EDIT-3 and stale target passed. PLAN-CARDS-1 failed selected-source and typed-scene checks. 92 cases unobserved. Median 2,532 ms against 2,830 ms pre-Pi. Jev 1.14.0 made 11 calls (13,169 input, 1,635 output), GPT-6 Luna five (10,165 input, 720 output). Cost unavailable. Seed and reader cleanup verified.
+
+Review found that a rejected composer handoff still showed success. The card now honors rejection and keeps the answer. Fourteen focused checks passed including the rejection case.
