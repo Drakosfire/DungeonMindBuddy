@@ -573,7 +573,7 @@ class BuildJevDriver:
             from .build_contextual_reasoning import contextual_opening_eligible
 
             if focus is not None:
-                self._interaction["pending_revision"] = focus.proposal.text
+                self._interaction["pending_revision"] = focus.build_prompt()
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability, include_paragraph_catalog=not self.split_opening,
                 include_surface=True, include_related_catalog=not self.split_opening)
@@ -586,6 +586,10 @@ class BuildJevDriver:
         if fresh and focus is not None:
             from application_state.agent_conversation.revision_objective import OPTIONS, QUESTION
             questions += (DecisionQuestion(name="revision_reply", kind="choice", question=QUESTION, options=OPTIONS),)
+            if focus.multiple_sources:
+                from application_state.agent_conversation.revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
+                questions += (DecisionQuestion(name="revision_source", kind="choice", question=SOURCE_QUESTION,
+                                               options=SOURCE_OPTIONS),)
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
             from .agent_turn_service import AgentTurnServiceError
@@ -1371,7 +1375,7 @@ class BuildJevDriver:
                 )
 
                 expected_answers = {question.name for question in self._selection_intent.questions
-                                    if question.name in {"requested_work", "source_need", "revision_reply", GRAPH_REFERENCE_OPENING.name}
+                                    if question.name in {"requested_work", "source_need", "revision_reply", "revision_source", GRAPH_REFERENCE_OPENING.name}
                                     or question.name.startswith(OPENING_QUESTION_PREFIX)}
                 if self.image_move is not None and split_proof is None:
                     expected_answers.update(q.name for q in self.image_move.questions())

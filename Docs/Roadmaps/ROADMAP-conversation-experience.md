@@ -123,7 +123,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5c2](https://github.com/Drakosfire/DungeonMindBuddy/pull/7062) shipped at bdcc93d4996. [Live acceptance](../Reports/REPORT-pi-conversation.md#p5c2-signed-in-acceptance) identified the exact cited paragraph after deployment without writing either page.
 - [P5c3](https://github.com/Drakosfire/DungeonMindBuddy/pull/7063) shipped at 38d4e3517db. The native citation reached the correct page but included a separate Graph tag, blocking paragraph selection.
 - [P5c4](https://github.com/Drakosfire/DungeonMindBuddy/pull/7064) shipped at e7c74c7d679. [Signed-in readback](../Reports/REPORT-pi-conversation.md#p5c4-signed-in-readback) isolated the original paragraph beside a Graph reference. Repeating an accepted offer still reached the legacy different-page restriction. Track repeat handling under P7.
-- [P5c5](../Reports/REPORT-pi-conversation.md#p5c5-graph-evidence) traces Graph assertions and statement clauses to their saved paragraph. Wider evidence and unnamed discovery remain open.
+- [P5c5](https://github.com/Drakosfire/DungeonMindBuddy/pull/7065) shipped at 0fac8fe3c44. [Live Graph evidence](../Reports/REPORT-pi-conversation.md#p5c5-signed-in-graph-readback) resolved two spans to one original paragraph and kept a second account with recap support unresolved.
+- [P5d](../Reports/REPORT-pi-conversation.md#p5d-original-account-and-later-recap) distinguishes explicit original-account requests from unspecified targets. Wider evidence, unnamed discovery and clarification of competing originals remain open.
 
 ### Release evidence
 

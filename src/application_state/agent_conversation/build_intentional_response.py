@@ -467,6 +467,10 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         if contextual:
             raise ValueError("A pending revision already identifies the contextual follow-up")
         questions["revision_reply"] = dict(type="choice", instructions=QUESTION, criteria=dict.fromkeys(OPTIONS))
+        if isinstance(state["interaction"]["pending_revision"], dict):
+            from .revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
+            questions["revision_source"] = dict(type="choice", instructions=SOURCE_QUESTION,
+                                                criteria=dict.fromkeys(SOURCE_OPTIONS))
     if "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
         questions["source_need"] = opening_discussion_source_question(

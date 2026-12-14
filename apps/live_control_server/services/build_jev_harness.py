@@ -983,7 +983,7 @@ class BuildJevHarness:
             adapter.context_capture.controller_decision_response(
                 raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
             )
-        if (projection.host_phase != "select" or set(projection.questions()) - {"revision_reply"} not in (
+        if (projection.host_phase != "select" or set(projection.questions()) - {"revision_reply", "revision_source"} not in (
                 {"requested_work"}, {"requested_work", "source_need"})
                 or not getattr(getattr(adapter, "_build_jev_driver", None), "split_opening", False)
                 or type(adapter._broker_receipt()) not in (BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1)):

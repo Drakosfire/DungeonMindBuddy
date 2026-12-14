@@ -450,3 +450,11 @@ Mounted p5c5-56f4f30d at dc3e38a0c2c (manifest a3eb03e283b55f67a4ce716aee800e053
 Review found avoidable historical reads under the turn lock. Check admitted metadata first, then reopen only for a workspace origin. Reuse the author-selected object read within the original grant and view. Count those reads directly in the authored-reference tests. The mounted cohort does not exercise that boundary.
 
 27 focused checks passed, including the ordinary Build offer, both statement formats, readback after Graph advancement, revoked access, forged locations and unchanged saved state. Four additional authored-reference checks passed, including one grant read for multiple assertions, zero for unsupported origins, and a PDF viewer control. Both ordinary PDF Plan variants failed before the viewer at test_native_plan_assertions.py:1502 with graph_grounded_partial instead of graph_grounded. Reproduced on unchanged e7c74c7d679 and the candidate with the same disposable PostgreSQL Core fixture. Track under P8 before cutover. Preserve the grounding assertion.
+
+### P5c5 signed-in Graph readback
+
+[PR 7065](https://github.com/Drakosfire/DungeonMindBuddy/pull/7065) passed independent review at 3b8404e1505. [Production 0fac8fe3c44](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49265462565) completed all eight turns on their first attempt from Compass revision 7. Two Graph spans located the Veiled Star paragraph at bytes [0,75) on revision 2. Seven ledger citations pointed to both the Bellweather original and a session recap. Acceptance recorded competing sources and showed unsaved wording. Both pages stayed at their original object and working-copy revisions (2/1 and 7/5).
+
+### P5d original account and later recap
+
+For multiple cited revisions, ask about the intended source in the existing Build opening decision. Supply the correction and offer without document identifiers. A tie or unspecified destination preserves the conflict. For explicit acceptance of an original account, verify each Graph source under current access before excluding registered session recaps. For workspace pages check the saved revision and session metadata. Both Bellweather pages are lore, so document class alone cannot distinguish them. Require a single remaining current page and paragraph. No write occurs in P5.

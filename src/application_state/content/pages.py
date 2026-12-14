@@ -682,6 +682,7 @@ def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
 
 
 class SavedProseSnapshot(BaseModel):
+    recap_session: int | None
     title: str
     visibility_state: Literal["internal", "player_safe"]
     object_revision: int
@@ -697,7 +698,7 @@ def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedPros
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             """
-            SELECT page.title, metadata.visibility_state, page.object_revision,
+            SELECT page.title, metadata.visibility_state, metadata.recap_session, page.object_revision,
                    revision.work_revision_id, draft.working_copy_revision,
                    (draft.work_object_id IS NOT NULL AND draft.markdown IS DISTINCT FROM revision.markdown) AS dirty,
                    revision.markdown, revision.content_sha256
