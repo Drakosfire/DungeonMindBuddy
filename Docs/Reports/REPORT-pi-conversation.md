@@ -624,3 +624,7 @@ Replace the general execution question only while a destination question is open
 ### P5p Scope comparison to the named original
 
 After the full candidate set is reopened and checked, resolve the supplied title once on the host. Skip comparison if no single page matches. Send every eligible paragraph on the named page under its existing alias. Keep the page identity on the host ballot so settlement and replay can reject a vote for a different page even after a source becomes unavailable. The comparison still has to identify one actual original. This removes the requirement for the model to distinguish overlapping page titles that the host has already resolved.
+
+115 focused checks passed. Independent review identified a replay gap if a named ballot lost its page identity. Reject a concrete selection after a title answer without that pin, while retaining unresolved history.
+
+Mounted p5p-f5fbaee1 at a2b0ac74b29 with the P5l browser bundle (coverage manifest 4b07f2106a256248954e2af8e216829c0162500eb4d7230aa400f36fda7992c1) passed PAGE-EDIT-3 primary and stale. CLARIFY-1/2 remain unproven for message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,975 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 768 output). Cost unavailable. Seed and reader cleanup verified.

@@ -7,7 +7,7 @@ from pydantic import Field
 
 from . import types as t
 from .native_retrieval import NativeBuildDecisionContextV1
-from .revision_destination import RevisionLeads, Destination
+from .revision_destination import CitedParagraph, RevisionLeads, Destination
 
 
 class RevisionBallot(t.PlanJevProviderAuthorizedV1):
@@ -65,6 +65,8 @@ def validate_selection_history(execution):
                     or not isinstance(events[event.sequence-1], t.ProviderOutcomeEventV1)
                     or events[event.sequence-1].outcome != "response_received"
                     or events[event.sequence-1].response_sha256 not in (None, event.response_sha256)
+                    or (opening.revision_response.objective.awaiting_source and ballot.named_document_id is None
+                        and isinstance(event.destination, CitedParagraph))
                     or event.destination not in (*passage_map(opening.revision_destination, ballot.named_document_id).values(),
                                                  "competing", "discovery_required", "stale", "dirty", "unavailable")):
                 raise ValueError("Revision selection lacks its acknowledged ballot or matching lead")
