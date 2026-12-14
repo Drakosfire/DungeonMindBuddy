@@ -150,6 +150,27 @@ def saved_page_leads(conn, world_id, proposal, *, retained=None):
     return leads
 
 
+def cited_passage_leads(document_id, saved, witnesses, claim):
+    """A paraphrase can nominate complete paragraphs inside one verified read, never select one."""
+    if not claim or len(set(claim.casefold().split())) < 4 or len(set(witnesses)) != 1:
+        return "unsupported"
+    words = set(terms(claim))
+    if not words:
+        return "unsupported"
+    start, end = witnesses[0]
+    raw = saved.markdown.encode()
+    if not 0 <= start < end <= len(raw):
+        return "unsupported"
+    if start or end != len(raw):
+        from application_state.content.markdown_source_blocks import source_block_spans
+        for left, right in source_block_spans(saved.markdown):
+            if left < end and right > start and (raw[left:start].strip() or raw[end:right].strip()):
+                return "unsupported"
+    leads = _leads([(document_id, saved, [(start, end, words)])])
+    # Empty results must not trigger a broader World search.
+    return "unsupported" if leads == "discovery_required" else leads
+
+
 def _leads(matches):
     leads = []
     remaining = MAX_COMPARISON_PROSE_BYTES

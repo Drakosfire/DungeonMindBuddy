@@ -1524,6 +1524,13 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
             selected, = [e for e in saved.graph_context_execution.events if isinstance(e, RevisionSelection)]
             assert selected.destination.document_id == original.work_object_id
         return
+    if broad and not quoted:
+        from application_state.agent_conversation.revision_selection import RevisionSelection
+        from application_state.agent_conversation.revision_destination import RevisionLeads
+        assert isinstance(target, RevisionLeads)
+        selected, = [e for e in turn.graph_context_execution.events if isinstance(e, RevisionSelection)]
+        assert selected.destination in target.passages
+        target = selected.destination
     assert not isinstance(target, str), target
     assert target.document_id == original.work_object_id
     assert target.paragraph_sha256 == sha256(episode.strip().encode()).hexdigest()
@@ -1542,7 +1549,7 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
         with pages.page_read_snapshot() as conn:
             return resolve_cited_page(conn, turn, objective, {case.turn.turn_id: case.turn},
                 native_origin=lambda world, catalog: native.cited_workspace_origin(world, principal, catalog))
-    assert resolve(GM) == target
+    assert resolve(GM) == opening.revision_destination
     assert resolve(NS(role="player")) == "unavailable"
     lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citation.source_artifact_id,
         source_revision_id=citation.native_source_revision_id)

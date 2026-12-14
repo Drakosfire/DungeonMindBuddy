@@ -353,3 +353,31 @@ def test_redirect_title_preserves_internal_prepositions(instruction):
     from application_state.agent_conversation.revision_discovery import redirect_title
     from application_state.agent_conversation.revision_destination import exact_title
     assert exact_title(redirect_title(instruction), {1: "The Key in the River", 2: "the River"}) == 1
+
+
+def test_paraphrase_only_nominates_whole_prose_inside_the_citation(discover):
+    from application_state.agent_conversation.revision_discovery import cited_passage_leads
+    outside = "The courier sails away.\n\n"
+    inside = "The courier lands at dusk.\n\n> Courier legend\n\nThe courier rests."
+    body = outside + inside + "\n\nThe courier returns."
+    key = discover.add(body)
+    start, end = len(outside.encode()), len((outside + inside).encode())
+    def leads(*spans, claim="A courier stopped there."):
+        return cited_passage_leads(key, discover.saved[key], spans, claim)
+    result = leads((start, end))
+    assert isinstance(result, RevisionLeads)
+    assert [body.encode()[p.start_byte:p.end_byte].decode() for p in result.passages] == [
+        "The courier lands at dusk.", "The courier rests."]
+    assert leads((start + 2, end)) == "unsupported"
+    assert leads((start, end - 2)) == "unsupported"
+    assert leads((start, start + 8)) == "unsupported"
+    assert leads((start, end), (0, start)) == "unsupported"
+    assert leads((start, end), claim="Nobody arrived by noon.") == "unsupported"
+
+
+def test_cited_paraphrase_refuses_overflow_instead_of_truncating(discover):
+    from application_state.agent_conversation.revision_discovery import cited_passage_leads
+    from application_state.agent_conversation.revision_destination import MAX_REVISION_LEADS
+    body = "\n\n".join(f"Courier {i} arrived." for i in range(MAX_REVISION_LEADS + 1))
+    key = discover.add(body)
+    assert cited_passage_leads(key, discover.saved[key], [(0, len(body))], "The courier visited yesterday.") == "discovery_limit"

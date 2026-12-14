@@ -57,6 +57,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Accept from GM Run](../Docs/Reports/REPORT-pi-conversation.md#p9b1-accept-a-correction-in-run) uses the first Run decision to resolve a pending correction. Preserve the original playable edition, scene, notes and outcomes. A repeat returns the original passage. Explicit references, guests and lost access must never grant a source edit.
 
+[Paraphrased evidence](../Docs/Reports/REPORT-pi-conversation.md#p9b2-compare-a-paraphrased-source) inside one broad citation must pass the original-account comparison. Test a competing paragraph, a clipped read and overflow. No page-wide fallback beyond the witnessed bytes.
+
 [Pending revision acceptance in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b2-accept-an-offer-in-prep) uses the prior correction and source even with an unrelated open Plan. Require one paragraph commit on acceptance. Require zero writes on explanation, revocation, changed target or unfinished comparison. Preserve dirty edits and original conversation identity. Reload and send a follow-up from the same Prep conversation. A visible link alone cannot prove that history is usable.
 
 [Saved revision recall in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b1-saved-revision-recall) uses the same opening call. Repeat the accepted edit from an unrelated Plan. Verify the original passage link on reload, no second receipt, no writer and no Plan edit. Keep explicit operations and attached references out of this shortcut.

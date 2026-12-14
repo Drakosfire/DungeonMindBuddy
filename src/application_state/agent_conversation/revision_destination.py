@@ -373,6 +373,9 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
                     return "stale"
                 witnesses.append((start, end))
     span = paragraph_span(markdown, witnesses, claim=claim)
+    if span == "unsupported":
+        from .revision_discovery import cited_passage_leads
+        return cited_passage_leads(document_id, saved, witnesses, claim)
     if isinstance(span, str):
         return span
     start, end, digest = span
