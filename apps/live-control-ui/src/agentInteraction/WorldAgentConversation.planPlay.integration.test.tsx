@@ -5392,7 +5392,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
     render(<Harness initial="play" />);
     fireEvent.click(await screen.findByRole("button",{name:"Open",exact:true}));
-    await waitFor(() => expect(screen.getByRole("button",{name:"New conversation",exact:true})).toHaveAttribute("title",expect.stringContaining("awaiting confirmation")));
+    await waitFor(() => expect(screen.getByRole("button",{name:"New conversation",exact:true})).toBeEnabled());
     fireEvent.click(screen.getByRole("button",{name:"Conversation history"}));
     if (operation === "reopen") {
       const action = await screen.findByRole("button",{name:"Continue conversation"});
