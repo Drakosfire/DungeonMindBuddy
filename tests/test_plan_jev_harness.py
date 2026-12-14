@@ -362,6 +362,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 pending = body["state"]["pending_revision"]
                 if reply_relation == "repeat":
                     assert pending["status"] == "saved"
+                    answer["answers"]["operation"].update(choice="discover_more",
+                        probabilities={"discover_more": 1.0, "finish_retrieval": 0.0})
                     pending = pending["offer"]
                 if reply_relation == "page_title":
                     assert pending["awaiting"] == "original_page_title"
@@ -988,7 +990,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 request = request.model_copy(update={"turn_id": str(uuid4()), "message": "Do it again."})
                 baseline = capture_pointer()
                 counts = len(decisions.calls), len(wire.calls)
+                reads = len(preparations), len(queries)
                 repeated = asyncio.run(post())
+                assert (len(preparations), len(queries)) == reads
                 assert repeated.status_code == 200, repeated.text[:400]
                 assert (len(decisions.calls), len(wire.calls)) == (counts[0]+1, counts[1])
                 repeated_turn = service.list_turns(world, conversation)[-1]

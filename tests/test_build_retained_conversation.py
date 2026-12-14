@@ -1032,11 +1032,29 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                     f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
                 case.writer.revision_relation = "repeat"
                 repeated = data | {"turn_id": str(uuid4()), "message": "Yes, please go ahead."}
-                response = send(case.client, case.world, repeated, case.decisions)
+                from application_state.errors import ApplicationStateConflictError
+                complete = AgentConversationService.complete_revision_replay
+                denials = []
+
+                def check_access(service, world_id, conversation_id, turn_id, **fields):
+                    with pytest.raises(ApplicationStateConflictError, match="Current access"):
+                        complete(service, world_id, conversation_id, turn_id,
+                            **(fields | {"authorize_current_access": lambda *args: False}))
+                    pending = service.inspect_turn(world_id=world_id, turn_id=turn_id)
+                    assert pending.status == "running"
+                    assert not any(getattr(event, "revision_replay", None)
+                                   for event in pending.graph_context_execution.events)
+                    denials.append(turn_id)
+                    return complete(service, world_id, conversation_id, turn_id, **fields)
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(AgentConversationService, "complete_revision_replay", check_access)
+                    response = send(case.client, case.world, repeated, case.decisions)
                 assert response.status_code == 200, response.text[:400]
                 assert send(case.client, case.world, repeated, case.decisions).status_code == 200
                 assert (len(case.decisions.calls), len(case.writer.calls)) == (after[0]+1, after[1])
                 replay = AgentConversationService().list_turns(case.world, turn.conversation_id)[-1]
+                assert denials == [replay.turn_id]
                 assert replay.assistant_text.startswith("That revision was already saved.")
                 assert replay.graph_context_execution.events[-1].revision_replay.accepting_turn_id == turn.turn_id
                 assert receipt(replay) is None
