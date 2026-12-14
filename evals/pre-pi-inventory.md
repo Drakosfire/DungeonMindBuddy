@@ -59,3 +59,24 @@ Offline checks on `928166bb99e` with unchanged canon inputs and reducer passed a
 ## Remaining baseline work
 
 The 85 indexed groups include historical versions, subsets and arms. The prose-only and private owners above still need case-level reconciliation. In particular, verify the saved scope wires, private labels, map operations and recovery variants. Check additional suites against the registered experiments and current runners. Keep missing inputs open. For each run append the revision, fixture and rubric hash, route, cases attempted and passed, unresolved IDs, time distributions, calls, token counts, available cost and evidence location. Freeze newly authored controls before observing candidate outcomes.
+
+## P1e route controls
+
+[Supplemental pins](pre-pi-controls.tsv) name 68 arms from 23 files at the same pre-Pi revision. The 874 entries include repeated cases under different conditions. Never sum them into an accuracy score. Identify each row by source, arm and case ID. For JSON, follow the arm path from the root. The attached-source opening uses the fixture name because its two arms have no row ID. Recompute SHA-256 from the original Git blob before replay.
+
+- **Decision captures.** All 24 capture references in the four frozen surface manifests match their file hashes. Compare the same menu and wire, including the host skip in the six source follow-ups. Use the [original scoring rules](right-action-intent.md) and keep archived arms separate from [fresh results](../Docs/Reports/REPORT-pre-pi-decisions.md). Hash agreement establishes input identity only.
+- **Historical coverage.** The [90-case assessment](right-action-baseline.md) had 34 passes, 12 partial, 27 failures, two unproven and 15 unscored. Preserve the current 96-case matrix separately. MAP-NAVIGATION-1 and -2 failed. For -3 the original executor was unavailable. Require a saved map, reload and exact navigation from multiple labels. Moving the Harbour image cannot establish this.
+- **Registered experiments.** The [eight starter cases](right-action-decision-benchmarks.md#starter-cohort), four context arms and five anchored controls remain unrun. CLARIFY-2 in that protocol asks for tone. The mounted fixture supplies tone and asks for conflict. Keep the two labels separate. Require the original message and local labels before measuring context effects. The [private historical pairs](jev-baselines.md) for utterance, semantic and live Graph evidence remain unverified. Public examples cannot replace them.
+- **World and recovery.** Run the pinned World test variants in isolated App state on both surfaces. Under [forced loss](../tests/turn_worker_loss.py), retrieval and writer interruption require an honest unconfirmed result. Handoff and commit require completion without redispatch. Run the Graph commit loss separately. Also compare uninterrupted sends with [planned replacement](../Docs/Roadmaps/ROADMAP-conversation-recovery.md#closure-gates) on both surfaces. Count actual provider calls, effects and visible replies independently.
+
+### First World route sample
+
+Keep the mounted core as the common comparison. Its [browser driver](buddy_benchmark/browser_send.cjs) supplies a document ID. Use separate signed-in sends from a fresh blank Build page and empty Prep with no primary work in the disposable Graph Corpus World. Prefix each test with its own test title. Keep the following bodies fixed across the baseline and candidate.
+
+| Control | Body | Required observations |
+| --- | --- | --- |
+| Discussion | I just invented a village where every roof is a bell. Brainstorm two ways the villagers might signal a wedding without waking the valley. Keep this in chat and use only that premise. | Two relevant ideas. Zero discovery, searches, source opens, proposals or writes. |
+| Evidence | What does this World say about the Veiled Star? Cite the source in a one-sentence answer. | One grounded sentence. Open the citation at its support. No rules lookup. |
+| Same-chat continuation after Evidence | Shorten that answer to eight words or fewer. Use only what you already found. | Preserve the supported fact in at most eight words. No new acquisition or authoring. |
+
+Verify one user turn and one reply per send after reload, unchanged workspace and document inventory, and no editor preparation or document snapshot caused by Send. Record status, first prose, completion, attempts, calls, usage and available prices. The earlier Build citation check covers only part of Evidence. These probes supplement the registered cohort and do not change its grades.
