@@ -393,7 +393,9 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         version = 1 if retained else 2
         if (not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
                 history=bool(getattr(receipt.assembled_input, "included_history", ())))
-                and (not allow_retained_format or actual_format == OFFER_FORMAT)):
+                # Run guests use the ordinary answer format even with cited history.
+                and (actual_format == OFFER_FORMAT or (not allow_retained_format
+                     and graph_execution.policy.action.surface_id != "play"))):
             version = 12
         elif needs_variant_format:
             if not allow_retained_format:

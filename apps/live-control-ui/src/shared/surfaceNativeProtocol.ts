@@ -151,7 +151,7 @@ export function isSurfaceNativeCompletion(
   // Adventure corrections can end before Graph acquisition. Saved links are validated separately.
   const runDiscussion=work.surface_id==='play' && q?.schema==='dmb_native_play_world_pending_v1'
     && v.collaboration===null && membership===undefined
-    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation');
+    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
     && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
@@ -180,12 +180,12 @@ export function isSurfaceNativeCompletion(
         ||!text(s.assertion_id)||typeof s.evidence_ref_id!=='string'||!/^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(s.evidence_ref_id))return false;
       pdf=true;
     }
-    else if(work.surface_id!=='play' && s.kind==='revision_offer') {
+    else if(s.kind==='revision_offer') {
       if (v.collaboration != null) return false;
       if (!exact(s,['kind','text','author_quote','basis_quote']) || [...s.text].length > 2000
         || ![s.author_quote,s.basis_quote].every(q => text(q) && [...q].length <= 500)
         || v.answer_segments.slice(i+1).some(row => row?.kind !== 'limitation')) return false;
-      if (work.surface_id==='plan') {
+      if (work.surface_id==='plan'||work.surface_id==='play') {
         const question=q?.schema==='dmb_native_plan_query_unavailable_v1' ? authorMessage
           : q && 'question' in q ? q.question : null;
         if (!text(question) || !text(s.author_quote) || !question.includes(s.author_quote)) return false;

@@ -640,6 +640,12 @@ it('restores a source correction in Run without admitting scene edits or unsuppo
     saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
   const valid=(changes:object={})=>isSurfaceNativeContext({...c,receipt,completion:{...completion,...changes}},work,()=>true);
   expect(valid()).toBe(true);
+  const offer={kind:'revision_offer',text:'Revise the account?',author_quote:'Do it.',basis_quote:'the guard'};
+  expect(valid({answer_segments:[offer]})).toBe(true);
+  expect(valid({answer_segments:[{...offer,author_quote:'another request'}]})).toBe(false);
+  expect(valid({answer_segments:[segment,offer]})).toBe(true);
+  expect(valid({answer_segments:[offer,segment]})).toBe(false);
+  expect(valid({answer_segments:[offer],collaboration:{kind:'proposal'}})).toBe(false);
   expect(valid({answer_segments:[{...segment,document_id:'foreign'}]})).toBe(false);
   expect(valid({answer_segments:[{...segment,kind:'source_passage_claim'}]})).toBe(false);
   expect(valid({answer_context_status:'graph_grounded'})).toBe(false);
