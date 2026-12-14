@@ -130,7 +130,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5g](https://github.com/Drakosfire/DungeonMindBuddy/pull/7069) shipped at 230f606de6a. [Live replay](../Reports/REPORT-pi-conversation.md#p5g-recap-only-evidence) rejected the same lone session recap.
 - [P5h](https://github.com/Drakosfire/DungeonMindBuddy/pull/7070) shipped at 1fe0c7ce75c. [Signed-in readback](../Reports/REPORT-pi-conversation.md#p5h-signed-in-candidate-readback) found the uncited original and a tower mention from earlier searches.
 - [P5i](https://github.com/Drakosfire/DungeonMindBuddy/pull/7071) shipped at e808e25c62c. [Signed-in acceptance](../Reports/REPORT-pi-conversation.md#p5i-signed-in-original-selection) chose the exact chronicle paragraph and preserved the author's correction without saving.
-- [P5j](../Reports/REPORT-pi-conversation.md#p5j-keep-narrow-search-hits-on-unheaded-sources) keeps narrow passage choices available on the first question. Verify live answer coverage, exact source reopening and offer naming. Discovery without retained hits, explicit redirection and competing-target clarification remain open.
+- [P5j](../Reports/REPORT-pi-conversation.md#p5j-signed-in-passage-readback) shipped in [d3a89712d36](https://github.com/Drakosfire/DungeonMindBuddy/pull/7072). The first answer found the original account and reopened the right paragraph after reload. The correction failed validation despite a verbatim source quote.
+- [P5k](../Reports/REPORT-pi-conversation.md#p5k-direct-quotes-in-revision-offers) checks direct quotations against the actual writer evidence and retains their citations. Verify offer naming and acceptance live. Discovery without retained hits, explicit redirection and competing-target clarification remain open.
 
 ### Release evidence
 

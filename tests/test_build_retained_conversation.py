@@ -1266,9 +1266,10 @@ def test_broad_citation_requires_a_unique_complete_statement_in_plain_prose():
         assert locate(prefix + block.format(statement)) == "unsupported"
 
 
-@pytest.mark.parametrize("competing,tagged,broad", [
-    (False, False, False), (True, False, False), (False, True, False), (False, False, True)])
-def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged, broad):
+@pytest.mark.parametrize("competing,tagged,broad,quoted", [
+    (False, False, False, False), (True, False, False, False), (False, True, False, False),
+    (False, False, True, False), (False, False, True, True)])
+def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged, broad, quoted):
     from apps.live_control_server.services import plan_source_turn
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
     from application_state.agent_conversation import AgentConversationService
@@ -1279,7 +1280,8 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     episode = "The source describes a source-local episode. 🌿\n"
     body = "A different account.\n\n" + episode + "\nThe party sleeps." if broad else episode
-    case = _fresh_case(lane, tmp_path, monkeypatch, "native_competing" if competing else "native_offer", False, False, False,
+    mode = "quoted_native_offer" if quoted else "native_competing" if competing else "native_offer"
+    case = _fresh_case(lane, tmp_path, monkeypatch, mode, False, False, False,
         native_body="direct_support", authored_source="full_document", native_source_text=body + ("\nRelevant: [Isle](#dmb-ref:graph-node:ent:isle)\n" if tagged else ""),
         message="Check the source-local episode. It should be a flood. Offer to correct the account.",
         requested_work="discuss", source_need="source_lookup", capture_pending=True)

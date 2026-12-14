@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "discover_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "quoted_offer", "discover_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -253,7 +253,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
     revoke = evidence == "revoke_offer"
     compare = evidence == "discover_offer"
-    accepting = revoke or compare or evidence == "accept_offer"
+    quoted = evidence == "quoted_offer"
+    accepting = revoke or compare or quoted or evidence == "accept_offer"
     if compare:
         from application_state.agent_conversation import revision_destination as destinations
         from application_state.agent_conversation.revision_selection import RevisionSelection
@@ -421,8 +422,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             segments = [segment]
             if evidence == "offer" and not reply_relation:
                 assert "revision_offer" in json.loads(req.content)["instructions"]
+                if quoted:
+                    segments = [dict(kind="discussion", text="That changes the account of the bells.")]
                 segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
-                    basis_quote="Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
+                    basis_quote="Éphanna heard the guard." if quoted else "Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
             self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
                                         limitations=[], requested_detail_gaps=[]))
             response = await super().handle_async_request(req)
@@ -790,6 +793,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     if evidence == "offer":
         from application_state.agent_conversation.dialogue_projection import completed_dialogue
         offer = turn.completion.revision_offer
+        if quoted:
+            citation, = turn.completion.native_body_citations
+            assert citation.segment_index == 1
+            assert turn.completion.answer_segments[1].text == offer.basis_quote
+            assert offer.basis_quote in turn.assistant_text
         assert offer.text in result["answer"]["text"].splitlines()
         assert offer.model_dump(mode="json") in replay["plan_context"]["completion"]["answer_segments"]
         messages = completed_dialogue([turn], world_id=world, conversation_id=conversation)
@@ -1014,6 +1022,18 @@ def test_revision_offer_needs_literal_author_and_account_witnesses():
         offer.bind(instruction=instruction, supported=[], dialogue=[{"role":"user","content":prior}])
     with pytest.raises(ValueError, match="correction"):
         offer.bind(instruction="How did she arrive?", supported=[prior], dialogue=[])
+    quote = offer.model_copy(update={"basis_quote": prior})
+    def bind(*excerpts):
+        return quote.bind(instruction=instruction, supported=[], dialogue=[
+            {"role": "assistant", "content": "The keeper came early."}], excerpts=excerpts)
+    assert bind(("a", prior, prior), ("b", prior, prior)) == dict(
+        kind="native_body_claim", text=prior, excerpt_handles=["a", "b"])
+    for presented, original in [("Hidden", prior), (prior, "Different"), ("Changed", "Changed"),
+                                (prior, "Not" + prior), ("Not" + prior, prior)]:
+        with pytest.raises(ValueError, match="earlier account"):
+            bind(("a", presented, original))
+    with pytest.raises(ValueError, match="earlier account"):
+        offer.bind(instruction=instruction, supported=[], dialogue=[], excerpts=[("a", prior, prior)])
     for field, value in (("authorized",True),("document_id","page"),("basis_quote"," ")):
         with pytest.raises(ValueError):
             RevisionOffer.model_validate(offer.model_dump() | {field:value})

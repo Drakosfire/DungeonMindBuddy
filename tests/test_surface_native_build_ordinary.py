@@ -1367,7 +1367,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                           and direct_source not in {"lexical-then-page-and-passage", "covered-batch", "lexical-world"}
                           else 'dungeonbuddy.source:worldbuilding')
         native_origin = None
-        if failure in {"native_offer", "native_competing"}:
+        if failure in {"native_offer", "native_competing", "quoted_native_offer"}:
             original = create_page_fixture(tmp_path, world_id=world, campaign_id=world, title="Episode original",
                 kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
                 authority_state="draft", visibility_state="internal")
@@ -2008,7 +2008,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if stafl_target:
                     assert "Before heading to sleep Stafl asks" in json.dumps(exposed)
                 supports_answer = bool(authored_source) or native_body != 'irrelevant'
-                if exposed and supports_answer and not mode:
+                if exposed and supports_answer and not mode and failure != "quoted_native_offer":
                     if failure == "native_offer":
                         exposed = [row for row in exposed if "The source describes a source-local episode." in row["text"]]
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
@@ -2018,9 +2018,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
                         candidate['answer_segments'].append(dict(kind='discussion',
                             text='The retrieved sources do not support a summary, and nothing was written to the page.'))
-            if failure in {"native_offer", "native_competing"} and not getattr(self, "revision_relation", None):
+            if failure in {"native_offer", "native_competing", "quoted_native_offer"} and not getattr(self, "revision_relation", None):
                 candidate["answer_segments"].append(dict(kind="revision_offer",
-                    text="Replace the episode with a flood?", author_quote="a flood", basis_quote="source-local episode"))
+                    text="Replace the episode with a flood?", author_quote="a flood",
+                    basis_quote="The source describes a source-local episode." if failure == "quoted_native_offer"
+                    else "source-local episode"))
             if using_prior_citations and failure != "anchored_discussion":
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
