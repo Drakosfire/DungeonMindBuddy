@@ -145,6 +145,7 @@ class PlanActionSelectionAnchorV1(Frozen):
 
 class SavedPlanReplyV1(Frozen):
     action_id: UUID
+    clarification_id: UUID
     selection_anchor: PlanActionSelectionAnchorV1
 
 
@@ -413,6 +414,7 @@ class PlanJevAuthoringIntentV1(Frozen):
     capture_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     controller_attempt_id: UUID
     selection_event_id: UUID
+    continuation_of_action_id: UUID | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class PlanJevAuthoringReservationV1(PlanJevAuthoringIntentV1):
@@ -472,6 +474,7 @@ class PlanAuthoredProposalV1(Frozen):
                 capture.base_revision,
                 capture.base_content_sha256,
             )
+            or origin.continuation_of_action_id != (capture.saved_reply.action_id if capture.saved_reply else None)
             or origin.idempotency_key != capture.idempotency_key
             or origin.conversation_id != capture.conversation_id
             or origin.expected_pointer_revision != capture.expected_pointer_revision
@@ -825,6 +828,7 @@ def reserve_authoring_locked(
     if (
         not isinstance(preliminary, t.Turn)
         or preliminary.conversation_id != capture.conversation_id
+        or (capture.saved_reply is not None and capture.idempotency_key != preliminary.idempotency_key)
     ):
         raise ApplicationStateValidationError(
             "Plan authoring lacks its actual originating turn"
@@ -965,6 +969,7 @@ def reserve_authoring_locked(
         capture_sha256=capture.sha256,
         controller_attempt_id=choice.controller_attempt_id,
         selection_event_id=choice.event_id,
+        continuation_of_action_id=capture.saved_reply.action_id if capture.saved_reply else None,
     )
     return actions.freeze_authoring_reservation(conn, action, origin), fresh
 
@@ -1115,16 +1120,11 @@ def require_authoring_completion_owner(turn, proposal) -> None:
 def reservation_origin(
     proposal: PlanAuthoredProposalV1,
 ) -> PlanJevAuthoringReservationV1:
-    origin = proposal.origin.model_dump(mode="json", by_alias=True)
     return PlanJevAuthoringReservationV1.model_validate(
-        {
-            ("schema" if key == "schema_" else key): origin[
-                "schema" if key == "schema_" else key
-            ]
-            for key in PlanJevAuthoringReservationV1.model_fields
-            if key != "schema_"
-        }
-        | {"schema": "dmb_plan_jev_authoring_reservation_v1"}
+        proposal.origin.model_dump(
+            mode="json", by_alias=True,
+            include=set(PlanJevAuthoringReservationV1.model_fields) - {"schema_"},
+        )
     )
 
 

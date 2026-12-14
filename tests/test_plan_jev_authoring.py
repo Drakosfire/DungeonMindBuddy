@@ -1586,7 +1586,7 @@ def test_current_authorization_rejects_parent_contract_substitution(plan_adapter
 
 def _saved_selection_question(adapter, original):
     from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1, text_digest
-    from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
+    from application_state.agent_conversation.types import world_turn_key
     from application_state.plan_action_dialogue.service import PlanActionDialogueService
     from application_state.plan_action_dialogue.types import PlanActionBasis, PlanActionReservation
     from apps.live_control_server.services.plan_source_turn import _plan_basis
@@ -1607,14 +1607,51 @@ def _saved_selection_question(adapter, original):
         origin_conversation_id=pointer.active_conversation_id, origin_pointer_revision=pointer.revision)
     selection = '{"type":"text","anchor":14,"head":1}'
     capture = PlanAuthoringCaptureV1.model_validate(original.model_dump(by_alias=True) | dict(
-        idempotency_key=saved.consultation.result.result_id, saved_reply=dict(action_id=action.action_id, selection_anchor=anchor),
+        idempotency_key=world_turn_key(basis.world_id, adapter.request.turn_id),
+        saved_reply=dict(action_id=action.action_id, selection_anchor=anchor,
+                         clarification_id=saved.consultation.result.result_id),
         target_kind="replace_selection", selected_text=original.draft_markdown,
         selection_json=selection, selection_sha256=text_digest(selection), **{"from": 1, "to": 14},
     ))
+    return capture, _reply_catalog(capture)
+
+
+def _reply_catalog(capture):
+    from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
     catalog = PlanPlacementCatalogV2(original_capture_sha256=capture.sha256, editor_sha256=capture.editor_sha256,
         entries=(dict(selector="captured", kind="captured_target", label="Replace only the captured selection", source_root_index=None,
                       root_boundary=None,position=None,target_capture_sha256=capture.sha256),))
-    return capture, catalog
+    return catalog
+
+
+def _competing_reply(request):
+    from application_state.agent_conversation.types import world_turn_key
+
+    turn_id = str(uuid4())
+    capture = request.plan_authoring_capture
+    fresh = capture.model_copy(update={"idempotency_key": world_turn_key(capture.world_id, turn_id)})
+    return AgentTurnRequest.model_validate(request.model_dump(by_alias=True) | {
+        "turn_id": turn_id, "message": "Actually give it to someone else.",
+        "plan_authoring_capture": fresh, "plan_placement_catalog": _reply_catalog(fresh),
+    })
+
+
+def _reject_legacy_successor(action, capture, pointer):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.plan_action_dialogue.service import PlanActionDialogueService
+    from application_state.plan_action_dialogue.types import PlanActionReservation
+
+    service = PlanActionDialogueService()
+    assert action.authoring_origin.continuation_of_action_id == capture.saved_reply.action_id
+    reply, _ = service.reserve(PlanActionReservation(
+        idempotency_key=uuid4(), request_fingerprint="c"*64, action_type="revise", basis=action.basis,
+        expected_world_pointer=pointer, draft_matches_basis=action.draft_matches_basis,
+        draft_sha256=action.draft_sha256, target_kind="replace_selection",
+        selected_text_sha256=action.selected_text_sha256, selection_anchor=action.selection_anchor,
+        instruction="Another answer",
+    ))
+    with pytest.raises(ApplicationStateConflictError, match="superseded"):
+        service.read_clarification(reply, capture.saved_reply.action_id, pointer)
 
 
 def test_saved_question_rejects_foreign_key_and_changed_selection_before_dispatch(plan_adapter):
@@ -1633,7 +1670,8 @@ def test_saved_question_rejects_foreign_key_and_changed_selection_before_dispatc
         PlanAuthoringCaptureV1.model_validate(capture.model_dump(by_alias=True) | {
             "selection_json": selection, "selection_sha256": text_digest(selection),
         })
-    for changed in ({"idempotency_key": uuid4()}, {"selected_text": "Other text"},
+    foreign = capture.saved_reply.model_copy(update={"clarification_id": uuid4()})
+    for changed in ({"saved_reply": foreign}, {"selected_text": "Other text"},
                     {"expected_pointer_revision": capture.expected_pointer_revision + 1}):
         stale = PlanAuthoringCaptureV1.model_validate(capture.model_dump(by_alias=True) | changed)
         assert stale.sha256 != capture.sha256
@@ -2201,10 +2239,23 @@ def _shared_plan_authoring_case(
         assert calls == (len(decisions.calls), len(writer.calls))
         if capture.saved_reply and failure == "writer_timeout":
             with pytest.raises(AgentTurnServiceError) as refused:
-                execute_agent_turn(plan_adapter.request.model_copy(update={"turn_id": str(uuid4())}), **kwargs)
+                execute_agent_turn(_competing_reply(plan_adapter.request), **kwargs)
+            _reject_legacy_successor(action, capture, plan_adapter.service.get_world_pointer(capture.world_id))
             assert refused.value.code == "plan_authoring_target_changed"
             assert calls == (len(decisions.calls), len(writer.calls))
         return
+    if capture.saved_reply:
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+        from apps.live_control_server.services import hosted_auth
+
+        with monkeypatch.context() as hosted:
+            hosted.setenv(hosted_auth.DEPLOYMENT_ENVIRONMENT_ENV, "production")
+            hosted.setattr(PlanActionDialogueService, "saved_reply_dialogue",
+                           lambda *a, **kw: pytest.fail("Hosted caller read a local question"))
+            with pytest.raises(AgentTurnServiceError) as error:
+                execute_agent_turn(plan_adapter.request, **kwargs)
+            assert error.value.status_code == 403
+            assert not decisions.calls and not writer.calls
     response = execute_agent_turn(plan_adapter.request, **kwargs)
     context = (
         response.plan_context
@@ -2247,23 +2298,28 @@ def _shared_plan_authoring_case(
     assert snapshot.work_object.object_revision == capture.base_revision + (
         1 if failure == "save_after_send" else 0
     )
-    assert (
-        len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls and len(writer.calls) == 1
-    )
+    # The final selection consumes the only Rules candidate. No further
+    # decision is needed to discover an empty offer.
+    assert len(decisions.calls) == 2 + author_scope_calls and len(writer.calls) == 1
+    if mode != "base":
+        final = json.loads(decisions.calls[-1].content)
+        assert set(final["questions"]) == {"operation", "candidate_0"}
+        assert [item["kind"] for item in final["state"]["candidates"]] == ["public_rules_lookup"]
+        events = wire.adapter.fence.turn.graph_context_execution.events
+        assert [event.scheduler_stop.reason for event in events if getattr(event, "scheduler_stop", None)] == ["exhausted"]
     replay = execute_agent_turn(plan_adapter.request, **kwargs)
     assert (
         replay.plan_proposal == response.plan_proposal
         and len(writer.calls) == 1
-        and len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls
+        and len(decisions.calls) == 2 + author_scope_calls
     )
     if capture.saved_reply:
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         assert action.selection_anchor == capture.saved_reply.selection_anchor
         calls = len(decisions.calls), len(writer.calls)
         with pytest.raises(AgentTurnServiceError) as refused:
-            execute_agent_turn(plan_adapter.request.model_copy(update={
-                "turn_id": str(uuid4()), "message": "Actually give it to someone else.",
-            }), **kwargs)
+            execute_agent_turn(_competing_reply(plan_adapter.request), **kwargs)
+        _reject_legacy_successor(action, capture, plan_adapter.service.get_world_pointer(capture.world_id))
         assert refused.value.code == "plan_authoring_target_changed"
         assert calls == (len(decisions.calls), len(writer.calls))
     return response

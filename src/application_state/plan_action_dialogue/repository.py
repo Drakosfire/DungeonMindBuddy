@@ -357,7 +357,7 @@ def resolve_predecessor(
 
 
 def saved_reply_dialogue(conn, capture, basis: PlanActionBasis, pointer: WorldPointer, *, current_id=None, lock=False):
-    """The saved question ID is the unique action key for all competing replies."""
+    """The original action can have only one successor across both writers."""
     from application_state.agent_conversation.plan_authoring import text_digest
 
     if (pointer is None or pointer.active_conversation_id != capture.conversation_id
@@ -372,7 +372,7 @@ def saved_reply_dialogue(conn, capture, basis: PlanActionBasis, pointer: WorldPo
         selected_text_sha256=text_digest(capture.selected_text), selection_anchor=capture.saved_reply.selection_anchor,
         surface_instance_id=basis.document_id, lock=lock,
     )
-    if link.clarification_id != capture.idempotency_key:
+    if link.clarification_id != capture.saved_reply.clarification_id:
         raise ApplicationStateConflictError("The reply does not identify this saved question")
     return [{"role": "user", "content": link.previous_instruction}, {"role": "assistant", "content": question}]
 
@@ -405,8 +405,8 @@ def _resolve_selection_reply(
         cur.execute(
             "SELECT action_id FROM plan_action.action WHERE action_id IS DISTINCT FROM %s AND ("
             "consultation->'receipt'->'continuation'->>'continuation_of_action_id' = %s "
-            "OR (world_id = %s AND idempotency_key = %s AND authoring_origin IS NOT NULL)) LIMIT 1",
-            (current_id, str(predecessor_id), basis.world_id, previous.result.result_id),
+            "OR authoring_origin->>'continuation_of_action_id' = %s) LIMIT 1",
+            (current_id, str(predecessor_id), str(predecessor_id)),
         )
         if cur.fetchone() is not None:
             raise ApplicationStateConflictError("clarification predecessor is already superseded")
