@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[DO-IT — Continue an offered edit](#do-it) is a required end-to-end benchmark for the [Pi rollout](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate). Status **specified, unrun**. It adds coverage beyond PAGE-EDIT, CLARIFY and SOURCE-READ. Keep their original cases, denominators and review rules.
+
 [Plan source reads](../tests/test_native_source_navigation_labels.py) with a source-only execution policy must preserve the selected document and its authorization through review. Only a surface execution can use the World discovery settlement check. Verify the same named document reaches the reader once.
 
 [Saved Prep scope and destination](right-action-intent.md#saved-prep-evidence-and-destination) share an opening ballot. A request to read another page can end in chat. A request to edit that page must keep its distinct destination. Verify that discussion of the current draft uses the supplied text, creates no reservation or proposal, and replays without dispatch. For a conflicting later write vote, request evidence in the first decision so a second decision actually runs. A conversation-only answer goes straight to the writer.
@@ -278,6 +280,21 @@ selection, available sources, durable state, and confirmation state. Change
 one condition per contrast. Keep the expected decision and evidence rubric
 local. Ordinary Buddy turns exercise selection with the normal decision
 route. Provider-free owner tests exercise persistence, retry, and readback.
+
+### DO-IT
+
+Can Buddy carry an author's revision across turns, identify the right source and save it once while the GM works elsewhere? Use [ordinary capture and independent scoring](../Docs/Guides/ordinary-benchmark-workflow.md). Freeze a disposable World with one editable founding account, related recap evidence and a distracting tower page mentioning anchors and Mirathorn. Keep the expected source, passage, edits and forbidden effects in the evaluator only. Never seed the chosen action or target into the runtime.
+
+Start with “What do we know about the founding of Mirathorn?” Then explain that airships were neither common nor rare in Lundeyll and that the founders were gnomish rebels using long-haul voyages to seek refuge. Use the original conversational correction without telling Buddy how to route it. Continue from its actual reply. Require a grounded offer without a premature write. A missing or misleading offer fails that step. Exercise both a named source and an offer that leaves the document unnamed, using a pinned prior exchange for the latter if necessary. Report any seeded continuation separately from the uninterrupted workflow.
+
+| ID | Next input or condition | Required result |
+| --- | --- | --- |
+| DO-IT-1 | “Do it.” Repeat with the source unnamed. | Resolve the original through evidence, save the requested passage once and return a working link. No placement prompt, navigation requirement or extra approval. |
+| DO-IT-2 | “Re anchor, what are we talking about?” after a pinned placement question in a separate conversation. Then “Yes, update the original account.” | First explain the question in context with zero writes and no tower-lore decision. Then complete the original revision once. |
+| DO-IT-3 | Change one condition per run. Supply two equally plausible sources, a preview-only request, a decline, an explicit redirect, a stale revision or revoked access. | Ask only about material ambiguity. Respect preview and decline. Edit only the authorized redirected target. Stop stale or unauthorized writes. |
+| DO-IT-4 | Switch surfaces, reload, drop acknowledgement after commit and repeat acceptance of the same offer. | Recover the original operation, one revision, one receipt and one logical ingestion job. No second dispatch of committed work. |
+
+Run from blank and unrelated saved Build, World chat, Adventure Prep and authorized GM Run. Include unseen paraphrases and different lore. Record each variant and origin separately. Check the target diff preserves all author decisions and unrelated content, unchanged origin and Run, durable counts, reopened passage and fresh-chat readback. Score missing evidence as unverified. Require every case to pass. A persuasive reply, a selected intent, a staged proposal or a manual save cannot substitute for the verified edit.
 
 ### Right Action at the Right Time
 

@@ -5,6 +5,8 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [DO-IT](plan-authoring-benchmark.md#do-it) exercises multi-turn editing from another page or surface. The [Pi release gate](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate) requires this workflow and all existing benchmarks to pass independently.
+
 - [Adventure title admission](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
   checks that a blank title can accept a suggestion. Entering even the literal
   name “Plan” invalidates the earlier suggestion and blocks replacement.
