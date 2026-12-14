@@ -59,6 +59,8 @@ def paragraph_span(markdown, witnesses):
     if span is None:
         return "unsupported"
     start, end = span
+    if any(a >= end or b <= start for a, b in ranges):
+        return "unsupported"
     return start, end, sha256(source[start:end]).hexdigest()
 
 

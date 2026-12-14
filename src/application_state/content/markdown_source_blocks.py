@@ -67,13 +67,34 @@ def _partition(text):
     return result, offsets, tokens
 
 
+def _graph_reference_row(raw: bytes) -> bool:
+    """A standalone Graph reference, optionally introduced by a context label."""
+    return re.fullmatch(
+        r"(?:(?i:relevant|related|context|tags?|references?):[ \t]+)?\[[^\[\]\r\n]+\]\((?:#dmb-ref:graph-node:|dmb-node:)[a-zA-Z0-9][a-zA-Z0-9_.:-]*\)",
+        raw.rstrip(b"\r\n").decode(),
+    ) is not None
+
+
 def cited_prose_span(text: str, start: int, end: int) -> tuple[int, int] | None:
     """Keep a plain root paragraph inside one block using document-wide link resolution."""
     blocks, offsets, tokens = _partition(text)
     block = next(((a, b) for a, b in blocks if a <= start < end <= b), None)
-    if block is None:
-        return None
     raw = text.encode()
+    if block is None:
+        # A whole-page read can include standalone Graph references beside
+        # the only prose. Never discard a partial row or other Markdown.
+        candidates = []
+        for a, b in blocks:
+            if a >= end or b <= start:
+                continue
+            if start <= a and end >= a + len(raw[a:b].rstrip()) and _graph_reference_row(raw[a:b]):
+                continue
+            candidates.append((a, b))
+        if len(candidates) != 1:
+            return None
+        block, = candidates
+        start = max(start, block[0])
+        end = min(end, block[0] + len(raw[block[0]:block[1]].rstrip()))
     if any(line.lstrip().startswith(b":::") for line in raw[block[0]:block[1]].splitlines()):
         return None
     for i, token in enumerate(tokens):
