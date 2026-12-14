@@ -664,3 +664,15 @@ In a new signed-in blank Build conversation, the bridge correction produced an o
 ### P5s Exact title after an uncertain vote
 
 After a prior acceptance and an outstanding source question, keep the uncertain decision in the record. Compare only if the entire answer matches one revalidated candidate title, ignoring case and surrounding whitespace. Require the existing passage comparison and current authority. The control reopens the saved Build conversation, injects an unclear vote, checks the exact selected document and verifies the next question has no pending offer. Partial mentions and duplicate titles must not reach comparison.
+
+### P5s Signed-in title selection
+
+[PR 7081](https://github.com/Drakosfire/DungeonMindBuddy/pull/7081) shipped in [b1c1bdf3cf0](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49323166977/attempts/3). Two connection timeouts preceded activation. Both left the prior release healthy. The mounted sample retained the two passing edit controls, two unproven clarifications and failing Plan cards case. Median 3,197 ms versus 2,830 baseline. See the PR for usage and review evidence.
+
+In blank Build, the previously unanswered source question survived deployment. A repeated title received a page_title vote (583 input and 41 output tokens for comparison). A fresh four-turn conversation produced an unclear vote after reload and exercised exact matching (955/117 before clarification, 581/41 after). Both selected the revised ledger alone, revision 2, UTF-8 range [0,104), paragraph hash beginning 15fbe5f5. Both displayed the three exiled weavers at dusk correction and explicitly said nothing was saved. Replies survived reload, the editor remained blank and neither ledger changed. This verifies selection only.
+
+### P5t Explicit redirection
+
+When the author directs the revision to another named page, resolve against the current authorized World. Compare only the named original. Reopen the title and passage before accepting the result. A missing, contested, dirty or unavailable target cannot fall back to an earlier page. World and Build use the same checks.
+
+Two redirect directives, ordinary acceptance and six other contrasts plus explicit original acceptance per surface produced the intended decisions in 20 synthetic probes. Requested and returned Jev 1.14.0. Build used 17,748 input and 2,569 output tokens with median 289.5 ms. World used 10,188 and 1,148 with median 274.5 ms. Cache split and cost unavailable. The signed-in workflow remains a separate gate.

@@ -139,7 +139,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5p](../Reports/REPORT-pi-conversation.md#p5p-scope-comparison-to-the-named-original) limits comparison to the verified page. [Live verification](../Reports/REPORT-pi-conversation.md#p5p-signed-in-named-selection) on [fd307a99c06](https://github.com/Drakosfire/DungeonMindBuddy/pull/7078) selected the correct original after reload. A bare title in the previous thread selected it too, but the writer reported the earlier question as missing and the reply failed validation.
 - [P5q](../Reports/REPORT-pi-conversation.md#p5q-preserve-a-resolved-title-reply) preserves discussion after a verified title answer. [Live](../Reports/REPORT-pi-conversation.md#p5q-signed-in-bare-title), a bare title survived reload but failed to select the page.
 - [P5r](../Reports/REPORT-pi-conversation.md#p5r-separate-page-choice-from-approval) gives a title its own answer type. [Signed-in verification](../Reports/REPORT-pi-conversation.md#p5r-signed-in-bare-title) still returned unclear after reload.
-- [P5s](../Reports/REPORT-pi-conversation.md#p5s-exact-title-after-an-uncertain-vote) checks a whole-title answer against revalidated candidates. Verify the passage after reload. Explicit redirection outside the offered sources remains separate.
+- [P5s](../Reports/REPORT-pi-conversation.md#p5s-exact-title-after-an-uncertain-vote) checks a whole-title answer against revalidated candidates. [Both signed-in conversations](../Reports/REPORT-pi-conversation.md#p5s-signed-in-title-selection) selected the exact passage after reload, including the fresh unclear vote.
+- [P5t](../Reports/REPORT-pi-conversation.md#p5t-explicit-redirection) scopes a redirected request to one authorized named page. Verify selection from unrelated work without editing either page.
 
 ### Release evidence
 

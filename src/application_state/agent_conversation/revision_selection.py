@@ -7,6 +7,7 @@ from pydantic import Field
 
 from . import types as t
 from .native_retrieval import NativeBuildDecisionContextV1
+from .revision_objective import names_source
 from .revision_destination import CitedParagraph, RevisionLeads, Destination
 
 
@@ -57,7 +58,7 @@ def validate_selection_history(execution):
                     or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.controller.identity()):
                 raise ValueError("Revision ballot requires one accepted offer with unresolved leads")
             if event.named_document_id is not None and (
-                    not opening.revision_response.objective.awaiting_source
+                    not names_source(opening.revision_response)
                     or not passage_map(opening.revision_destination, event.named_document_id)):
                 raise ValueError("Named comparison requires an offered document and pending title")
             ballot = event
@@ -66,7 +67,7 @@ def validate_selection_history(execution):
                     or not isinstance(events[event.sequence-1], t.ProviderOutcomeEventV1)
                     or events[event.sequence-1].outcome != "response_received"
                     or events[event.sequence-1].response_sha256 not in (None, event.response_sha256)
-                    or (opening.revision_response.objective.awaiting_source and ballot.named_document_id is None
+                    or (names_source(opening.revision_response) and ballot.named_document_id is None
                         and isinstance(event.destination, CitedParagraph))
                     or event.destination not in (*passage_map(opening.revision_destination, ballot.named_document_id).values(),
                                                  "competing", "discovery_required", "stale", "dirty", "unavailable")):
@@ -129,7 +130,7 @@ def passage_map(leads, named_document_id=None):
 
 def ballot_document(opening, request):
     """Pin the named page on the host so even an invalidated reply has an exact answer set."""
-    if not opening.revision_response.objective.awaiting_source:
+    if not names_source(opening.revision_response):
         return None
     refs = passage_map(opening.revision_destination)
     names = set(request.state["passages"])
@@ -190,7 +191,7 @@ def verified_request(conn, turn, opening, readers):
     passages = current_passages(conn, turn.world_id, fresh)
     if isinstance(passages, str):
         return passages
-    answer = turn.user_text if opening.revision_response.objective.awaiting_source else None
+    answer = turn.user_text if names_source(opening.revision_response) else None
     return request_for(opening, passages, clarification=answer)
 
 

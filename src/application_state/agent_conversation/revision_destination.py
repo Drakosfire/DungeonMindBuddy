@@ -179,6 +179,12 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
         return decision
     if readers is None:
         raise ValueError("Accepted revision requires current source readers")
+    if response.relation == "redirect":
+        from .revision_discovery import redirected_page_leads
+        response.objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+        destination = (redirected_page_leads(conn, turn.world_id, response.objective.proposal, turn.user_text)
+                       if readers.may_search_pages(turn.world_id) else "unavailable")
+        return decision.model_copy(update={"revision_destination": destination})
     # Reuse loaded rows for discovery, including claims beyond the opening history.
     from .dialogue_projection import prior_base
     rows = {prior_base(row)[0].turn_id: row for row in history}
@@ -287,7 +293,7 @@ def named_original(answer, titles):
     matches = []
     for key, title in titles.items():
         title = (title or "").strip().casefold()
-        if title:
+        if title and title in answer:
             pattern = r"(?<!\w)" + re.escape(title) + r"(?!\w)"
             matches.extend((m.start(), m.end(), key) for m in re.finditer(pattern, answer))
     # Longest first at a common start. Equal spans on two pages stay ambiguous.

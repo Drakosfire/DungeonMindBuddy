@@ -88,6 +88,24 @@ def _passages(conn, world_id, searches, native_origin):
     return _leads(matches)
 
 
+def redirected_page_leads(conn, world_id, proposal, answer):
+    """A redirect replaces the destination. Never fall back to the offered page."""
+    from .revision_destination import named_original
+    titles = pages.saved_prose_titles(conn, world_id)
+    document = named_original(answer, titles)
+    if document is None:
+        return "unavailable"
+    saved = pages.saved_prose_snapshot(conn, document, world_id=world_id)
+    if saved is None or saved.recap_session is not None or saved.title != titles[document]:
+        return "stale"
+    if saved.dirty:
+        return "dirty"
+    words = set(terms(proposal.basis_quote + " " + proposal.author_quote))
+    if not words:
+        return "passage_required"
+    return _leads([(document, saved, [(0, len(saved.markdown.encode()), words)])])
+
+
 def saved_page_leads(conn, world_id, proposal, *, retained=None):
     """Use both accounts, never the acceptance text, cursor, or current tab."""
     words = set(terms(proposal.basis_quote + " " + proposal.author_quote))
