@@ -24,7 +24,7 @@ export function ChatModule({ campaignId, session, onQuerySuccess }: ChatModulePr
     setLoading(true);
     setError(null);
     try {
-      const response = await postLiveQuery(trimmed, campaignId, session, "live");
+      const response = await postLiveQuery(trimmed, campaignId, session);
       setLastResponse(response);
       setText("");
       await onQuerySuccess(response);

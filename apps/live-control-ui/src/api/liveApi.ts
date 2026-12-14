@@ -32,8 +32,6 @@ import type {
   WorldAgentNewConversationStatusV1,
   WorldCommandResolutionRequestV1,
   WorldCommandResolutionResponseV1,
-  LiveQueryBackend,
-  LiveQueryOptions,
   PlanDocumentEditProposalRequest,
   PlanDocumentEditProposalResponse,
   WorldPlanDocumentEditProposalRequest,
@@ -159,7 +157,6 @@ import type {
   ThreatQueryHydrationRequestV1,
   ThreatQueryHydrationResponseV1,
 } from "./types";
-import { normalizeHermesOutboundConversationHistory } from "../agentInteraction/hermesConversationHistory";
 import type { ObserveHistoryStep, ObservePlanRevisionStep } from "../agentInteraction/browserReplyTiming";
 import { WORLD_GRAPH_REVISION_COMMITTED_EVENT } from "../worldGraph/worldGraphRevisionEvents";
 import { shareInFlightRead, startReadWave } from "./inFlightReads";
@@ -488,7 +485,7 @@ function requiresNativeGraphAuthorization(path: string, body: BodyInit | null | 
   const payload = requestBodyRecord(body);
   if (/^\/api\/live\/tiptap\/markdown-write\/(prepare|commit)$/.test(pathname)
     && typeof payload?.markdown === 'string' && payload.markdown.includes('dmb-media:')) return true;
-  return pathname === "/api/live/query" && payload?.world_graph_context != null;
+  return false;
 }
 
 function isLoopbackApiDestination(requestUrl: string): boolean {
@@ -3131,56 +3128,16 @@ export async function postLiveQuery(
   text: string,
   campaignId: string,
   session: number,
-  queryBackend: LiveQueryBackend = "live",
-  options: LiveQueryOptions = {},
 ): Promise<LiveQueryResponse> {
-  if (queryBackend === "hermes") {
-    const normalizedHistory = normalizeHermesOutboundConversationHistory(
-      options.conversationHistory,
-    );
-    const body: Record<string, unknown> = {
+  return apiFetch<LiveQueryResponse>("/api/live/query", {
+    method: "POST",
+    body: JSON.stringify({
       campaign_id: campaignId,
       session,
       mode: "live",
-      query_backend: "hermes",
       text,
-      agent_thread_id: options.agentThreadId ?? null,
-      trace_requested: options.traceRequested ?? null,
-      ...(options.hermesSessionPointer
-        ? { hermes_session_pointer: options.hermesSessionPointer }
-        : {}),
-      ...(options.worldGraphContext != null
-        ? { world_graph_context: options.worldGraphContext }
-        : {}),
-      ...(options.surfaceContext != null
-        ? { surface_context: options.surfaceContext }
-        : {}),
-      ...(normalizedHistory.length > 0
-        ? { conversation_history: normalizedHistory }
-        : {}),
-    };
-    return apiFetch<LiveQueryResponse>("/api/live/query", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-  }
-
-  const body = {
-    campaign_id: campaignId,
-    session,
-    mode: "live",
-    query_backend: queryBackend,
-    text,
-    manifest_path: DEFAULT_PLANNING_MANIFEST_PATH,
-    agent_thread_id: options.agentThreadId ?? null,
-    hermes_session_id: options.hermesSessionId ?? null,
-    trace_requested: options.traceRequested ?? null,
-    world_graph_context: options.worldGraphContext ?? undefined,
-  };
-
-  return apiFetch<LiveQueryResponse>("/api/live/query", {
-    method: "POST",
-    body: JSON.stringify(body),
+      manifest_path: DEFAULT_PLANNING_MANIFEST_PATH,
+    }),
   });
 }
 

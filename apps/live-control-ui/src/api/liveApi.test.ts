@@ -2354,201 +2354,23 @@ describe("liveApi World Graph error preservation", () => {
   });
 });
 
-describe("liveApi postLiveQuery Hermes serializer", () => {
+describe("liveApi postLiveQuery", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it("omits manifest_path and hermes_session_id for Hermes requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Who is Glowkindle?", "longmont-c2", 22, "hermes", {
-      hermesSessionId: "hermes-session-should-not-send",
-      hermesSessionPointer: "hptr-should-send",
-      agentThreadId: "thread-1",
-      traceRequested: true,
-    });
-
-    const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("manifest_path");
-    expect(body).not.toHaveProperty("hermes_session_id");
-    expect(body).toMatchObject({
-      campaign_id: "longmont-c2",
-      session: 22,
-      mode: "live",
-      query_backend: "hermes",
-      text: "Who is Glowkindle?",
-      agent_thread_id: "thread-1",
-      trace_requested: true,
-      hermes_session_pointer: "hptr-should-send",
-    });
-  });
-
-  it("sends the in-memory credential only when legacy query includes graph context", async () => {
+  it("sends only the live session question and manifest without a Graph credential", async () => {
     setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJsonResponse({ answer: "ok", classification: {} }),
     );
-
-    await postLiveQuery("Read the graph.", "longmont-c2", 29, "hermes", {
-      worldGraphContext: {
-        schema: "dmb_agent_world_graph_query_context_request_v1",
-        world_id: "eldyrwild",
-        campaign_id: "longmont-c2",
-        focus: { kind: "none", session_id: null, campaign_id: null },
-        admissibility: "gm",
-        revision_pin: null,
-        scope_mode: "world",
-      },
-    });
-    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
-      "Bearer test-only-local-operator-credential-value",
-    );
-
-    fetchSpy.mockClear();
-    await postLiveQuery("Graphless question.", "longmont-c2", 29, "hermes");
-    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBeNull();
-  });
-
-  it("includes manifest_path and hermes_session_id for live requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Who is Glowkindle?", "longmont-c2", 22, "live", {
-      hermesSessionId: "hermes-session-live",
-      agentThreadId: "thread-2",
-      traceRequested: false,
-    });
-
+    await postLiveQuery("Weather 7.", "longmont-c2", 22);
     const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body).toHaveProperty("manifest_path", DEFAULT_PLANNING_MANIFEST_PATH);
-    expect(body).toHaveProperty("hermes_session_id", "hermes-session-live");
-    expect(body).toMatchObject({
-      campaign_id: "longmont-c2",
-      session: 22,
-      mode: "live",
-      query_backend: "live",
-      text: "Who is Glowkindle?",
-      agent_thread_id: "thread-2",
-      trace_requested: false,
+    expect(new Headers(init?.headers).get("Authorization")).toBeNull();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      campaign_id: "longmont-c2", session: 22, mode: "live",
+      text: "Weather 7.", manifest_path: DEFAULT_PLANNING_MANIFEST_PATH,
     });
-  });
-
-  it("includes world_graph_context for Hermes when provided and omits prior-turn fields", async () => {
-    setNativeGraphAccessToken("test-only-local-operator-credential-value");
-    const worldGraphContext = {
-      schema: "dmb_agent_world_graph_query_context_request_v1" as const,
-      world_id: "eldyrwild",
-      campaign_id: "longmont-c2",
-      focus: { kind: "session" as const, session_id: "session-22" },
-      admissibility: "gm" as const,
-      revision_pin: null,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Tripod threat?", "longmont-c2", 22, "hermes", {
-      worldGraphContext,
-    });
-
-    const [, init] = fetchSpy.mock.calls[0];
-    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    expect(body.world_graph_context).toEqual(worldGraphContext);
-    expect(body).not.toHaveProperty("prior_turns");
-    expect(body).not.toHaveProperty("history");
-    expect(body).not.toHaveProperty("capability_policy");
-    expect(body).not.toHaveProperty("graph_root");
-  });
-
-  it("includes surface_context for Hermes when provided and omits it when absent", async () => {
-    const surfaceContext = {
-      schema: "dmb_agent_surface_context_request_v1" as const,
-      surface_id: "plan",
-      campaign_id: "longmont-c2",
-      document_id: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-      session_number: 27,
-      pointers: [],
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("What does Lysandra know about the swarm?", "longmont-c2", 27, "hermes", {
-      surfaceContext,
-    });
-    let body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body.surface_context).toEqual(surfaceContext);
-    expect(JSON.stringify(body)).not.toContain("ambient");
-
-    await postLiveQuery("What does Lysandra know about the swarm?", "longmont-c2", 27, "hermes");
-    body = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("surface_context");
-  });
-
-  it("never serializes surface_context for Live requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Live question?", "longmont-c2", 22, "live", {
-      surfaceContext: {
-        schema: "dmb_agent_surface_context_request_v1",
-        surface_id: "plan",
-        campaign_id: "longmont-c2",
-        document_id: null,
-        session_number: 22,
-        pointers: [],
-      },
-    });
-
-    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("surface_context");
-  });
-
-  it("omits conversation_history on first Hermes turn and includes normalized pairs on follow-up", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("First question?", "longmont-c2", 22, "hermes");
-    let body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("conversation_history");
-
-    await postLiveQuery("Follow-up?", "longmont-c2", 22, "hermes", {
-      conversationHistory: [
-        { role: "user", content: "First question?" },
-        { role: "assistant", content: "First answer." },
-      ],
-    });
-    body = JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)) as Record<string, unknown>;
-    expect(body.conversation_history).toEqual([
-      { role: "user", content: "First question?" },
-      { role: "assistant", content: "First answer." },
-    ]);
-    expect(body.text).toBe("Follow-up?");
-    expect(JSON.stringify(body)).not.toContain("RAW_TRACE_SECRET");
-  });
-
-  it("never serializes conversation_history for Live requests", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse({ answer: "ok", classification: {} }),
-    );
-
-    await postLiveQuery("Live question?", "longmont-c2", 22, "live", {
-      conversationHistory: [
-        { role: "user", content: "prior" },
-        { role: "assistant", content: "answer" },
-      ],
-    });
-
-    const body = JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)) as Record<string, unknown>;
-    expect(body).not.toHaveProperty("conversation_history");
   });
 });
 

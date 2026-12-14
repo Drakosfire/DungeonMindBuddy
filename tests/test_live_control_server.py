@@ -1614,164 +1614,23 @@ def test_hermes_history_accepts_valid_wire_shape(
     ]
 
 
-_TOO_MANY_HISTORY_MESSAGES = [
-    item
-    for i in range(7)
-    for item in (
-        {"role": "user", "content": f"q{i}"},
-        {"role": "assistant", "content": f"a{i}"},
-    )
-]
+@pytest.mark.parametrize("extra,status", [
+    ({"query_backend": "hermes"}, 410),
+    ({"query_backend": "hermes", "conversation_history": "HOSTILE_TRACE"}, 410),
+    ({"hermes_session_pointer": "retired"}, 422),
+    ({"hermes_session_id": "retired"}, 422),
+    ({"query_backend": "other"}, 422),
+])
+def test_retired_query_never_reaches_live_work(client, monkeypatch, extra, status):
+    from apps.live_control_server.routes import live
 
-
-@pytest.mark.parametrize(
-    "history,expected_code",
-    [
-        ("not-a-list", "hermes_history_invalid"),
-        ([{"role": "user", "content": "solo"}], "hermes_history_invalid"),
-        (
-            [
-                {"role": "assistant", "content": "wrong order"},
-                {"role": "user", "content": "second"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "user", "content": "x", "trace": "HOSTILE_TRACE"},
-                {"role": "assistant", "content": "y"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "system", "content": "nope"},
-                {"role": "assistant", "content": "y"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "tool", "content": "nope"},
-                {"role": "assistant", "content": "y"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "user", "content": ""},
-                {"role": "assistant", "content": "y"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "user", "content": 12},
-                {"role": "assistant", "content": "y"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "user", "content": "x" * 4001},
-                {"role": "assistant", "content": "y"},
-            ],
-            "hermes_history_invalid",
-        ),
-        (
-            [
-                {"role": "user", "content": "a" * 3000},
-                {"role": "assistant", "content": "b" * 3000},
-                {"role": "user", "content": "c" * 3000},
-                {"role": "assistant", "content": "d" * 3000},
-                {"role": "user", "content": "e" * 3000},
-                {"role": "assistant", "content": "f" * 3000},
-            ],
-            "hermes_history_invalid",
-        ),
-        (_TOO_MANY_HISTORY_MESSAGES, "hermes_history_invalid"),
-    ],
-)
-def test_hermes_history_invalid_returns_422_without_execution(
-    client: TestClient,
-    isolated_session: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    history: Any,
-    expected_code: str,
-) -> None:
-    import apps.live_control_server.routes.live as live_routes
-
-    monkeypatch.setattr(
-        live_routes,
-        "process_live_query",
-        lambda *args, **kwargs: (_ for _ in ()).throw(
-            AssertionError("process_live_query must not run")
-        ),
-    )
-    response = client.post(
-        "/api/live/query",
-        json={
-            "campaign_id": "longmont-c2",
-            "session": 22,
-            "mode": "live",
-            "query_backend": "hermes",
-            "text": "follow-up",
-            "conversation_history": history,
-        },
-    )
-    assert response.status_code == 422
-    body = response.json()
-    assert body["code"] == expected_code
-    assert "HOSTILE_TRACE" not in json.dumps(body)
-
-
-@pytest.mark.parametrize("history", [None, []])
-def test_hermes_null_or_empty_history_does_not_422_as_invalid(
-    client: TestClient,
-    isolated_session: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    history: Any,
-) -> None:
-    import apps.live_control_server.routes.live as live_routes
-
-    captured: dict[str, Any] = {}
-
-    def _capture(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        captured["history"] = kwargs.get("conversation_history")
-        return {
-            "schema": "dmb_live_query_response_v1",
-            "answer": "ok",
-            "status": "ok",
-            "mode": "hermes_graph_agent",
-            "classification": {
-                "intent": "hermes_graph_agent",
-                "latency_mode": "hermes_graph_agent",
-                "event_type": "hermes_graph_agent",
-            },
-            "events_written": [],
-            "jobs_queued": [],
-            "next_suggestions": [],
-            "diagnostics": {},
-            "provenance": {"backend": "hermes", "runtime": "process_isolated"},
-            "citations": [],
-            "context_packet": None,
-            "agent_thread_id": "t",
-            "turn_id": "u",
-        }
-
-    monkeypatch.setattr(live_routes, "process_live_query", _capture)
-    payload: dict[str, Any] = {
-        "campaign_id": "longmont-c2",
-        "session": 22,
-        "mode": "live",
-        "query_backend": "hermes",
-        "text": "follow-up",
-    }
-    if history is not None:
-        payload["conversation_history"] = history
-    response = client.post("/api/live/query", json=payload)
-    assert response.status_code == 200
-    assert captured["history"] is None
+    for name in ("get_world_container", "session_dir", "load_session_packet", "process_live_query"):
+        monkeypatch.setattr(live, name, lambda *a, **kw: pytest.fail("reached live work"))
+    response = client.post("/api/live/query", json={
+        "campaign_id": "longmont-c2", "session": 22, "text": "Weather 7.", **extra,
+    })
+    assert response.status_code == status
+    assert "HOSTILE_TRACE" not in response.text
 
 
 def test_live_backend_rejects_non_empty_history(
@@ -2038,92 +1897,11 @@ def test_live_query_http_rejects_malformed_surface_context(
     assert response.status_code == 422
 
 
-def test_live_query_http_passes_surface_context_to_process_live_query(
-    client: TestClient,
-    isolated_session: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A6: /api/live/query owns nested SurfaceContext transport into process_live_query."""
-    import apps.live_control_server.routes.live as live_routes
-
-    captured: dict[str, Any] = {}
-
-    def _capture(*args: Any, **kwargs: Any) -> dict[str, Any]:
-        captured["surface_context"] = kwargs.get("surface_context")
-        captured["text"] = args[0] if args else kwargs.get("text")
-        return {
-            "schema": "dmb_live_query_response_v1",
-            "answer": "ok",
-            "status": "ok",
-            "mode": "hermes_graph_agent",
-            "classification": {
-                "intent": "hermes_graph_agent",
-                "latency_mode": "hermes_graph_agent",
-                "event_type": "hermes_graph_agent",
-            },
-            "events_written": [],
-            "jobs_queued": [],
-            "next_suggestions": [],
-            "diagnostics": {},
-            "provenance": {"backend": "hermes", "runtime": "process_isolated"},
-            "citations": [],
-            "context_packet": None,
-            "agent_thread_id": "t",
-            "turn_id": "u",
-        }
-
-    monkeypatch.setattr(live_routes, "process_live_query", _capture)
-    question = "What does Lysandra know about the swarm?"
-    surface = {
-        "schema": "dmb_agent_surface_context_request_v1",
-        "surface_id": "plan",
-        "campaign_id": "longmont-c2",
-        "document_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-        "session_number": 22,
-        "pointers": [],
-    }
-    response = client.post(
-        "/api/live/query",
-        json={
-            "campaign_id": "longmont-c2",
-            "session": 22,
-            "mode": "live",
-            "query_backend": "hermes",
-            "text": question,
-            "surface_context": surface,
-        },
-    )
-    assert response.status_code == 200
-    assert captured["text"] == question
-    sc = captured["surface_context"]
-    assert sc is not None
-    assert sc.schema_ == "dmb_agent_surface_context_request_v1"
-    assert sc.surface_id == "plan"
-    assert sc.campaign_id == "longmont-c2"
-    assert sc.document_id == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    assert sc.session_number == 22
-    assert sc.pointers == []
-
-    # Omitted surface_context remains valid and absent.
-    response = client.post(
-        "/api/live/query",
-        json={
-            "campaign_id": "longmont-c2",
-            "session": 22,
-            "mode": "live",
-            "query_backend": "hermes",
-            "text": question,
-        },
-    )
-    assert response.status_code == 200
-    assert captured["surface_context"] is None
-
-
 def test_live_query_http_rejects_surface_context_on_live_backend(
     client: TestClient,
     isolated_session: Path,
 ) -> None:
-    """A6: surface_context is Hermes-only at the product path."""
+    """Live session queries cannot use authoring context."""
     response = client.post(
         "/api/live/query",
         json={

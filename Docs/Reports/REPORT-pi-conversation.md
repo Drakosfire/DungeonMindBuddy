@@ -876,3 +876,11 @@ The [HTTP cases](../../tests/test_plan_jev_harness.py) propose and amend in Run,
 Mounted p9offer-a2993d2c at 7f2950f27ef measured 2,694 ms median versus 2,830 ms pre-Pi. Prep took 5,145 ms versus 5,383 ms. Both page edits passed. Clarification judgments remain unproven and PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 used 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 666 output). Price unavailable. Seed and reader cleanup verified.
 
 Independent review caught a valid acknowledgement preceding an amended offer. Both Run validators now allow that order and still reject discussion after an offer. Recheck through HTTP delivery, retained history and client validation. The prior edit’s open publication has four ambiguous identities and two missing relationship endpoints. These remain deferred until the evidence changes.
+
+[Release f7a85f2ca42](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49388527642) activated the expected image. The final check failed resolving the hostname on the GitHub runner. Repeating both probes externally returned readiness 200 and current-user 401 signed out. The existing browser showed guest mode. The reverse signed-in test remains open.
+
+### P10a Retire the live query transport
+
+The [session endpoint](../../apps/live_control_server/routes/live.py) already returned 410 after GM authorization for any Graph context. The old Hermes caller required that context. The only browser caller, ChatModule, sends ordinary live questions. Remove the Hermes serializer, history parser and runtime arguments here. Preserve validation and GM authorization before returning 410 for Graph requests. Reject backend selection, unsupported context and legacy session pointers before a command can reach a session. Keep managed Worlds out of the session packet.
+
+Focused checks covered Graph retirement with campaign, World and object scope, malformed input, authorization order, session writes and evidence snapshots (22 passed). Client checks covered the request body, credentials and chat (12 passed). Production UI build passed. Internal dispatch removal and signed-in verification remain separate.

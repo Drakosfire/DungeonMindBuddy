@@ -2220,17 +2220,6 @@ export interface AgentSurfaceContextRequestV1 {
   pointers: AgentSurfacePointerRequestV1[];
 }
 
-export interface LiveQueryOptions {
-  agentThreadId?: string | null;
-  hermesSessionId?: string | null;
-  hermesSessionPointer?: string | null;
-  traceRequested?: boolean | null;
-  worldGraphContext?: AgentWorldGraphQueryContextRequest | null;
-  conversationHistory?: unknown;
-  /** Hermes-only; omit on live backend. Identity-only Plan/Surface snapshot. */
-  surfaceContext?: AgentSurfaceContextRequestV1 | null;
-}
-
 export interface AgentInteractionTurnMeta {
   id: string;
   question: string;
