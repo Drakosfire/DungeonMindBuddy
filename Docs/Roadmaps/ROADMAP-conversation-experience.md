@@ -117,7 +117,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 ### P5 delivery record
 
 - [P5a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7058) shipped in [4a03b250793](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49243554527). [Saved text, a live draft and a separate cited page](../Reports/REPORT-pi-conversation.md#p5a-build-discussion) all survived signed-in chat reload. The disposable page was restored.
-- **P5b in progress.** Move native page proposals and image directions onto that same Pi handoff. Keep opening authorization, authoring receipts and image generation authority with their existing owners. Next, resolve the editable destination independently from editor placement.
+- [P5b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7059) shipped in [a7a44d059ae](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49246823482). [Live verification](../Reports/REPORT-pi-conversation.md#p5b-signed-in-authoring) reopened the East-only suggestion and prepared illustration direction after reload. Build remained at clean revision 7. Existing opening and action authority stay with Buddy.
+- [All five outstanding proposal and recovery controls](../Reports/REPORT-pi-conversation.md#p5b-proposal-fixture-repair) now pass on the authenticated Build route. Next, resolve editable destinations independently of editor placement. P5 remains open until the distractor, blank page, competing originals and access boundaries pass.
 
 ### Release evidence
 
