@@ -56,14 +56,18 @@ def _quoted_paragraph(markdown, ranges, claim):
     if span is None:
         return None
     start, end = span
-    if not start <= a < b <= end or any(left > start or right < end for left, right in ranges):
+    if not start <= a < b <= end:
         return None
-    # Reject fragments inside longer sentences, including a negated claim.
     raw = markdown.encode()
-    punctuation = (b".", b"!", b"?")
-    if raw[start:a].strip() and not (raw[a-1:a].isspace() and raw[start:a].rstrip().endswith(punctuation)):
+    if any(raw[start:left].strip() or raw[right:end].strip() for left, right in ranges):
         return None
-    if raw[b:end].strip() and not (raw[a:b].endswith(punctuation) and raw[b:b+1].isspace()):
+    # Boundaries are characters. Only the saved paragraph coordinates are bytes.
+    before = raw[start:a].decode()
+    after = raw[b:end].decode()
+    punctuation = (".", "!", "?")
+    if before.strip() and not (before[-1].isspace() and before.rstrip().endswith(punctuation)):
+        return None
+    if after.strip() and not (markdown[first:last].endswith(punctuation) and after[0].isspace()):
         return None
     return span
 

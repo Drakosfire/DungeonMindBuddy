@@ -1248,6 +1248,10 @@ def test_broad_citation_requires_a_unique_complete_statement_in_plain_prose():
     end = start + len(paragraph.encode())
     expected = start, end, sha256(paragraph.encode()).hexdigest()
     assert locate(full) == expected
+    spaced = "  Aster arrives.\u00a0" + statement + "\u202fNobody notices.  "
+    assert locate(prefix + spaced) == (start, start + len(spaced.encode()), sha256(spaced.encode()).hexdigest())
+    assert locate("  " + statement + "  \n\nOther prose.") == (
+        0, len(statement.encode()) + 4, sha256(("  " + statement + "  ").encode()).hexdigest())
     assert locate(full, ranges=[(0, len(full.encode())), (0, start-2)]) == "unsupported"
     assert locate(full, ranges=[(0, end-1)]) == "unsupported"
     tagged = full + "\n\nRelevant: [Gate](#dmb-ref:graph-node:ent:gate)"
