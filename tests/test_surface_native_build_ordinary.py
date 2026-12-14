@@ -3700,26 +3700,26 @@ def test_build_pi_loss_after_commit_returns_one_reply(lane, tmp_path, monkeypatc
     lost = []
     reply = pi._Worker.reply
 
-    def lose_terminal(worker, result, *args):
-        if result == "written":
-            worker.process.kill()
-            worker.process.wait(timeout=3)
-            lost.append(worker.sequence)
-        return reply(worker, result, *args)
-
     def send(client, world, body, decisions):
+        def lose_terminal(worker, result, *args):
+            if result == "written":
+                assert library.read_turn_status(world, body["turn_id"])["status"] == "completed"
+                worker.process.kill()
+                worker.process.wait(timeout=3)
+                lost.append(worker.sequence)
+            return reply(worker, result, *args)
+
+        monkeypatch.setattr(pi._Worker, "reply", lose_terminal)
         body["build_authored_references"] = None
         response = client.post("/api/live/agent/turn", json=body)
         assert response.status_code == 200, response.text
         assert len(lost) == 1
-        assert library.read_turn_status(world, body["turn_id"])["status"] == "completed"
         count = len(decisions.calls)
         replay = client.post("/api/live/agent/turn", json=body)
         assert replay.status_code == 200 and replay.json()["knowledge_context"]["delivery_replay"] is True
         assert len(decisions.calls) == count and len(lost) == 1
         return response
 
-    monkeypatch.setattr(pi._Worker, "reply", lose_terminal)
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", draft, False, False,
         message="Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
@@ -4769,7 +4769,8 @@ def test_fresh_build_initial_sdk_exposes_semantic_context_and_keeps_authority_ho
     first=json.loads(case.decisions.calls[0].content)
     assert set(first['state'])=={'user_question','interaction'}
     context=first['state']['interaction']
-    assert set(context)<={'allowed_operations','current_page_title','history','page_target','working_draft_available','author_selected_references','related_page_labels'}
+    assert context['surface'] == 'build'
+    assert set(context)<={'surface','allowed_operations','current_page_title','history','page_target','working_draft_available','author_selected_references','related_page_labels'}
     assert context['working_draft_available'] is draft
     assert all(set(row)<={'kind','label','selection_kind'} for row in context['author_selected_references'])
     assert any(row['kind']=='source' and row['selection_kind']=='section' for row in context['author_selected_references'])

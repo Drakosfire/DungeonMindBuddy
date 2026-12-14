@@ -357,3 +357,5 @@ Signed-in Build on 127bb170b24 asked “What conflict should drive the scene?”
 ### P5a Build discussion
 
 Use the same Pi loop after the Build opening and during recovery. Pass the existing frozen dialogue and let the retrieval owner supply its measured proof. When no retrieval is needed retain the authorized page proof. Close the decision client before writer dispatch. Preserve settled-round accounting, writer capture and the existing claim fence. Proposal and image callbacks still own separate event loops.
+
+Mounted p5a-ab43fdd9 (coverage manifest 40d3964565b067bbcb9d58a3cbb8ef6cc10fb1e9c034692fb3ce992008d15a13) preserved the P4d outcomes and gaps. Both clarification traces show Pi start (16.5 and 16.8 ms) and terminal (1.0 and 0.9 ms). The two proposal traces and Prep control did not enter Pi. Median across five model-bearing turns was 2,526 ms against 2,830 pre-Pi. The slowest Build turn took 5,134 ms. This small sample cannot establish a speedup. Jev 1.14 used 11 calls, 13,169 input and 1,635 output tokens. gpt-6-luna used five calls, 10,165 input and 738 output. Costs unavailable. Disposable seed and reader removed.
