@@ -181,8 +181,11 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
     # Reuse loaded rows for discovery, including claims beyond the opening history.
     from .dialogue_projection import prior_base
     rows = {prior_base(row)[0].turn_id: row for row in history}
+    # A pinned discovery already established that the citations were retellings.
+    # Revalidate them, even if the title answer alone says nothing about recaps.
+    searching = response.objective.awaiting_source not in (None, "cited")
     destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=readers.native_origin,
-                                     graph_claim=readers.graph_claim, original_account=response.original_account is True)
+                                     graph_claim=readers.graph_claim, original_account=searching or response.original_account is True)
     if response.objective.awaiting_source == "cited":
         # A title reply cannot widen the original citations into a fresh search.
         if destination == "discovery_required":
@@ -276,6 +279,26 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
                               claim=next(iter(statements)) if len(statements) == 1 else None)
 
 
+def named_original(answer, titles):
+    """Keep distinct mentions, including duplicate titles, but ignore nested matches."""
+    import re
+    answer = answer.casefold()
+    matches = []
+    for key, title in titles.items():
+        title = (title or "").strip().casefold()
+        if title:
+            pattern = r"(?<!\w)" + re.escape(title) + r"(?!\w)"
+            matches.extend((m.start(), m.end(), key) for m in re.finditer(pattern, answer))
+    # Longest first at a common start. Equal spans on two pages stay ambiguous.
+    names = set()
+    previous = (-1, -1)
+    for start, end, key in sorted(matches, key=lambda item: (item[0], -item[1])):
+        if end > previous[1] or previous == (start, end):
+            names.add(key)
+            previous = (start, end)
+    return next(iter(names)) if len(names) == 1 else None
+
+
 def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None):
     from application_state.content import pages
 
@@ -303,10 +326,10 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
     # A retelling can be the only cited evidence. It never identifies the
     # underlying account, even when the Graph origin is a workspace page.
     if answer is not None:
-        from .revision_selection import names_title
-        candidates = {key: pair for key, pair in candidates.items() if names_title(answer, pair[0].title)}
-        if len(candidates) != 1:
+        named = named_original(answer, {key: saved.title for key, (saved, _) in candidates.items()})
+        if named is None:
             return "competing"
+        candidates = {named: candidates[named]}
     if len(candidates) > 1 and not original_account:
         return "competing"
     candidates = {key: pair for key, pair in candidates.items() if pair[0].recap_session is None}

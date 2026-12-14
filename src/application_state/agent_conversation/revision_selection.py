@@ -159,22 +159,15 @@ def verify_authorization(turn, event, prepared, request):
         validate_prepared(event, turn.graph_context_execution, prepared.body.decode(), host_phase="navigate")
 
 
-def names_title(answer, title):
-    import re
-    title = (title or "").strip().casefold()
-    return bool(title and re.search(r"(?<!\w)" + re.escape(title) + r"(?!\w)", answer.casefold()))
-
-
 def clarified_destination(destination, leads, state):
     """Require the author's own title and the semantic vote to select the same original."""
     answer = state.get("destination_answer")
     if not answer or isinstance(destination, str):
         return "competing"
-    named = set()
-    for index, ref in enumerate(leads.passages, 1):
-        if names_title(answer, state["passages"][f"passage{index}"]["title"]):
-            named.add(ref.document_id)
-    return destination if named == {destination.document_id} else "competing"
+    from .revision_destination import named_original
+    titles = {ref.document_id: state["passages"][f"passage{index}"]["title"]
+              for index, ref in enumerate(leads.passages, 1)}
+    return destination if named_original(answer, titles) == destination.document_id else "competing"
 
 
 def settle(conn, turn, opening, raw, request):
