@@ -274,7 +274,9 @@ def verify_selection_records(receipt, execution, event, proof, trace, *, questio
             or (not author_scope and semantic != isinstance(auth, t.PlanRequestedWorkAuthorizedV1))):
         raise ValueError('Plan decision kind differs from its actual producer')
     if author_scope:
-        if event.scope_observation != decode_author_scope_decision(request, result):
+        from .native_retrieval import revision_response
+        if (event.scope_observation != decode_author_scope_decision(request, result)
+                or event.revision_response != revision_response(request, result)):
             raise ValueError('Author scope observation differs from its exact SDK result')
     elif semantic:
         from .plan_authoring import decode_requested_work_decision

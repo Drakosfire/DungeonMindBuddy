@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from . import types as t
+from .revision_objective import RevisionObjective, RevisionResponse, reply_questions
 from .native_statement_input import Strict
 from .plan_author_location import (
     AuthorLocationQuote, LiteralScopeName, NamedScopePath, ScopeExpression, ScopeWithExclusion,
@@ -225,6 +226,7 @@ class NativePlanAuthorScopeObservedV1(t.GraphExecutionEventBaseV1):
     execution_policy_sha256: Digest
     parent_request_sha256: Digest
     scope_observation: NativePlanAuthorScopeObservationV1
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     actual_input_tokens: int | None = Field(default=None, strict=True, ge=0)
     actual_output_tokens: int | None = Field(default=None, strict=True, ge=0)
 
@@ -389,6 +391,7 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
     parent_attempt_id: UUID
     scope_sha256: Digest
     request_manifest_sha256: Digest
+    revision_objective: RevisionObjective | None = Field(default=None, exclude_if=lambda value: value is None)
     intent_opening: NativePlanIntentInputV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     prior_scope_event_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_review: tuple[NativePlanOpeningScopeBindingV1, NativePlanOpeningScopeBindingV1] | None = Field(
@@ -465,7 +468,20 @@ def prepare_author_scope_decision(request: NativePlanAuthorScopeInputV1):
         return _prepare_author_scope_review(request)[0]
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        return intent_input.prepare()
+        decision = intent_input.prepare()
+        objective = request.revision_objective
+        if objective is None:
+            return decision
+        if not objective.completed or intent_input.requested_operation or intent_input.source_use_version != "v5":
+            raise ValueError("Recall requires a completed revision and an ordinary Prep opening")
+        pending = objective.pending_prompt()
+        extra = tuple(ChoiceDecisionQuestion(name=name, options=options, question=question,
+                                             option_descriptions={key: key for key in options})
+                      for name, question, options in reply_questions(pending, prep=True))
+        return decision.model_copy(update={
+            "state": dict(decision.state, pending_revision=pending),
+            "questions": (*decision.questions, *extra),
+        })
     relation_options = _author_relation_options(request)
     hypotheses = _author_scope_offers(request)
     state = author_scope_offer_view(request.question, request.dialogue, hypotheses,
@@ -646,6 +662,8 @@ def validate_author_scope_parent(context, execution, parent, authorization):
         raise ValueError('Author scope parent differs from its admitted Plan request or dialogue')
     prefix = execution.events[:authorization.sequence]
     is_intent_opening = parent.intent_opening is not None
+    if parent.revision_objective is not None and not is_intent_opening:
+        raise ValueError("Only a Prep opening can answer a prior revision")
     if bool(authorization.intent_opening) != is_intent_opening:
         raise ValueError("Plan intent authorization differs from its exact producer")
     if is_intent_opening and (
@@ -687,6 +705,8 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
             questions.add("source_use")
+        if request.revision_objective:
+            questions.update(name for name, _, _ in reply_questions(request.revision_objective.pending_prompt()))
         answers = validated_choice_answers(result, questions)
         choice = answers["requested_work"]
         if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
@@ -694,6 +714,10 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         source_use = answers.get("source_use")
         if intent_input.source_use_version in {"v3", "v4", "v5"} and source_use not in _PLAN_SOURCE_USE:
             raise ValueError("Plan did not offer this source scope")
+        from .native_retrieval import revision_response
+        reply = revision_response(request, result)
+        if reply and reply.relation != "new_topic":
+            choice, source_use = "discuss", "conversation_only"
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
             relation="unresolved", selected_alias="none",

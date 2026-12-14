@@ -34,8 +34,12 @@ def validate_binding(execution, binding):
 
     events = execution.events
     opening = events[-2] if len(events) >= 2 else None
-    expected = ((t.BuildOpeningIntentSelectedV1,) if execution.policy.action.surface_id == "build"
-                else native_selection_types() if execution.policy.action.surface_id == "world" else ())
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1, anchored_discussion
+    surface = execution.policy.action.surface_id
+    if surface == "plan" and (opening is None or anchored_discussion(execution, before_sequence=binding.sequence) != opening):
+        raise ValueError("Prep recall requires its acknowledged source-free opening")
+    expected = {"build": (t.BuildOpeningIntentSelectedV1,), "world": native_selection_types(),
+                "plan": (NativePlanAuthorScopeObservedV1,)}.get(surface, ())
     if (type(binding) is not t.CompletionBindingEventV1 or events[-1] != binding
             or type(opening) not in expected or not binding.revision_replay
             or recalled(opening) != binding.revision_replay
