@@ -491,7 +491,7 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,
     )
     # A reply to the previous source never grants an edit of the open page.
-    if answers.get("revision_reply") in {"accept", "page_title", "redirect", "explain", "preview", "cancel", "unclear"}:
+    if answers.get("revision_reply") in {"repeat", "accept", "page_title", "redirect", "explain", "preview", "cancel", "unclear"}:
         return "discuss"
     return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
 

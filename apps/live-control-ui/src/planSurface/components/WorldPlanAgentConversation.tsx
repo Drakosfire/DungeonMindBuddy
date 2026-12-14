@@ -8170,7 +8170,7 @@ export function WorldPlanAgentConversation({
     const passage = turn.saved_passage ?? savedMessage?.saved_passage;
     const passageLink = passage && <p className="world-plan-agent-conversation__source-actions">
       <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
-        world: turn.provenance.world_id, documentId: passage.document_id, savedPassage: turn.turn_id,
+        world: turn.provenance.world_id, documentId: passage.document_id, savedPassage: passage.turn_id,
       })}>Open saved passage in {passage.title || "untitled page"} ↗</a>
     </p>;
     const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;

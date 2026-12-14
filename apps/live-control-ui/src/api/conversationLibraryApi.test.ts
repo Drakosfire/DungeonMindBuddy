@@ -100,7 +100,7 @@ it('admits only scoped active-message metadata without execution or action grant
 });
 
 it('reads saved passage links as metadata on completed turns', async () => {
-  const receipt = { document_id: cid, title: 'My page' };
+  const receipt = { turn_id: tid, document_id: cid, title: 'My page' };
   const message = {
     turn_id: tid, idempotency_key: tid, revision: 2, sequence: 3, status: 'completed',
     user_text: 'Do it.', assistant_text: 'Saved the revised passage.',
@@ -116,6 +116,7 @@ it('reads saved passage links as metadata on completed turns', async () => {
   expect((await readActiveConversationMessages('world')).messages[0]?.saved_passage).toEqual(receipt);
   for (const change of [
     { status: 'running' },
+    { saved_passage: { ...receipt, turn_id: 'invalid' } },
     { saved_passage: { ...receipt, document_id: 'invalid' } },
     { saved_passage: { ...receipt, href: '/graph?world=foreign' } },
   ]) {

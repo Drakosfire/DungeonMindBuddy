@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serial
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
-from .revision_objective import RevisionResponse
+from .revision_objective import CompletedRevision, RevisionResponse
 from .revision_destination import Destination
 from .revision_commit import RevisionCommitted
 from .relationship_review import RelationshipCollaboration
@@ -4077,6 +4077,7 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
+    revision_replay: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["completion_binding"]
     provider_attempt_id: UUID
@@ -5223,6 +5224,11 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
             if (writer_attempt is not None or latest_attempt != event.provider_attempt_id
                     or latest_outcome != "response_received" or event.claim_graph_event_ids):
                 raise ValueError("Build placement completion must bind its acknowledged controller without a writer")
+        elif type(event) is CompletionBindingEventV1 and event.revision_replay:
+            from .revision_replay import validate_binding
+            if writer_attempt or latest_attempt != event.provider_attempt_id or latest_outcome != "response_received":
+                raise ValueError("Saved passage must bind its acknowledged decision without a writer")
+            validate_binding(execution, event)
         elif isinstance(event, CompletionBindingEventV1):
             if writer_attempt is None or event.provider_attempt_id != writer_attempt:
                 raise ValueError("completion must bind the authorized writer attempt")

@@ -8,7 +8,7 @@ from pydantic import Field
 from application_state.errors import ApplicationStateConflictError
 from .collaboration import Closed
 from .revision_destination import CitedParagraph
-from .revision_objective import recorded_response, requires_destination, settled_destination
+from .revision_objective import CompletedRevision, recorded_response, requires_destination, settled_destination
 
 
 class RevisionCommitted(Closed):
@@ -21,6 +21,7 @@ class RevisionCommitted(Closed):
 
 
 class SavedPassageLink(Closed):
+    turn_id: UUID
     document_id: UUID
     title: str
 
@@ -30,7 +31,11 @@ class SavedPassageLink(Closed):
         if (saved.accepting_turn_id != turn_id or not answer.startswith(SAVED)
                 or sha256(answer.removeprefix(SAVED).encode()).hexdigest() != saved.after.paragraph_sha256):
             raise ValueError("Saved passage does not match this reply")
-        return cls(document_id=saved.after.document_id, title=saved.document_title)
+        return cls(turn_id=turn_id, document_id=saved.after.document_id, title=saved.document_title)
+
+    @classmethod
+    def from_replay(cls, replay: CompletedRevision):
+        return cls(turn_id=replay.accepting_turn_id, document_id=replay.document_id, title=replay.title)
 
 
 def _fingerprint(response, turn_id, before, after, title):

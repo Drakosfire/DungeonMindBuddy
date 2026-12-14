@@ -5139,6 +5139,30 @@ class AgentConversationService:
             return self._append_pending_checked(conn, turn, event, expected_revision,
                 authorize_current_access=authorize_current_access)
 
+    def complete_revision_replay(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, authorize_current_access):
+        from .revision_objective import verify_focus_locked
+        from .revision_replay import ALREADY_SAVED, bind
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                allow_native_build_intent=True, allow_world_revision=True)
+            if not callable(authorize_current_access) or authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Current access does not authorize saved reply")
+            try:
+                execution, completion = bind(turn)
+                verify_focus_locked(conn, turn, execution.events[-2].revision_response.objective)
+            except (ValueError, IndexError, AttributeError) as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            repo.finish_retrieval_checkpoint(conn, turn)
+            updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                assistant_text=ALREADY_SAVED, completion=completion, graph_context_execution=execution)
+            if updated is None:
+                raise ApplicationStateConflictError("Saved reply claim expired before completion")
+        return updated, True
+
     def complete_build_contextual_reasoning(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorize_current_access):
         """Close a contextual answer without granting acquisition or writer authority."""

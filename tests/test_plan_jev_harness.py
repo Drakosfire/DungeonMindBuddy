@@ -360,6 +360,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             answer = response.json()
             if reply_relation:
                 pending = body["state"]["pending_revision"]
+                if reply_relation == "repeat":
+                    assert pending["status"] == "saved"
+                    pending = pending["offer"]
                 if reply_relation == "page_title":
                     assert pending["awaiting"] == "original_page_title"
                     pending = pending["offer"]
@@ -979,6 +982,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             _, focus = opening_dialogue(reopened, world_id=world, conversation_id=conversation)
             if naming and reply_relation == "accept":
                 assert focus.awaiting_source == "cited"
+            elif writing:
+                assert focus.completed.accepting_turn_id == reopened[-1].turn_id
+                reply_relation = "repeat"
+                request = request.model_copy(update={"turn_id": str(uuid4()), "message": "Do it again."})
+                baseline = capture_pointer()
+                counts = len(decisions.calls), len(wire.calls)
+                repeated = asyncio.run(post())
+                assert repeated.status_code == 200, repeated.text[:400]
+                assert (len(decisions.calls), len(wire.calls)) == (counts[0]+1, counts[1])
+                repeated_turn = service.list_turns(world, conversation)[-1]
+                assert repeated_turn.assistant_text.startswith("That revision was already saved.")
+                assert repeated_turn.graph_context_execution.events[-1].revision_replay == focus.completed
+                assert receipt(repeated_turn) is None
             else:
                 assert focus == (choice.objective if reply_relation == "explain" else None)
     if published:

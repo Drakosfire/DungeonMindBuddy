@@ -43,8 +43,28 @@ TITLE_QUESTION = (
 ).strip()
 
 
+class CompletedRevision(Closed):
+    """A historical pointer only. Never grant destination or writer authority."""
+    accepting_turn_id: UUID
+    document_id: UUID
+    title: str
+    receipt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+REPEAT_OPTIONS = ("repeat", "new_topic", "unclear")
+REPEAT_QUESTION = (
+    "The revision in pending_revision is already saved. Does the current message (user_question "
+    "in Build or question in World) simply approve or request that same change again? Choose repeat "
+    "for renewed assent, including a short instruction to proceed without changing anything else. "
+    "Choose new_topic for a question, refusal, quoted words, a new task, a different destination, "
+    "a preview, or any change to the instructions. Choose unclear for uncertain intent."
+)
+
+
 def reply_questions(pending):
     """One question menu for World, Build and verification of the captured request."""
+    if isinstance(pending, dict) and pending.get("status") == "saved":
+        return (("revision_reply", REPEAT_QUESTION, REPEAT_OPTIONS),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
         return (("revision_reply", TITLE_QUESTION, TITLE_OPTIONS),)
     questions = (("revision_reply", QUESTION, OPTIONS),)
@@ -61,11 +81,14 @@ class RevisionObjective(Closed):
     correction: str
     proposal: HistoricalOffer
     citations: tuple[AccountCitation, ...]
+    completed: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     awaiting_source: str | None = Field(default=None, pattern=r"^(cited|[a-f0-9]{64})$",
                                         exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def witnesses(self):
+        if self.completed and self.awaiting_source:
+            raise ValueError("A saved revision cannot await a source")
         if self.proposal.author_quote not in self.correction:
             raise ValueError("Revision lost the original author decision")
         from .offer_lineage import support_summary
@@ -82,6 +105,8 @@ class RevisionObjective(Closed):
         return self.proposal.account_support == "multiple cited source revisions"
 
     def pending_prompt(self):
+        if self.completed:
+            return {"status": "saved", "offer": self.proposal.text, "correction": self.correction}
         if self.awaiting_source:
             return {"correction": self.correction, "offer": self.proposal.text,
                     "awaiting": "original_page_title"}
@@ -96,11 +121,16 @@ class RevisionObjective(Closed):
 
 class RevisionResponse(Closed):
     objective: RevisionObjective
-    relation: Reply | Literal["page_title"]
+    relation: Reply | Literal["page_title", "repeat"]
     original_account: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def source_selection(self):
+        if self.objective.completed:
+            if self.relation not in REPEAT_OPTIONS or self.original_account:
+                raise ValueError("A saved revision cannot authorize another edit")
+        elif self.relation == "repeat":
+            raise ValueError("Only a saved revision can be recalled")
         if self.relation == "page_title" and not self.objective.awaiting_source:
             raise ValueError("A title answer requires a previously accepted unresolved revision")
         if self.original_account and (self.relation != "accept" or not self.objective.multiple_sources):
@@ -174,6 +204,17 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if response is None:
         return None
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
+    if response.objective.completed:
+        return response.objective if response.relation in ("repeat", "unclear") else None
+    from .revision_commit import receipt
+    saved = receipt(prior) if getattr(execution.events[-1], "revision_receipt", None) else None
+    if saved:
+        return response.objective.model_copy(update={
+            "awaiting_source": None,
+            "completed": CompletedRevision(accepting_turn_id=saved.accepting_turn_id,
+                document_id=saved.after.document_id, title=saved.document_title,
+                receipt_sha256=saved.receipt_sha256),
+        })
     if not requires_destination(response) or response.relation == "redirect":
         return response.pending
     destination = settled_destination(execution)
@@ -222,6 +263,8 @@ def decide_response(objective, result):
         answer = result.answers[name]
         return _selected_choice(dict(selected=answer.selected, probabilities=dict(answer.probabilities)),
                                 options, top_tie_fallback=fallback)
+    if objective.completed:
+        return RevisionResponse(objective=objective, relation=vote("revision_reply", REPEAT_OPTIONS, "unclear"))
     relation = vote("revision_reply", TITLE_OPTIONS if objective.awaiting_source else OPTIONS, "unclear")
     if objective.multiple_sources and not objective.awaiting_source:
         source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")

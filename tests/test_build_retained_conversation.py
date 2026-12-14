@@ -907,11 +907,13 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     proposal = "Replace the truce with a broken oath and keep the ending?"
     case.writer.discussion_segment = dict(kind="revision_offer", text=proposal,
         author_quote="broken oath", basis_quote=case.turn.assistant_text)
+    replay = None
     for message, relation in (("Actually use a broken oath and keep the ending.", None),
                               ("Which change?", "explain"), (closing, relation_at_close),
                               *([title_answer] if title_answer else []),
                               ("What did we just decide?", None)):
-        case.writer.revision_relation = relation
+        after_save = replay is not None
+        case.writer.revision_relation = "new_topic" if after_save else relation
         case.writer.limitations = (["partial_retrieval", "unresolved_conflict"]
                                    if relation == "explain" and not attach else [])
         data = case.request | {"turn_id": str(uuid4()), "message": message}
@@ -941,7 +943,10 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                                    awaiting="original_page_title")
             assert "revision_source" not in wire["questions"]
         else:
-            assert pending == (proposal if relation else None)
+            if after_save:
+                assert pending["status"] == "saved"
+            else:
+                assert pending == (proposal if relation else None)
         if relation:
             from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
             assert wire["state"]["user_question"] == message
@@ -1004,7 +1009,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 feed = case.client.get(f"/api/live/agent/worlds/{case.world}/conversations/active/messages")
                 assert feed.status_code == 200, feed.text[:300]
                 assert feed.json()["messages"][-1]["saved_passage"] == {
-                    "document_id": str(documents[1]), "title": "Treaty 1",
+                    "turn_id": str(turn.turn_id), "document_id": str(documents[1]), "title": "Treaty 1",
                 }
                 full = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation",
                                        params={"include_turn_correlation": "true"})
@@ -1025,6 +1030,21 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                     f"Unrelated. 🌿\n\n{case.writer.replacement}\n\nFin.")
                 assert pages.snapshot_page(documents[0], world_id=case.world).markdown == (
                     f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
+                case.writer.revision_relation = "repeat"
+                repeated = data | {"turn_id": str(uuid4()), "message": "Yes, please go ahead."}
+                response = send(case.client, case.world, repeated, case.decisions)
+                assert response.status_code == 200, response.text[:400]
+                assert send(case.client, case.world, repeated, case.decisions).status_code == 200
+                assert (len(case.decisions.calls), len(case.writer.calls)) == (after[0]+1, after[1])
+                replay = AgentConversationService().list_turns(case.world, turn.conversation_id)[-1]
+                assert replay.assistant_text.startswith("That revision was already saved.")
+                assert replay.graph_context_execution.events[-1].revision_replay.accepting_turn_id == turn.turn_id
+                assert receipt(replay) is None
+                original_link = feed.json()["messages"][-1]["saved_passage"]
+                for previous, key in ((feed, "messages"), (full, "turns")):
+                    recent = case.client.get(str(previous.request.url)).json()[key][-1]
+                    assert recent["turn_id"] == str(replay.turn_id)
+                    assert recent["saved_passage"] == original_link
                 save_page(tmp_path, documents[1], "Another revision.")
                 assert case.client.get(path).status_code == 409
             assert opening.revision_response.objective.offer_turn_id == offered
@@ -1035,8 +1055,13 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                         "unresolved_conflict"]
             assert str(offered) not in json.dumps(wire)
         else:
-            assert opening.revision_response is None
+            if after_save:
+                assert opening.revision_response.relation == "new_topic"
+            else:
+                assert opening.revision_response is None
         history.append(turn)
+        if replay and not after_save:
+            history.append(replay)
         if turn.completion.revision_offer:
             offered = turn.turn_id
         case.writer.discussion_segment = dict(kind="discussion", text="The correction was a broken oath.")
@@ -1045,8 +1070,13 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     closure = capture(current, history)
     messages = retained.dialogue_messages(NS(events=[closure]))
     replies = [json.loads(row["content"]) for row in messages if row["role"] == "user"]
+    expected = ["explain", relation_at_close]
+    if title_answer:
+        expected.append(title_answer[1])
+    if replay:
+        expected.extend(("repeat", "new_topic"))
     assert [(row["revision_reply"], row["responding_to"]) for row in replies if "revision_reply" in row] == [
-        ("explain", proposal), (relation_at_close, proposal)] + ([(title_answer[1], proposal)] if title_answer else [])
+        (relation, proposal) for relation in expected]
     assert str(offered) not in json.dumps(messages)
 
 
