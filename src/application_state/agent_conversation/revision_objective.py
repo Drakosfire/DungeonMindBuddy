@@ -15,9 +15,10 @@ QUESTION = (
     "question about what would change, a request to identify or explain the proposal, a hypothetical, "
     "or a quotation of someone else's words is explain. Choose preview to see proposed wording "
     "without saving. Choose cancel for refusal or withdrawal, amend for changed conditions, redirect "
-    "for a different destination, new_topic for unrelated work. Choose unclear for competing offers "
+    "when the author directs this revision to a different named page instead, new_topic for unrelated work. "
+    "Choose unclear for competing offers "
     "or uncertain intent. Choose accept ONLY when the author personally and unconditionally directs "
-    "execution of this exact proposal now."
+    "execution of this exact proposal now without changing the destination."
 )
 
 
@@ -114,7 +115,7 @@ class RevisionResponse(Closed):
 def requires_destination(response):
     """An uncertain answer can only be checked against an already requested title."""
     return response is not None and (
-        response.relation in ("accept", "page_title")
+        response.relation in ("accept", "page_title", "redirect")
         or (response.relation == "unclear" and bool(response.objective.awaiting_source))
     )
 
@@ -138,11 +139,15 @@ def settled_destination(execution):
     return None
 
 
+def names_source(response):
+    return bool(response.objective.awaiting_source or response.relation == "redirect")
+
+
 def resolved_title(execution):
     """A reply that actually selected a paragraph has answered the destination question."""
     from .revision_destination import CitedParagraph
     decision = recorded_response(execution)
-    return bool(requires_destination(decision) and decision.objective.awaiting_source
+    return bool(requires_destination(decision) and names_source(decision)
                 and isinstance(settled_destination(execution), CitedParagraph))
 
 
@@ -169,7 +174,7 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if response is None:
         return None
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
-    if not requires_destination(response):
+    if not requires_destination(response) or response.relation == "redirect":
         return response.pending
     destination = settled_destination(execution)
     if destination == "competing":
@@ -233,9 +238,13 @@ def response_guidance(execution):
     if requires_destination(decision):
         destination = settled_destination(execution)
         if resolved_title(execution):
-            return ("The author answered the page question and the original passage was identified. "
+            return ("The author named the page and the original passage was identified. "
                     "Acknowledge the selected page and exact correction. Nothing was saved. "
                     "This is not a missing fact. Leave limitations and requested_detail_gaps empty.")
+        if decision.relation == "redirect":
+            return ("The new destination or its passage could not be verified. Nothing was saved. "
+                    "Explain that a new request should include the exact title and desired correction. "
+                    "Do not ask a follow-up or return to the old destination.")
         if destination in ("stale", "dirty", "unavailable"):
             return ("The original changed or is no longer available. Nothing was saved. "
                     "Explain that the source must be checked again before editing.")
@@ -253,7 +262,6 @@ def response_guidance(execution):
         "accept": "Use the author's correction over any paraphrase in the offer. Keep identities, memberships "
                   "and qualifications exact. The offered change was requested. This discussion cannot save it. Be explicit about what remains unsaved.",
         "cancel": "Acknowledge the cancellation. Do not repeat or revive the offer.",
-        "redirect": "The proposed destination changed. The earlier offer no longer applies.",
         "amend": "Use the new correction. Preserve earlier details the author did not change.",
         "new_topic": "Follow the new topic. Leave the earlier revision closed.",
     }[decision.relation]

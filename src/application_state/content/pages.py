@@ -720,6 +720,11 @@ _PROSE_SEARCH_SCOPE = _PROSE_SCOPE + """
 """
 
 
+def saved_prose_titles(conn, world_id):
+    """Read titles only, within the same scope as original page discovery."""
+    return dict(conn.execute("SELECT page.work_object_id, page.title " + _PROSE_SEARCH_SCOPE, (world_id,)))
+
+
 def prose_catalog_digest(conn, world_id):
     """A new, changed or withdrawn page can change which originals compete."""
     rows = conn.execute("SELECT page.work_object_id, page.current_revision_id, page.object_revision "

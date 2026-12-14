@@ -179,6 +179,12 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
         return decision
     if readers is None:
         raise ValueError("Accepted revision requires current source readers")
+    if response.relation == "redirect":
+        from .revision_discovery import redirected_page_leads
+        response.objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+        destination = (redirected_page_leads(conn, turn.world_id, response.objective.proposal, turn.user_text)
+                       if readers.may_search_pages(turn.world_id) else "unavailable")
+        return decision.model_copy(update={"revision_destination": destination})
     # Reuse loaded rows for discovery, including claims beyond the opening history.
     from .dialogue_projection import prior_base
     rows = {prior_base(row)[0].turn_id: row for row in history}
@@ -278,6 +284,12 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
     return _current_paragraph(conn, turn.world_id, claims, original_account=original_account,
                               answer=turn.user_text if objective.awaiting_source == "cited" else None,
                               claim=next(iter(statements)) if len(statements) == 1 else None)
+
+
+def exact_title(answer, titles):
+    key = answer.strip().casefold()
+    matches = [doc for doc, title in titles.items() if key and title and title.strip().casefold() == key]
+    return matches[0] if len(matches) == 1 else None
 
 
 def named_original(answer, titles):

@@ -196,7 +196,7 @@ def test_page_search_requires_gm_in_this_world(principal):
     assert not revision_readers(principal).may_search_pages("harbor")
 
 
-@pytest.mark.parametrize("relation", ["preview", "explain", "cancel", "amend", "unclear", "redirect", "new_topic"])
+@pytest.mark.parametrize("relation", ["preview", "explain", "cancel", "amend", "unclear", "new_topic"])
 def test_page_discovery_never_runs_on_other_replies(relation):
     from application_state.agent_conversation.revision_destination import bind_destination
     event = NS(revision_response=NS(relation=relation, objective=NS(awaiting_source=None)))
@@ -294,3 +294,62 @@ def test_pinned_discovery_reopens_retellings_and_rejects_changed_originals(disco
     assert destination.bind_destination(None, None, reply, readers=readers) == leads
     discover.add("The courier walked home.")
     assert destination.bind_destination(None, None, reply, readers=readers) == "stale"
+
+def test_redirect_only_compares_unique_current_original_in_authorized_world(application_state_dsn, tmp_path):
+    from tests.page_fixtures import create_page_fixture, save_page
+    from application_state.agent_conversation.revision_discovery import redirected_page_leads
+    from application_state.agent_conversation.revision_destination import bind_destination
+    from application_state.agent_conversation.revision_selection import current_passages
+    from unittest.mock import Mock
+
+    world = "river-" + uuid4().hex
+    proposal = NS(basis_quote="A courier sailed on the river.", author_quote="At dawn")
+    title = "River chronicle"
+    answer = "Apply that correction to River chronicle instead."
+    def add(scope, title):
+        page = create_page_fixture(tmp_path, world_id=scope, title=title, campaign_id=scope,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, page.document_id, "Private preface.\n\nA courier sailed on the river.")
+        return page.document_id
+    add("other-" + uuid4().hex, title)
+    add(world, "First account")
+    with pages.page_read_snapshot() as conn:
+        assert redirected_page_leads(conn, world, proposal, answer) == "unavailable"
+    original = add(world, title)
+    with pages.page_read_snapshot() as conn:
+        leads = redirected_page_leads(conn, world, proposal, answer)
+        ref, = leads.passages
+        assert str(ref.document_id) == original
+        assert current_passages(conn, world, leads)["passage1"]["text"] == "A courier sailed on the river."
+        assert redirected_page_leads(conn, world, proposal, "First account or River chronicle") == "unavailable"
+        for absent in ("Use River chronicle Revised instead.", "Apply it to “River chronicle Revised” instead.",
+                       "Use Missing instead, not River chronicle.", "Do not edit River chronicle.",
+                       "Use Missing or River chronicle instead."):
+            assert redirected_page_leads(conn, world, proposal, absent) == "unavailable", absent
+        assert redirected_page_leads(conn, world, proposal, 'Use “River chronicle” instead.') == leads
+    add(world, title)
+    with pages.page_read_snapshot() as conn:
+        assert redirected_page_leads(conn, world, proposal, answer) == "unavailable"
+
+    event = Mock(revision_response=NS(relation="redirect", objective=Mock()))
+    bind_destination(None, NS(world_id=world, conversation_id=uuid4(), sequence=4), event,
+                     readers=NS(may_search_pages=lambda scope: False))
+    event.model_copy.assert_called_once_with(update={"revision_destination": "unavailable"})
+
+
+@pytest.mark.parametrize("instruction", [
+    "Switch to The Key in the River instead.",
+    "Apply to The Key in the River instead.",
+    "Move to The Key in the River instead.",
+    "Save in The Key in the River instead.",
+    "Write in The Key in the River instead.",
+    "Update it in The Key in the River instead.",
+    "Edit that passage in The Key in the River instead.",
+    "Revise The Key in the River instead.",
+    "Apply that correction to The Key in the River instead.",
+])
+def test_redirect_title_preserves_internal_prepositions(instruction):
+    from application_state.agent_conversation.revision_discovery import redirect_title
+    from application_state.agent_conversation.revision_destination import exact_title
+    assert exact_title(redirect_title(instruction), {1: "The Key in the River", 2: "the River"}) == 1

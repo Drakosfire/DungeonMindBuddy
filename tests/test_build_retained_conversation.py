@@ -821,7 +821,13 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
     assert (first.user_text in str(dialogue)) is remains_open
     assert str(first.turn_id) not in str(dialogue)
     assert enabled({"schema":"dmb_world_discussion_v1", "dialogue_reference": dialogue},
-        NS(lookups=[]), {}, turns[-1].graph_context_execution) == (relation in {"amend", "redirect", "new_topic"})
+        NS(lookups=[]), {}, turns[-1].graph_context_execution) == (relation in {"amend", "new_topic"})
+    if relation == "redirect":
+        from application_state.agent_conversation.revision_objective import response_guidance
+        for failure in ("unavailable", "competing"):
+            decision.revision_destination = failure
+            assert opening_dialogue(turns[1:], **scope)[1] is None
+            assert "Do not ask a follow-up" in response_guidance(turns[-1].graph_context_execution)
     turns[-1].status = "interrupted"
     assert opening_dialogue(turns, **scope)[1] is None
     with pytest.raises(ValueError, match="authorized history"):
@@ -857,6 +863,7 @@ def test_revision_objective_title_question_only_survives_competition(relation):
 
 
 @pytest.mark.parametrize("closing,relation_at_close,attach,originals,title_answer", [
+    ("Apply the revision to Treaty 1 instead.", "redirect", False, 2, None),
     ("No, leave it.", "cancel", False, 1, None), ("Do it", "accept", False, 0, None),
     ("Do it", "accept", True, 0, None), ("Do it", "accept", False, 1, None),
     ("Do it", "accept", False, 2, ("Use Treaty 1.", "page_title")),
@@ -924,7 +931,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         assert (len(case.decisions.calls), len(case.writer.calls)) == after
         assert after[1] == calls[1] + 1
         if not data["build_authored_references"]:
-            assert after[0] == calls[0] + 1 + int((relation == "accept" or clarified) and bool(originals))
+            assert after[0] == calls[0] + 1 + int((relation in ("accept", "redirect") or clarified) and bool(originals))
         wire = json.loads(case.decisions.calls[calls[0]].content)
         pending = wire["state"]["interaction"].get("pending_revision")
         if clarified:
@@ -943,7 +950,16 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         if relation:
             assert opening.requested_work == "discuss"
             assert opening.revision_response.relation == relation
-            if (relation == "accept" or clarified) and originals:
+            if relation == "redirect":
+                assert not searches
+                lead, = opening.revision_destination.passages
+                assert str(lead.document_id) == documents[1]
+                settled, = [e for e in turn.graph_context_execution.events if type(e) is RevisionSelection]
+                assert settled.destination == lead
+                request = json.loads(case.decisions.calls[-1].content)["state"]
+                assert request["destination_answer"] == closing
+                assert [p["title"] for p in request["passages"].values()] == ["Treaty 1"]
+            elif (relation == "accept" or clarified) and originals:
                 leads = opening.revision_destination.passages
                 assert sorted(str(p.document_id) for p in leads) == sorted(documents)
                 assert searches == [case.world] * (2 if clarified else 1)
