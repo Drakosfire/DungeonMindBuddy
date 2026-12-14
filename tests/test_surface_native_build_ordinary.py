@@ -564,10 +564,10 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
     owner_calls = {"search_grant": [], "search_observe": [], "body_grant": [], "body_observe": []}
     bind_owner = build_pending_native.pending_native_owner
 
-    def record_owner(turn, *, reuse_locked_turn=False):
+    def record_owner(turn, *, reuse_locked_turn=False, **kwargs):
         if (operation := active.get()) is not None:
             owner_calls[operation].append(reuse_locked_turn)
-        return bind_owner(turn, reuse_locked_turn=reuse_locked_turn)
+        return bind_owner(turn, reuse_locked_turn=reuse_locked_turn, **kwargs)
 
     def record_operation(operation, callback):
         def call(*args, **kwargs):
@@ -618,7 +618,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
     assert len(captures) == 1, (replay.measurements,
         [[row["label"] for row in ballot if "Longmont" in row["label"] or "Search admitted" in row["label"]]
          for ballot in replay.source_ballots if ballot])
-    section = raw[raw.index(b"# Longmont Session 3"):]
+    section = raw[start:]
     assert replay.source_content.encode() == section
     assert replay.excerpt_sha256 == sha256(section).hexdigest()
     offered = [row for ballot in replay.source_ballots for row in ballot if f"Event: {label}" in row["label"]]
@@ -628,6 +628,49 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
     ballot, = [ballot for ballot in replay.source_ballots if row in ballot]
     assert sum("Longmont Session 3" in candidate["label"] and candidate["kind"] == row["kind"]
                for candidate in ballot) == 1
+
+
+def _publish_timeline_recaps(lane, world, monkeypatch, sources):
+    import re
+    from apps.live_control_server.services import native_source_display
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
+    from tests.test_native_plan_assertions import NOW
+
+    metadata = {}
+    for digest, markdown in sources:
+        raw = markdown.encode()
+        if markdown == STAFL_RECAP:
+            campaign, session, title = 'longmont-c2', 3, 'Longmont Session 3'
+        else:
+            header = markdown.split('---', 2)[1]
+            campaign = re.search(r'^campaign_id: (.+)$', header, re.M)[1]
+            session = int(re.search(r'^session: (\d+)', header, re.M)[1])
+            title = re.search(r'^title: (.+)$', header, re.M)[1].strip('"')
+        metadata[digest] = dict(label=title, kind='recap', campaign_id=campaign, session_id=f'session-{session}',
+                                status='available', metadata_revision=digest, origin_matches_current_metadata=True)
+        publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
+            semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=NativeTextSourceAdmissionV1(
+                space_id=world, admission_id=digest, expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                created_at=NOW, body_text=markdown, expected_body_sha256=digest,
+                source_classification='dungeonbuddy.source:session_recap', authority='primary',
+                origin=dict(namespace='dungeonbuddy.app-recap-source.v1', object_id=digest, revision_id=digest),
+                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},
+                spans=_recap_source_spans(markdown, raw, digest)))
+
+    original = native_source_display.source_display_metadata
+    def display(items, world_id):
+        rows = original(items, world_id)
+        for item, row in zip(items, rows, strict=True):
+            if item.origin and item.origin.object_id in metadata:
+                row.update(metadata[item.origin.object_id])
+        return rows
+
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', display)
+    install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(world)), [])
 
 
 def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_after_reads,
@@ -824,6 +867,9 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
 
     body_reads = acquired_body_reads(replay.turn.graph_context_execution)
     full_documents = sum(read.excerpt.selector_policy == "native_full_document_v1" for read in body_reads)
+    assert full_documents == 0
+    assert "Before heading to sleep Stafl asks" in citations["content"]
+    assert citations["content"] != target_recap
     measurements.update(section_reads=len(body_reads) - full_documents, full_document_reads=full_documents,
                         source_searches=sum(event.kind == "native_body_search_observed_v1" for event in events))
     return SimpleNamespace(
@@ -836,7 +882,8 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
     )
 
 
-def test_stafl_on_original_longmont_recap_corpus(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("destination", ["page_body", "prose_target"])
+def test_stafl_on_original_longmont_recap_corpus(lane, tmp_path, monkeypatch, destination):
     from pathlib import Path
 
     root = Path(__file__).parents[1] / "corpus/eldyrwild-markdown/Longmont Campaign"
@@ -849,7 +896,7 @@ def test_stafl_on_original_longmont_recap_corpus(lane, tmp_path, monkeypatch):
     target_digest = sha256(target_body).hexdigest()
     assert target_digest in bodies and len(bodies) > 30
     extras = tuple((digest, text) for digest, (_, text) in bodies.items() if digest != target_digest)
-    replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True,
+    replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, finish_after_reads=True,
         target_recap=target_body.decode(), corpus_sources=extras, detailed_trace=True)
     assert "Before heading to sleep Stafl asks" in replay.source_content
     print(json.dumps({
@@ -1286,7 +1333,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         field,value = {'revision':('graph_revision','rev:missing'), 'node':('node_id','ent:missing'),
             'reference_world':('managed_world_id','foreign-world')}[failure]
         selected = selected.model_copy(update={'references':(selected.references[0].model_copy(update={field:value}),)})
-    if authored_source or direct_source in {'covered-batch', 'lexical-then-page-and-passage'} or native_source_text is not None:
+    if stafl_target:
+        _publish_timeline_recaps(lane, world, monkeypatch,
+            [(sha256(native_source_text.encode()).hexdigest(), native_source_text), *native_corpus_sources])
+    elif authored_source or direct_source in {'covered-batch', 'lexical-then-page-and-passage'} or native_source_text is not None:
         from dungeonmind.application.vnext import publish_native_text_source_evidence, list_admitted_native_text_sources
         from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
         from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
@@ -1315,16 +1365,6 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans))
-        for source_digest, markdown in native_corpus_sources:
-            source_raw = markdown.encode()
-            publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
-                semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=NativeTextSourceAdmissionV1(
-                    space_id=world, admission_id=source_digest, expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
-                    created_at=NOW, body_text=markdown, expected_body_sha256=source_digest,
-                    source_classification='dungeonbuddy.source:session_recap', authority='primary',
-                    visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']}, spans=[
-                        dict(client_ref='recap', evidence_role='context', start_byte=0, end_byte=len(source_raw),
-                             expected_slice_sha256=source_digest)]))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
                 resolve_identity=lambda _:SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id=None))
@@ -1464,12 +1504,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
-                    and ("Longmont Session 3" in c["label"] or "Session 3 Recap" in c["label"])}
+                    and ("stafl" in c["label"].casefold() or "Event:" in c["label"])}
                 navigation = {i for i, c in enumerate(candidates)
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
-                excerpt_already_open = any("Longmont Session 3" in row["label"] or "Session 3 Recap" in row["label"]
-                    for row in body["state"].get("examined_subjects", []))
-                selected = set() if excerpt_already_open else sections or navigation or selected
+                selected = sections or navigation
             if failure == "deferred_graph_citation":
                 objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
                 selected = objects | selected if direct_source == 'mixed' else objects
@@ -1827,9 +1865,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if "citations" in properties:
                     candidate["citations"] = []
                     if stafl_target:
-                        handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
+                        from application_state.build_proposal.citations import recap_excerpt_rows
+                        quote = "Before heading to sleep Stafl asks"
+                        offered = recap_excerpt_rows(json.loads(body["input"]))
+                        handle = next(row["excerpt_handle"] for row in offered if quote in row["text"])
+                        assert handle in properties["citations"]["items"]["properties"]["source"]["enum"]
                         candidate["citations"].append({"source": handle,
-                            "quote": "Before heading to sleep Stafl asks",
+                            "quote": quote,
                             "supports": proposal_markdown.split("\n\n")[-1]})
                     if cite_optional_page:
                         handle, = properties["citations"]["items"]["properties"]["source"]["enum"]
@@ -7148,6 +7190,14 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     run = plan_jev_driver.PlanJevDriver.run
     conclude = native_retrieval_runtime.conclude_final_batch
     recovered = []
+
+    # Ordinary terminal reads now commit observation and closure atomically.
+    # Exercise the separate observation boundary supported by recovery.
+    observe = AgentConversationService.observe_native_body_reads
+    def observe_without_closure(*args, **kwargs):
+        return observe(*args, **(kwargs | {"conclude_if_terminal": False}))
+
+    monkeypatch.setattr(AgentConversationService, "observe_native_body_reads", observe_without_closure)
 
     def stop_after_observation(adapter, selection_id):
         turn = adapter.fence.turn

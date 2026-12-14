@@ -1062,6 +1062,27 @@ def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(m
     assert incomplete is (count > 32 or not core_complete)
 
 
+def test_published_recap_search_keeps_both_early_names_under_pressure(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    pair = ('artifact', 'revision')
+    source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256='digest'))
+    terms = [('after',)] + [('aster', 'first')] * 32 + [('corin',)]
+    hits = tuple(SimpleNamespace(pin=SimpleNamespace(evidence_ref_id=str(i), start_byte=i,
+        source_artifact_id=pair[0], source_revision_id=pair[1]), matched_terms=words)
+        for i, words in enumerate(terms))
+    sources = {pair: (source, tuple(row.pin.evidence_ref_id for row in hits), True)}
+    prepared = SimpleNamespace(source_presentation={(*pair, 'digest'): ('Harbor', 1, 'port-c1')})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *args, **kwargs:
+        SimpleNamespace(matches=hits, complete=True))
+    monkeypatch.setattr(core, '_open_recap_passages', lambda prepared, access, sources, order, **kwargs:
+        (order, True))
+    opened, incomplete = core._search_published_recaps(prepared, object(), sources,
+        'Trace Aster and Corin through the first two sessions.\nAfter the heading.')
+    assert incomplete and len(opened) == 32
+    assert set(opened[:2]) == {'1', '33'}
+
+
 @pytest.mark.parametrize(
     'route_priority, replacement_available, cutoff',
     [(False, True, None), (False, False, None), (True, True, None), (False, True, 10)],

@@ -1092,7 +1092,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     )
     from application_state.agent_conversation.corpus_source_search import terms
     from ...services.native_source_candidate_scope import (
-        as_of_passage_handles, chronological_passage_handles, rare_named_section_handles,
+        as_of_passage_handles, chronological_passage_handles, opening_named_passages, rare_named_section_handles,
     )
 
     query = terms(user_text)
@@ -1135,6 +1135,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         if not priority and over_limit:
             priority = rare_named_section_handles(user_text, hits)
             if not explicit_route and recap_session_cutoff is None:
+                priority |= opening_named_passages(scope_text, eligible, hits, addresses, displays)
                 # Count a literal once per source revision so finer publication
                 # does not make that source's terms seem more common.
                 weights = {term: 1 / count for term, count in _source_match_counts(hits, addresses).items()}
@@ -1144,7 +1145,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
     section_tail_fallback = None
     if budget:
-        shortlist = budget.prioritize_shortlist(shortlist, priority=priority, matched_terms=hits)
+        sibling_priority = priority if over_limit or priority else rare_named_section_handles(user_text, hits)
+        shortlist = budget.prioritize_shortlist(shortlist, priority=sibling_priority, matched_terms=hits)
         if over_limit:
             selected_refs = {pin.evidence_ref_id for pin in shortlist}
             shortlist = budget.refill_shortlist(shortlist,

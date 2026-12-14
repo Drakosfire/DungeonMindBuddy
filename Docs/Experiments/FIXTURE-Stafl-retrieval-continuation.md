@@ -90,6 +90,33 @@ surrounding draft. The test drives Build and review over HTTP and substitutes
 a test editor for the browser. It uses the existing workspace commit service.
 Full-corpus live latency remains open.
 
+## P4c4 published passage replay
+
+The current continuation sends the literal answer and binds it to the saved
+question. The historical wrapper above is no longer part of the user turn.
+Publish the short recap and the unmodified Longmont Markdown using the
+recap admission spans. Use the corpus campaign and session metadata. Require
+both placement variants on each corpus to reopen the exact cited text before
+and after one save. Disallow full-document reads.
+
+The scripted controller selects by visible subject terms or Event nomination.
+The scripted writer can cite only the supplied excerpt containing the phrase.
+This tests passage availability and reopening. It does not grade unprompted
+model selection or the completeness of a generated timeline.
+
+The terminal read can commit observation and conclusion together. The restart
+control explicitly exercises a separate observation commit to verify that the
+remaining conclusion reuses the durable evidence without provider calls.
+
+The P4c4 run passed 92 focused checks. The 46 original recaps match the
+290,110-byte inventory below. Both variants made one search, two scripted
+opening decisions and four continuation decisions. Page replacement read
+12 sections and insertion read 11. Both read zero full documents and reopened
+passage SHA-256 `c9c4ae737097c1c28ef95954ed8172036123e8ff663c0d6d19cbff7c29e3ff1a`.
+Local opening times were 0.757 and 0.764 seconds, respectively. Continuation
+to simulated writer took 1.068 and 1.064 seconds. These timings exclude
+live model latency.
+
 ## Frozen completion comparison
 
 Compared explicit Jev finish with final-batch completion on the `452668a4d2c7`

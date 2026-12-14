@@ -311,3 +311,21 @@ The HTTP test first returns a saved question without acquiring a source. For an 
 At 14b77f2, mounted sample `p4source2-19df52a0` used the P4w bundle. Both PAGE-EDIT-3 cases passed, CLARIFY-1 and CLARIFY-2 remained unproven for relevance, appropriateness and side effects, and PLAN-CARDS-1 failed selected source and typed scene. 92 unobserved. Median 2,551 ms against 2,830 ms pre-Pi. Jev 1.14.0 made 11 calls (13,169 input and 1,635 output), gpt-6-luna five (10,165 input and 717 output). Cost unavailable. Seed and reader removed.
 
 Further review found that selection saw only the first request even when the answer supplied a recap title. Share the literal inputs with source selection too. Fourteen focused checks passed including capture of a registered recap named in an answer, both immediately and after a placement reply, without opening the full recap.
+
+### P4c3 live source continuity
+
+Independent review at 2ef2e11e3a4 cleared all four findings. A separate local control excluded both session 9 passages under a session 7 cutoff. Mounted `p4source3-304c16ce` used the same P4w bundle and retained the same outcomes, with median 2,632 ms against 2,830 ms pre-Pi. Jev 11 calls (13,169 input and 1,635 output), gpt-6-luna five (10,165 input and 795 output). Seed and reader removed. Cost unavailable.
+
+[Production ba3da74009d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49233728432) passed staging and readiness. Signed-in Build on Compass asked about quotation versus summary without searching. Selecting “Quote it” produced the exact sentence from the saved Veiled Star page. The full-document citation opened revision 2, whose entire body was that one sentence. After reload both turns and the citation remained, with Compass clean at revision 3. Two completed turns, one attempt each, two captured inputs and one search digest equal to SHA-256 of the request, newline and answer. The claim came from a related page. This does not prove recap passage selection. Trace durations 5.67 and 11.10 seconds, respectively two calls (2,500 input and 320 output) and four (17,325 input and 3,520 output). Test chat recorded for cleanup.
+
+### P4c4 recap passage selection
+
+On ba3da74009d the historical fixture offered whole recap spans. After using published passages and the registered session metadata, the short recap offered only a heading. The original corpus included a session 3 introduction while the writer lacked the cited paragraph. A placement answer containing “after” also canceled the opening-session hint.
+
+Within the existing transfer budget, prefer a rare named hit when competing passages from one source cannot fit together. For a truncated opening-session search, give the first named mention in each verified early recap priority over repeated mentions. Preserve explicit routes and temporal cutoffs. Keep source navigation reversible. No change to access, passage publication or citation validation.
+
+The [Stafl replay](../Experiments/FIXTURE-Stafl-retrieval-continuation.md#p4c4-published-passage-replay) covers both answer variants, exact citation opening and the original Longmont corpus. Event controls use the published paragraph boundary. The scripted controller stops after relevant reads instead of adding an unrelated source in the explicit finish arm.
+
+At 04bbe06980c mounted `p4passage-f39e0652` used the P4w bundle. Both page edits passed, clarification judgments stayed unproven, plan source and scene failed, 92 unobserved. Median 2,592 ms against 2,830 ms pre-Pi. Jev 11 calls (13,169 input and 1,636 output), gpt-6-luna five (10,165 input and 714 output). Cost unavailable. Seed and reader removed.
+
+Review found “After” could act as a name and one frequent name could crowd out another. Exclude placement instructions when identifying names, retain rare matches and prefer each name’s first mention within the requested early recaps. Include a second campaign and a 34-passage pressure case.
