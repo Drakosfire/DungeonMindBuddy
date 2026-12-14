@@ -570,3 +570,15 @@ The suggestion weakened membership to alignment despite two occurrences of the l
 ### P5l Label the cited extent
 
 The correction reader said Full document while displaying only lines 3–4. Both turns retained identical excerpt hashes. The second selected a smaller interval inside a full-document read and inherited its title. Use the existing selector and two verified hashes to display line numbers for that interval in the shared reader and citation fallback. Leave original headings, whole-document reads, requests and stored receipts unchanged. No model or retrieval change. 43 citation tests passed including single-line and multiline reopen. Verify the same signed-in correction after deployment.
+
+### P5l Signed-in passage label
+
+[Release 3f537d2ec42](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49296216267) reopened the original P5k conversation on blank Build. The first answer kept Passage 2. Show citations on the second turn now displayed Read source · Lines 3–4. The reader opened exactly the original Harbor chronicle paragraph. All three turns remained and Save page was disabled. At 390px the control opened and closed, though the existing campaign identifier and Close section control made the heading wrap badly. [Verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/7074#issuecomment-7700406591).
+
+### P5m Find a saved original without prior search hits
+
+A verified acceptance with no resolvable citation or useful retained search previously stopped at discovery_required. Now, only in that case, search active committed World pages for terms from the earlier account and the author's correction. App authorization and GM scope must hold. Exclude recaps and never search local edits. Existing Markdown selection admits complete ordinary paragraphs only. The existing Jev decision must still compare every eligible passage, including a single candidate. More than 12 matching pages or paragraphs stops discovery without picking a subset. A search miss cannot create a target.
+
+The opening stores paragraph identities and a digest of eligible page revisions. Recheck World access and the catalog before sending candidates and settling the response. Reopen candidate bytes and check draft revisions on every comparison check. A change to any eligible page during this short interval conservatively invalidates the result, even when unrelated. Never repeat the text search on a settled turn.
+
+78 focused checks passed across World, Build, prior evidence and selection. The expanded discovery file passed 36 checks with overlap. Saved Build exercises an uncited discussion, explanation, acceptance, cancellation and replay with zero, one or two originals. Check one text search, no comparison on a miss, one comparison with all candidates and no repeated search on replay. Database controls cover a foreign World, recap, quoted Markdown, page limit and newly competing original. No save or DO-IT pass.

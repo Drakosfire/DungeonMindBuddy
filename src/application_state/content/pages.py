@@ -693,34 +693,68 @@ class SavedProseSnapshot(BaseModel):
     content_sha256: str
 
 
-def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedProseSnapshot | None:
-    """One statement keeps the saved text and both revision counters coherent at READ COMMITTED."""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            """
-            SELECT page.title, metadata.visibility_state, metadata.recap_session, page.object_revision,
-                   revision.work_revision_id, draft.working_copy_revision,
-                   (draft.work_object_id IS NOT NULL AND draft.markdown IS DISTINCT FROM revision.markdown) AS dirty,
-                   revision.markdown, revision.content_sha256
-            FROM content.work_object AS page
-            JOIN content.page_metadata AS metadata USING (work_object_id)
-            JOIN content.work_revision AS revision
-              ON revision.work_revision_id = page.current_revision_id
-             AND revision.work_object_id = page.work_object_id
-             AND revision.world_id = page.world_id
-            LEFT JOIN content.working_copy AS draft ON draft.work_object_id = page.work_object_id
-            WHERE page.work_object_id = %s AND page.world_id = %s
-              AND page.kind = 'worldbuilding_source' AND page.status = 'active'
-              AND metadata.document_class <> ''
-              AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
-            """, (document_id, world_id),
-        )
-        row = cur.fetchone()
-    if row is None:
-        return None
+_PROSE_FIELDS = """
+    SELECT page.work_object_id, page.title, metadata.visibility_state, metadata.recap_session, page.object_revision,
+           revision.work_revision_id, draft.working_copy_revision,
+           (draft.work_object_id IS NOT NULL AND draft.markdown IS DISTINCT FROM revision.markdown) AS dirty,
+           revision.markdown, revision.content_sha256
+"""
+_PROSE_SCOPE = """
+    FROM content.work_object AS page
+    JOIN content.page_metadata AS metadata USING (work_object_id)
+    JOIN content.work_revision AS revision
+      ON revision.work_revision_id = page.current_revision_id
+     AND revision.work_object_id = page.work_object_id
+     AND revision.world_id = page.world_id
+    LEFT JOIN content.working_copy AS draft ON draft.work_object_id = page.work_object_id
+    WHERE page.world_id = %s
+      AND page.kind = 'worldbuilding_source' AND page.status = 'active'
+      AND metadata.document_class <> ''
+      AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
+"""
+
+
+_PROSE_SEARCH_SCOPE = _PROSE_SCOPE + """
+    AND metadata.recap_session IS NULL
+    AND metadata.visibility_state IN ('internal', 'player_safe')
+"""
+
+
+def prose_catalog_digest(conn, world_id):
+    """A new, changed or withdrawn page can change which originals compete."""
+    rows = conn.execute("SELECT page.work_object_id, page.current_revision_id, page.object_revision "
+                        + _PROSE_SEARCH_SCOPE + " ORDER BY page.work_object_id", (world_id,))
+    return sha256_utf8("\n".join(f"{page}:{revision}:{number}" for page, revision, number in rows))
+
+
+def _checked_prose(row):
     if sha256_utf8(row["markdown"]) != row["content_sha256"]:
         raise ApplicationStateIntegrityError("committed revision content SHA does not match its Markdown")
     return SavedProseSnapshot.model_validate(row)
+
+
+def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedProseSnapshot | None:
+    """One statement keeps the saved text and both revision counters coherent at READ COMMITTED."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(_PROSE_FIELDS + _PROSE_SCOPE + " AND page.work_object_id = %s", (world_id, document_id))
+        row = cur.fetchone()
+    return None if row is None else _checked_prose(row)
+
+
+def search_saved_prose(conn, world_id, words, *, limit):
+    """Nominate committed World pages. Never search working copies or session recaps."""
+    import re
+    if not words or not all(re.fullmatch(r"\w+", word) for word in words):
+        raise ValueError("Saved prose search requires literal terms")
+    pattern = r"\m(" + "|".join(words) + r")\M"
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(_PROSE_FIELDS + _PROSE_SEARCH_SCOPE + """
+            AND revision.markdown ~* %s
+            ORDER BY page.work_object_id LIMIT %s
+        """, (world_id, pattern, limit + 1))
+        if cur.rowcount > limit:
+            return None
+        return [(row["work_object_id"], _checked_prose(row)) for row in cur]
 
 
 def read_selected_page_body_in_transaction(

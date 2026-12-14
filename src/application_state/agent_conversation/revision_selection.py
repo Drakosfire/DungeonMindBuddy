@@ -132,7 +132,7 @@ def decide(result, leads):
 
 def verified_request(conn, turn, opening, readers):
     from .revision_destination import bind_destination
-    fresh = bind_destination(conn, turn, opening, **readers).revision_destination
+    fresh = bind_destination(conn, turn, opening, readers=readers, recheck=True).revision_destination
     if fresh != opening.revision_destination:
         return fresh if fresh in ("dirty", "stale") else "unavailable"
     passages = current_passages(conn, turn.world_id, fresh)

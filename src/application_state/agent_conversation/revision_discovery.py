@@ -67,7 +67,7 @@ def _passages(conn, world_id, searches, native_origin):
 
     if len(sources) > MAX_REVISION_LEADS:
         return "discovery_limit"
-    leads = []
+    matches = []
     for document_id, (basis, sections) in sources.items():
         saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
         if saved is None:
@@ -78,9 +78,36 @@ def _passages(conn, world_id, searches, native_origin):
             continue
         if saved.dirty:
             return "dirty"
+        matches.append((document_id, saved, [(a, b, words) for (a, b), words in sections.items()]))
+    return _leads(matches)
+
+
+def saved_page_leads(conn, world_id, proposal, *, retained=None):
+    """Use both accounts, never the acceptance text, cursor, or current tab."""
+    words = terms(proposal.basis_quote + " " + proposal.author_quote)
+    if not words:
+        return "discovery_required"
+    catalog = pages.prose_catalog_digest(conn, world_id)
+    if retained is not None:
+        # Only the locked, persisted opening may supply these locations.
+        # current_passages still checks each actual paragraph and draft revision.
+        return retained if retained.page_catalog_sha256 == catalog else "stale"
+    matches = pages.search_saved_prose(conn, world_id, words, limit=MAX_REVISION_LEADS)
+    if matches is None:
+        return "discovery_limit"
+    leads = _leads((key, saved, [(0, len(saved.markdown.encode()), words)]) for key, saved in matches)
+    if isinstance(leads, RevisionLeads):
+        return leads.model_copy(update={"page_catalog_sha256": catalog})
+    return leads
+
+
+def _leads(matches):
+    leads = []
+    for document_id, saved, ranges in matches:
         raw = saved.markdown.encode()
-        ranges = [(a, b, words) for (a, b), words in sections.items()]
         for start, end in matching_prose_spans(saved.markdown, ranges, terms):
+            if saved.dirty:
+                return "dirty"
             if len(leads) == MAX_REVISION_LEADS:
                 return "discovery_limit"
             digest = sha256(raw[start:end]).hexdigest()

@@ -1009,7 +1009,7 @@ class BuildJevHarness:
         from .native_statement_clause_reads import revision_readers
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
             "record_pending_build_opening_intent",
-            **revision_readers(adapter.native_principal),
+            revision_readers=revision_readers(adapter.native_principal),
             decision=event, request_json=request,
             response_json=raw, authorize_current_access=access,
         ))
