@@ -17,11 +17,11 @@ before dispatching work and use its recorded release evidence for hosted claims.
 ## Completed delivery
 
 - [Automatic conversation recovery](ROADMAP-conversation-recovery.md) closed 2026-12-13. Verified a live mid-turn deployment, isolated worker losses, signed-in recovery across Build and Adventure, test cleanup and the installed 120-second shutdown setting.
-- [World-first retrieval and execution](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) closed 2026-12-13. All four routes reached 71/72 with signed-in Build and Prep verification. Q06 remains open against the earlier 72/72 target.
+- [World-first retrieval and execution](archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) closed 2026-12-13. All four routes reached 71/72 with signed-in Build and Prep verification. Q06 remains open against the earlier 72/72 target.
 - [World-first conversation and authoring](ROADMAP-world-first-authoring.md#a8-final-reconciliation) closed 2026-12-12. Build and Adventure share World chat from blank drafts through first save and Play. The independent [performance audit](ROADMAP-world-first-authoring.md#workspace-lifecycle-and-performance-lane) continues.
 - [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) closed 2026-12-12. G1–G6 and C1–C10 are complete, including hosted readback and test conversation cleanup.
-- [Original shared retrieval release](ROADMAP-shared-retrieval.md) closed after demolition, 72/72 required evidence items and signed-in Build, Prep and Run verification.
-- [Surface overhaul](ROADMAP-surface-overhaul.md) completed the original six-part delivery sequence. Its evidence ledger retains separately selectable performance and device checks.
+- [Original shared retrieval release](archive/ROADMAP-shared-retrieval.md) closed after demolition, 72/72 required evidence items and signed-in Build, Prep and Run verification. [Production qualification report](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof)
+- [Surface overhaul](archive/ROADMAP-surface-overhaul.md) completed the original six-part delivery sequence. Its [production evidence](archive/ROADMAP-surface-overhaul.md#evidence) records the measurements and separately selectable performance and device checks.
 
 ## Domain references
 

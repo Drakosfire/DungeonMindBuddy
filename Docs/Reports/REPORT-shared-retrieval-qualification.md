@@ -1,6 +1,6 @@
 # Shared retrieval qualification
 
-Compare the [four original arms](REPORT-world-first-retrieval-baseline.md) using the [roadmap gates](../Roadmaps/ROADMAP-shared-retrieval.md#before-and-after). Each arm sent the same 15 first questions through Buddy with isolated App state, the same work pins and read-only Elderwyld Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912` at epoch 1441. The writer transport stopped at the prepared request. Jev 1.14.0 ran live. Gold stayed local. No price was available.
+Compare the [four original arms](REPORT-world-first-retrieval-baseline.md) using the [roadmap gates](../Roadmaps/archive/ROADMAP-shared-retrieval.md#before-and-after). Each arm sent the same 15 first questions through Buddy with isolated App state, the same work pins and read-only Elderwyld Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912` at epoch 1441. The writer transport stopped at the prepared request. Jev 1.14.0 ran live. Gold stayed local. No price was available.
 
 Each timing cell shows median / nearest-rank p95 / worst in milliseconds. At 15 questions p95 equals the maximum. Inventory checks and cloning sit outside the timed turn. Independent capture jobs shared local hardware during parts of qualification. Individual timings include provider variance. Every case dispatched Jev. Reopens count every native assertion and passage option and require the exact source version and bytes. Whole-body and recap checks use the original definitions.
 

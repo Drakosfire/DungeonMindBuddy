@@ -109,7 +109,7 @@ At `4f44157921d`, a temporary variant of the [delayed-answer test](../../apps/li
 
 Two failures can look identical. The reproduction proves stale browser state. Separately, the [outcome projection](../../src/application_state/agent_conversation/saved_outcome.py#L199) reports stored status while the [live reply check](../../src/application_state/agent_conversation/repository.py#L1241) considers claim expiry for running turns. An abandoned worker is a risk, not a confirmed diagnosis of the reported production incident. Polling the same status faster cannot settle both cases.
 
-Keep the [stream worker](../../apps/live_control_server/services/build_construction_stream.py#L244), durable turns, access checks, claim fencing, original request identity, exact receipt validation and Graph idempotency. Preserve [unified retrieval](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution), first-save continuity and Play authority. Defer Live Activity redesign and cross-document edits.
+Keep the [stream worker](../../apps/live_control_server/services/build_construction_stream.py#L244), durable turns, access checks, claim fencing, original request identity, exact receipt validation and Graph idempotency. Preserve [unified retrieval](archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution), first-save continuity and Play authority. Defer Live Activity redesign and cross-document edits.
 
 ## Target ownership
 
