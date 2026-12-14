@@ -89,7 +89,7 @@ def cited_prose_span(text: str, ranges: list[tuple[int, int]], *, covering_reads
     return _prose_span(text.encode(), _partition(text), ranges, covering_reads)
 
 
-def matching_prose_spans(text, sections, matches):
+def matching_prose_spans(text, sections, terms):
     """Only complete eligible paragraphs inside the selected sections."""
     raw = text.encode()
     parsed = _partition(text)
@@ -97,10 +97,14 @@ def matching_prose_spans(text, sections, matches):
         end = left + len(raw[left:right].rstrip())
         if end <= left:
             continue
-        terms = {word for a, b, words in sections if a <= left and end <= b for word in words}
-        if terms and matches(raw[left:end].decode(), terms):
+        covering = [(b, words) for a, b, words in sections if a <= left and end <= b]
+        if not covering:
+            continue
+        hits = set(terms(raw[left:end].decode()))
+        limits = [b for b, words in covering if not hits.isdisjoint(words)]
+        if limits:
             span = _prose_span(raw, parsed, [(left, end)], ())
-            if span is not None:
+            if span is not None and left <= span[0] and span[1] <= max(limits):
                 yield span
 
 

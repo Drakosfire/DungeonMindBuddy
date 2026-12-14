@@ -42,7 +42,7 @@ class RevisionLeads(Closed):
     passages: tuple[CitedParagraph, ...] = Field(min_length=1, max_length=MAX_REVISION_LEADS)
 
 
-Destination = CitedParagraph | RevisionLeads | Literal["discovery_required", "competing", "unavailable", "stale",
+Destination = CitedParagraph | RevisionLeads | Literal["discovery_required", "discovery_limit", "competing", "unavailable", "stale",
                                       "dirty", "unsupported", "passage_required"]
 
 

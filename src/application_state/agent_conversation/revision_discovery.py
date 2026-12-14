@@ -41,9 +41,10 @@ def prior_search_leads(conn, turn, objective, rows, native_origin):
 
 
 def _passages(conn, world_id, searches, native_origin):
-    # Stop on overflow rather than letting catalog order decide which originals count.
-    if len(searches) > MAX_REVISION_LEADS:
-        return "competing"
+    # Allow one snapshot per source in each of the answer and offer searches.
+    # Check both grants if their epochs differ. Count actual pages after grouping.
+    if len(searches) > 2 * MAX_REVISION_LEADS:
+        return "discovery_limit"
     sources = {}
     for catalog, hits in searches.values():
         try:
@@ -64,6 +65,8 @@ def _passages(conn, world_id, searches, native_origin):
             if section.section_id in hits:
                 sections.setdefault((section.byte_start, section.byte_end), set()).update(hits[section.section_id])
 
+    if len(sources) > MAX_REVISION_LEADS:
+        return "discovery_limit"
     leads = []
     for document_id, (basis, sections) in sources.items():
         saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
@@ -77,10 +80,9 @@ def _passages(conn, world_id, searches, native_origin):
             return "dirty"
         raw = saved.markdown.encode()
         ranges = [(a, b, words) for (a, b), words in sections.items()]
-        for start, end in matching_prose_spans(saved.markdown, ranges,
-                                               lambda text, words: not words.isdisjoint(terms(text))):
+        for start, end in matching_prose_spans(saved.markdown, ranges, terms):
             if len(leads) == MAX_REVISION_LEADS:
-                return "competing"
+                return "discovery_limit"
             digest = sha256(raw[start:end]).hexdigest()
             leads.append(paragraph_identity(document_id, saved, start, end, digest))
     return RevisionLeads(passages=tuple(leads)) if leads else "discovery_required"

@@ -68,6 +68,19 @@ def test_section_must_cover_the_matching_paragraph(discover):
     assert discover.resolve() == "discovery_required"
 
 
+def test_clipped_trailing_spaces_are_part_of_the_paragraph(discover):
+    discover.add("Courier.  \n", bounds=(0, 8))
+    assert discover.resolve() == "discovery_required"
+
+
+def test_repeated_search_snapshots_count_distinct_pages(discover):
+    for _ in range(7):
+        key = discover.add("Courier.")
+        discover.add("Courier.", document=key)
+    assert len(discover.resolve().passages) == 7
+    assert len(discover.reads) == 7
+
+
 def test_do_not_drop_a_changed_competitor(discover):
     discover.add("The courier lives.")
     key = discover.add("The courier died.", dirty=True)
@@ -90,4 +103,4 @@ def test_revoked_or_unbound_origin_never_opens_a_page(discover):
 
 def test_overflow_never_truncates_to_a_winner(discover):
     discover.add("Courier.\n\n" * 13)
-    assert discover.resolve() == "competing"
+    assert discover.resolve() == "discovery_limit"
