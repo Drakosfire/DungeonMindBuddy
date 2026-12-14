@@ -7391,6 +7391,9 @@ def test_anchored_chat_draft_from_captured_page(lane, tmp_path, monkeypatch, sna
         requested_work="draft_in_conversation", source_need="anchored", dispatch=send, capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:260]
     assert case.turn.status == "completed"
+    writer_wire = case.writer.calls[0].content.decode()
+    assert ("An unsaved orchid possibility." in writer_wire) == snapshot
+    assert ("A proposed conversation." in writer_wire) != snapshot
     events = case.turn.graph_context_execution.events
     assert any(event.kind == "build_draft_context_captured_v1" for event in events) == snapshot
     from application_state.agent_conversation.build_source_free import pending_source_free_terminal

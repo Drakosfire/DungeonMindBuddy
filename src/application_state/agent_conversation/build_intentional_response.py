@@ -1102,6 +1102,20 @@ def is_anchored_discussion(selection):
             and selection.resolution.get("source_scope") == "anchored")
 
 
+def is_anchored_chat_draft(selection):
+    from .types import BuildRequestedWorkResolutionV1
+
+    return (type(selection) is BuildRequestedWorkResolutionV1
+            and selection.requested_work == "draft_in_conversation"
+            and selection.resolution.get("source_scope") == "anchored"
+            and selection.resolution.get("barrier") is None
+            and selection.operation == "answer_from_sources")
+
+
+def uses_anchored_page(selection):
+    return is_anchored_discussion(selection) or is_anchored_chat_draft(selection)
+
+
 def is_variant_approval(selection):
     from .types import BuildRequestedWorkResolutionV1
 

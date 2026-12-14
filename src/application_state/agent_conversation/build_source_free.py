@@ -605,7 +605,7 @@ def pending_source_free_terminal(execution):
     from . import types as t
     from .native_execution import (uses_build_source_observation, NativeBuildSourceSettledV1,
         BuildAppPageCatalogObservedV1, native_read_event_ids)
-    from .build_intentional_response import placement_question, validate_resolution_metadata
+    from .build_intentional_response import is_anchored_chat_draft, placement_question, validate_resolution_metadata
     if not uses_build_source_observation(execution):
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
@@ -615,9 +615,7 @@ def pending_source_free_terminal(execution):
         return None
     work = work[0]
     validate_resolution_metadata(work, execution.policy)
-    if work.requested_work == 'draft_in_conversation' and (
-            work.resolution.get('source_scope') != 'anchored' or work.resolution.get('barrier') is not None
-            or work.operation != 'answer_from_sources'):
+    if work.requested_work == 'draft_in_conversation' and not is_anchored_chat_draft(work):
         return None
     if work.requested_work == 'prepare_image':
         barrier = work.resolution.get('barrier')
