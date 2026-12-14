@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[Short follow-ups](right-action-short-followup.md#pre-pi-full-context-replay) distinguish resolution, clarification and acknowledgement. Route selection grants no edit authority. Require a bound target and offer before execution.
+
 [Run destination controls](../Docs/Reports/REPORT-pre-pi-decisions.md) include requests to edit Build and Prep from Play. Verify target identity and unchanged live scene independently of the chosen action label.
 
 Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep the four DO-IT families separate from the 96 Right Action cases.
