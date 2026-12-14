@@ -115,3 +115,30 @@ after the single unfamiliar phrase “acoustic resonance.” Keep both kinds of
 miss in the next independent holdout.
 
 The current [full-context rerun and other Jev baselines](jev-baselines.md) use the same 54 fixtures.
+
+## Pre-Pi full-context replay
+
+The [runner](right_action_intent/full_context.py) uses the 54 fixture and key pins in the [selection manifest](right_action_intent/hill-climb-selection.json). It reconstructs the three-choice ballot from the wording above. The Dec 4 result of 46/54 remains historical because the original serialized ballot was unavailable for byte comparison. Use this new capture for matched migrations. No tool ran and no surface was edited.
+
+Run inside the [isolated lab](README.md#registered-experiments) with a fresh private output directory.
+
+```sh
+python -m evals.right_action_intent.full_context --seed 5963 \
+  --credential-file /path/to/.env --output "$TMPDIR/full-context"
+```
+
+Complete exchanges pass through Build's dialogue and semantic routing projections. Three excerpts begin with an assistant message. The runner prepends that message to the projected history without inventing a preceding user request. All histories fit the six-turn window. Before sending, the runner verifies the decoded provider body against the ballot, including choice order. It saves the exact request bytes, lifecycle events and result per case. IDs, labels and grading notes stay local. A separate one-case smoke precedes the shuffled cohort.
+
+| Expected route | Resolve | Ask | Acknowledge | Recall on added 36 |
+| --- | ---: | ---: | ---: | ---: |
+| Resolve from conversation | 14 | 4 | 0 | 9/12 |
+| Ask the user | 2 | 16 | 0 | 10/12 |
+| Acknowledge | 1 | 2 | 15 | 9/12 |
+
+**45/54** overall, 17/18 calibration and 28/36 added cases. Literal “Yes” and “No” each scored 3/3, “?” scored 2/4. Three-message dialogues scored 16/20 and ten-message dialogues 3/3. Grouping exact final messages with more than one expected route, 11/16 groups passed completely, 7/12 on the added set alone. All three added-set recalls missed 85% and group accuracy missed 80%. These are exposed development cases. Independent qualification still requires the unseen panel.
+
+- Unnecessary questions on actionable requests occurred on SF-04, SFX-04, SFX-22 and SFX-31.
+- SFX-08 and SFX-14 went to resolution with a material choice missing.
+- Acknowledgements prompted questions on SFX-06 and SFX-09 and resolution on SFX-18.
+
+The live Jev run used the lab directory buddy-pi-p1/scratch/p1d. All 54 requests matched the final projection on offline replay and each recorded one send and response. Requested and returned model was `jev-1.14.0`. Median elapsed was 238 ms and median provider latency 237 ms. Request bodies ranged from 851 to 1,378 bytes, median 983. The cohort used 28,795 input and 2,619 output tokens. The smoke used another 536 input and 47 output tokens. Cached tokens and cost were unavailable. The SHA-256 of the concatenated provider bodies in sorted case ID order is `42a8090842dd12ad5a6e1d2999442c2781c984459a63b32b713b8d2724d0bbba`.

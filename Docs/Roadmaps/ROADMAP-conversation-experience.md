@@ -79,6 +79,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P1c decision evidence](../Reports/REPORT-pre-pi-decisions.md) records the fresh standalone, surface and synthetic controller runs. The scoped Run menu missed both held-out cross-document edits. Preserve these as destination controls before executing writes. The full-context, mounted and signed-in workflow gates remain open.
 
+- [P1d full-context replay](../../evals/right-action-short-followup.md#pre-pi-full-context-replay) preserved all 54 dialogues on the wire. Jev chose 45/54 correct routes and resolved two ambiguous inputs without asking. Preserve objective, offer and clarification identity through the Pi migration. This remains a decision-only baseline.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.
