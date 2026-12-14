@@ -10,7 +10,7 @@ from generationengine import GenerationClient, TextRequest
 from .plan_jev_writer import CapturedWriterProvider, authorize_native_writer, capture_native_reply, selected_writer_text
 from generationengine.text_dispatch import TextDispatchGate
 from application_state.agent_conversation import types as ledger
-from application_state.agent_conversation.dialogue_projection import project_dialogue, dialogue_rule
+from application_state.agent_conversation.dialogue_projection import project_dialogue, dialogue_rule, semantic_pairs
 from application_state.build_proposal.images import BuildImageService
 from application_state.build_proposal.types import (
     BuildImageWriterProof,
@@ -40,7 +40,7 @@ POLICY = "captured_build_image_prompt_alt_purpose_v2"
 
 def writer_request(capability, question, history, related_authored_pages=None, authored_reference_material=None, *, writer_model: str, _native_context=None, _native_rules_frame=None):
     snapshot = _source(capability)
-    history = project_dialogue(list(history))
+    history = project_dialogue(semantic_pairs(history) if _native_context is not None else list(history))
     body = {
             "schema": "dmb_build_image_direction_input_v1",
             **({"related_authored_pages":related_authored_pages} if related_authored_pages is not None else {}),

@@ -6,6 +6,7 @@ local aliases only; original identities stay in the host-owned admission.
 from dataclasses import dataclass
 import json
 
+from .dialogue_projection import prior_base, semantic_collaboration
 from .rules_authority_types import canonical_bytes, canonical_sha256
 
 
@@ -15,31 +16,6 @@ def admission(execution):
     if len(rows) > 1:
         raise ValueError("Duplicate retained conversation closure")
     return rows[0] if rows else None
-
-
-def proposal_context(completion):
-    """Explicit semantic projection of the existing visible review families."""
-    value = getattr(completion, "collaboration", None)
-    if value is None:
-        return ()
-    kind = value.kind
-    if kind == "questions":
-        return ("Proposed questions", *(q.text for q in value.questions))
-    if kind == "plan":
-        objective = getattr(value, "objective", None)
-        return ("Proposed plan, not executed", *((objective,) if isinstance(objective, str) else ()),
-                *(("Selected proposed step: " if getattr(step, "selected", None) is True
-                   else "Unselected proposed step: " if getattr(step, "selected", None) is False
-                   else "Proposed step: ") + step.text for step in value.steps))
-    if kind == "lore_page":
-        return ("Proposed page: " + value.destination.title, *value.open_questions)
-    if kind == "connected_page":
-        return ("Proposed connected page: " + value.title, value.quote, value.instructions,
-                *((value.person_label,) if value.person_label else ()), *value.relationships)
-    if kind == "relationship":
-        return ("Proposed relationship, not published", value.source.label, value.source.kind,
-                value.target.label, value.target.kind, value.predicate, value.label, value.context, value.quote)
-    raise ValueError("Unclassified retained conversation review")
 
 
 def capture(current, turns, *, event_id, work_event_id, pointer_revision, authorize_authored, seed=None, discussion=False):
@@ -77,28 +53,19 @@ def capture(current, turns, *, event_id, work_event_id, pointer_revision, author
             native[native_key(row.catalog, row.read)] = dict(catalog=row.catalog, read=row.read,
                 occurrences=list(row.occurrences))
     for stored in turns:
-        envelope = stored.envelope if isinstance(stored, MixedCompletedTurnV1) else stored
+        envelope, prior, card = prior_base(stored)
         if (envelope.world_id != current.world_id or envelope.conversation_id != current.conversation_id
                 or envelope.sequence >= current.sequence or envelope.turn_id == current.turn_id):
             raise ValueError("Retained conversation escaped its frozen prior scope")
         if envelope.status not in {"completed", "failed", "interrupted"}:
             raise ValueError("In-flight work is not retained conversation context")
-        approved = envelope.status == "completed"
-        prior = stored
-        if isinstance(stored, MixedCompletedTurnV1):
-            approved = approved and stored.base_projection.kind == "approved"
-            prior = stored.base_projection.turn if approved else envelope
-        completion = getattr(prior, "completion", None) if approved else None
-        if isinstance(stored, MixedCompletedTurnV1) and not approved:
-            # The mixed owner admits only a validated object-only review here;
-            # retaining its visible proposal does not admit the unclaimed reads.
-            completion = getattr(stored.base_projection, "completion", None)
+        approved = prior is not None
         history.append(t.RetainedConversationTurnV1(
             turn_id=envelope.turn_id, sequence=envelope.sequence, attempt=envelope.attempt,
             user_text=envelope.user_text,
             assistant_text=(stored.assistant_text or "") if envelope.status == "completed" else None,
             base_approved=approved,
-            proposal_context=proposal_context(completion) if envelope.status == "completed" else ()))
+            proposed_work=card))
         if not approved or prior.graph_context_execution is None:
             continue
         execution = prior.graph_context_execution
@@ -158,7 +125,9 @@ def dialogue_messages(execution):
             if text is None:
                 continue
             content = dict(conversation_turn=f"turn{index}", conversation=text)
-            if role == "assistant" and row.proposal_context:
+            if role == "assistant" and row.proposed_work is not None:
+                content["proposed_work"] = semantic_collaboration(row.proposed_work.model_dump(mode="json"))
+            elif role == "assistant" and row.proposal_context:
                 content["proposed_review_context"] = list(row.proposal_context)
             messages.append(dict(role=role, content=canonical_bytes(content).decode()))
     return messages

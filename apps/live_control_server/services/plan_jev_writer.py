@@ -575,7 +575,9 @@ class PlanJevWriter:
         from application_state.agent_conversation.retained_conversation import dialogue_messages
         retained_dialogue = dialogue_messages(turn.graph_context_execution) if self.shared else None
         self.messages = (retained_dialogue if retained_dialogue is not None else [
-            {"role": item["role"], "content": canonical_bytes({"conversation": item["content"]}).decode()}
+            {"role": item["role"], "content": canonical_bytes(
+                {"conversation": item["content"], **({"proposed_work": item["proposed_work"]}
+                 if item["role"] == "assistant" and "proposed_work" in item else {})}).decode()}
             for item in dialogue
         ]) + self.messages
         self.prompt_components = None

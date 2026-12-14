@@ -9096,11 +9096,9 @@ def execute_agent_turn(
                         canonical_world_id, conversation_id,
                         **({"before_sequence": durable_turn.sequence} if durable_turn is not None else {}),
                     )
-                for previous in previous_turns:
-                    envelope = previous.envelope if isinstance(previous, MixedCompletedTurnV1) else previous
-                    if envelope.status == "completed" and previous.assistant_text:
-                        history.extend([{"role": "user", "content": envelope.user_text},
-                            {"role": "assistant", "content": previous.assistant_text}])
+                from application_state.agent_conversation.dialogue_projection import completed_dialogue
+                history = completed_dialogue(previous_turns, world_id=canonical_world_id,
+                                             conversation_id=conversation_id)
             if (previous_turns and adapter.bootstrap is not None and not adapter.bootstrap.navigation_candidates
                     and not adapter.bootstrap.retrieval_session.referents):
                 authority = _app_state_graph_execution_types().PlanWorldGraphAuthorityV1(

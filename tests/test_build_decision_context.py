@@ -373,7 +373,7 @@ def test_semantic_build_context_preserves_proposed_work_and_text_without_host_id
     {'kind':'connected_page','read_id':'read-SENTINEL','title':'New shop','quote':'Exact quote.','person_label':None,'relationships':[],'instructions':'Develop it.'},
     {'kind':'relationship','read_id':'read-SENTINEL','quote':'Trade.','source':{'label':'A','kind':'person'},'target':{'label':'B','kind':'person'},'predicate':'trades_with','label':'Trades','context':'Proposed trade.'}])
 def test_proposed_card_projection_keeps_meaning_but_not_read_identity(card):
-    from application_state.agent_conversation.build_intentional_response import semantic_collaboration
+    from application_state.agent_conversation.dialogue_projection import semantic_collaboration
     projected=semantic_collaboration(card)
     assert 'read_id' not in projected and 'SENTINEL' not in json.dumps(projected)
     assert projected=={key:value for key,value in card.items() if key!='read_id'}

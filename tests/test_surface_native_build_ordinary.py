@@ -1710,15 +1710,24 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if not mode:
                 if requested_work == "review_lore_page" and self.adapter.turn.sequence == 2:
                     assert len(inputs) == 5
-                    assert inputs[:2] == [{"conversation": message}, {"conversation": ""}]
+                    previous, = self.adapter.build_frozen_history
+                    assert inputs[:2] == [{"conversation": message}, {"conversation": "",
+                        "proposed_work": {"kind": "lore_page",
+                            "title": previous["collaboration"]["destination"]["title"]}}]
                     assert inputs[-1] == frame
                 else:
                     from application_state.agent_conversation.retained_conversation import dialogue_messages
                     expected = dialogue_messages(self.adapter.turn.graph_context_execution)
                     if expected is None:
-                        expected = [dict(role=role, content=json.dumps({"conversation": pair[role]}))
-                            for pair in getattr(self.adapter, "build_frozen_history", ())
-                            for role in ("user", "assistant")]
+                        from application_state.agent_conversation.dialogue_projection import semantic_pair
+                        expected = []
+                        for frozen in getattr(self.adapter, "build_frozen_history", ()):
+                            pair = semantic_pair(frozen)
+                            for role in ("user", "assistant"):
+                                payload = {"conversation": pair[role]}
+                                if role == "assistant" and "proposed_work" in pair:
+                                    payload["proposed_work"] = pair["proposed_work"]
+                                expected.append(dict(role=role, content=json.dumps(payload)))
                     assert isinstance(body['input'], list)
                     assert len(body['input']) == len(expected) + 3
                     for row, wanted in zip(body['input'][:len(expected)], expected, strict=True):

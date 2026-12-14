@@ -59,3 +59,85 @@ def project_dialogue(rows):
 
 def dialogue_rule(rows):
     return RULE if any("same_text_as" in row for row in rows) else ""
+
+
+def semantic_collaboration(card):
+    """Prior proposed work is human context; source read IDs are not."""
+    from copy import deepcopy
+    if card is None:
+        return None
+    kind = card.get("kind")
+    if kind == "lore_page":
+        from .lore_page_review import ProposedLorePage
+
+        draft = ProposedLorePage.model_validate(card)
+        return {"kind": kind, "title": draft.destination.title,
+                **({"open_questions": list(draft.open_questions)} if draft.open_questions else {})}
+    fields = {
+        "plan": {"kind", "objective", "steps"},
+        "questions": {"kind", "questions"},
+        "connected_page": {"kind", "title", "quote", "person_label", "relationships", "instructions"},
+        "relationship": {"kind", "quote", "source", "target", "predicate", "label", "context"},
+    }.get(kind)
+    if fields is None or set(card) - fields - {"read_id"}:
+        raise ValueError("Unknown proposed-work context presentation")
+    return {key: deepcopy(card[key]) for key in card if key in fields}
+
+
+def prior_base(stored):
+    """Separate the visible card from permission to reuse the underlying evidence."""
+    from .rules_authority_reads import MixedCompletedTurnV1
+    if isinstance(stored, MixedCompletedTurnV1):
+        envelope = stored.envelope
+        base = stored.base_projection
+        prior = base.turn if base.kind == "approved" else None
+    else:
+        envelope = prior = stored
+        base = None
+    if envelope.status != "completed":
+        return envelope, None, None
+    completion = getattr(prior if prior is not None else base, "completion", None)
+    return envelope, prior, getattr(completion, "collaboration", None)
+
+
+def completed_pair(stored, *, scope=None):
+    envelope, _, card = prior_base(stored)
+    if scope is not None and (envelope.world_id, envelope.conversation_id) != scope:
+        raise ValueError("Dialogue escaped the authorized conversation")
+    if envelope.status != "completed" or not (stored.assistant_text or card):
+        return None
+    pair = {"user": envelope.user_text, "assistant": stored.assistant_text or ""}
+    if card is not None:
+        pair["collaboration"] = card.model_dump(mode="json")
+    return pair
+
+
+def semantic_pair(row):
+    pair = {"user": row["user"], "assistant": row["assistant"]}
+    if row.get("collaboration") is not None:
+        pair["proposed_work"] = semantic_collaboration(row["collaboration"])
+    return pair
+
+
+def semantic_pairs(rows):
+    return [semantic_pair(row) for row in expand_dialogue(list(rows))]
+
+
+def dialogue_messages(rows, *, writer=False):
+    """Keep typed fields for the writer. Retrieval and Pi require string content."""
+    for row in rows:
+        pair = semantic_pair(row)
+        yield {"role": "user", "content": pair["user"]}
+        message = {"role": "assistant", "content": pair["assistant"]}
+        if "proposed_work" in pair:
+            if writer:
+                message["proposed_work"] = pair["proposed_work"]
+            else:
+                message["content"] = _json({"conversation": pair["assistant"], "proposed_work": pair["proposed_work"]})
+        yield message
+
+
+def completed_dialogue(turns, *, world_id, conversation_id):
+    scope = (world_id, conversation_id)
+    pairs = (pair for turn in turns if (pair := completed_pair(turn, scope=scope)) is not None)
+    return list(dialogue_messages(pairs))

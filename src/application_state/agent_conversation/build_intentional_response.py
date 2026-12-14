@@ -1963,37 +1963,11 @@ def budget_fields(fields):
     }
 
 
-def semantic_collaboration(card):
-    """Prior proposed work is human context; source read IDs are not."""
-    from copy import deepcopy
-    if card is None:
-        return None
-    kind = card.get("kind")
-    if kind == "lore_page":
-        from .lore_page_review import ProposedLorePage
-
-        draft = ProposedLorePage.model_validate(card)
-        return {"kind": kind, "title": draft.destination.title}
-    fields = {
-        "plan": {"kind", "objective", "steps"},
-        "questions": {"kind", "questions"},
-        "connected_page": {"kind", "title", "quote", "person_label", "relationships", "instructions"},
-        "relationship": {"kind", "quote", "source", "target", "predicate", "label", "context"},
-    }.get(kind)
-    if fields is None or set(card) - fields - {"read_id"}:
-        raise ValueError("Unknown proposed-work context presentation")
-    return {key: deepcopy(card[key]) for key in card if key in fields}
-
-
 def semantic_routing_state(question, interaction, references, *, write_capability=None, include_paragraph_catalog=True, include_surface=False, include_related_catalog=True):
     """Project typed parent context, never scrub arbitrary user/source strings."""
-    from .dialogue_projection import expand_dialogue
+    from .dialogue_projection import semantic_pairs
     from .authored_graph_references import AuthoredSourceReferenceV1
-    history = []
-    for row in expand_dialogue(interaction["history"]):
-        history.append({"user": row["user"], "assistant": row["assistant"],
-            **({"proposed_work": semantic_collaboration(row["collaboration"])}
-               if row.get("collaboration") is not None else {})})
+    history = semantic_pairs(interaction["history"])
     context = {"allowed_operations": list(interaction["allowed_operations"]),
         "current_page_title": interaction["current_page"]["title"],
         "history": history, "page_target": interaction["page_target"],
