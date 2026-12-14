@@ -14,7 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 from generationengine.types import ChoiceDecisionAnswer, ChoiceDecisionQuestion, DecisionRequest, DecisionResult
 
-from .revision_objective import OPTIONS, QUESTION, RevisionObjective
+from .revision_objective import OPTIONS, reply_questions, RevisionObjective
 from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KEYWORD_KIND,
     RECOVERY_KEYWORD_GUIDANCE)
 
@@ -300,11 +300,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         if (type(request) is not NativeRetrievalDecisionInputV2 or request.candidates or request.examined_candidates
                 or request.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Revision response requires the initial World decision")
-        questions.append(ChoiceDecisionQuestion(name="revision_reply", options=OPTIONS, question=QUESTION))
-        if request.revision_objective.multiple_sources:
-            from .revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
-            questions.append(ChoiceDecisionQuestion(name="revision_source", options=SOURCE_OPTIONS,
-                                                    question=SOURCE_QUESTION))
+        questions.extend(ChoiceDecisionQuestion(name=name, options=options, question=question)
+                         for name, question, options in reply_questions(request.revision_objective.pending_prompt()))
     if _planned_input(request):
         questions.append(ChoiceDecisionQuestion(name='post_read_plan',
             options=('review_after_reads', 'finish_if_selected_reads_succeed'),
@@ -504,9 +501,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if _planned_input(request):
         expected.add('post_read_plan')
     if getattr(request, "revision_objective", None) is not None:
-        expected.add("revision_reply")
-        if request.revision_objective.multiple_sources:
-            expected.add("revision_source")
+        expected.update(name for name, _, _ in reply_questions(request.revision_objective.pending_prompt()))
     choices = validated_choice_answers(result, expected)
     if "revision_reply" in choices and choices["revision_reply"] not in OPTIONS:
         raise ValueError("Unknown reply to a revision offer")

@@ -898,13 +898,15 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         clarified = message == "Use Treaty 1."
         pending = wire["state"]["interaction"].get("pending_revision")
         if clarified:
-            assert proposal in pending and "Awaiting the original page title" in pending
+            assert pending == dict(offer=proposal, correction="Actually use a broken oath and keep the ending.",
+                                   awaiting="original_page_title")
+            assert "revision_source" not in wire["questions"]
         else:
             assert pending == (proposal if relation else None)
         if relation:
-            from application_state.agent_conversation.revision_objective import QUESTION
+            from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
             assert wire["state"]["user_question"] == message
-            assert wire["questions"]["revision_reply"]["instructions"] == QUESTION
+            assert wire["questions"]["revision_reply"]["instructions"] == (TITLE_QUESTION if clarified else QUESTION)
             assert "user_question" in QUESTION and "pending_revision" in QUESTION
         turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
         opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]

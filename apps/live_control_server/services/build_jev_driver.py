@@ -584,12 +584,9 @@ class BuildJevDriver:
                 work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=True)
         questions = (DecisionQuestion(name='requested_work',kind='choice',question=work_question["instructions"],options=tuple(work_question["criteria"])),)
         if fresh and focus is not None:
-            from application_state.agent_conversation.revision_objective import OPTIONS, QUESTION
-            questions += (DecisionQuestion(name="revision_reply", kind="choice", question=QUESTION, options=OPTIONS),)
-            if focus.multiple_sources:
-                from application_state.agent_conversation.revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
-                questions += (DecisionQuestion(name="revision_source", kind="choice", question=SOURCE_QUESTION,
-                                               options=SOURCE_OPTIONS),)
+            from application_state.agent_conversation.revision_objective import reply_questions
+            questions += tuple(DecisionQuestion(name=name, kind="choice", question=question, options=options)
+                               for name, question, options in reply_questions(focus.pending_prompt()))
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
             from .agent_turn_service import AgentTurnServiceError
