@@ -100,7 +100,7 @@ def redirect_title(answer):
         r"(?:(?:change|revise|edit|update)\s+(?:it|(?:the|that|this)\s+(?:passage|account|paragraph|story))\s+(?:in|on)\s+|"
         r"(?:use|revise|edit|update|change|target)\s+|"
         r"(?:apply|make|put|do|save|write|move|switch)\s+"
-        r"(?:[^,;.!?\n]+?\s+)?(?:to|in|on|into)\s+)"
+        r"(?:[^,;.!?\n]+?\s+)??(?:to|in|on|into)\s+)"
         r"(?P<title>.+?)(?:\s+instead)?[.!]?", answer.strip(), re.I)
     if not match:
         return None

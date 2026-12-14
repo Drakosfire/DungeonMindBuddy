@@ -339,6 +339,11 @@ def test_redirect_only_compares_unique_current_original_in_authorized_world(appl
 
 
 @pytest.mark.parametrize("instruction", [
+    "Switch to The Key in the River instead.",
+    "Apply to The Key in the River instead.",
+    "Move to The Key in the River instead.",
+    "Save in The Key in the River instead.",
+    "Write in The Key in the River instead.",
     "Update it in The Key in the River instead.",
     "Edit that passage in The Key in the River instead.",
     "Revise The Key in the River instead.",
@@ -346,4 +351,5 @@ def test_redirect_only_compares_unique_current_original_in_authorized_world(appl
 ])
 def test_redirect_title_preserves_internal_prepositions(instruction):
     from application_state.agent_conversation.revision_discovery import redirect_title
-    assert redirect_title(instruction) == "The Key in the River"
+    from application_state.agent_conversation.revision_destination import exact_title
+    assert exact_title(redirect_title(instruction), {1: "The Key in the River", 2: "the River"}) == 1
