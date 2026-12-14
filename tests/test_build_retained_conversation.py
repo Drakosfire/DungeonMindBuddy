@@ -943,7 +943,7 @@ def test_saved_build_offer_support_in_same_and_previous_answer(lane, tmp_path, m
     with pages.page_read_snapshot() as conn:
         target = resolve_cited_page(conn, current, focus, [])
     # The writer cited the heading and paragraph together.
-    assert target == "passage_required"
+    assert target == "unsupported"
 
 
 
@@ -988,7 +988,7 @@ def test_first_saved_offer_support_without_history(lane, tmp_path, monkeypatch):
         foreign.conversation_id = uuid4()
         with pytest.raises(ValueError, match="escaped"):
             resolve_cited_page(conn, foreign, focus, [turn])
-        monkeypatch.setattr(pages, "saved_page_in_transaction", lambda *args, **kwargs: None)
+        monkeypatch.setattr(pages, "saved_prose_snapshot", lambda *args, **kwargs: None)
         assert resolve_cited_page(conn, current, focus, [turn]) == "unavailable"
     assert str(target.document_id) == basis.document_id
     source = pages.committed_page(basis.document_id, world_id=case.world).revision
@@ -1111,7 +1111,7 @@ def test_second_clarification_and_explicit_retry_retain_search(lane, tmp_path, m
     assert len(service.list_turns(case.world, case.turn.conversation_id)) == 4
 
 
-@pytest.mark.parametrize("change", [None, "dirty", "stale"])
+@pytest.mark.parametrize("change", [None, "dirty", "stale", "same_text"])
 def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, change):
     from application_state.content import pages
     from tests.page_fixtures import save_page
@@ -1150,8 +1150,8 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     snapshot = pages.snapshot_page(document_id, world_id=case.world)
     if change == "stale":
         save_page(tmp_path, document_id, "A later correction.")
-    elif change == "dirty":
-        pages.save_draft(document_id, "A newer draft.", world_id=case.world,
+    elif change in {"dirty", "same_text"}:
+        pages.save_draft(document_id, "A newer draft." if change == "dirty" else snapshot.markdown, world_id=case.world,
             expected_revision=snapshot.page.object_revision,
             expected_working_copy_revision=snapshot.working_copy_revision)
     before = pages.snapshot_page(document_id, world_id=case.world)
@@ -1166,7 +1166,7 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     target = opening.revision_destination
     assert opening.requested_work == "discuss"
     if change:
-        assert target == change
+        assert target == ("stale" if change == "same_text" else change)
         return
     assert target.work_revision_id == before.committed_revision.work_revision_id
     assert target.working_copy_revision == before.working_copy_revision
@@ -1194,4 +1194,16 @@ def test_cited_paragraph_requires_one_exact_block():
     assert paragraph_span(source, [(start, start+4), (start+5, end)]) == (
         start, end, sha256(text.encode()).hexdigest())
     assert paragraph_span(source, []) == "passage_required"
-    assert paragraph_span(source, [(start-8, start-5), (start, end)]) == "passage_required"
+    assert paragraph_span(source, [(start-8, start-5), (start, end)]) == "unsupported"
+
+
+def test_cited_paragraph_respects_document_reference_definitions():
+    from application_state.agent_conversation.revision_destination import paragraph_span
+    linked = "Visit [city][ref]."
+    prose = "More prose."
+    source = linked + "\n\n" + prose + "\n\n[ref]: https://example.org\n"
+    assert paragraph_span(source, [(0, len(linked))]) == "unsupported"
+    start = source.index(prose)
+    end = start + len(prose)
+    assert paragraph_span(source, [(start, end + 2)]) == (start, end, sha256(prose.encode()).hexdigest())
+    assert paragraph_span(source, [(start, len(source))]) == "unsupported"

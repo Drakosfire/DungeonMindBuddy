@@ -3,10 +3,9 @@ from hashlib import sha256
 from typing import Literal
 from uuid import UUID
 
-from markdown_it import MarkdownIt
 from pydantic import Field, model_validator
 
-from application_state.content.markdown_source_blocks import source_block_spans
+from application_state.content.markdown_source_blocks import cited_prose_span
 from .collaboration import Closed
 
 
@@ -36,22 +35,23 @@ def paragraph_span(markdown, witnesses):
     if not witnesses:
         return "passage_required"
     source = markdown.encode()
-    left = min(start for start, _ in witnesses)
-    right = max(end for _, end in witnesses)
-    for start, end in source_block_spans(markdown):
-        if not start <= left < right <= end:
-            continue
-        block = source[start:end].rstrip(b"\r\n")
-        text = block.decode()
-        tokens = MarkdownIt("commonmark", {"html": True}).enable("table").parse(text)
-        if ([t.type for t in tokens] != ["paragraph_open", "inline", "paragraph_close"]
-                or any(line.lstrip().startswith(":::") for line in text.splitlines())
-                or any(child.type not in {"text", "softbreak"} for child in tokens[1].children)):
-            return "unsupported"
-        if not source[left:right].strip() or source[start + len(block):right].strip():
+    # Saved section reads can include separator lines. They never belong to
+    # the replacement, nor do reference definitions adjacent to prose.
+    ranges = []
+    for start, end in witnesses:
+        if not 0 <= start < end <= len(source):
             return "passage_required"
-        return start, start + len(block), sha256(block).hexdigest()
-    return "passage_required"
+        fragment = source[start:end]
+        if not fragment.strip():
+            return "passage_required"
+        ranges.append((end - len(fragment.lstrip()), start + len(fragment.rstrip())))
+    left = min(start for start, _ in ranges)
+    right = max(end for _, end in ranges)
+    span = cited_prose_span(markdown, left, right)
+    if span is None:
+        return "unsupported"
+    start, end = span
+    return start, end, sha256(source[start:end]).hexdigest()
 
 
 def _page_claim(prior, ref):
@@ -118,29 +118,24 @@ def resolve_cited_page(conn, turn, objective, history):
 
 
 def _current_paragraph(conn, world_id, claims):
-    from application_state.content import pages, repository as content
+    from application_state.content import pages
 
     basis = claims[0][0]
     try:
         document_id = UUID(str(basis.document_id))
     except ValueError:
         return "unavailable"
-    saved = pages.saved_page_in_transaction(conn, document_id, world_id=world_id)
-    if saved is None or saved.revision is None or not saved.metadata.document_class:
+    saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
+    if saved is None:
         return "unavailable"
-    page, revision = saved.page, saved.revision
-    if any(b.content_sha256 != revision.content_sha256
-           or b.visibility != saved.metadata.visibility_state or getattr(b, "title", page.title) != page.title
-           for b, _ in claims):
+    if any(b.content_sha256 != saved.content_sha256 or b.visibility != saved.visibility_state
+           or getattr(b, "title", saved.title) != saved.title for b, _ in claims):
         return "stale"
-    markdown = revision.markdown
-    if sha256(markdown.encode()).hexdigest() != basis.content_sha256:
-        return "unavailable"
-    copy = content.get_working_copy(conn, document_id)
-    if copy is not None and copy.markdown != markdown:
+    if saved.dirty:
         return "dirty"
-    if page.object_revision != basis.registry_revision:
+    if saved.object_revision != basis.registry_revision:
         return "stale"
+    markdown = saved.markdown
     witnesses = []
     offsets = None
     source = markdown.encode()
@@ -165,6 +160,6 @@ def _current_paragraph(conn, world_id, claims):
     if isinstance(span, str):
         return span
     start, end, digest = span
-    return CitedParagraph(document_id=document_id, object_revision=page.object_revision,
-        work_revision_id=revision.work_revision_id, working_copy_revision=copy.working_copy_revision if copy else None,
-        content_sha256=revision.content_sha256, start_byte=start, end_byte=end, paragraph_sha256=digest)
+    return CitedParagraph(document_id=document_id, object_revision=saved.object_revision,
+        work_revision_id=saved.work_revision_id, working_copy_revision=saved.working_copy_revision,
+        content_sha256=saved.content_sha256, start_byte=start, end_byte=end, paragraph_sha256=digest)

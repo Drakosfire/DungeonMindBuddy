@@ -681,6 +681,47 @@ def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
         )
 
 
+class SavedProseSnapshot(BaseModel):
+    title: str
+    visibility_state: Literal["internal", "player_safe"]
+    object_revision: int
+    work_revision_id: UUID
+    working_copy_revision: int | None
+    dirty: bool
+    markdown: str
+    content_sha256: str
+
+
+def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedProseSnapshot | None:
+    """One statement keeps the saved text and both revision counters coherent at READ COMMITTED."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT page.title, metadata.visibility_state, page.object_revision,
+                   revision.work_revision_id, draft.working_copy_revision,
+                   (draft.work_object_id IS NOT NULL AND draft.markdown IS DISTINCT FROM revision.markdown) AS dirty,
+                   revision.markdown, revision.content_sha256
+            FROM content.work_object AS page
+            JOIN content.page_metadata AS metadata USING (work_object_id)
+            JOIN content.work_revision AS revision
+              ON revision.work_revision_id = page.current_revision_id
+             AND revision.work_object_id = page.work_object_id
+             AND revision.world_id = page.world_id
+            LEFT JOIN content.working_copy AS draft ON draft.work_object_id = page.work_object_id
+            WHERE page.work_object_id = %s AND page.world_id = %s
+              AND page.kind = 'worldbuilding_source' AND page.status = 'active'
+              AND metadata.document_class <> ''
+              AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
+            """, (document_id, world_id),
+        )
+        row = cur.fetchone()
+    if row is None:
+        return None
+    if sha256_utf8(row["markdown"]) != row["content_sha256"]:
+        raise ApplicationStateIntegrityError("committed revision content SHA does not match its Markdown")
+    return SavedProseSnapshot.model_validate(row)
+
+
 def read_selected_page_body_in_transaction(
     conn,
     document_id: UUID,

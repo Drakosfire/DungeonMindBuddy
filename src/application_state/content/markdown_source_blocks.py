@@ -8,10 +8,14 @@ from markdown_it import MarkdownIt
 
 
 def source_block_spans(text: str) -> tuple[tuple[int, int], ...]:
+    return _partition(text)[0]
+
+
+def _partition(text):
     if not isinstance(text, str):
         raise ValueError("Authored body must be exact text")
     if not text:
-        return ()
+        return (), (), ()
     # Match parser line boundaries without normalizing the frozen raw bytes.
     raw_lines = re.findall(r".*?(?:\r\n|\n|\r|$)", text, flags=re.S)
     raw_lines = [line for line in raw_lines if line]
@@ -60,4 +64,26 @@ def source_block_spans(text: str) -> tuple[tuple[int, int], ...]:
     )
     if b"".join(encoded[left:right] for left, right in result) != encoded:
         raise ValueError("Authored block partition changed frozen text")
-    return result
+    return result, offsets, tokens
+
+
+def cited_prose_span(text: str, start: int, end: int) -> tuple[int, int] | None:
+    """Keep a plain root paragraph inside one block using document-wide link resolution."""
+    blocks, offsets, tokens = _partition(text)
+    block = next(((a, b) for a, b in blocks if a <= start < end <= b), None)
+    if block is None:
+        return None
+    raw = text.encode()
+    if any(line.lstrip().startswith(b":::") for line in raw[block[0]:block[1]].splitlines()):
+        return None
+    for i, token in enumerate(tokens):
+        if token.level != 0 or token.type != "paragraph_open":
+            continue
+        left, right = (offsets[line] for line in token.map)
+        if not block[0] <= left <= start < end <= right <= block[1]:
+            continue
+        inline = tokens[i+1]
+        if inline.type != "inline" or any(child.type not in {"text", "softbreak"} for child in inline.children):
+            return None
+        return left, left + len(raw[left:right].rstrip(b"\r\n"))
+    return None
