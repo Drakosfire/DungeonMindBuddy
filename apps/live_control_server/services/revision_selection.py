@@ -9,6 +9,14 @@ from application_state.agent_conversation.build_decision_context import uses_rol
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER
 
 
+def complete_replay(adapter):
+    from .agent_turn_service import _require_fresh_execution_append
+    access = getattr(adapter, "revision_access", None) or adapter.pending_build_access or adapter.build_intent_access
+    adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+        "complete_revision_replay", authorize_current_access=access))
+    return adapter.turn
+
+
 def pending(adapter):
     execution = getattr(getattr(adapter, "turn", None), "graph_context_execution", None)
     events = getattr(execution, "events", ())

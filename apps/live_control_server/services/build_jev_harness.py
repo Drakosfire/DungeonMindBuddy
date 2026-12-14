@@ -825,6 +825,11 @@ class BuildJevHarness:
                 intent = adapter._broker_execution().events[-1]
                 if type(intent) is not ledger.BuildOpeningIntentSelectedV1:
                     raise ValueError("Build source handling requires its saved intent")
+                from application_state.agent_conversation.revision_replay import recalled
+                if recalled(intent):
+                    from .revision_selection import complete_replay
+                    complete_replay(adapter)
+                    return
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
                 from .build_contextual_reasoning import resolve_admitted_build_search

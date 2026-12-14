@@ -135,6 +135,11 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
     async def deliver():
         if rounds is not None:
             await rounds.close()
+        from application_state.agent_conversation.revision_replay import recalled
+        events = getattr(getattr(getattr(adapter, "turn", None), "graph_context_execution", None), "events", ())
+        if events and recalled(events[-1]):
+            from .revision_selection import complete_replay
+            return complete_replay(adapter)
         return await write(driver.measured_proof() if driver is not None else None)
 
     try:

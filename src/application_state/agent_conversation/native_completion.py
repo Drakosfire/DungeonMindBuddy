@@ -790,6 +790,15 @@ def _join_retained_completion(completion, receipt, execution, producer, bindings
     from .native_writer import _model_frame_from_validated_prefix, read_evidence_records
     from .surface_evidence_answer import validate_authored_owners
 
+    final = execution.events[-1] if execution.events else None
+    if getattr(final, "revision_replay", None) is not None:
+        from .revision_replay import completion_for, validate_binding
+        opening = validate_binding(execution, final)
+        if (bindings or producer != opening.controller_attempt_id
+                or final.completion_sha256 != t.canonical_sha256(completion)
+                or completion != completion_for(receipt, execution, opening)):
+            raise ValueError("Recalled completion differs from the saved operation")
+        return
     if type(completion) is t.BuildGraphReferenceCompletionV1:
         _join_build_graph_reference_completion(completion, receipt, execution, producer, bindings)
         return

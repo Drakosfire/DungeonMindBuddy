@@ -1620,7 +1620,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     assert any(row["kind"] == "Saved statblock: acquired exact mechanics in this turn"
                                and row["label"] == "Meat Mind" for row in examined), examined
             current_work = requested_work(writer.adapter.request.message) if callable(requested_work) else requested_work
-            if getattr(writer, "revision_relation", None) in ("accept", "page_title", "redirect"):
+            if getattr(writer, "revision_relation", None) in ("accept", "page_title", "redirect", "repeat"):
                 current_work = "write_current_page"  # Conflicting work must not redirect a source acceptance.
             for name, question in body['questions'].items():
                 if self.deny_routing and name=='requested_work':

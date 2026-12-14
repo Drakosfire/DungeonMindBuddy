@@ -728,3 +728,19 @@ A read takes only the World and accepting turn. Authenticate the owner, validate
 ### P7c saved passage link
 
 The shared conversation reads the same title and document ID from lightweight messages and full history. Only the accepting turn identifies the saved location. Build resolves it with [the owner-only lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/7088) and compares the result against its own committed snapshot before highlighting. A changed revision, revoked access or mismatched identity cannot select unrelated text. Opening the link leaves the original editor and composer mounted. No retrieval, writer, or tool selection path changed. Reuse the P7b mounted sample for this display change and verify the real link from the retained conversation.
+
+### P7c signed-in link checks
+
+[Release 49347654256](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49347654256) followed [lookup release 49346038942](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49346038942). From unrelated Build, the retained founding reply opened the middle paragraph of Harbor chronicle. The bell and seal paragraphs stayed outside the highlight. The unsent composer text and tower stayed intact. The underlined title wrapped on desktop and in narrow fullscreen. The narrow dock required scrolling or expansion.
+
+The [silver bell contrast](https://github.com/Drakosfire/DungeonMindBuddy/pull/7089#issuecomment-7707975584) changed the single-paragraph revised ledger from revision 2 to 3. One receipt and one ingestion job. The bronze ledger and tower stayed at revision 2 with unchanged hashes. The link appeared immediately and highlighted the right paragraph after reload. A fourth turn repeating acceptance selected a current-page edit and suggested an unrelated insertion. No insertion or second save occurred. This fails DO-IT-4.
+
+Turn durations were 11.37, 7.38, 6.51 and 9.36 seconds. Four gpt-6-luna calls used 6,836 input and 885 output tokens. Seven jev-1.14.0 calls used 27,156 input and 5,556 output tokens. Cost unavailable.
+
+### P7d repeated approval
+
+Separate a retry of the same turn from a fresh message approving the last save. The first reopens the turn. The second requires one decision against the saved proposal and correction. Only the host retains the accepting turn, document identity and receipt digest. Verify the prior turn under lock and return a reference to its passage without another writer, retrieval, receipt or ingestion job. A changed instruction must remain eligible for ordinary work. An ambiguous response cannot authorize a write.
+
+The [P7d change](https://github.com/Drakosfire/DungeonMindBuddy/pull/7091) passed the repeated-approval checks in Build and World, including revoked access at delivery and a conflicting search vote. Twelve focused loss and atomic-save controls passed. The mounted sample `p7d-3358fc1f` passed both PAGE-EDIT-3 variants. CLARIFY-1 and CLARIFY-2 remain unproven. PLAN-CARDS-1 still failed source isolation and playable scene. 92 cases were unobserved. Median elapsed time was 2,947 ms against 2,830 ms pre-Pi. Five gpt-6-luna calls used 10,165 input and 733 output tokens. Eleven jev-1.14.0 calls used 13,169 input and 1,635 output tokens. Cost unavailable. Seed and reader cleanup verified.
+
+Open recovery control for the Build owner before final acceptance. `test_aw_edge_table_proposal_saves_and_reopens[cited-recover]` fails during initial pending source acquisition on both 6524e2a54b9 and the P7d branch. The cited variant requests a lookup but the fixture forbids all native source preparation before it reaches the simulated interruption. Verify the intended acquisition boundary and retain the no-repeat assertion on recovery.

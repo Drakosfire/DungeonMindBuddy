@@ -1758,6 +1758,7 @@ export interface ConversationGraphWriteReceipt {
 }
 
 export interface SavedPassageLink {
+  turn_id: string;
   document_id: string;
   title: string;
 }

@@ -20,9 +20,9 @@ export interface LibraryTurn{authored_references?:AuthoredReferenceInput;turn_id
 export interface LibraryTurns{schema:'dmb_conversation_library_turns_v3';world_id:string;conversation_id:string;turns:LibraryTurn[];next_before_sequence:number|null}
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
 export function isSavedPassage(value: unknown): value is import('./types').SavedPassageLink {
-  if (!exactObject(value, ['document_id', 'title'])) return false;
+  if (!exactObject(value, ['turn_id', 'document_id', 'title'])) return false;
   const link = value as Record<string, unknown>;
-  return uuid(link.document_id) && typeof link.title === 'string';
+  return uuid(link.turn_id) && uuid(link.document_id) && typeof link.title === 'string';
 }
 
 export function isConversationGraphWriteReceipt(value: unknown): value is import('./types').ConversationGraphWriteReceipt {

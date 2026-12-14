@@ -150,7 +150,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P7a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7084) [shipped](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49335961677). The [writer input](../Reports/REPORT-pi-conversation.md#p7a-writer-input) contains the exact accepted correction, offer and original paragraph.
 - [P7b](../Reports/REPORT-pi-conversation.md#p7b-one-writer-and-one-commit) connects World and Build to the verified writer. The final completion binding owns the receipt. Commit the edit, ingestion job and completed turn together. Remove the standalone save command. [Shipped #7085](https://github.com/Drakosfire/DungeonMindBuddy/pull/7085). [Signed-in evidence](../Reports/REPORT-pi-conversation.md#p7b-signed-in-save-and-readback) confirms one saved edit from unrelated Build and eventual fresh-chat readback. The first fresh lookup missed the revision.
-- [P7c lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/7088) resolves the accepting turn. The [shared chat link](../Reports/REPORT-pi-conversation.md#p7c-saved-passage-link) opens Build at verified saved lines. Verify the highlighted passage after reload. Repeat acceptance, recovery and the full DO-IT matrix remain open.
+- [P7c lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/7088) resolves the accepting turn. The [shared chat link](../Reports/REPORT-pi-conversation.md#p7c-saved-passage-link) opens Build at verified saved lines. [Shipped #7089](https://github.com/Drakosfire/DungeonMindBuddy/pull/7089). [Signed-in link checks](../Reports/REPORT-pi-conversation.md#p7c-signed-in-link-checks) verified both passages after reload. Repeating approval suggested an unrelated insertion.
+- [P7d](../Reports/REPORT-pi-conversation.md#p7d-repeated-approval) returns the original passage on repeated approval. Verify the live repeat, recovery and full DO-IT matrix before closing P7.
 
 ### Release evidence
 

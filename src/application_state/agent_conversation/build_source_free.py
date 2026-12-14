@@ -808,6 +808,10 @@ def validate_pending_writer_authorization(execution, event):
 
 
 def validate_pending_completion_binding(execution, event):
+    if event.revision_replay is not None:
+        from .revision_replay import validate_binding
+        validate_binding(execution, event)
+        return
     from . import types as t
     from .native_execution import NativeBuildWriterAuthorizedV2
     prefix = execution.events[:event.sequence]

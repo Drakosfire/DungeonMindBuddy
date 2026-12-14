@@ -357,6 +357,10 @@ class PlanJevDriver:
                     and dispatch.parent.scope_sha256 != scope_digest(self.adapter.fence.turn)):
                 raise ValueError('Native navigation selection belongs to another frozen scope')
         self.current = None
+        from application_state.agent_conversation.revision_replay import recalled
+        if recalled(admitted):
+            self.finished = True
+            return
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
         if type(admitted) is NativePlayIntentSelectedV1 and selected.operation != 'finish_retrieval':
