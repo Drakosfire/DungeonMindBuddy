@@ -91,6 +91,7 @@ def _native_body_claim(prior, ref, native_origin, origins):
     if not selected or native_origin is None or any(c.prior_reference is not None for c in selected):
         return "discovery_required"
     spans = []
+    basis = None
     for citation in selected:
         catalog, section, _ = resolve_retained_body_citation(prior.graph_context_execution, citation)
         key = catalog.catalog_sha256
@@ -99,14 +100,19 @@ def _native_body_claim(prior, ref, native_origin, origins):
                 origins[key] = native_origin(prior.world_id, catalog)
             except ValueError:
                 return "unavailable"
-        basis = origins[key]
-        if basis is None or basis.content_sha256 != citation.content_sha256:
+        current = origins[key]
+        if current is None or (basis is not None and current != basis):
+            return "unavailable"
+        basis = current
+        if basis == "recap":
+            continue
+        if basis.content_sha256 != citation.content_sha256:
             return "unavailable"
         spans.append((section.byte_start, section.byte_end))
-    return basis, spans
+    return "recap" if basis == "recap" else (basis, spans)
 
 
-def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, graph_claim=None):
+def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, graph_claim=None, original_account=False):
     """Called after the opening vote, current access check and offer verification."""
     from .build_related_pages import RelatedPageClaim, validate_claims
     from . import repository
@@ -116,7 +122,7 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
     objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
     if not objective.citations:
         return "discovery_required"
-    if len({(ref.artifact, ref.revision) for ref in objective.citations}) > 1:
+    if not original_account and len({(ref.artifact, ref.revision) for ref in objective.citations}) > 1:
         return "competing"
     # Reuse the rows checked under the turn lock. After a preview or explanation
     # the earlier cited answer may no longer be in the opening page.
@@ -155,47 +161,65 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
         if graph:
             if graph_claim is None:
                 return "unavailable"
-            graph_by_turn.setdefault(ref.turn_id, []).extend(graph)
+            graph_by_turn.setdefault((ref.turn_id, ref.artifact, ref.revision), []).extend(graph)
             if not any(c.segment_index == ref.segment_index for c in prior.completion.native_body_citations):
                 continue
         claim = _native_body_claim(prior, ref, native_origin, origins)
+        if claim == "recap":
+            if original_account:
+                continue
+            return "unsupported"
         if isinstance(claim, str):
             return claim
         claims.append(claim)
-    for turn_id, citations in graph_by_turn.items():
+    for (turn_id, _, _), citations in graph_by_turn.items():
         claim = graph_claim(verified[turn_id][0], citations)
+        if claim == "recap":
+            if original_account:
+                continue
+            return "unsupported"
         if isinstance(claim, str):
             return claim
         claims.append(claim)
-    return _current_paragraph(conn, turn.world_id, claims)
+    return _current_paragraph(conn, turn.world_id, claims, original_account=original_account)
 
 
-def _current_paragraph(conn, world_id, claims):
+def _current_paragraph(conn, world_id, claims, *, original_account):
     from application_state.content import pages
 
-    basis = claims[0][0]
-    if any(str(other.document_id) != str(basis.document_id) or other.registry_revision != basis.registry_revision
-           for other, _ in claims):
+    candidates = {}
+    for basis, reads in claims:
+        try:
+            document_id = UUID(str(basis.document_id))
+        except ValueError:
+            return "unavailable"
+        if document_id not in candidates:
+            saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
+            if saved is None:
+                return "unavailable"
+            candidates[document_id] = (saved, [])
+        saved, witnesses = candidates[document_id]
+        if (basis.content_sha256 != saved.content_sha256
+                or getattr(basis, "visibility", saved.visibility_state) != saved.visibility_state
+                or getattr(basis, "title", saved.title) != saved.title):
+            return "stale"
+        if saved.dirty:
+            return "dirty"
+        if saved.object_revision != basis.registry_revision:
+            return "stale"
+        witnesses.append(reads)
+    if original_account:
+        candidates = {key: pair for key, pair in candidates.items() if pair[0].recap_session is None}
+    if not candidates:
+        return "discovery_required"
+    if len(candidates) != 1:
         return "competing"
-    try:
-        document_id = UUID(str(basis.document_id))
-    except ValueError:
-        return "unavailable"
-    saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
-    if saved is None:
-        return "unavailable"
-    if any(b.content_sha256 != saved.content_sha256 or getattr(b, "visibility", saved.visibility_state) != saved.visibility_state
-           or getattr(b, "title", saved.title) != saved.title for b, _ in claims):
-        return "stale"
-    if saved.dirty:
-        return "dirty"
-    if saved.object_revision != basis.registry_revision:
-        return "stale"
+    document_id, (saved, groups) = next(iter(candidates.items()))
     markdown = saved.markdown
     witnesses = []
     offsets = None
     source = markdown.encode()
-    for _, reads in claims:
+    for reads in groups:
         if not reads:
             return "passage_required"
         for read in reads:

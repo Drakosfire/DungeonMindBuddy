@@ -188,6 +188,8 @@ def graph_workspace_claim(turn, citations, principal):
         ):
             return "unavailable"
         basis = workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
+        if basis == "recap":
+            return basis
         if basis is None:
             return "unsupported"
         # Only editable workspace evidence warrants opening the retained grant.

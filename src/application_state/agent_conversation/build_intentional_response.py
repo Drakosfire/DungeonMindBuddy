@@ -467,6 +467,10 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         if contextual:
             raise ValueError("A pending revision already identifies the contextual follow-up")
         questions["revision_reply"] = dict(type="choice", instructions=QUESTION, criteria=dict.fromkeys(OPTIONS))
+        if isinstance(state["interaction"]["pending_revision"], dict):
+            from .revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
+            questions["revision_source"] = dict(type="choice", instructions=SOURCE_QUESTION,
+                                                criteria=dict.fromkeys(SOURCE_OPTIONS))
     if "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
         questions["source_need"] = opening_discussion_source_question(
@@ -482,8 +486,9 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         raise ValueError("Build opening request differs from its admitted ballot")
 
     answers = validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
-    if "revision_reply" in answers and answers["revision_reply"] not in OPTIONS:
-        raise ValueError("Unknown response to a saved revision")
+    if "revision_reply" in answers:
+        answers["revision_reply"] = _selected_choice(
+            opening_response["answers"]["revision_reply"], OPTIONS, top_tie_fallback="unclear")
     choice = _selected_choice(
         opening_response["answers"]["requested_work"], expected["criteria"],
         top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,

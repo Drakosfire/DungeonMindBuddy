@@ -4519,7 +4519,8 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access does not authorize the opening intent')
             if objective is not None and decision.revision_response.relation == "accept":
                 from .revision_destination import resolve_cited_page
-                destination = resolve_cited_page(conn, turn, objective, history, native_origin=native_origin, graph_claim=graph_claim)
+                destination = resolve_cited_page(conn, turn, objective, history, native_origin=native_origin,
+                    graph_claim=graph_claim, original_account=decision.revision_response.original_account is True)
                 decision = decision.model_copy(update={"revision_destination": destination})
             if guarded_prefix is None:
                 return self._append_pending_checked(conn, turn, decision, expected_revision,

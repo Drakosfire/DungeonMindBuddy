@@ -32,9 +32,14 @@ def publish(lane, *, qualified=False, extra_name=None):
     ))), confirmed_by=GM.subject)
 
 
-def admit_unrelated(lane, identity, *, evidence_role="context"):
-    body = "An unrelated later session."
+def admit_unrelated(lane, identity, *, evidence_role="context", passage="An unrelated later session.", rest=""):
+    body = passage + rest
     raw = body.encode()
+    spans = [dict(client_ref="context", evidence_role=evidence_role, start_byte=0,
+                  end_byte=len(passage.encode()), expected_slice_sha256=sha256(passage.encode()).hexdigest())]
+    if rest:
+        from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+        spans.append(_recap_source_spans(body, raw, sha256(raw).hexdigest())[0])
     return publish_native_text_source_evidence(
         repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
         semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
@@ -44,8 +49,7 @@ def admit_unrelated(lane, identity, *, evidence_role="context"):
             created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
             source_classification="dungeonbuddy.source:session_recap", authority="primary",
             visibility={"kind":"labels_any", "labels":["dungeonbuddy.visibility:gm"]},
-            spans=[dict(client_ref="context", evidence_role=evidence_role, start_byte=0,
-                        end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())],
+            spans=spans,
         ),
     )
 

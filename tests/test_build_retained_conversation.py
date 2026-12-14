@@ -1283,7 +1283,29 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     assert resolve(GM) == "unavailable"
 
 
-def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch):
+def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
+    from application_state.agent_conversation.revision_destination import _native_body_claim
+    from tests.test_native_plan_assertions import GM
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+                       native_body="direct_support", authored_source="published_recap")
+    citation = case.turn.completion.native_body_citations[0]
+    ref = NS(segment_index=citation.segment_index, artifact=citation.source_artifact_id,
+             revision=citation.native_source_revision_id)
+    def resolve():
+        return _native_body_claim(case.turn, ref,
+            lambda world, catalog: native.cited_workspace_origin(world, GM, catalog), {})
+    assert resolve() == "recap"
+    lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=ref.artifact,
+                                     source_revision_id=ref.revision)
+    assert resolve() == "unavailable"
+
+
+@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account"])
+def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch, role):
     from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     from application_state.agent_conversation import AgentConversationService
     from application_state.content import pages
@@ -1291,11 +1313,24 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True)
+    if role:
+        from dataclasses import replace
+        from tests.test_native_plan_assertions import admit_unrelated
+        from tests.test_native_direct_source_selection import install_recap_passage_reader
+        recap = admit_unrelated(graph, "later-retelling", evidence_role="support",
+            passage=BODY.splitlines()[0], rest="\nThe rest of the party reached the harbor later that evening.")
+        install_recap_passage_reader(monkeypatch, type(graph.repo.open_native_source_view(graph.world.world_id)), [])
+        context = next(b.evidence_ref_id for b in recap.bindings if b.client_ref == "context")
+        graph.meta = replace(graph.meta, evidence_ref_ids=(*graph.meta.evidence_ref_ids, context))
     case = _fresh_case(graph, tmp_path, monkeypatch, None, False, False, False,
         message="What do we know about B?", requested_work="discuss", capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
     citations = case.turn.completion.native_assertion_citations
     assert citations
+    if role:
+        history = [c for c in citations if c.source_artifact_id == recap.source_artifact_id]
+        assert history and graph_workspace_claim(case.turn, history, GM) == "recap"
+        citations = [c for c in citations if c.source_artifact_id != recap.source_artifact_id]
     original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Test Source"]
     claim = graph_workspace_claim(case.turn, citations, GM)
     assert not isinstance(claim, str), claim
@@ -1314,9 +1349,23 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     send("B stayed. Offer to correct the original account.")
     case.writer.saved_offer = None
     case.writer.revision_relation = "accept"
+    if role:
+        case.writer.tie_reply = role == "reply_tie"
+        case.writer.revision_source = "original_account" if case.writer.tie_reply else role
     turn = send("Do it.")
     opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
     target = opening.revision_destination
+    if role:
+        assert opening.revision_response.objective.proposal.account_support == "multiple cited source revisions"
+        if role == "reply_tie":
+            assert opening.revision_response.relation == "unclear"
+            assert opening.revision_response.original_account is None and target is None
+            return
+        if role in {"other_or_unclear", "tie"}:
+            assert opening.revision_response.original_account is None
+            assert target == "competing"
+            return
+        assert opening.revision_response.original_account is True
     assert not isinstance(target, str), target
     assert target.document_id == original.work_object_id
     assert target.paragraph_sha256 == sha256(BODY.strip().encode()).hexdigest()
@@ -1324,3 +1373,31 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     graph.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citations[0].source_artifact_id,
         source_revision_id=citations[0].source_revision_id)
     assert graph_workspace_claim(case.turn, citations, GM) == "unavailable"
+
+
+def test_original_account_requires_one_current_nonrecap_page(monkeypatch):
+    from application_state.agent_conversation.revision_destination import NativePageBasis, _current_paragraph
+    from application_state.content import pages
+
+    original, second = uuid4(), uuid4()
+    text = "The courier carries a ledger."
+    digest = sha256(text.encode()).hexdigest()
+    saved = {key: NS(visibility_state="internal", title="Same title", object_revision=2, work_revision_id=uuid4(),
+                     working_copy_revision=1, dirty=False, content_sha256=digest, markdown=text, recap_session=None)
+             for key in (original, second)}
+    monkeypatch.setattr(pages, "saved_prose_snapshot", lambda conn, key, **kw: saved.get(key))
+    claims = [(NativePageBasis(str(key), 2, digest), [(0, len(text))]) for key in (second, original)]
+    def resolve():
+        return _current_paragraph(None, "world", claims, original_account=True)
+    assert resolve() == "competing"
+    saved[second].recap_session = 3
+    assert resolve().document_id == original
+    saved[original].dirty = True
+    assert resolve() == "dirty"
+    saved[original].dirty = False
+    saved[original].recap_session = 4
+    assert resolve() == "discovery_required"
+    saved[original].object_revision += 1
+    assert resolve() == "stale"
+    del saved[second]
+    assert resolve() == "unavailable"

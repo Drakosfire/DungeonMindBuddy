@@ -21,6 +21,15 @@ QUESTION = (
 )
 
 
+SOURCE_OPTIONS = ("original_account", "other_or_unclear")
+SOURCE_QUESTION = (
+    "Which source did the author intend to revise? Choose original_account only when the author's "
+    "correction or the accepted offer specifically asks to revise the original account, distinct "
+    "from later sessions retelling it. Choose other_or_unclear for a recap, multiple targets, an "
+    "unspecified source, a conflicting instruction or uncertainty. Do not infer a source from the open page."
+)
+
+
 class RevisionObjective(Closed):
     world_id: str
     conversation_id: UUID
@@ -43,6 +52,15 @@ class RevisionObjective(Closed):
         if (world_id, conversation_id) != (self.world_id, self.conversation_id) or self.offer_sequence >= sequence:
             raise ValueError("Revision objective escaped its authorized history")
 
+    @property
+    def multiple_sources(self):
+        return self.proposal.account_support == "multiple cited source revisions"
+
+    def build_prompt(self):
+        if self.multiple_sources:
+            return {"correction": self.correction, "offer": self.proposal.text}
+        return self.proposal.text
+
     def dialogue_pair(self):
         return {"user": self.correction, "assistant": self.proposal.text,
                 "collaboration": self.proposal.model_dump(mode="json")}
@@ -51,6 +69,13 @@ class RevisionObjective(Closed):
 class RevisionResponse(Closed):
     objective: RevisionObjective
     relation: Reply
+    original_account: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def source_selection(self):
+        if self.original_account and (self.relation != "accept" or not self.objective.multiple_sources):
+            raise ValueError("Source selection requires acceptance of a multi-source offer")
+        return self
 
     @property
     def pending(self):
@@ -112,9 +137,16 @@ def build_response(objective, wire, response):
         if pending is not None or "revision_reply" in response["answers"]:
             raise ValueError("Build revision requires a saved offer")
         return None
-    if pending != objective.proposal.text:
+    if pending != objective.build_prompt():
         raise ValueError("Build revision changed the pending offer")
-    relation = DecisionResult.model_validate(response).answers["revision_reply"].selected
+    from .build_intentional_response import _selected_choice
+    DecisionResult.model_validate(response)
+    relation = _selected_choice(response["answers"]["revision_reply"], OPTIONS, top_tie_fallback="unclear")
+    if objective.multiple_sources:
+        source = _selected_choice(response["answers"]["revision_source"], SOURCE_OPTIONS,
+                                  top_tie_fallback="other_or_unclear")
+        if relation == "accept" and source == "original_account":
+            return RevisionResponse(objective=objective, relation=relation, original_account=True)
     return RevisionResponse(objective=objective, relation=relation)
 
 
