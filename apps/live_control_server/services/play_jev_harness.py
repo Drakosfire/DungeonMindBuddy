@@ -60,21 +60,10 @@ class WorldPiRuntime(_Discussion):
         return request_budget()
 
     async def _run(self, adapter, dialogue, driver, write):
-        from .pi_world_loop import run_world
+        from .pi_world_loop import run_discussion
 
-        rounds = driver.prepare_rounds(transport=self.decision_transport, api_key=self.decision_api_key) if driver else None
-
-        async def deliver():
-            if rounds is not None:
-                await rounds.close()
-            return await write(driver.measured_proof() if driver is not None else None)
-
-        try:
-            return await run_world(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
-                                   write=deliver, trace=getattr(adapter, "trace", None))
-        finally:
-            if rounds is not None:
-                await rounds.close()
+        return await run_discussion(driver, adapter=adapter, dialogue=dialogue, write=write,
+                                    transport=self.decision_transport, api_key=self.decision_api_key)
 
 
 def default_discussion_runtime():

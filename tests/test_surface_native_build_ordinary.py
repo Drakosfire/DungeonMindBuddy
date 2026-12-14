@@ -3692,6 +3692,40 @@ def test_ordinary_graph_checkpoint_survives_lease_renewal(lane, tmp_path, monkey
     assert all(row['metrics']['commit']['count'] == 1 for row in (renewal, ballot))
 
 
+@pytest.mark.parametrize("draft", [False, True])
+def test_build_pi_loss_after_commit_returns_one_reply(lane, tmp_path, monkeypatch, draft):
+    from application_state.agent_conversation import library
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    lost = []
+    reply = pi._Worker.reply
+
+    def lose_terminal(worker, result, *args):
+        if result == "written":
+            worker.process.kill()
+            worker.process.wait(timeout=3)
+            lost.append(worker.sequence)
+        return reply(worker, result, *args)
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        response = client.post("/api/live/agent/turn", json=body)
+        assert response.status_code == 200, response.text
+        assert len(lost) == 1
+        assert library.read_turn_status(world, body["turn_id"])["status"] == "completed"
+        count = len(decisions.calls)
+        replay = client.post("/api/live/agent/turn", json=body)
+        assert replay.status_code == 200 and replay.json()["knowledge_context"]["delivery_replay"] is True
+        assert len(decisions.calls) == count and len(lost) == 1
+        return response
+
+    monkeypatch.setattr(pi._Worker, "reply", lose_terminal)
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", draft, False, False,
+        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        source_need="anchored", dispatch=send, capture_pending=True)
+    assert len(case.writer.calls) == 1
+
+
 def test_ordinary_build_reaches_shared_writer_without_an_evidence_ballot(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import (
         assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,
@@ -5112,11 +5146,11 @@ def test_read_only_reference_lore_review_keeps_source_lookup(lane, tmp_path, mon
 @pytest.mark.parametrize('editor_bound', [True, False])
 def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch, editor_bound):
     from application_state.agent_conversation.native_plan_session import NativePlanSession
-    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from apps.live_control_server.services import pi_world_loop
 
     transitions = []
     finish_opening = NativePlanSession.finish
-    run_retrieval = PlanJevDriver.run
+    run_retrieval = pi_world_loop.run_discussion
 
     def finish(session):
         explicit_build_opening = session.explicit_build_opening
@@ -5130,7 +5164,7 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
         return await run_retrieval(driver, *args, **kwargs)
 
     monkeypatch.setattr(NativePlanSession, "finish", finish)
-    monkeypatch.setattr(PlanJevDriver, "run", run)
+    monkeypatch.setattr(pi_world_loop, "run_discussion", run)
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, True, False,
         message='Quote a passage from the saved current Page and cite its saved revision.',
@@ -5507,7 +5541,8 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
                 reason="native_graph_head_unavailable"),
         ))
     if recover:
-        run = plan_jev_driver.PlanJevDriver.run
+        from apps.live_control_server.services import pi_world_loop
+        run = pi_world_loop.run_discussion
 
         async def run_and_recover(driver, **fields):
             try:
@@ -5536,7 +5571,7 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
                         rules=driver.rules, settled_build=True)
                     return await run(fresh, **fields)
 
-        monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_recover)
+        monkeypatch.setattr(pi_world_loop, "run_discussion", run_and_recover)
 
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
@@ -7018,7 +7053,8 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
             pass
 
         conclude = native_retrieval_runtime.conclude_final_batch
-        run = plan_jev_driver.PlanJevDriver.run
+        from apps.live_control_server.services import pi_world_loop
+        run = pi_world_loop.run_discussion
 
         def stop_after_commit(adapter, selection_id):
             if not reopened:
@@ -7085,7 +7121,7 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
 
                 monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', settle_without_closure)
             monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', stop_after_commit)
-        monkeypatch.setattr(plan_jev_driver.PlanJevDriver, 'run', run_and_resume)
+        monkeypatch.setattr(pi_world_loop, 'run_discussion', run_and_resume)
 
     if boundary == 'revoked':
         from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess

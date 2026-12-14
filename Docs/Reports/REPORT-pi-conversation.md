@@ -341,3 +341,19 @@ Cleanup incident: the browser's **Delete selected permanently** toolbar action i
 ### P4d dialogue quotations
 
 The saved question was already present verbatim in the structured assistant turn even when assistant prose was empty. When discussion has prior messages, distinguish quoting from explaining in the existing response instructions. Do not add a lookup, history fetch or model call. Check the actual writer input and preserve its existing output schema. The instruction alone does not guarantee exact reproduction.
+
+Reviewed head b98e8970e10 passed 28 focused checks and six additional surface checks. Mounted runs p4recall-591d934d and p4recall2-f6a99165 on the P4w Build bundle measured 3,402 and 2,653 ms against 2,830 ms pre-Pi. Both passed PAGE-EDIT-3. CLARIFY-1/2 still lack proof of relevance, appropriateness and side effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. The other 92 cases were unobserved. Each run used 11 Jev 1.14 calls (13,169 input and 1,635 / 1,636 output tokens) and five gpt-6-luna calls (10,165 input and 904 / 605 output). Costs unavailable. Both disposable seeds and readers were removed.
+
+Signed-in Build on 127bb170b24 asked “What conflict should drive the scene?” as question two. After answering both questions and discussing a hat shop, the user asked for the original second question and an explanation. Buddy quoted it exactly and explained it without continuing the scene. The four dialogue turns made no searches. The new Veiled Star question made two searches and cited the complete single-sentence page. All five turns completed on attempt one. Reload initially reported World history unavailable. Refresh World history restored the card, quote and citation with Compass clean at revision three. Test chat P4 Recall 0806 awaits cleanup.
+
+| Turn | Trace duration (s) | Calls | Input | Output |
+| --- | ---: | ---: | ---: | ---: |
+| Questions | 4.57 | 2 | 2491 | 261 |
+| Answers | 4.61 | 3 | 5305 | 304 |
+| Topic change | 4.18 | 2 | 3252 | 350 |
+| Quote and explain | 4.27 | 2 | 3395 | 397 |
+| New lookup | 9.36 | 4 | 20323 | 3980 |
+
+### P5a Build discussion
+
+Use the same Pi loop after the Build opening and during recovery. Pass the existing frozen dialogue and let the retrieval owner supply its measured proof. When no retrieval is needed retain the authorized page proof. Close the decision client before writer dispatch. Preserve settled-round accounting, writer capture and the existing claim fence. Proposal and image callbacks still own separate event loops.

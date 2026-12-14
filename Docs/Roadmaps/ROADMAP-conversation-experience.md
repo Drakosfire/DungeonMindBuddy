@@ -112,7 +112,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P4c2](https://github.com/Drakosfire/DungeonMindBuddy/pull/7054) shipped in [198f275dab7](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49229659936). [Plain East selected the right saved paragraph](../Reports/REPORT-pi-conversation.md#p4c2-signed-in-placement) despite the West caret. The identical local draft stopped at acknowledgment. Require a working edit on the draft in P5–P7.
 - [P4c3](https://github.com/Drakosfire/DungeonMindBuddy/pull/7055) shipped in [ba3da74009d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49233728432). [Signed-in Build](../Reports/REPORT-pi-conversation.md#p4c3-live-source-continuity) used the original request and “Quote it” once, cited the right saved page and left the open page unchanged.
 - [P4c4](https://github.com/Drakosfire/DungeonMindBuddy/pull/7056) shipped in [4ac0e4c5e95](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49237814600). [Elderwyld readback](../Reports/REPORT-pi-conversation.md#p4c4-live-recap-readback) opened the cited Session 3 paragraph before and after reload. Both placement variants passed on 46 recaps with simulated providers.
-- **P4d in progress.** Keep exact quotations distinct from explanations of earlier questions. Verify across a topic change without adding a history or source read.
+- [P4d](https://github.com/Drakosfire/DungeonMindBuddy/pull/7057) shipped in [127bb170b24](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49240683062). [Signed-in recall](../Reports/REPORT-pi-conversation.md#p4d-dialogue-quotations) matched the second question after a topic change with zero searches. The subsequent factual turn cited the saved source. World history required one refresh. Keep the founding detour and competing offers in acceptance.
+
+### P5 delivery record
+
+- **P5a in progress.** Share Pi retrieval and writer handoff for World and native Build discussion, clarification and resumed delivery. Keep Build opening authorization with its existing owner. Follow with proposal and image delivery, then read-only destination discovery. Cross-document writes remain P6–P7.
 
 ### Release evidence
 
