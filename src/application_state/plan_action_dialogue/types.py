@@ -12,6 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_valid
 
 from application_state.agent_conversation.plan_authoring import (
     PlanActionAuthoringResultV1,
+    PlanActionSelectionAnchorV1,
+    PlanActionSelectionSectionV1,
     PlanAuthoringSlotBoundaryCaptureV1,
     PlanJevAuthoringReservationV1,
 )
@@ -75,47 +77,6 @@ class PlanActionPlayableTargetReceipt(StrictModel):
             valid_scope = self.body_scope == "heading_body"
         if not valid_scope:
             raise ValueError("Playable target receipt scope does not match its grammar and kind")
-        return self
-
-
-class PlanActionSelectionSectionV1(StrictModel):
-    id: str = Field(pattern=r"^heading:(0|[1-9][0-9]{0,6}):[1-6]$")
-    apply_from: int = Field(strict=True, ge=0, le=1_000_000)
-    apply_to: int = Field(strict=True, ge=0, le=1_000_000)
-
-    @model_validator(mode="after")
-    def validate_root(self):
-        if int(self.id.split(":", 2)[1]) != self.apply_from:
-            raise ValueError("selection section ID must name its exact apply root")
-        return self
-
-
-class PlanActionSelectionAnchorV1(StrictModel):
-    model_config = ConfigDict(validate_by_name=True)
-
-    schema_version: Literal["dmb_plan_selection_anchor_v1"]
-    editor_format: Literal["world-plan-tiptap-json-v1"]
-    editor_json_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
-    anchor: int = Field(strict=True, ge=0, le=1_000_000)
-    head: int = Field(strict=True, ge=0, le=1_000_000)
-    from_: int = Field(alias="from", strict=True, ge=0, le=1_000_000)
-    to: int = Field(strict=True, ge=0, le=1_000_000)
-    section: PlanActionSelectionSectionV1 | None
-
-    @model_validator(mode="after")
-    def validate_range_and_size(self):
-        if self.anchor == self.head or self.from_ != min(self.anchor, self.head) or self.to != max(self.anchor, self.head):
-            raise ValueError("selection anchor range must match its directional endpoints")
-        if self.section is not None and not (
-            self.section.apply_from <= self.from_ < self.to <= self.section.apply_to
-        ):
-            raise ValueError("selection anchor must fit its exact heading section")
-        encoded = json.dumps(
-            self.model_dump(mode="json", by_alias=True),
-            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8")
-        if len(encoded) > 512:
-            raise ValueError("selection anchor exceeds 512 canonical UTF-8 bytes")
         return self
 
 

@@ -102,6 +102,52 @@ class PlanAuthoringPlayableTargetV1(Frozen):
         return self
 
 
+class PlanActionSelectionSectionV1(Frozen):
+    id: str = Field(pattern=r"^heading:(0|[1-9][0-9]{0,6}):[1-6]$")
+    apply_from: int = Field(strict=True, ge=0, le=1_000_000)
+    apply_to: int = Field(strict=True, ge=0, le=1_000_000)
+
+    @model_validator(mode="after")
+    def validate_root(self):
+        if int(self.id.split(":", 2)[1]) != self.apply_from:
+            raise ValueError("selection section ID must name its exact apply root")
+        return self
+
+
+class PlanActionSelectionAnchorV1(Frozen):
+    model_config = ConfigDict(validate_by_name=True)
+
+    schema_version: Literal["dmb_plan_selection_anchor_v1"]
+    editor_format: Literal["world-plan-tiptap-json-v1"]
+    editor_json_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    anchor: int = Field(strict=True, ge=0, le=1_000_000)
+    head: int = Field(strict=True, ge=0, le=1_000_000)
+    from_: int = Field(alias="from", strict=True, ge=0, le=1_000_000)
+    to: int = Field(strict=True, ge=0, le=1_000_000)
+    section: PlanActionSelectionSectionV1 | None
+
+    @model_validator(mode="after")
+    def validate_range_and_size(self):
+        if self.anchor == self.head or self.from_ != min(self.anchor, self.head) or self.to != max(self.anchor, self.head):
+            raise ValueError("selection anchor range must match its directional endpoints")
+        if self.section is not None and not (
+            self.section.apply_from <= self.from_ < self.to <= self.section.apply_to
+        ):
+            raise ValueError("selection anchor must fit its exact heading section")
+        encoded = json.dumps(
+            self.model_dump(mode="json", by_alias=True),
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        if len(encoded) > 512:
+            raise ValueError("selection anchor exceeds 512 canonical UTF-8 bytes")
+        return self
+
+
+class SavedPlanReplyV1(Frozen):
+    action_id: UUID
+    selection_anchor: PlanActionSelectionAnchorV1
+
+
 class PlanAuthoringCaptureV1(Frozen):
     """Complete live target, retained independently of the committed Plan basis."""
 
@@ -130,6 +176,18 @@ class PlanAuthoringCaptureV1(Frozen):
     ]
     selected_text: str
     playable_target: PlanAuthoringPlayableTargetV1 | None = None
+    saved_reply: SavedPlanReplyV1 | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def reply_target(self):
+        if self.saved_reply is not None:
+            anchor = self.saved_reply.selection_anchor
+            selection = strict_json(self.selection_json)
+            if (self.target_kind != "replace_selection" or not isinstance(selection, dict)
+                    or anchor.editor_json_sha256 != self.editor_sha256
+                    or (anchor.anchor, anchor.head) != (selection.get("anchor"), selection.get("head"))):
+                raise ValueError("Saved Plan reply requires the exact original selection")
+        return self
 
     @model_validator(mode="after")
     def exact_snapshot(self):
@@ -813,6 +871,7 @@ def reserve_authoring_locked(
         )
         if target is not None
         else None,
+        selection_anchor=capture.saved_reply.selection_anchor if capture.saved_reply else None,
         instruction=preliminary.user_text,
     )
     action, fresh = actions.reserve(conn, request)
@@ -820,14 +879,16 @@ def reserve_authoring_locked(
         raise ApplicationStateConflictError(
             "Plan request key already belongs to another action owner"
         )
-    actions.expect_world_pointer(
-        conn,
-        t.WorldPointer(
-            world_id=capture.world_id,
-            active_conversation_id=capture.conversation_id,
-            revision=capture.expected_pointer_revision,
-        ),
+    pointer = t.WorldPointer(
+        world_id=capture.world_id,
+        active_conversation_id=capture.conversation_id,
+        revision=capture.expected_pointer_revision,
     )
+    actions.expect_world_pointer(conn, pointer)
+    if capture.saved_reply is not None:
+        actions.saved_reply_dialogue(
+            conn, capture, request.basis, pointer, current_id=action.action_id, lock=True,
+        )
     conversation = agent.lock_conversation(
         conn, capture.world_id, capture.conversation_id
     )

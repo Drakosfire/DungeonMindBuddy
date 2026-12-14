@@ -403,6 +403,12 @@ class AgentTurnRequest(BaseModel):
                 self.plan_placement_catalog.require_original(self.plan_authoring_capture)
         if self.plan_authoring_capture is not None:
             capture = self.plan_authoring_capture
+            if capture.saved_reply is not None and (
+                self.plan_requested_operation != "write_current_page"
+                or self.playable_target is not None or self.retry_of is not None
+                or self.authored_references is not None or self.clarification_choice is not None
+            ):
+                raise ValueError("A saved clarification requires a direct Plan selection edit")
             work = self.primary_work
             if (self.surface.surface_id != "plan" or self.plan_context_policy is None
                     or self.owner_scope is None or self.owner_scope.kind != "world"

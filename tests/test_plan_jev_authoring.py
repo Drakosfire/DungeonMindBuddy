@@ -133,6 +133,9 @@ class SemanticWire(httpx2.AsyncBaseTransport):
         if any(candidate["kind"] == "Explicit admitted full-source read; metadata choice, not evidence"
                for candidate in body["state"].get("candidates", ())):
             expected_state.update({"full_document_selection_guidance", "source_catalogue_guidance"})
+        if getattr(self.adapter.request.plan_authoring_capture, "saved_reply", None):
+            assert "Is the new door hers?" in request.content.decode()
+            assert "Give the observatory a hidden door." in request.content.decode()
         assert set(body["state"]) == expected_state
         assert body["state"]["user_request"] == self.adapter.request.message
         assert body["state"]["edit_target_available"] == (
@@ -1581,6 +1584,73 @@ def test_current_authorization_rejects_parent_contract_substitution(plan_adapter
 
 
 
+def _saved_selection_question(adapter, original):
+    from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1, text_digest
+    from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
+    from application_state.plan_action_dialogue.service import PlanActionDialogueService
+    from application_state.plan_action_dialogue.types import PlanActionBasis, PlanActionReservation
+    from apps.live_control_server.services.plan_source_turn import _plan_basis
+    from tests.application_state.test_plan_action_consultation import complete_action
+
+    basis = PlanActionBasis.model_validate(_plan_basis(adapter.work).model_dump())
+    pointer = adapter.service.get_world_pointer(basis.world_id)
+    anchor = dict(schema_version="dmb_plan_selection_anchor_v1", editor_format="world-plan-tiptap-json-v1",
+        editor_json_sha256=original.editor_sha256, anchor=14, head=1, section=None, **{"from": 1, "to": 14})
+    service = PlanActionDialogueService()
+    action, _ = service.reserve(PlanActionReservation(
+        idempotency_key=uuid4(), request_fingerprint="b"*64, action_type="revise", basis=basis,
+        expected_world_pointer=pointer, draft_matches_basis=False, draft_sha256=original.draft_sha256,
+        target_kind="replace_selection", selected_text_sha256=text_digest(original.draft_markdown),
+        selection_anchor=anchor, instruction="Give the observatory a hidden door.",
+    ))
+    saved, _ = complete_action(service, action, surface_instance_id=basis.document_id,
+        origin_conversation_id=pointer.active_conversation_id, origin_pointer_revision=pointer.revision)
+    selection = '{"type":"text","anchor":14,"head":1}'
+    capture = PlanAuthoringCaptureV1.model_validate(original.model_dump(by_alias=True) | dict(
+        idempotency_key=saved.consultation.result.result_id, saved_reply=dict(action_id=action.action_id, selection_anchor=anchor),
+        target_kind="replace_selection", selected_text=original.draft_markdown,
+        selection_json=selection, selection_sha256=text_digest(selection), **{"from": 1, "to": 14},
+    ))
+    catalog = PlanPlacementCatalogV2(original_capture_sha256=capture.sha256, editor_sha256=capture.editor_sha256,
+        entries=(dict(selector="captured", kind="captured_target", label="Replace only the captured selection", source_root_index=None,
+                      root_boundary=None,position=None,target_capture_sha256=capture.sha256),))
+    return capture, catalog
+
+
+def test_saved_question_rejects_foreign_key_and_changed_selection_before_dispatch(plan_adapter):
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.plan_action_dialogue.service import PlanActionDialogueService
+    from application_state.plan_action_dialogue.types import PlanActionBasis
+    from apps.live_control_server.services.plan_source_turn import _plan_basis
+    from application_state.agent_conversation.plan_authoring import PlanAuthoringCaptureV1, text_digest
+
+    original, _ = admitted_authoring(plan_adapter, admit=False)
+    capture, _ = _saved_selection_question(plan_adapter, original)
+    basis = PlanActionBasis.model_validate(_plan_basis(plan_adapter.work).model_dump())
+    service = PlanActionDialogueService()
+    selection = '{"type":"text","anchor":1,"head":14}'
+    with pytest.raises(ValidationError, match="original selection"):
+        PlanAuthoringCaptureV1.model_validate(capture.model_dump(by_alias=True) | {
+            "selection_json": selection, "selection_sha256": text_digest(selection),
+        })
+    for changed in ({"idempotency_key": uuid4()}, {"selected_text": "Other text"},
+                    {"expected_pointer_revision": capture.expected_pointer_revision + 1}):
+        stale = PlanAuthoringCaptureV1.model_validate(capture.model_dump(by_alias=True) | changed)
+        assert stale.sha256 != capture.sha256
+        with pytest.raises(ApplicationStateConflictError):
+            service.saved_reply_dialogue(stale, basis)
+    assert service.get_by_key(basis.world_id, capture.idempotency_key) is None
+
+
+@pytest.mark.parametrize("failure", [None, "writer_timeout", "changed_conversation"])
+def test_saved_question_rejoins_plan_turn(plan_adapter, tmp_path, monkeypatch, failure):
+    plan_adapter.request = plan_adapter.request.model_copy(update={
+        "message": "Yes, give her the key.",
+    })
+    _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base", failure,
+        placement_factory=lambda original: _saved_selection_question(plan_adapter, original))
+
+
 def _shared_plan_authoring_case(
     plan_adapter, tmp_path, monkeypatch, placement, mode, failure=None, *, routing=None, dsn=None,
     placement_factory=None, semantic_intent=None, semantic_compatible=None,
@@ -1613,6 +1683,9 @@ def _shared_plan_authoring_case(
             )
         }
     )
+    if capture.saved_reply:
+        plan_adapter.request = AgentTurnRequest.model_validate(plan_adapter.request.model_dump(by_alias=True) |
+            {"plan_requested_operation": "write_current_page"})
     if routing == "write_without_capture":
         plan_adapter.request = plan_adapter.request.model_copy(update={
             "plan_authoring_capture": None, "plan_placement_catalog": None})
@@ -1742,6 +1815,8 @@ def _shared_plan_authoring_case(
                 if entry is not None and (routing not in {'discuss', 'clarify'}
                         or semantic_intent == 'write_current_page'):
                     relation = 'insert_at_explicit_caret' if entry.kind == 'captured_target' else entry.kind
+                    if capture.saved_reply:
+                        relation = 'replace_explicit_selection'
                     if ordinary_caret:
                         assert relation == 'insert_at_explicit_caret'
                         relation = 'unstated_insertion_location'
@@ -1857,7 +1932,7 @@ def _shared_plan_authoring_case(
                 assert frames[-1 if routing in {"discuss", "clarify"} else 0] == native
                 assert work["current_page_draft"]["markdown"] == capture.draft_markdown
                 assert work["focused_edit_target"]["kind"] == (
-                    "insert_at_caret" if placement == "captured" else "insert_at_boundary"
+                    capture.target_kind if placement == "captured" else "insert_at_boundary"
                 )
                 if placement_factory is not None:
                     from application_state.agent_conversation.plan_placement import PlanPlacementCatalogV2
@@ -1871,6 +1946,11 @@ def _shared_plan_authoring_case(
             self.adapter = wire.adapter
             if placement_factory is not None:
                 serialized = json.dumps(rows)
+                if capture.saved_reply:
+                    assert "Give the observatory a hidden door." in serialized
+                    assert "Is the new door hers?" in serialized
+                    assert str(capture.saved_reply.action_id) not in serialized
+                    assert str(capture.idempotency_key) not in serialized
                 for host_field in ("source_root_index", "root_boundary", "editor_sha256", "target_capture_sha256"):
                     assert host_field not in serialized
                 assert capture.document_id not in serialized and capture.world_id not in serialized
@@ -2119,6 +2199,11 @@ def _shared_plan_authoring_case(
         with pytest.raises(AgentTurnServiceError):
             execute_agent_turn(plan_adapter.request, **kwargs)
         assert calls == (len(decisions.calls), len(writer.calls))
+        if capture.saved_reply and failure == "writer_timeout":
+            with pytest.raises(AgentTurnServiceError) as refused:
+                execute_agent_turn(plan_adapter.request.model_copy(update={"turn_id": str(uuid4())}), **kwargs)
+            assert refused.value.code == "plan_authoring_target_changed"
+            assert calls == (len(decisions.calls), len(writer.calls))
         return
     response = execute_agent_turn(plan_adapter.request, **kwargs)
     context = (
@@ -2171,6 +2256,16 @@ def _shared_plan_authoring_case(
         and len(writer.calls) == 1
         and len(decisions.calls) == (2 if mode == "base" else 3) + author_scope_calls
     )
+    if capture.saved_reply:
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+        assert action.selection_anchor == capture.saved_reply.selection_anchor
+        calls = len(decisions.calls), len(writer.calls)
+        with pytest.raises(AgentTurnServiceError) as refused:
+            execute_agent_turn(plan_adapter.request.model_copy(update={
+                "turn_id": str(uuid4()), "message": "Actually give it to someone else.",
+            }), **kwargs)
+        assert refused.value.code == "plan_authoring_target_changed"
+        assert calls == (len(decisions.calls), len(writer.calls))
     return response
 
 
