@@ -1987,21 +1987,6 @@ export interface WorldPlanEditConsultationProjection {
   graph_revision: string | null;
 }
 
-export interface WorldPlanEditClarificationResponse {
-  schema_version: "dmb_world_plan_edit_clarification_v1";
-  action_id: string;
-  idempotency_key: string;
-  document_id: string;
-  world_id: string;
-  base_revision: number;
-  base_content_sha256: string;
-  draft_sha256: string;
-  selected_text_sha256: string;
-  kind: "clarification" | "context_unavailable";
-  message: string;
-  consultation: WorldPlanEditConsultationProjection;
-}
-
 export interface WorldPlanActionBasis {
   world_id: string;
   document_id: string;

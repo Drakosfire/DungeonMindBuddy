@@ -6728,13 +6728,11 @@ print(json.dumps({"turn":turn.model_dump(mode="json",by_alias=True), "view_schem
     )
 
 
-@pytest.mark.parametrize('consumer', ['ordinary', 'saved_plan'])
 @pytest.mark.parametrize('failure', ['foreign', 'stale', 'unreadable', 'mixed'])
-def test_v3_source_batch_denied_before_io_for_both_consumers(tmp_path, monkeypatch, consumer, failure):
+def test_v3_source_batch_denied_before_io(tmp_path, monkeypatch, failure, application_state_dsn):
     from types import SimpleNamespace
     from tests.test_agent_turn_route import _selected_consumer_context
     from apps.live_control_server.services import agent_turn_service as owner
-    from apps.live_control_server.services.plan_action_consultation import ActionPolicyExecutionAdapter
     from graph_memory.interaction.session import SourceAnchorState
     body, work, bootstrap, receipt, execution, _ = _selected_consumer_context(tmp_path, monkeypatch)
     session = bootstrap.retrieval_session
@@ -6752,18 +6750,11 @@ def test_v3_source_batch_denied_before_io_for_both_consumers(tmp_path, monkeypat
     monkeypatch.setattr('graph_memory.interaction.session_store.get_session', lambda _: session)
     monkeypatch.setattr('graph_memory.interaction.expansion_executor.execute_read_graph_source',
                         lambda *_a, **_kw: pytest.fail('source IO must not run for a rejected batch'))
-    if consumer == 'ordinary':
-        adapter = owner._PolicyExecutionAdapter(service=object(), request=body, world_id=work.world_id,
-            work=work, bootstrap=bootstrap, playable_target=None, submitted_intent=None,
-            existing_turn=None, budget={})
-        adapter.fence = SimpleNamespace(turn=_policy_turn(status='running', completion_present=False).model_copy(
-            update={'graph_context_receipt':receipt, 'graph_context_execution':execution}))
-    else:
-        action = SimpleNamespace(basis=SimpleNamespace(world_id=work.world_id),
-                                 consultation=SimpleNamespace(receipt=receipt, execution=execution))
-        adapter = ActionPolicyExecutionAdapter(store=object(), action=action, bootstrap=bootstrap,
-                                               budget={}, surface_instance_id='synthetic')
-        adapter.fence = SimpleNamespace(action=action)
+    adapter = owner._PolicyExecutionAdapter(service=object(), request=body, world_id=work.world_id,
+        work=work, bootstrap=bootstrap, playable_target=None, submitted_intent=None,
+        existing_turn=None, budget={})
+    adapter.fence = SimpleNamespace(turn=_policy_turn(status='running', completion_present=False).model_copy(
+        update={'graph_context_receipt':receipt, 'graph_context_execution':execution}))
     adapter.last_provider_attempt_id = uuid4()
     reply = adapter.broker_source_read({'toolName':'read_graph_source', 'arguments':{
         'retrievalSessionId':session.id, 'anchorIds':anchor_ids}})
@@ -6927,31 +6918,6 @@ def test_parent_selects_read_only_build_graph_profile_without_write_capability(
     assert len(observed)==1
     assert observed[0].graph_read_profile=='governed_build'
     assert not {'propose_build_insertion','prepare_build_image'}.intersection(observed[0].capability_policy.enabled_tool_names)
-
-
-@pytest.mark.parametrize('operation,targets', [('observations',[]),('object',[{'kind':'node','id':'node'}])])
-def test_actual_plan_action_broker_refuses_forged_observation_read_profile_before_native_io(monkeypatch, operation, targets):
-    from types import SimpleNamespace
-    from tests.application_state.test_plan_action_consultation import model_action, frozen_inputs
-    from apps.live_control_server.services.plan_action_consultation import ActionPolicyExecutionAdapter, _ActionFence
-    from application_state.plan_action_dialogue.types import PlanActionConsultation
-    from application_state.agent_conversation.types import PlanWorldGraphExecutionV2, graph_execution_policy_digest_v2
-    from graph_memory.interaction.session import CoverageState,GraphRetrievalSession,SessionSnapshot
-    from apps.live_control_server.integrations.dungeonmind import world_graph_reads
-    action=model_action();receipt,policy=frozen_inputs(action)
-    execution=PlanWorldGraphExecutionV2(context_receipt_sha256=receipt.consultation_receipt_sha256,
-        execution_policy_sha256=graph_execution_policy_digest_v2(receipt.consultation_receipt_sha256,policy),policy=policy,events=[])
-    action=action.model_copy(update={'consultation':PlanActionConsultation(receipt=receipt,execution=execution)})
-    session=GraphRetrievalSession(snapshot=SessionSnapshot(world_id='native-synthetic',campaign_id='',focus={'kind':'none'},
-        admissibility='gm',revision_id='graph-r1',is_head=True,scope_mode='world'),question='Build is just quoted text',coverage=CoverageState(state='empty'),claims=[],source_anchors=[])
-    bootstrap=SimpleNamespace(retrieval_session=session,world_scope=SimpleNamespace(revision_id='graph-r1'))
-    adapter=ActionPolicyExecutionAdapter(store=None,action=action,bootstrap=bootstrap,budget={},surface_instance_id='plan')
-    adapter.fence=_ActionFence(None,action);adapter.last_provider_attempt_id=uuid4()
-    monkeypatch.setattr(world_graph_reads,'direct_services_from_config',lambda *_:pytest.fail('forged Plan profile reached native IO'))
-    reply=adapter.broker_graph_operation({'toolName':'expand_graph_retrieval','arguments':{
-        'retrievalSessionId':session.id,'operation':operation,'targets':targets,'observationIds':['assertion:forged']}})
-    payload=json.loads(reply['resultJson'])
-    assert payload['statusCode']==422 and payload['code']=='selected_observations_unavailable'
 
 
 def test_plan_default_budget_reserves_provider_output(monkeypatch):

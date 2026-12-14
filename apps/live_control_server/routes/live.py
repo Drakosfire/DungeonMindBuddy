@@ -23,16 +23,12 @@ from apps.live_control_server.services.world_container_registry import (
 from apps.live_control_server.models.plan_document_edit_proposal import (
     PlanDocumentEditProposalRequest,
     PlanDocumentEditProposalResponse,
-    WorldPlanDocumentEditProposalRequest,
-    WorldPlanDocumentEditProposalResponse,
-    WorldPlanEditClarificationResponse,
 )
 from apps.live_control_server.services.plan_document_edit_proposal import (
     PlanDocumentEditProposalError,
     get_world_plan_action_projection,
     get_world_plan_action_conversation_projection,
     propose_plan_document_edit,
-    propose_world_plan_document_edit,
 )
 from apps.live_control_server.services.plan_action_consultation import (
     project_plan_action_source_targets,
@@ -844,28 +840,6 @@ def post_plan_document_edit_proposal(
 ) -> PlanDocumentEditProposalResponse:
     try:
         return propose_plan_document_edit(root=repo_root(), request=body)
-    except PlanDocumentEditProposalError as exc:
-        raise HTTPException(
-            status_code=exc.status_code,
-            detail={"code": exc.code, "message": str(exc)},
-        ) from exc
-
-
-@router.post(
-    "/world-plan-edit/propose",
-    response_model=WorldPlanDocumentEditProposalResponse | WorldPlanEditClarificationResponse,
-)
-def post_world_plan_document_edit_proposal(
-    body: WorldPlanDocumentEditProposalRequest,
-) -> WorldPlanDocumentEditProposalResponse | WorldPlanEditClarificationResponse:
-    try:
-        world_root = managed_world_data_root(repo_root())
-    except ManagedWorldDataRootError as exc:
-        raise HTTPException(
-            status_code=503, detail="Managed World storage is unavailable."
-        ) from exc
-    try:
-        return propose_world_plan_document_edit(root=world_root, request=body)
     except PlanDocumentEditProposalError as exc:
         raise HTTPException(
             status_code=exc.status_code,

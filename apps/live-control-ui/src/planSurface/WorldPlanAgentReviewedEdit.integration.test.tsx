@@ -376,7 +376,6 @@ it("reopens and saves a native suggestion for the second identical selection", a
     expect(saved.markdown.indexOf("Same passage.")).toBeLessThan(saved.markdown.indexOf("Other prose."));
     expect(saved.markdown.indexOf("Only second changed.")).toBeGreaterThan(saved.markdown.indexOf("Other prose."));
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(1);
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     view.unmount();
@@ -496,7 +495,6 @@ it.each(liveApplyScenarios)("stages, reviews, explicitly saves, and reloads a li
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("region", {name: "Suggestion review"})).getByRole("button", {name: "Save", exact: true}));
     await waitFor(() => expect(current.readReview()?.state).toBe("applied"));
     const saved = current.readSaved();
@@ -614,7 +612,6 @@ async function currentSectionRoundTrip(
     expect(editor.getJSON()).toEqual(before);
     expect(current.readSaved().markdown).toBe(sourceMarkdown);
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("region", {name: "Suggestion review"})).getByRole("button", {name: "Save", exact: true}));
@@ -845,7 +842,6 @@ it("settles a late native Plan turn after unmount and recovers its suggestion wi
     expect(current.commands.mock.calls.map(call => call[2].operation)).toEqual(["open"]);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     release();
@@ -896,7 +892,6 @@ it.each([
     expect(editor.getJSON()).toEqual(before);
     expect(current.readSaved().markdown).toBe(initialMarkdown);
     expect(current.commands).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     view.unmount();
@@ -974,7 +969,6 @@ it("rejects an initial native proposal whose origin key differs from its sealed 
     expect(current.commands).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     view.unmount();
@@ -1071,7 +1065,6 @@ it("rejects a conversation switch during deferred native Save without changing t
     expect(current.commands.mock.calls.map(call => call[2].operation)).toEqual(["open"]);
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.post).toHaveBeenCalledTimes(1);
   } finally {
     release();
@@ -1121,7 +1114,6 @@ async function currentSceneBodyRoundTrip(
     expect(editor.getJSON()).toEqual(before);
     expect(current.readSaved().markdown).toBe(source);
     expect(current.commands.mock.calls.filter(call => call[2].operation === "confirm")).toHaveLength(0);
-    expect(current.legacyProposal).not.toHaveBeenCalled();
     expect(current.ordinaryPrepare).not.toHaveBeenCalled();
     expect(current.ordinaryCommit).not.toHaveBeenCalled();
     if (changeViewDuringSave) {
