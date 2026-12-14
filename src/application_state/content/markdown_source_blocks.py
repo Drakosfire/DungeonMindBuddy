@@ -67,44 +67,54 @@ def _partition(text):
     return result, offsets, tokens
 
 
-def _graph_reference_row(raw: bytes) -> bool:
-    """A standalone Graph reference, optionally introduced by a context label."""
-    return re.fullmatch(
-        r"(?:(?i:relevant|related|context|tags?|references?):[ \t]+)?\[[^\[\]\r\n]+\]\((?:#dmb-ref:graph-node:|dmb-node:)[a-zA-Z0-9][a-zA-Z0-9_.:-]*\)",
-        raw.rstrip(b"\r\n").decode(),
-    ) is not None
+def _graph_reference_row(inline) -> bool:
+    """Only standalone Graph links with a plain label can accompany prose."""
+    parts = inline.children or ()
+    if len(parts) == 4 and parts[0].type == "text" and re.fullmatch(
+        r"(?:relevant|related|context|tags?|references?):[ \t]+", parts[0].content, re.I
+    ):
+        parts = parts[1:]
+    if [t.type for t in parts] != ["link_open", "text", "link_close"]:
+        return False
+    link, label, _ = parts
+    return bool(label.content.strip() and link.attrGet("title") is None and re.fullmatch(
+        r"(?:#dmb-ref:graph-node:|dmb-node:)[a-zA-Z0-9][a-zA-Z0-9_.:-]*", link.attrGet("href") or ""
+    ))
 
 
-def cited_prose_span(text: str, start: int, end: int) -> tuple[int, int] | None:
-    """Keep a plain root paragraph inside one block using document-wide link resolution."""
+def cited_prose_span(text: str, ranges: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """Require each witness to cover the same plain paragraph, parsing Markdown once."""
     blocks, offsets, tokens = _partition(text)
-    block = next(((a, b) for a, b in blocks if a <= start < end <= b), None)
     raw = text.encode()
-    if block is None:
-        # A whole-page read can include standalone Graph references beside
-        # the only prose. Never discard a partial row or other Markdown.
-        candidates = []
-        for a, b in blocks:
-            if a >= end or b <= start:
-                continue
-            if start <= a and end >= a + len(raw[a:b].rstrip()) and _graph_reference_row(raw[a:b]):
-                continue
-            candidates.append((a, b))
-        if len(candidates) != 1:
-            return None
-        block, = candidates
-        start = max(start, block[0])
-        end = min(end, block[0] + len(raw[block[0]:block[1]].rstrip()))
-    if any(line.lstrip().startswith(b":::") for line in raw[block[0]:block[1]].splitlines()):
-        return None
-    for i, token in enumerate(tokens):
-        if token.level != 0 or token.type != "paragraph_open":
+    start = min(a for a, _ in ranges)
+    end = max(b for _, b in ranges)
+    paragraphs = iter(
+        (offsets[t.map[0]], offsets[t.map[1]], tokens[i + 1])
+        for i, t in enumerate(tokens) if t.level == 0 and t.type == "paragraph_open"
+    )
+    current = next(paragraphs, None)
+    result = None
+    for left, right in blocks:
+        if left >= end or right <= start:
             continue
-        left, right = (offsets[line] for line in token.map)
-        if not block[0] <= left <= start < end <= right <= block[1]:
-            continue
-        inline = tokens[i+1]
-        if inline.type != "inline" or any(child.type not in {"text", "softbreak"} for child in inline.children):
+        while current and current[0] < left:
+            current = next(paragraphs, None)
+        if not current or current[1] > right:
             return None
-        return left, left + len(raw[left:right].rstrip(b"\r\n"))
-    return None
+        first, last, inline = current
+        if inline.type != "inline" or any(
+            line.lstrip().startswith(b":::") for line in raw[left:right].splitlines()
+        ):
+            return None
+        if raw[max(left, start):first].strip() or raw[last:min(right, end)].strip():
+            return None
+        if _graph_reference_row(inline):
+            # A wider read must never mask a clipped link in another read.
+            limit = first + len(raw[first:last].rstrip())
+            if any(a < right and b > left and (a > first or b < limit) for a, b in ranges):
+                return None
+            continue
+        if result is not None or any(t.type not in {"text", "softbreak"} for t in inline.children):
+            return None
+        result = first, first + len(raw[first:last].rstrip(b"\r\n"))
+    return result

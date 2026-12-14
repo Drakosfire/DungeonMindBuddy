@@ -53,9 +53,7 @@ def paragraph_span(markdown, witnesses):
         if not fragment.strip():
             return "passage_required"
         ranges.append((end - len(fragment.lstrip()), start + len(fragment.rstrip())))
-    left = min(start for start, _ in ranges)
-    right = max(end for _, end in ranges)
-    span = cited_prose_span(markdown, left, right)
+    span = cited_prose_span(markdown, ranges)
     if span is None:
         return "unsupported"
     start, end = span

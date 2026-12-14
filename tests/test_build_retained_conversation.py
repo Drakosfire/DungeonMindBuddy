@@ -1218,9 +1218,16 @@ def test_cited_paragraph_separates_only_standalone_context():
         start = len(before.encode())
         assert paragraph_span(source.decode(), [(0, len(source))]) == (
             start, start + len(prose), sha256(prose.encode()).hexdigest())
-        for ranges in [[(0, len(source) - 1)], [(0, len(source)), (len(source)-len(tag.encode()), len(source))]]:
+        for ranges in [
+            [(0, len(source) - 1)],
+            [(0, len(source)), (0, len(source) - 1)],
+            [(0, len(source)), (len(source)-len(tag.encode()), len(source))],
+        ]:
             assert paragraph_span(source.decode(), ranges) == "unsupported"
-    for other in [prose, "Captain: " + tag, tag + " speaks.", "[Other](https://example.org)", "# Heading"]:
+    for other in [
+        prose, "Captain: " + tag, tag + " speaks.", "[Other](https://example.org)", "# Heading",
+        tag.replace("]", r"\]"), tag.replace("Île", "**Île**"), tag.replace("Île", " "),
+    ]:
         source = (prose + "\n\n" + other).encode()
         assert paragraph_span(source.decode(), [(0, len(source))]) == "unsupported"
 
