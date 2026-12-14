@@ -4127,10 +4127,11 @@ class AgentConversationService:
 
     def _pending_source_turn_locked(self, conn, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, replay_event_id=None, replay_event_type=None,
-                                    allow_native_build_intent=False, guarded_prefix=None, allow_world_revision=False):
+                                    allow_native_build_intent=False, guarded_prefix=None, allow_world_revision=False, allow_plan_replay=False):
         """Use reset's lock order and the actual moving claim, not a source grant."""
         from .native_context import SurfaceNativeContextReceiptV1
-        from .native_execution import NativeBuildActionV1, NativeWorldActionV1, SurfaceNativeExecutionV1, uses_build_source_observation
+        from .native_execution import (NativeBuildActionV1, NativeWorldActionV1, NativePlanActionV2, NativePlanActionV3,
+                                       SurfaceNativeExecutionV1, uses_build_source_observation)
         from .build_source_free import validate_pending_conversation_pointer
         pointer = repo.lock_world_state(conn, world_id)
         conversation = repo.lock_conversation(conn, world_id, conversation_id)
@@ -4148,11 +4149,12 @@ class AgentConversationService:
                 validate_pending_conversation_pointer(turn.graph_context_receipt, pointer)
             except ValueError as exc:
                 raise ApplicationStateConflictError(str(exc)) from exc
-        elif ((allow_native_build_intent or allow_world_revision)
+        elif ((allow_native_build_intent or allow_world_revision or allow_plan_replay)
                 and type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
                 and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                 and (allow_native_build_intent and type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
-                     or allow_world_revision and type(turn.graph_context_execution.policy.action) is NativeWorldActionV1)):
+                     or allow_world_revision and type(turn.graph_context_execution.policy.action) is NativeWorldActionV1
+                     or allow_plan_replay and type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))):
             if pointer is None or pointer.active_conversation_id != conversation_id:
                 raise ApplicationStateConflictError('Native intent lost its active conversation')
         else:
@@ -5147,7 +5149,7 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                allow_native_build_intent=True, allow_world_revision=True)
+                allow_native_build_intent=True, allow_world_revision=True, allow_plan_replay=True)
             if not callable(authorize_current_access) or authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError("Current access does not authorize saved reply")
             try:

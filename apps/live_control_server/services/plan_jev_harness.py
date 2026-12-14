@@ -159,6 +159,10 @@ class PlanJevHarness(GovernedConversationRuntime):
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch
                     from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
+                    from application_state.agent_conversation.revision_replay import recalled
+                    if recalled(intent):
+                        adapter.turn = adapter.fence.turn
+                        return run()
                     if prepare_retrieval_start(adapter) is not None:
                         proof = dict(plan_markdown=adapter.work.plan_markdown,
                             session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),

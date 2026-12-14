@@ -53,18 +53,19 @@ class CompletedRevision(Closed):
 
 REPEAT_OPTIONS = ("repeat", "new_topic", "unclear")
 REPEAT_QUESTION = (
-    "The revision in pending_revision is already saved. Does the current message (user_question "
-    "in Build or question in World) simply approve or request that same change again? Choose repeat "
+    "The revision in pending_revision is already saved. Does the current message ({field}) "
+    "simply approve or request that same change again? Choose repeat "
     "for renewed assent, including a short instruction to proceed without changing anything else. "
     "Choose new_topic for a question, refusal, quoted words, a new task, a different destination, "
     "a preview, or any change to the instructions. Choose unclear for uncertain intent."
 )
 
 
-def reply_questions(pending):
-    """One question menu for World, Build and verification of the captured request."""
+def reply_questions(pending, *, prep=False):
+    """Use the same choices for live decisions and verification across surfaces."""
     if isinstance(pending, dict) and pending.get("status") == "saved":
-        return (("revision_reply", REPEAT_QUESTION, REPEAT_OPTIONS),)
+        question = REPEAT_QUESTION.format(field="user_utterance" if prep else "user_question in Build or question in World")
+        return (("revision_reply", question, REPEAT_OPTIONS),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
         return (("revision_reply", TITLE_QUESTION, TITLE_OPTIONS),)
     questions = (("revision_reply", QUESTION, OPTIONS),)

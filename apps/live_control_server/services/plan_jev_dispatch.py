@@ -352,6 +352,12 @@ class PlanJevDispatch:
             observation_event_id=event.event_id, observation=event.scope_observation) for event in review_scope)
         dispatch = cls(adapter, (), dialogue=dialogue)
         editor_focus = author_editor_focus(turn.graph_context_execution.policy.action)
+        objective = getattr(adapter, "revision_objective", None)
+        if not (intent_opening and objective and objective.completed and adapter.request.plan_requested_operation is None
+                and not getattr(adapter.request.authored_references, "references", ())
+                and callable(getattr(adapter, "revision_access", None))
+                and type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1):
+            objective = None
         dispatch.parent = NativePlanAuthorScopeParentV1(
             question=turn.user_text, dialogue=tuple(dialogue), quote_context=prior_scope is not None,
             assess_page_edit=not review,
@@ -365,6 +371,7 @@ class PlanJevDispatch:
             scope_sha256=scope_digest(turn), request_manifest_sha256=admission.manifest_sha256,
             prior_scope_event_id=prior_scope.event_id if prior_scope is not None else None,
             scope_review=review or None,
+            revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
                 source_use_version=('v5' if type(turn.graph_context_receipt.source_authority)
                                     is NativePlanSourcePendingV1 else None)) if intent_opening else None)
@@ -719,6 +726,7 @@ class PlanJevDispatch:
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         with measure("controller_selection_preparation"):
             execution = adapter.fence.plan_execution_checkpoint()
+            from application_state.agent_conversation.native_retrieval import revision_response
             observation = decode_author_scope_decision(self.parent, result)
             event = NativePlanAuthorScopeObservedV1(event_id=uuid4(), sequence=execution.sequence,
                 decision_request_id=self.parent.request_id, controller_attempt_id=self.authorization.provider_attempt_id,
@@ -726,6 +734,7 @@ class PlanJevDispatch:
                 execution_policy_sha256=execution.execution_policy_sha256,
                 parent_request_sha256=self.parent.digest, controller_envelope_sha256=self.prepared.body_sha256,
                 controller_response_sha256=sha256(raw.encode()).hexdigest(), scope_observation=observation,
+                revision_response=revision_response(self.parent, result),
                 actual_input_tokens=result.observation.input_tokens, actual_output_tokens=result.observation.output_tokens)
             proof = {'parent_request_json': self.parent.model_dump_json(by_alias=True),
                 'request_json': self.prepared.body.decode(), 'response_json': raw}
