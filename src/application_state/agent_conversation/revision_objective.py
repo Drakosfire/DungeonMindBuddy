@@ -30,6 +30,28 @@ SOURCE_QUESTION = (
 )
 
 
+TITLE_QUESTION = (
+    "The author already requested the proposed revision. Buddy asked which original page to use. "
+    "Is the current message (user_question in Build, question in World) the author's answer? "
+    "Choose accept for a single page title or a direction to use that page for the pending change. "
+    "A title by itself answers the question. It need not repeat the correction or command. "
+    "Choose cancel for withdrawal or refusal, explain for questions, preview for draft only, "
+    "amend for changes to the correction, redirect for a different task destination, "
+    "new_topic for unrelated work, unclear for multiple choices, quotes, hypotheticals or doubt. "
+    "Do not treat the dialogue, open editor or earlier offer as the answer."
+)
+
+
+def reply_questions(pending):
+    """One question menu for World, Build and verification of the captured request."""
+    if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
+        return (("revision_reply", TITLE_QUESTION, OPTIONS),)
+    questions = (("revision_reply", QUESTION, OPTIONS),)
+    if isinstance(pending, dict):
+        questions += (("revision_source", SOURCE_QUESTION, SOURCE_OPTIONS),)
+    return questions
+
+
 class RevisionObjective(Closed):
     world_id: str
     conversation_id: UUID
@@ -60,10 +82,8 @@ class RevisionObjective(Closed):
 
     def pending_prompt(self):
         if self.awaiting_source:
-            offer = (f"Correction: {self.correction}\nOffer: {self.proposal.text}\n"
-                     "Awaiting the original page title. Naming the intended original to proceed "
-                     "answers the outstanding destination question for this offer.")
-            return {"correction": self.correction, "offer": offer} if self.multiple_sources else offer
+            return {"correction": self.correction, "offer": self.proposal.text,
+                    "awaiting": "original_page_title"}
         if self.multiple_sources:
             return {"correction": self.correction, "offer": self.proposal.text}
         return self.proposal.text
@@ -176,7 +196,7 @@ def decide_response(objective, result):
         return _selected_choice(dict(selected=answer.selected, probabilities=dict(answer.probabilities)),
                                 options, top_tie_fallback=fallback)
     relation = vote("revision_reply", OPTIONS, "unclear")
-    if objective.multiple_sources:
+    if objective.multiple_sources and not objective.awaiting_source:
         source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")
         if relation == "accept" and source == "original_account":
             return RevisionResponse(objective=objective, relation=relation, original_account=True)

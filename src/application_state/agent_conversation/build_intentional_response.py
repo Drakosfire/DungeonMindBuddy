@@ -463,14 +463,11 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     expected = opening_work_question(menu_digest, contextual=contextual)
     questions = {"requested_work": expected}
     if "pending_revision" in state["interaction"]:
-        from .revision_objective import OPTIONS, QUESTION
+        from .revision_objective import OPTIONS, reply_questions
         if contextual:
             raise ValueError("A pending revision already identifies the contextual follow-up")
-        questions["revision_reply"] = dict(type="choice", instructions=QUESTION, criteria=dict.fromkeys(OPTIONS))
-        if isinstance(state["interaction"]["pending_revision"], dict):
-            from .revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
-            questions["revision_source"] = dict(type="choice", instructions=SOURCE_QUESTION,
-                                                criteria=dict.fromkeys(SOURCE_OPTIONS))
+        for name, instructions, options in reply_questions(state["interaction"]["pending_revision"]):
+            questions[name] = dict(type="choice", instructions=instructions, criteria=dict.fromkeys(options))
     if "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
         questions["source_need"] = opening_discussion_source_question(
