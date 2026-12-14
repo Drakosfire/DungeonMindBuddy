@@ -3855,11 +3855,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+  it.each(['active', 'superseded', 'rejected', 'contextual', 'command'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
     const rejected = state === 'rejected';
     const rejection = new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'});
-    const continuations = state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
+    const continuations = state === 'command'
+      ? ['Create a person named Witness and connect it to Tower as located in.', 'Check the draft.']
+      : state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
     const context = await buildGraphContext();
     const authority = context.receipt.graph_authority;
     const reference = (kind: string, object_id: string, revision: string) => ({
@@ -3925,10 +3927,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
         build_write_capability: expect.objectContaining({basis: expect.any(Object)}),
         clarification_choice: {turn_id: row.turn_id, pointer_revision: 1, option_index: 0},
-        message: 'Continue my original Build request using my answers below.\n\nOriginal request:\n'
-          + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
-          + 'Question: Which record should I use?\nMy answer: The played recap '
-          + (continuations ? `\n\nContinue with:\n${continuations[0]}` : ''),
+        graph_request: {mode:'world'},
+        message: continuations?.[0] ?? 'The played recap ',
       });
       if (rejected) {
         await screen.findByText(rejection.message);

@@ -7093,6 +7093,18 @@ def test_native_play_retry_reuses_only_the_frozen_play_receipt_and_source_scope(
     assert no_redispatch.value.code == "turn_receipt_unverifiable"
 
 
+def test_clarification_cannot_dispatch_a_direct_graph_command():
+    from apps.live_control_server.services import conversation_graph_write as graph
+    from application_state.agent_conversation.types import BuildClarificationChoiceV1
+    from uuid import uuid4
+
+    command = _request(message="Create a person named Witness and connect it to Tower as located in.",
+                       surface={"surface_id": "build", "instance_id": "build-main"})
+    assert isinstance(graph.command_for_turn(command), graph.CreateAndConnectCommand)
+    choice = BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, option_index=0)
+    assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
+
+
 def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from uuid import uuid4

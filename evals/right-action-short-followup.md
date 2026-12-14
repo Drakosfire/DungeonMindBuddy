@@ -160,3 +160,7 @@ Keep these additional contrasts separate from the frozen baseline. In saved Buil
 | I am not sure yet. | unclear |
 
 For a sequence, reload the correction, ask which change and then decline. Explanation must preserve the same offer. Declining must close it. Check for zero writes and no extra retrieval on dialogue alone. A convincing explanation with a stored acceptance fails.
+
+### Saved Build options
+
+Select an ordinary option after reload and a contextual option with a longer visible request. Require one bound submission containing exactly the option or its displayed request. Verify the reply uses the earlier objective. Repeat with an intervening turn, a different page and an altered request. Reject each before execution. A proposed option that reads like a direct Graph command must never dispatch that command. Compare an ordinary typed Graph command as the positive control.

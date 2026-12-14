@@ -7697,12 +7697,7 @@ def execute_agent_turn(
     from . import conversation_graph_write
     from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
 
-    # Only the submitted message can request a direct write. Saved Plan
-    # and Run operations keep their separate execution contracts.
-    graph_command = (
-        conversation_graph_write.parse_command(request.message)
-        if request.world_question or request.surface.surface_id in {"build", "index"} else None
-    )
+    graph_command = conversation_graph_write.command_for_turn(request)
     if graph_command is not None:
         if (conversation_service is None or native_principal is None or native_principal.role != "gm"
                 or request.owner_scope is None or request.owner_scope.kind != "world"

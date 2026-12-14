@@ -5397,7 +5397,7 @@ export function WorldPlanAgentConversation({
         &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
       const directGraphReply = request.primary_work.kind === "build" && !guestBuildActive()
-        && isDirectGraphCommand(request.message)
+        && !("clarification_choice" in request && request.clarification_choice) && isDirectGraphCommand(request.message)
         && matchesPlayGraphResponse(response.graph, { ...request, graph_request: { mode: "none" } });
       const contextKeys = [...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !directGraphReply ? ['knowledge_context'] : []),
         ...(sourcePlay ? ['play_source_context'] : [])];
@@ -5676,7 +5676,7 @@ export function WorldPlanAgentConversation({
     const ruling = !isBuild && isSceneRulingSubmit(event);
     if (ruling && (playEditMode || guestBuildActive())) return;
     const message = ruling && question ? sceneRulingRequest(question) : question;
-    const directGraphCommand = isBuild && !guestBuildActive() && isDirectGraphCommand(message);
+    const directGraphCommand = isBuild && !clarificationChoice && !guestBuildActive() && isDirectGraphCommand(message);
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     if (!isBuild && playMode && playEditMode && questionOverride === undefined) {
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
@@ -8035,9 +8035,7 @@ export function WorldPlanAgentConversation({
               setError("Open an editable Build page with World context to continue this request.");
               return;
             }
-            const message = `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\nMy answer to your clarifying question:\n\nQuestion: ${questions.questions[0].text}\nMy answer: ${option}`;
-            const continuation = contextualChoiceRequests?.[index];
-            const request = continuation ? `${message}\n\nContinue with:\n${continuation}` : message;
+            const request = contextualChoiceRequests?.[index] ?? option;
             void submitPlay(undefined, false, request, undefined, undefined, undefined, {
               turn_id: turn.turn_id, pointer_revision: history.pointer_revision, option_index: index,
             }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));

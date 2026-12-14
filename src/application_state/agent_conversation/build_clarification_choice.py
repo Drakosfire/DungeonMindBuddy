@@ -33,13 +33,8 @@ def validate_choice(conn, submission, pointer, intent):
     options = question.get("options")
     if not options or choice.option_index >= len(options):
         raise BuildClarificationChoiceUnavailable("That answer is not available for the saved question.")
-    expected_message = (
-        f"Continue my original Build request using my answers below.\n\nOriginal request:\n{envelope.user_text}\n\n"
-        f"My answer to your clarifying question:\n\nQuestion: {question['text']}\n"
-        f"My answer: {options[choice.option_index]}"
-    )
     continuations = reply.get("continuations")
-    if continuations is not None:
-        expected_message += f"\n\nContinue with:\n{continuations[choice.option_index]}"
+    # Contextual choices display their full request beside the option.
+    expected_message = (continuations if continuations is not None else options)[choice.option_index]
     if submission.user_text != expected_message:
         raise BuildClarificationChoiceUnavailable("The selected answer differs from the saved question.")
