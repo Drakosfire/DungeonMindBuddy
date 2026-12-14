@@ -696,12 +696,11 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
 
         answer = "Fill the page" if destination == "page_body" else "Insert after the paragraph in The place."
         continuation = deepcopy(body)
-        continuation.update(turn_id=str(uuid4()), message=(
-            "Continue my original Build request using my answers below.\n\n"
-            f"Original request:\n{STAFL_REQUEST}\n\n"
-            f"My answers to your clarifying questions:\n\nQuestion: {STAFL_QUESTION}\nMy answer: {answer}"
-        ))
-        revision = AgentConversationService().get_world_pointer(world).revision
+        service = AgentConversationService()
+        revision = service.get_world_pointer(world).revision
+        original, = service.list_turns(world, conversation_id)
+        continuation.update(turn_id=str(uuid4()), message=answer, clarification_choice=dict(
+            turn_id=str(original.turn_id), pointer_revision=revision, answers=[answer]))
         continuation["build_draft_context"]["expected_pointer_revision"] = revision
         capability = continuation["build_write_capability"]
         capability.update(idempotency_key=str(uuid4()), expected_pointer_revision=revision)
@@ -1594,9 +1593,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                                          probabilities={key: float(key == chosen) for key in choices})
                     continue
                 placement_scope = (
-                    "unique" if contextual == "ambiguous" and writer.adapter.request.message.startswith(
-                        "Continue my original Build request using my answers below."
-                    ) else contextual
+                    "unique" if contextual == "ambiguous" and writer.adapter.request.clarification_choice
+                    else contextual
                 )
                 if stafl_target and name.startswith(("paragraph_text", "paragraph_scope")) and set(choices) == {"include", "exclude"}:
                     included = stafl_target == "prose_target" and placement_scope == "unique" and name in {
@@ -1878,7 +1876,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if stafl_target:
                     question = STAFL_QUESTION
                 candidate.update(answer_segments=[], collaboration={
-                    "kind": "questions", "questions": [{"text": question}],
+                    "kind": "questions", "questions": [{"text": question, "options": None}],
                 })
             if image_move in {"discussion", "other_discussion"}:
                 candidate["answer_segments"] = [
@@ -2787,15 +2785,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         from copy import deepcopy
 
         answer = deepcopy(body)
-        answer.update(
-            turn_id=str(uuid4()),
-            message=(
-                "Continue my original Build request using my answers below.\n\n"
-                f"Original request:\n{message}\n\n"
-                f"My answers to your clarifying questions:\n\nQuestion: {question}\nMy answer: Use the East section."
-            ),
-        )
         pointer_revision = AgentConversationService().get_world_pointer(world).revision
+        reply = "Use the East section."
+        answer["build_authored_references"] = None
+        answer.update(turn_id=str(uuid4()), message=reply, clarification_choice=dict(
+            turn_id=str(writer.adapter.turn.turn_id), pointer_revision=pointer_revision, answers=[reply]))
         answer["build_draft_context"]["expected_pointer_revision"] = pointer_revision
         answer["build_write_capability"].update(
             idempotency_key=str(uuid4()), expected_pointer_revision=pointer_revision,
@@ -2819,7 +2813,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if "requested_work" in json.loads(call.content)["questions"]
         )
         assert opening["state"]["user_question"] == answer["message"]
-        policy = opening["state"]["interaction"]["paragraph_placement"]["placement_policy"]
+        placement = next(json.loads(call.content)["state"]["interaction"] for call in reversed(decisions.calls)
+                         if "paragraph_work" in json.loads(call.content)["questions"])
+        assert placement["history"][-1]["user"] == message
+        assert placement["history"][-1]["proposed_work"]["questions"][0]["text"] == question
+        policy = placement["paragraph_placement"]["placement_policy"]
         assert "Preserve the requested work, anchor, and before/after direction" in policy
         proposal_packet = json.loads(json.loads(writer.calls[-1].content)["input"])
         assert proposal_packet["instruction"] == answer["message"]
@@ -2839,7 +2837,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         detail = response.json()["detail"]
         assert detail["code"] == "build_contextual_placement_unresolved"
         assert "names a different page" in detail["message"]
-        assert len(decisions.calls) == 1 and not writer.calls
+        opening, placement = [json.loads(call.content) for call in decisions.calls]
+        assert "requested_work" in opening["questions"] and "paragraph_destination" not in opening["questions"]
+        assert "paragraph_destination" in placement["questions"] and not writer.calls
         assert BuildProposalService().list(world, cap.conversation_id) == []
         assert get_workspace_document_snapshot(tmp_path, page.document_id) == source
         return

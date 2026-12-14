@@ -170,3 +170,7 @@ For written answers, leave the first question unanswered and answer only the sec
 ### Build follow-up length contrasts
 
 Keep the original short benchmark intact. On the mounted route compare a short reference to a longer paraphrase that exceeds 80 characters, a new topic, a correction and a direct question about the saved source. Require the correct referent without a length cutoff. Ordinary discussion must retain its opening source vote. Only the explicit dialogue route may defer that decision to interpret the prior exchange. A resolved search must preserve the original source restrictions before retrieval. A pending revision retains its own explain, cancel and accept decisions.
+
+### Clarified placement
+
+Use two identical paragraphs under different headings. Ask to add a line after the duplicated text. Answer the saved question with the heading alone. Require the right paragraph and side, unchanged original text through review, and no English wrapper in the user turn. A missing heading, stale answer, new topic or quoted old wrapper cannot grant placement. Repeat with a request that needs recap evidence. Require the original subject to survive a placement-only answer, with a supported passage that reopens before and after saving.

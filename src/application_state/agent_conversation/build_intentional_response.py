@@ -407,6 +407,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
             state["user_question"], state["interaction"]["current_page_title"], catalog,
             caret=write_capability.basis.caret,
             generated_image=requested_work == PLACE_GENERATED_IMAGE,
+            history=state["interaction"].get("history", ()),
         )
         followup_state["interaction"][OPENING_STATE_KEY] = placement_state
         questions.update({
@@ -2051,7 +2052,7 @@ def semantic_routing_state(question, interaction, references, *, write_capabilit
     if catalog is not None:
         if include_paragraph_catalog:
             context[OPENING_STATE_KEY], _ = build_boundary_opening(
-                question, context["current_page_title"], catalog, caret=write_capability.basis.caret)
+                question, context["current_page_title"], catalog, caret=write_capability.basis.caret, history=history)
         context["page_target"] = {"kind": "contextual_paragraph"}
     return {"user_question": question, "interaction": context}
 

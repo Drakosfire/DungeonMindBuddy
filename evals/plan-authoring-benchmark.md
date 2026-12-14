@@ -21,6 +21,8 @@ For a visible offer, move one of two conflicting accounts beyond recent history.
 
 [Structured follow-ups](../tests/test_build_retained_conversation.py) preserve question text, options and proposed steps even with an empty answer. Check the actual next decision and writer after reopening. Proposals are conversation context only. Verify acceptance, authority and the resulting receipt separately.
 
+[Clarified placement](right-action-short-followup.md#clarified-placement) uses the prior typed question and current answer to resolve an ambiguous paragraph. Require a distinct target and independently check the evidence used for the edit.
+
 [Short follow-ups](right-action-short-followup.md#pre-pi-full-context-replay) distinguish resolution, clarification and acknowledgement. Repeat with references longer than three words and 80 characters. Require a single opening vote for ordinary discussion. Route selection grants no edit authority. Require a bound target and offer before execution.
 
 [Run destination controls](../Docs/Reports/REPORT-pre-pi-decisions.md) include requests to edit Build and Prep from Play. Verify target identity and unchanged live scene independently of the chosen action label.

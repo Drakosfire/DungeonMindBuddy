@@ -114,14 +114,6 @@ def prepare_build_boundary_decision(
             "requested action as discussion, an explicit page-end or whole-page operation, "
             "or unsupported_or_unclear. Judge the action separately from which paragraph matches."
         )
-    continuation = ""
-    if "Continue my original Build request using my answers below." in question.splitlines():
-        continuation = (
-            " For this explicit continuation, the original request and its answers are both in the "
-            "current message. Preserve the requested work, anchor, and before/after direction "
-            "from the original request unless the author changes them. Apply the answers to the "
-            "unresolved placement details. The clarification question itself is not an instruction."
-        )
     return DecisionRequest(
         provider=PROVIDER, model=MODEL, max_transport_retries=0,
         state={
@@ -137,7 +129,6 @@ def prepare_build_boundary_decision(
                 "qualification only in the separate heading choices. A named but absent section stays "
                 "named with no matches. Do not use document order to break a tie. "
                 + caret_guidance + " A discussion, hypothetical or request for advice never edits the page."
-                + continuation
             ),
         },
         questions=(
@@ -179,7 +170,7 @@ def decode_build_boundary_decision(request: DecisionRequest, result) -> BuildBou
 
 def build_boundary_opening(
     question: str, title: str, catalog: BuildProseBoundaryCatalog, *,
-    version: Literal[1, 2] = 2, caret: int | None = None, generated_image: bool = False,
+    version: Literal[1, 2] = 2, caret: int | None = None, generated_image: bool = False, history=(),
 ):
     """Project the catalog into the ordinary Build opening decision."""
     offer_caret = caret is not None and catalog.target_at_caret(caret) is not None
@@ -190,6 +181,13 @@ def build_boundary_opening(
         key: request.state[key]
         for key in ("existing_passages", "existing_heading_paths", "placement_policy")
     }
+    if history and (history[-1].get("proposed_work") or {}).get("kind") == "questions":
+        placement_state["placement_policy"] += (
+            " If the current message answers the last clarification, use the corresponding user "
+            "request in history. Preserve the requested work, anchor, and before/after direction "
+            "unless the author changes them. The question itself is not an instruction. "
+            "A new request does not inherit earlier placement."
+        )
     return placement_state, tuple(
         choice.model_copy(update={"name": OPENING_QUESTION_PREFIX + choice.name})
         for choice in request.questions
@@ -208,6 +206,7 @@ def resolve_build_boundary_opening(catalog, request, response, *, question, titl
     )
     state, questions = build_boundary_opening(
         question, title, catalog, version=version, caret=caret, generated_image=generated_image,
+        history=request["state"]["interaction"].get("history", ()),
     )
     offered = {
         choice.name: {
