@@ -166,8 +166,13 @@ def cited_passage_leads(document_id, saved, witnesses, claim):
         for left, right in source_block_spans(saved.markdown):
             # Preserve indentation and trailing spaces, which belong to the saved
             # paragraph. A clipped competitor must not disappear from comparison.
-            if left < end and right > start and (raw[left:start].strip(b"\r\n") or raw[end:right].strip(b"\r\n")):
+            if left >= end or right <= start:
+                continue
+            if raw[left:start].strip(b"\r\n") or raw[end:right].strip(b"\r\n"):
                 return "unsupported"
+            # The parser attaches initial blank lines to the first block.
+            # Include only that line-break prefix so its prose stays in the vote.
+            start = min(start, left)
     leads = _leads([(document_id, saved, [(start, end, words)])])
     # Empty results must not trigger a broader World search.
     return "unsupported" if leads == "discovery_required" else leads

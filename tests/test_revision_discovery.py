@@ -394,3 +394,11 @@ def test_cited_read_cannot_hide_competitor_by_clipping_spaces(discover, body, cl
         return cited_passage_leads(key, discover.saved[key], [(start, end)], "The courier returned later.")
     assert len(compare(0, len(body)).passages) == 2
     assert compare(clip[0], len(body) - clip[1]) == "unsupported"
+
+
+def test_skipping_leading_blank_lines_keeps_both_cited_paragraphs(discover):
+    from application_state.agent_conversation.revision_discovery import cited_passage_leads
+    body = "\n\nThe courier arrived.\n\nThe courier left."
+    key = discover.add(body)
+    leads = cited_passage_leads(key, discover.saved[key], [(2, len(body))], "The courier arrived yesterday.")
+    assert [body[p.start_byte:p.end_byte] for p in leads.passages] == ["The courier arrived.", "The courier left."]
