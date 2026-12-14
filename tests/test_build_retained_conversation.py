@@ -833,6 +833,29 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
             "proposal": objective.proposal.model_dump() | {"account_support": "one cited source revision"}})
 
 
+@pytest.mark.parametrize("relation", ["unclear", "page_title"])
+def test_revision_objective_title_question_only_survives_competition(relation):
+    from application_state.agent_conversation.dialogue_projection import opening_dialogue
+    from application_state.agent_conversation.revision_offer import RevisionOffer
+    from application_state.agent_conversation.revision_objective import RevisionResponse
+
+    current, turns = fixture_closure(4)
+    scope = dict(world_id=current.world_id, conversation_id=current.conversation_id)
+    first = turns[0]
+    first.user_text = "That should be a memory, not a coin."
+    first.assistant_text = "Change the price to a memory?"
+    first.completion = NS(revision_offer=RevisionOffer(kind="revision_offer",
+        text=first.assistant_text, author_quote="a memory", basis_quote="a coin"))
+    _, objective = opening_dialogue([first], **scope)
+    waiting = objective.model_copy(update={"awaiting_source": "cited"})
+    reply = RevisionResponse(objective=waiting, relation=relation)
+    for outcome in ("competing", "stale", "dirty", "unavailable", "unsupported", "passage_required", "discovery_limit"):
+        event = NS(revision_response=reply, revision_destination=outcome)
+        turns[-1].graph_context_execution = NS(events=(event,))
+        _, focus = opening_dialogue(turns[1:], **scope)
+        assert focus == (waiting if outcome == "competing" else None), outcome
+
+
 @pytest.mark.parametrize("closing,relation_at_close,attach,originals,title_answer", [
     ("No, leave it.", "cancel", False, 1, None), ("Do it", "accept", False, 0, None),
     ("Do it", "accept", True, 0, None), ("Do it", "accept", False, 1, None),

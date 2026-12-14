@@ -169,16 +169,18 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if response is None:
         return None
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
-    if requires_destination(response) and settled_destination(execution) == "competing":
+    if not requires_destination(response):
+        return response.pending
+    destination = settled_destination(execution)
+    if destination == "competing":
         from .revision_selection import accepted
         opening = accepted(execution.events)
         # Cited identities are already pinned on the offer. Search results need their own pin.
         pin = ("cited" if not opening or response.objective.awaiting_source == "cited"
                else opening.revision_destination.candidate_digest())
         return response.objective.model_copy(update={"awaiting_source": pin})
-    if resolved_title(execution):
-        return None
-    return response.pending
+    # Older unclear replies with no attempted resolution still await a source.
+    return response.pending if destination is None else None
 
 
 def verify_focus_locked(conn, turn, objective):

@@ -199,7 +199,7 @@ def test_page_search_requires_gm_in_this_world(principal):
 @pytest.mark.parametrize("relation", ["preview", "explain", "cancel", "amend", "unclear", "redirect", "new_topic"])
 def test_page_discovery_never_runs_on_other_replies(relation):
     from application_state.agent_conversation.revision_destination import bind_destination
-    event = NS(revision_response=NS(relation=relation))
+    event = NS(revision_response=NS(relation=relation, objective=NS(awaiting_source=None)))
     assert bind_destination(None, None, event, readers=None) is event
 
 
