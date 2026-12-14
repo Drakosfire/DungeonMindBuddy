@@ -394,6 +394,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
     class Answer(WriterWire):
         async def handle_async_request(self, req):
+            packet = json.loads(req.content)
+            if packet["text"]["format"]["name"] == "revise_paragraph":
+                revision, rules = [json.loads(row["content"]) for row in packet["input"]]
+                assert revision["original_paragraph"] == "Éphanna heard the guard."
+                assert "Éphanna heard three bells" in revision["author_correction"]
+                assert not rules["lookups"]
+                self.text = json.dumps(dict(replacement="Éphanna heard three bells."))
+                return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")
             elif source:
@@ -922,7 +930,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert history.call_count == 1
             assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1)
             from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
-            assert DIALOGUE_RECALL.text in json.loads(wire.calls[-1].content)["instructions"]
+            writing = reply_relation == ("page_title" if naming else "accept")
+            if writing:
+                assert json.loads(wire.calls[-1].content)["text"]["format"]["name"] == "revise_paragraph"
+            else:
+                assert DIALOGUE_RECALL.text in json.loads(wire.calls[-1].content)["instructions"]
             for content in (decisions.calls[-1].content, wire.calls[-1].content):
                 assert str(turn.turn_id) not in content.decode()
                 assert str(conversation) not in content.decode()
@@ -952,7 +964,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 assert str(target.document_id) == str(before.page.work_object_id)
                 assert target.start_byte == body.encode().index("Éphanna".encode())
                 assert target.end_byte == target.start_byte + len("Éphanna heard the guard.".encode())
-                assert pages.snapshot_page(str(target.document_id), world_id=world) == before
+                from application_state.agent_conversation.revision_commit import receipt
+                updated = pages.snapshot_page(str(target.document_id), world_id=world)
+                assert updated.markdown == before.markdown.replace("Éphanna heard the guard.", "Éphanna heard three bells.")
+                assert updated.page.object_revision == before.page.object_revision + 1
+                assert receipt(reopened[-1]).after.work_revision_id == updated.committed_revision.work_revision_id
                 for content in (decisions.calls[-1].content, wire.calls[-1].content):
                     assert str(target.document_id) not in content.decode()
                     assert target.paragraph_sha256 not in content.decode()

@@ -148,7 +148,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### P7 delivery record
 
-- [P7a](../Reports/REPORT-pi-conversation.md#p7a-writer-input) binds writer input to the exact accepted correction and selected paragraph. Next, use the acknowledged output in the same transaction as the turn, expose its link and prove the edit, repeat acceptance, ingestion and fresh readback.
+- [P7a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7084) [shipped](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49335961677). The [writer input](../Reports/REPORT-pi-conversation.md#p7a-writer-input) contains the exact accepted correction, offer and original paragraph.
+- [P7b](../Reports/REPORT-pi-conversation.md#p7b-one-writer-and-one-commit) connects World and Build to the verified writer. The final completion binding owns the receipt. Commit the edit, ingestion job and completed turn together. Remove the standalone save command. Next, expose the title and passage link from that receipt, verify repeat acceptance and prove signed-in recovery and fresh readback.
 
 ### Release evidence
 

@@ -499,6 +499,23 @@ class PlanJevWriter:
                     play_context_receipt=turn.play_context_receipt if receipt.work_context.surface_id=='play' else None)
                 if type(turn.graph_context_execution.policy.action) is NativeBuildActionV1:
                     self._composed_build_work = _ComposedBuildWork(turn, canonical_sha256(self.work_frame))
+            from application_state.agent_conversation import revision_output
+            if revision_output.eligible(execution):
+                from .revision_selection import revision_authority
+
+                authority = revision_authority(adapter)
+                adapter.turn, _, prepared = adapter.fence.commit("prepare_revision",
+                    authorize_current_access=authority["authorize_current_access"], readers=authority["readers"])
+                self.provider_frame = prepared.prompt()
+                self.messages = revision_output.messages(self.provider_frame, rule_frame)
+                self.instructions = revision_output.INSTRUCTIONS
+                self.output_format = revision_output.output_format()
+                self.reasoning_effort = "medium"
+                self.prompt_components = self._reply_sink = None
+                self.compact_plan_editor_prose = self.compact_plan_graph_qualifications = None
+                self.deduplicate_plan_recap_prose = None
+                self._initialize_dispatch(adapter)
+                return
             self.provider_frame=semantic_frame(
                 self.frame, project_managed_images=isinstance(turn.graph_context_execution.policy.action, NativeBuildActionV1),
             )
@@ -724,6 +741,9 @@ class PlanJevWriter:
                     'passages are already supplied; select their offered handles without '
                     'claiming a new search or inventing citations.'
                 )
+        self._initialize_dispatch(adapter)
+
+    def _initialize_dispatch(self, adapter):
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
         self.prepared = self.authorization = self.call = self.received_event = self._sdk_prepared = None
         self._usage_recorded = False

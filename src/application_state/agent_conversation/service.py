@@ -474,7 +474,7 @@ def _validate_completion_app_access(conn, context, pointer, authorize_current_ac
 @storage_phase("completion_binding_validation")
 def _validated_base_execution_locked(
     conn, turn: Turn, result: TurnResult, *, prepared_recovery: bool = False,
-    mixed_output_context=None, native_output_verified=False,
+    mixed_output_context=None, native_output_verified=False, revision_receipt=None,
 ):
     """Validate the unchanged base-domain completion without committing a Turn."""
     from .native_execution import SurfaceNativeExecutionV1, BuildPendingExecutionV1
@@ -485,7 +485,7 @@ def _validated_base_execution_locked(
             raise ApplicationStateValidationError('Shared native completion requires its locked producing-output owner')
         if result is None or result.completion is None or result.claim_graph_event_ids != {} or result.build_section_bindings:
             raise ApplicationStateValidationError('Shared native completion requires its exact native binding')
-        binding=CompletionBindingEventV1(kind='completion_binding',event_id=uuid4(),
+        binding=CompletionBindingEventV1(kind='completion_binding',event_id=uuid4(),revision_receipt=revision_receipt,
             sequence=len(turn.graph_context_execution.events),provider_attempt_id=result.producing_provider_attempt_id,
             completion_sha256=canonical_sha256(result.completion),claim_graph_event_ids={})
         try:
@@ -2439,8 +2439,7 @@ class AgentConversationService:
             NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
         )
         from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection
-        from .revision_commit import RevisionCommitted
-        if type(event) in (RevisionBallot, RevisionInvalidated, RevisionSelection, RevisionCommitted):
+        if type(event) in (RevisionBallot, RevisionInvalidated, RevisionSelection):
             raise ApplicationStateValidationError("Revision decisions require the verified comparison owner")
         reader_only_events = (NativePlanGraphNeedAuthorizedV1, NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1,
             NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
@@ -4173,44 +4172,17 @@ class AgentConversationService:
         require_leaf(conn, turn)
         return turn
 
-    def _lock_revision_input(self, conn, world_id, conversation_id, turn_id, expected_revision,
-                             expected_attempt, authorize_current_access):
-        turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-            expected_revision=expected_revision, expected_attempt=expected_attempt,
-            allow_native_build_intent=True, allow_world_revision=True)
-        if authorize_current_access(conn, turn, None) is not True:
-            raise ApplicationStateConflictError("Passage commit lost current access")
-        return turn
-
     def prepare_revision(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
                          authorize_current_access, readers):
         from . import revision_commit
 
         with self._transaction(_ready_dsn()) as conn:
-            turn = self._lock_revision_input(conn, _world_id(world_id), conversation_id, turn_id,
-                                             expected_revision, expected_attempt, authorize_current_access)
-            return revision_commit.writer_input(conn, turn, readers)
-
-    def commit_revision(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
-                        authorize_current_access, readers, prepared, replacement, authorize_write, write_paragraph):
-        """Internal host-only effect. A lost acknowledgement recovers from this turn's execution."""
-        from . import revision_commit
-
-        world_id = _world_id(world_id)
-        with self._transaction(_ready_dsn()) as conn:
-            turn = self._lock_revision_input(conn, world_id, conversation_id, turn_id, expected_revision,
-                                             expected_attempt, authorize_current_access)
-            prior = turn.graph_context_execution
-            event = revision_commit.commit(conn, turn, prepared=prepared, replacement=replacement, readers=readers,
-                authorize_write=authorize_write, write_paragraph=write_paragraph)
-            execution = self._bind_execution_append(turn.graph_context_receipt,
-                prior.model_copy(update={"events": [*prior.events, event]}))
-            repo.finish_retrieval_checkpoint(conn, turn)
-            updated = repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution)
-            if updated is None:
-                raise ApplicationStateConflictError("Page commit lost its claim")
-            return updated, True
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                allow_native_build_intent=True, allow_world_revision=True)
+            if authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Revision lost World access")
+            return turn, True, revision_commit.writer_input(conn, turn, readers)
 
     def revision_comparison(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
                             authorize_current_access, readers, event=None, prepared=None, response=None):
@@ -5857,6 +5829,13 @@ class AgentConversationService:
     def complete_turn(self, result: TurnResult) -> Turn:
         return self._complete_turn(result, prepared_recovery=False)
 
+    def complete_revision_turn(self, result, *, output_proof, expected_rules_revision, work_proof,
+                               authorize_current_access, readers, authorize_write, write_paragraph):
+        return self._complete_turn(result, prepared_recovery=False, native_output_proof=output_proof,
+            expected_rules_revision=expected_rules_revision, native_work_proof=work_proof,
+            revision_authority=dict(authorize_current_access=authorize_current_access, readers=readers,
+                                    authorize_write=authorize_write, write_paragraph=write_paragraph))
+
     def complete_pending_native_base_turn(self, result: TurnResult, *, output_proof,
             expected_rules_revision: int, work_proof=None, authorize_current_access):
         """Accept only a pending native reply through its live App pointer owner."""
@@ -6270,7 +6249,7 @@ class AgentConversationService:
 
     def _complete_turn(self, result: TurnResult, *, prepared_recovery: bool,
                        native_output_proof=None, expected_rules_revision=None, authoring_proposal=None, native_work_proof=None,
-                       pending_current_access=None) -> Turn:
+                       pending_current_access=None, revision_authority=None) -> Turn:
         from .types import BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1
         if prepared_recovery and not isinstance(result.completion, (BuildAuthoringCompletionV1, BuildImagePreparationCompletionV1)):
             raise ApplicationStateValidationError("Recovery requires a typed prepared Build proposal")
@@ -6283,7 +6262,8 @@ class AgentConversationService:
                 if pending_current_access is not None and prepared_recovery and type(result.completion) is not BuildAuthoringCompletionV1:
                     raise ApplicationStateValidationError('Pending completion cannot borrow another lifecycle owner')
                 pending_pointer = _lock_completion_app_pointer(
-                    conn, world_id, result.conversation_id, pending_current_access)
+                    conn, world_id, result.conversation_id, revision_authority["authorize_current_access"]
+                    if revision_authority is not None else pending_current_access)
                 from .lore_page_review import ProposedLorePage
                 from .types import LoreSaveReviewReference
                 if isinstance(result.completion, LoreSaveReviewReference):
@@ -6304,7 +6284,16 @@ class AgentConversationService:
                     raise ApplicationStateNotFoundError("turn not found in verified World conversation")
                 if prepared_recovery and self.continuation is not None:
                     self.continuation.verify(conn, turn)
-                _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
+                if revision_authority is not None:
+                    from .native_execution import uses_build_source_observation
+
+                    access = revision_authority["authorize_current_access"]
+                    if access(conn, turn, None) is not True:
+                        raise ApplicationStateConflictError("Revision lost World access")
+                    if uses_build_source_observation(turn.graph_context_execution):
+                        _validate_completion_app_access(conn, turn, pending_pointer, access)
+                else:
+                    _validate_completion_app_access(conn, turn, pending_pointer, pending_current_access)
                 validate_authoring_transaction(conn,action,authoring_proposal,turn,result,native_output_proof)
                 if turn.status == "completed":
                     stored_binding = None
@@ -6388,7 +6377,15 @@ class AgentConversationService:
                 except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 native_output_verified = True
-            execution = _validated_base_execution_locked(conn, turn, result,
+            saved_revision = None
+            if native_output_verified and native_output_proof is not None:
+                from . import revision_commit, revision_output
+
+                if revision_output.eligible(turn.graph_context_execution) != (revision_authority is not None):
+                    raise ApplicationStateValidationError("Revision requires its own authorized completion")
+                if revision_authority is not None:
+                    saved_revision = revision_commit.commit(conn, turn, native_output_proof, **revision_authority)
+            execution = _validated_base_execution_locked(conn, turn, result, revision_receipt=saved_revision,
                 prepared_recovery=prepared_recovery, native_output_verified=native_output_verified)
             with storage_phase("completion_before_turn_write"):
                 if pending_current_access is not None:

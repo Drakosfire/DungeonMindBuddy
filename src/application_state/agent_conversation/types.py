@@ -28,6 +28,7 @@ from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
 from .revision_objective import RevisionResponse
 from .revision_destination import Destination
+from .revision_commit import RevisionCommitted
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
 from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPageRead, RelatedPageClaim, RelatedPageInclusion
@@ -4076,6 +4077,7 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
+    revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["completion_binding"]
     provider_attempt_id: UUID
     completion_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
@@ -7383,14 +7385,8 @@ class Turn(StrictModel):
 
     @model_validator(mode="after")
     def validate_claim_expiry(self) -> "Turn":
-        from .revision_commit import RevisionCommitted
-        for event in getattr(self.graph_context_execution, "events", ()):
-            if type(event) is RevisionCommitted:
-                from .revision_objective import recorded_response
-                if event.accepting_turn_id != self.turn_id:
-                    raise ValueError("Revision receipt belongs to another turn")
-                response = recorded_response(self.graph_context_execution)
-                response.objective.require_scope(self.world_id, self.conversation_id, self.sequence)
+        from .revision_commit import receipt as revision_receipt
+        revision_receipt(self)
         validate_turn_lifecycle_fields(
             world_id=self.world_id,
             provenance=self.provenance,

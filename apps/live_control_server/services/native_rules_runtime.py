@@ -476,6 +476,12 @@ class NativeRulesRuntime:
             with measure("writer_result_acceptance"):
                 if accept_base is not None:
                     return accept_base(result, proof, self.record.revision)
+                from application_state.agent_conversation.revision_output import eligible
+                if shared and eligible(turn.graph_context_execution):
+                    from .revision_selection import revision_authority
+                    return self.adapter.service.complete_revision_turn(result, output_proof=proof,
+                        expected_rules_revision=self.record.revision, work_proof=work_proof,
+                        **revision_authority(self.adapter))
                 complete = (self.adapter.service.complete_pending_native_base_turn if pending
                     else self.adapter.service.complete_native_base_turn)
                 return complete(result, output_proof=proof, expected_rules_revision=self.record.revision,

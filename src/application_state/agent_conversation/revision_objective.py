@@ -236,10 +236,6 @@ def response_guidance(execution):
     if decision is None:
         return None
     if requires_destination(decision):
-        from .revision_commit import receipt
-        if receipt(execution) is not None:
-            return ("The verified passage was saved. State the change briefly. Do not suggest another "
-                    "save or claim that additional edits were made.")
         destination = settled_destination(execution)
         if resolved_title(execution):
             return ("The author named the page and the original passage was identified. "

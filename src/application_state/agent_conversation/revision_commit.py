@@ -1,19 +1,17 @@
 """The accepting turn owns the effect. Only the Page owner can change Markdown."""
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Literal
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import Field
 
-from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
-from . import types as t
+from application_state.errors import ApplicationStateConflictError
+from .collaboration import Closed
 from .revision_destination import CitedParagraph
 from .revision_objective import recorded_response, requires_destination, settled_destination
 
 
-class RevisionCommitted(t.GraphExecutionEventBaseV1):
-    kind: Literal["revision_committed"] = "revision_committed"
+class RevisionCommitted(Closed):
     offer_turn_id: UUID
     accepting_turn_id: UUID
     document_title: str
@@ -23,25 +21,36 @@ class RevisionCommitted(t.GraphExecutionEventBaseV1):
 
 
 def _fingerprint(response, turn_id, before, after, title):
-    return t.canonical_sha256(dict(response=response.model_dump(mode="json"),
+    from .types import canonical_sha256
+    return canonical_sha256(dict(response=response.model_dump(mode="json"),
         accepting_turn_id=str(turn_id), before=before.model_dump(mode="json"),
         after=after.model_dump(mode="json"), document_title=title))
 
 
-def receipt(execution):
-    """Read the original receipt without rerunning a comparison or visiting today's document."""
+def receipt(turn):
+    """Verify the receipt bound to the final completion, without reopening today's page."""
+    execution = turn.graph_context_execution
     events = getattr(execution, "events", ())
-    commits = [event for event in events if type(event) is RevisionCommitted]
-    if not commits:
+    receipts = [e for e in events if getattr(e, "revision_receipt", None) is not None]
+    if not receipts:
         return None
-    if len(commits) != 1:
-        raise ValueError("Only one passage commit per turn")
-    saved = commits[0]
-    prefix = execution.model_copy(update={"events": events[:saved.sequence]})
-    response = recorded_response(prefix)
+    from .types import CompletionBindingEventV1
+    binding, = receipts
+    if type(binding) is not CompletionBindingEventV1 or binding != events[-1] or turn.status != "completed":
+        raise ValueError("A revision receipt must close its completed turn")
+    saved = binding.revision_receipt
+    response = recorded_response(execution)
+    if not requires_destination(response) or saved.accepting_turn_id != turn.turn_id:
+        raise ValueError("Revision receipt belongs to another turn")
+    response.objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+    from .revision_output import SAVED
+    original_text = turn.assistant_text or ""
+    replacement = original_text.removeprefix(SAVED).encode()
     old, new = saved.before, saved.after
-    if (not requires_destination(response) or saved.offer_turn_id != response.objective.offer_turn_id
-            or settled_destination(prefix) != old or new.document_id != old.document_id
+    if (not original_text.startswith(SAVED) or sha256(replacement).hexdigest() != new.paragraph_sha256
+            or new.end_byte - new.start_byte != len(replacement)
+            or saved.offer_turn_id != response.objective.offer_turn_id
+            or settled_destination(execution) != old or new.document_id != old.document_id
             or new.start_byte != old.start_byte or new.work_revision_id == old.work_revision_id
             or new.content_sha256 == old.content_sha256 or new.paragraph_sha256 == old.paragraph_sha256
             or new.object_revision != old.object_revision + 1
@@ -75,7 +84,7 @@ def writer_input(conn, turn, readers):
     execution = turn.graph_context_execution
     response = recorded_response(execution)
     target = settled_destination(execution)
-    if receipt(execution) is not None or not requires_destination(response) or type(target) is not CitedParagraph:
+    if not requires_destination(response) or type(target) is not CitedParagraph:
         raise ApplicationStateConflictError("No verified passage for this revision")
     history = verify_focus_locked(conn, turn, response.objective)
     opening, = (e for e in execution.events if getattr(e, "revision_response", None) is not None)
@@ -103,18 +112,33 @@ def writer_input(conn, turn, readers):
                          objective.correction, objective.proposal.text)
 
 
-def commit(conn, turn, *, prepared, replacement, readers, authorize_write, write_paragraph):
+def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_write, write_paragraph):
+    """Called only after the shared producer proof and captured answer match the locked turn."""
+    from .revision_output import FORMAT, Wording, verify_messages
+    from .source_writer_output import strict_json
     from application_state.content import pages
     from .revision_destination import paragraph_identity
 
-    if type(prepared) is not RevisionInput or writer_input(conn, turn, readers) != prepared:
+    body = strict_json(proof.prepared_request_json)
+    if body["text"]["format"]["name"] != FORMAT:
+        raise ApplicationStateConflictError("Expected a verified passage writer")
+    replacement = Wording.model_validate(strict_json(proof.raw_output_json)).replacement
+    if replacement is None:
+        return None
+    prepared = writer_input(conn, turn, readers)
+    if prepared.prompt() != verify_messages(turn.graph_context_execution, body):
         raise ApplicationStateConflictError("Revision writer input changed")
+
+    def authorize(tx, page, size):
+        return (authorize_current_access(tx, turn, None) is True
+                and authorize_write(tx, turn, page, size) is True)
+
     target = prepared.target
     execution = turn.graph_context_execution
     response = recorded_response(execution)
 
     state, revision = write_paragraph(conn, world_id=turn.world_id, target=target,
-        replacement=replacement, authorize_write=lambda tx, page, size: authorize_write(tx, turn, page, size))
+        replacement=replacement, authorize_write=authorize)
     saved = pages.saved_prose_snapshot(conn, target.document_id, world_id=turn.world_id)
     end = target.start_byte + len(replacement.encode())
     if (saved is None or saved.dirty or saved.work_revision_id != revision.work_revision_id
@@ -122,8 +146,7 @@ def commit(conn, turn, *, prepared, replacement, readers, authorize_write, write
         raise ApplicationStateConflictError("Committed passage differs from requested replacement")
     digest = sha256(replacement.encode()).hexdigest()
     after = paragraph_identity(target.document_id, saved, target.start_byte, end, digest)
-    return RevisionCommitted(sequence=len(execution.events), event_id=uuid4(),
-        offer_turn_id=response.objective.offer_turn_id, accepting_turn_id=turn.turn_id,
+    return RevisionCommitted(offer_turn_id=response.objective.offer_turn_id, accepting_turn_id=turn.turn_id,
         document_title=state.page.title, before=target,
         after=after,
         receipt_sha256=_fingerprint(response, turn.turn_id, target, after, state.page.title))

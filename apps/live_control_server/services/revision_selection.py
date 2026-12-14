@@ -121,3 +121,27 @@ async def compare(adapter, opening, *, transport, api_key):
                 adapter.context_capture.provider_usage([call])
         finally:
             await client.aclose()
+
+
+def revision_authority(adapter):
+    from .native_statement_clause_reads import revision_readers
+    from .tiptap_markdown_write import commit_verified_paragraph
+    from .hosted_native_graph_access import HostedGuestGraphPrincipal
+
+    principal = adapter.native_principal
+    readers = revision_readers(principal)
+    access = (getattr(adapter, "revision_access", None) or adapter.pending_build_access
+              or getattr(adapter, "build_intent_access", None))
+
+    def can_write(conn, turn, saved, size):
+        if saved.page.world_id != turn.world_id or not readers.may_search_pages(turn.world_id):
+            return False
+        if isinstance(principal, HostedGuestGraphPrincipal):
+            from .guest_build_access import guest_write_capacity
+            guest_write_capacity(principal.request, conn, turn.world_id, content_bytes=size, replay=False)
+        elif getattr(principal, "auth_method", None) == "hosted_guest":
+            return False
+        return True
+
+    return dict(authorize_current_access=access, readers=readers, authorize_write=can_write,
+                write_paragraph=commit_verified_paragraph)
