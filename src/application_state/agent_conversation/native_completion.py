@@ -644,11 +644,15 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         and all(isinstance(s,(t.SurfaceAuthoredExcerptV1,t.SessionSummaryV1,t.PlanWorldGraphProposalSegmentV1)) for s in segments))
     has_cited_answer = bool(body_cites or statement_cites or assertion_cites or saved_cites
                             or any(isinstance(s, StatblockPdfClaim) for s in segments))
+    from .revision_objective import resolved_title
+    title_reply = bool(candidate['requested_detail_gaps'] and segments and collaboration is None
+        and action.surface_id in {"build", "world"}
+        and all(isinstance(s, DraftDiscussionV1) for s in segments) and resolved_title(execution))
     limitations = project_surface_limitations(candidate['limitations'], candidate['requested_detail_gaps'],
         user_question=execution.policy.action.intent.message, derive_missing=True,
         host_partial=evidence.frame['input_status'] == 'partial' and not local_authored,
         empty_answer=not segments and collaboration is None, strict_gap_array=True,
-        allow_generic_gap=has_cited_answer)
+        allow_generic_gap=has_cited_answer, resolved_title=title_reply)
     # A selected question phrase does not establish an absence of evidence.
     segments.extend(limit for limit in limitations
         if (not has_cited_answer or limit.question_phrase is None)

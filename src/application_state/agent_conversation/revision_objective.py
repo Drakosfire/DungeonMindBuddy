@@ -128,6 +128,14 @@ def settled_destination(execution):
     return None
 
 
+def resolved_title(execution):
+    """A reply that actually selected a paragraph has answered the destination question."""
+    from .revision_destination import CitedParagraph
+    decision = recorded_response(execution)
+    return bool(decision and decision.relation == "accept" and decision.objective.awaiting_source
+                and isinstance(settled_destination(execution), CitedParagraph))
+
+
 def active_objective(turns, *, world_id, conversation_id, revisions):
     """Only the last completed owner may carry a proposal. Never search back past a new topic."""
     from .dialogue_projection import prior_base
@@ -210,6 +218,10 @@ def response_guidance(execution):
         return None
     if decision.relation == "accept":
         destination = settled_destination(execution)
+        if resolved_title(execution):
+            return ("The author answered the page question and the original passage was identified. "
+                    "Acknowledge the selected page and exact correction. Nothing was saved. "
+                    "This is not a missing fact. Leave limitations and requested_detail_gaps empty.")
         if destination == "competing":
             return ("The intended source is ambiguous. Ask one short question for the exact title "
                     "of the original page to revise. Do not guess titles, draft the revision, "

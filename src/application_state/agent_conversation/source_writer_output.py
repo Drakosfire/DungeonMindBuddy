@@ -165,7 +165,7 @@ def surface_limitation(code, phrase=None):
 
 def project_surface_limitations(codes, raw_gaps, *, user_question,
                                derive_missing, host_partial, empty_answer, strict_gap_array,
-                               allow_generic_gap=False):
+                               allow_generic_gap=False, resolved_title=False):
     """One parity-preserving projector; callers own acquisition/domain policy.
 
     This validates declared shape and exact question selections, not entailment.
@@ -181,7 +181,13 @@ def project_surface_limitations(codes, raw_gaps, *, user_question,
     try:
         gap_messages(SimpleNamespace(requested_detail_gaps=gaps), {'user_question': user_question})
     except UnboundRequestedDetailGap:
-        if not allow_generic_gap:
+        # A title answer isn't another request for the information Buddy asked for.
+        # A single absent phrase cannot describe the current title answer.
+        # Keep the ordinary checks for repeated, mixed and malformed details.
+        if resolved_title and len(gaps) == 1 and gaps[0].question_phrase not in user_question:
+            codes = [code for code in codes if code != "missing_requested_details"]
+            gaps = []
+        elif not allow_generic_gap:
             raise
         specific_gaps = []
     else:

@@ -1955,7 +1955,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     content=''.join('data: '+json.dumps(e)+'\n\n' for e in events).encode())
             candidate = dict(schema=NATIVE_ANSWER_POLICY,
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
-                limitations=getattr(self, "limitations", []), requested_detail_gaps=[], collaboration=self.review)
+                limitations=getattr(self, "limitations", []),
+                requested_detail_gaps=getattr(self, "detail_gaps", []), collaboration=self.review)
             if cite_optional_page and (current_work == 'discuss'
                     or (current_work == 'write_current_page' and self.adapter.request.build_write_capability is None)):
                 assert len(work['related_pages']) == len(optional_contents)

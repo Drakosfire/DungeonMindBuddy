@@ -97,3 +97,25 @@ def test_unbound_gap_cannot_hide_unsafe_later_entry():
         project_surface_limitations([], gaps, user_question="first",
             derive_missing=True, host_partial=False, empty_answer=False, strict_gap_array=True,
             allow_generic_gap=True)
+
+
+def test_resolved_title_does_not_repeat_an_absent_question_as_missing():
+    def project(*phrases, resolved=True):
+        return project_surface_limitations(["missing_requested_details", "unresolved_conflict"],
+            [{"question_phrase": phrase} for phrase in phrases], user_question="Use West Pier",
+            derive_missing=True, host_partial=False, empty_answer=False, strict_gap_array=True,
+            resolved_title=resolved)
+    assert [s.code for s in project("exact title")] == ["unresolved_conflict"]
+    assert project("Pier")[-1].question_phrase == "Pier"
+    with pytest.raises(ValueError, match="exactly once"):
+        project("exact title", resolved=False)
+    with pytest.raises(ValueError, match="exactly once"):
+        project("exact title", "West")
+    with pytest.raises(ValueError, match="exactly once"):
+        project("exact title", "exact title")
+    with pytest.raises(ValueError, match="exactly once"):
+        project("exact title", "another detail")
+    with pytest.raises(ValueError, match="nonoverlapping"):
+        project("West Pier", "Pier")
+    with pytest.raises(ValueError, match="bounded displayable"):
+        project("exact title", " bad ")
