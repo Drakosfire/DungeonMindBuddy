@@ -597,8 +597,12 @@ def test_flat_retained_question_is_reopened_from_original_turn(application_state
     assert reopened.history[0].proposed_work.questions[0].options == ("Here", "There")
 
 
-@pytest.mark.parametrize("offer,reverse", [(False, False), (False, True), (True, False), (True, True)])
-def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane, tmp_path, monkeypatch, offer, reverse):
+@pytest.mark.parametrize("offer,reverse,message", [
+    (False, False, "The second"), (False, True, "The second"),
+    (True, False, "The second"), (True, True, "The second"),
+    (False, False, "Before deciding what to write, could you remind me what you meant by the second possibility you offered?"),
+])
+def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane, tmp_path, monkeypatch, offer, reverse, message):
     import httpx
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation import contextual_followup
@@ -609,7 +613,7 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "options_only", False, False, False,
-        message=first, requested_work=lambda message: "clarify_request" if message == first else "discuss",
+        message=first, requested_work=lambda message: "clarify_request" if message == first else "resolve_from_dialogue",
         dispatch=send, capture_pending=True)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.assistant_text == ""
@@ -654,8 +658,11 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
     monkeypatch.setattr(contextual_followup, "build_followup_input", capture)
     monkeypatch.setattr(case.writer, "handle_async_request", respond)
     response = case.client.post("/api/live/agent/turn", json=case.request | {
-        "turn_id": str(uuid4()), "message": "The second", "build_authored_references": None})
+        "turn_id": str(uuid4()), "message": message, "build_authored_references": None})
     assert len(captures) == 1, response.text
+    opening = json.loads(case.decisions.calls[-1].content)
+    assert set(opening["questions"]) == {"requested_work", "source_need"}
+    assert opening["state"]["user_question"] == message
     if reverse:
         assert response.status_code in (409, 503) and not dispatched
     else:

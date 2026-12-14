@@ -48,9 +48,7 @@ def contextual_opening_eligible(request, history):
         "build_authored_references", "selected_knowledge", "graph_selection", "build_image_move_capture",
     )) or (write is not None and write.basis.selection is not None)
     return (
-        1 <= len(request.message.split()) <= 3
-        and len(request.message) <= 80
-        and bool(history)
+        bool(history)
         and getattr(request, "retry_of", None) is None
         and getattr(request, "clarification_choice", None) is None
         and not current_context
@@ -58,7 +56,7 @@ def contextual_opening_eligible(request, history):
 
 
 async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None):
-    """Resolve a short research follow-up before any App or corpus source reads."""
+    """Resolve an admitted dialogue follow-up before any App or corpus source reads."""
     from uuid import UUID, uuid4
 
     from application_state.agent_conversation.build_contextual_execution import (

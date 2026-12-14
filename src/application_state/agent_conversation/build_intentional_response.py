@@ -466,7 +466,7 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         if contextual:
             raise ValueError("A pending revision already identifies the contextual follow-up")
         questions["revision_reply"] = dict(type="choice", instructions=QUESTION, criteria=dict.fromkeys(OPTIONS))
-    if not contextual and "source_need" in offered:
+    if "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
         questions["source_need"] = opening_discussion_source_question(
             saved_page_scope=saved_page_scope, menu_digest=menu_digest)
@@ -493,8 +493,16 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
 
 
+def _resolve_dialogue_first(response):
+    # Called only after verifying the exact opening vote. A provisional source
+    # vote cannot authorize a search before the referent has been resolved.
+    return response["answers"]["requested_work"]["selected"] == RESOLVE_FROM_DIALOGUE
+
+
 def opening_discussion_scope(execution, request, response, requested_work):
     """Apply a scope vote only to the ordinary discussion that offered it."""
+    if _resolve_dialogue_first(response):
+        return None
     question = request["questions"].get("source_need")
     saved_page_scope = question == opening_discussion_source_question(saved_page_scope=True)
     if requested_work != "discuss" or question != opening_discussion_source_question(
@@ -523,7 +531,8 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
     from .jev_retrieval_contract import validated_choice_answers
 
     requested_work = verify_build_intent_opening(opening_wire, opening_response, menu_digest=menu_digest)
-    if requested_work == "discuss" and "source_need" in opening_wire["questions"]:
+    if (requested_work == "discuss" and "source_need" in opening_wire["questions"]
+            and not (_resolve_dialogue_first(opening_response) and contextual_query is not None)):
         raise ValueError("Build discussion already has a source vote in its opening")
     expected = build_source_followup_wire(opening_wire["state"], requested_work, menu_digest=menu_digest,
         write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move, contextual_query=contextual_query,
@@ -1534,7 +1543,7 @@ def decision_instructions(menu_digest=MENU_DIGEST):
 
 RESOLVE_FROM_DIALOGUE = "resolve_from_dialogue"
 _CONTEXTUAL_OPENING_GUIDANCE = (
-    " resolve_from_dialogue: contextual follow-up. Select for a compact continuation that makes "
+    " resolve_from_dialogue: contextual follow-up. Select for a continuation that makes "
     "sense only with prior dialogue and still needs interpretation before acting. A brief answer, "
     "decline, correction, evidence recheck, or unconfirmed selection among previous choices may "
     "need this route. Do not use it when the current utterance plus history already forms an "
@@ -1547,7 +1556,7 @@ def contextual_opening_state(state):
     """Check the eligibility evidence visible in the captured opening."""
     utterance = state.get("user_question")
     interaction = state.get("interaction")
-    return (isinstance(utterance, str) and 1 <= len(utterance.split()) <= 3 and len(utterance) <= 80
+    return (isinstance(utterance, str) and bool(utterance.strip())
             and isinstance(interaction, dict) and isinstance(interaction.get("history"), list)
             and bool(interaction["history"])
             and interaction.get("surface") == "build"

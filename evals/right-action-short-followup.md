@@ -166,3 +166,7 @@ For a sequence, reload the correction, ask which change and then decline. Explan
 Select an ordinary option after reload and a contextual option with a longer visible request. Require one bound submission containing exactly the option or its displayed request. Verify the reply uses the earlier objective. Repeat with an intervening turn, a different page and an altered request. Reject each before execution. A proposed option that reads like a direct Graph command must never dispatch that command. Compare an ordinary typed Graph command as the positive control.
 
 For written answers, leave the first question unanswered and answer only the second. Preserve its original position. Repeat with both answers and with a custom reply to a single option question. Require one bound submission, no generated continuation instructions, no change to unrelated composer work, and no additional dispatch on exact replay. Keep ordinary typed follow-ups available.
+
+### Build follow-up length contrasts
+
+Keep the original short benchmark intact. On the mounted route compare a short reference to a longer paraphrase that exceeds 80 characters, a new topic, a correction and a direct question about the saved source. Require the correct referent without a length cutoff. Ordinary discussion must retain its opening source vote. Only the explicit dialogue route may defer that decision to interpret the prior exchange. A resolved search must preserve the original source restrictions before retrieval. A pending revision retains its own explain, cancel and accept decisions.
