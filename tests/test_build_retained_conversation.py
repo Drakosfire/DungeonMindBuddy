@@ -618,11 +618,12 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
         from application_state.agent_conversation.native_statement_input import digest
         load = repository.list_build_dialogue
         def with_offer(*args, **kwargs):
-            rows = load(*args, **kwargs)
+            loaded = load(*args, **kwargs)
+            rows = loaded[0] if kwargs.get("with_objective") else loaded
             card = dict(kind="revision_offer", text="Change the fare?", author_quote=first,
                         basis_quote="the bridge", account_support="multiple cited source revisions")
             rows[0].update(collaboration=card, collaboration_sha256=digest(card))
-            return rows
+            return loaded
         monkeypatch.setattr(repository, "list_build_dialogue", with_offer)
     original = contextual_followup.build_followup_input
     captures = []
@@ -810,3 +811,55 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
     with pytest.raises(ValueError, match="summary"):
         RevisionObjective.model_validate(objective.model_dump() | {
             "proposal": objective.proposal.model_dump() | {"account_support": "one cited source revision"}})
+
+
+@pytest.mark.parametrize("closing,relation_at_close", [("No, leave it.", "cancel"), ("Do it", "accept")])
+def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close):
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation.service import AgentConversationService
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
+        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        source_need="anchored", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:300]
+    history = [case.turn]
+    proposal = "Replace the truce with a broken oath and keep the ending?"
+    case.writer.discussion_segment = dict(kind="revision_offer", text=proposal,
+        author_quote="broken oath", basis_quote=case.turn.assistant_text)
+    for message, relation in (("Actually use a broken oath and keep the ending.", None),
+                              ("Which change?", "explain"), (closing, relation_at_close),
+                              ("What did we just decide?", None)):
+        case.writer.revision_relation = relation
+        data = case.request | {"turn_id": str(uuid4()), "message": message}
+        calls = len(case.decisions.calls), len(case.writer.calls)
+        result = send(case.client, case.world, data, case.decisions)
+        assert result.status_code == 200, (message, result.text[:300])
+        assert send(case.client, case.world, data, case.decisions).status_code == 200
+        assert (len(case.decisions.calls), len(case.writer.calls)) == (calls[0]+1, calls[1]+1)
+        wire = json.loads(case.decisions.calls[-1].content)
+        assert wire["state"]["interaction"].get("pending_revision") == (proposal if relation else None)
+        turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+        opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
+        if relation:
+            assert opening.requested_work == "discuss"
+            assert opening.revision_response.relation == relation
+            assert opening.revision_response.objective.offer_turn_id == offered
+            assert str(offered) not in json.dumps(wire)
+        else:
+            assert opening.revision_response is None
+        history.append(turn)
+        if turn.completion.revision_offer:
+            offered = turn.turn_id
+        case.writer.discussion_segment = dict(kind="discussion", text="The correction was a broken oath.")
+    current = NS(world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=uuid4(),
+                 sequence=turn.sequence+1, attempt=1, graph_context_execution=NS(events=()))
+    closure = capture(current, history)
+    messages = retained.dialogue_messages(NS(events=[closure]))
+    replies = [json.loads(row["content"]) for row in messages if row["role"] == "user"]
+    assert [(row["revision_reply"], row["responding_to"]) for row in replies if "revision_reply" in row] == [
+        ("explain", proposal), (relation_at_close, proposal)]
+    assert str(offered) not in json.dumps(messages)

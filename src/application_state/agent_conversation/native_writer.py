@@ -271,6 +271,7 @@ class NativeWriterEvidence:
     authored_local: bool = False
     build_local: bool = False
     revision_offers: bool = False
+    offer_dialogue: tuple = ()
     variant_format: bool = False
     variant_edits: bool = False
     variant_visible_reply: bool = False
@@ -660,9 +661,19 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         related_pages=tuple(related_records(prefix))
         if prefix.policy.action.intent.build_draft_context_sha256 is not None:
             draft_record=context_record(prefix).record
+    offer_dialogue = ()
+    if format_name == OFFER_FORMAT and build_local:
+        from .retained_conversation import admission
+        # Retained context was checked in full by validate_dialogue_request. For
+        # a recent opening, only assistant text pinned by that opening can bind.
+        retained = admission(prefix)
+        pins = {pin.answer_sha256 for pin in getattr(receipt.assembled_input, "included_history", ())}
+        answers = (strict_json(row["content"])["conversation"] for row in messages if row["role"] == "assistant")
+        offer_dialogue = tuple({"role": "assistant", "content": text} for text in answers
+                               if retained is not None or sha256(text.encode()).hexdigest() in pins)
     return NativeWriterEvidence(frame=schema_frame,work_frame=expected_work,output_work_frame=expected_work | expected_wire_work,
         authored=authored,idempotency_key=idempotency_key,
-        revision_offers=format_name == OFFER_FORMAT,
+        revision_offers=format_name == OFFER_FORMAT, offer_dialogue=offer_dialogue,
         authored_local=authored_local,build_local=build_local,variant_format=variant_format,variant_edits=variant_edits,
         variant_visible_reply=format_name in {VARIANT_VISIBLE_REPLY_FORMAT, VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},
         variant_witnesses=format_name in {VARIANT_WITNESS_FORMAT, VARIANT_CARRIED_CONDITION_FORMAT, *VARIANT_PASSAGE_FORMATS},

@@ -193,15 +193,17 @@ def project_opening(turns, *, world_id, conversation_id, limit, project, objecti
     if objectives:
         from .revision_objective import active_objective
         focus = active_objective(turns, world_id=world_id, conversation_id=conversation_id, revisions=revisions)
-        if focus is not None and focus.offer_turn_id not in offers:
-            pairs.insert(0, focus.dialogue_pair())
-        return list(dialogue_messages(pairs)), focus
+        return pairs, focus
     return pairs
 
 
 def opening_dialogue(turns, *, world_id, conversation_id):
-    return project_opening(turns, world_id=world_id, conversation_id=conversation_id,
+    pairs, focus = project_opening(turns, world_id=world_id, conversation_id=conversation_id,
                            limit=WORLD_HISTORY_LIMIT, project=completed_pair, objectives=True)
+    if focus is not None and not any(prior_base(t)[0].turn_id == focus.offer_turn_id
+                                     for t in turns[-WORLD_HISTORY_LIMIT:]):
+        pairs.insert(0, focus.dialogue_pair())
+    return list(dialogue_messages(pairs)), focus
 
 
 def completed_dialogue(turns, *, world_id, conversation_id):

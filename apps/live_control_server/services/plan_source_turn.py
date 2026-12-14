@@ -415,8 +415,9 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         from .agent_turn_service import _turn_idempotency_key
         questions = body["questions"]
         saved_page_scope = action.shared_saved_page_ballot and submitted_intent.build_draft_context_sha256 is not None
-        intent_opening = set(questions) == {"requested_work"} or (
-            (pending or action.shared_saved_page_ballot) and set(questions) == {"requested_work", "source_need"}
+        opening_keys = set(questions) - {"revision_reply"}
+        intent_opening = opening_keys == {"requested_work"} or (
+            (pending or action.shared_saved_page_ballot) and opening_keys == {"requested_work", "source_need"}
             and questions["source_need"] == opening_discussion_source_question(saved_page_scope=saved_page_scope)
         )
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,

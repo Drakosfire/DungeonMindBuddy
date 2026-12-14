@@ -1626,21 +1626,24 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
     return item
 
 
-def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None) -> list[dict[str, Any]]:
+def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None, with_objective=False):
     from .dialogue_projection import project_opening
     from .offer_lineage import BUILD_HISTORY_LIMIT
     rows, references, proposals, _ = _turn_page_inputs(
         conn, world_id, conversation_id, limit=BUILD_HISTORY_LIMIT, before_sequence=before_sequence,
         lookahead=False, opening=True,
     )
-    if any(_offer_quote(row) for row in rows):
+    latest = (rows[-1].get("graph_context_execution") or {}) if rows and with_objective else {}
+    if any(_offer_quote(row) for row in rows) or any(
+            event.get("revision_response") for event in latest.get("events", ())):
         turns = [_turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
                  for row in rows]
         return project_opening(turns, world_id=world_id, conversation_id=conversation_id,
-                               limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item)
-    return [item for row in rows if (item := _cached_build_dialogue_item(
+                               limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item, objectives=with_objective)
+    pairs = [item for row in rows if (item := _cached_build_dialogue_item(
         conn, row, references[row["turn_id"]], proposals,
     )) is not None]
+    return (pairs, None) if with_objective else pairs
 
 
 _FLAT_REVIEW_PATH = "$.events[*].history[*].proposal_context[0]"

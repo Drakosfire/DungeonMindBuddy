@@ -55,6 +55,14 @@ class RevisionResponse(Closed):
         return self.objective if self.relation in {"explain", "preview", "unclear"} else None
 
 
+def recorded_response(execution):
+    decisions = [e.revision_response for e in getattr(execution, "events", ())
+                 if getattr(e, "revision_response", None) is not None]
+    if len(decisions) > 1:
+        raise ValueError("Multiple replies to a revision in one turn")
+    return decisions[0] if decisions else None
+
+
 def active_objective(turns, *, world_id, conversation_id, revisions):
     """Only the last completed owner may carry a proposal. Never search back past a new topic."""
     from .dialogue_projection import prior_base
@@ -73,12 +81,9 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
             offer_turn_id=revision.turn_id, offer_sequence=envelope.sequence, correction=revision.correction,
             proposal=HistoricalOffer(**revision.offer.model_dump(), account_support=revision.account_support),
             citations=revision.evidence)
-    execution = getattr(prior, "graph_context_execution", None)
-    decisions = [e.revision_response for e in getattr(execution, "events", ())
-                 if getattr(e, "revision_response", None) is not None]
-    if len(decisions) != 1:
+    response = recorded_response(getattr(prior, "graph_context_execution", None))
+    if response is None:
         return None
-    response = decisions[0]
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
     return response.pending
 
@@ -96,10 +101,23 @@ def verify_focus_locked(conn, turn, objective):
         raise ValueError("Revision differs from the saved offer or supporting claims")
 
 
+def build_response(objective, wire, response):
+    """The pending proposal is conversational context. Its identities remain on the host."""
+    from generationengine.types import DecisionResult
+    pending = wire["state"]["interaction"].get("pending_revision")
+    if objective is None:
+        if pending is not None or "revision_reply" in response["answers"]:
+            raise ValueError("Build revision requires a saved offer")
+        return None
+    if pending != objective.proposal.text:
+        raise ValueError("Build revision changed the pending offer")
+    relation = DecisionResult.model_validate(response).answers["revision_reply"].selected
+    return RevisionResponse(objective=objective, relation=relation)
+
+
 def response_guidance(execution):
     """Use the acknowledged choice for wording only. No information about host identifiers."""
-    decision = next((e.revision_response for e in execution.events
-                     if getattr(e, "revision_response", None) is not None), None)
+    decision = recorded_response(execution)
     if decision is None:
         return None
     return {

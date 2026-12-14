@@ -175,7 +175,7 @@ def _pending_graph_identity(receipt, execution):
 def _validate_citations(completion, receipt, execution, auth, evidence):
     if completion.revision_offer is not None:
         action = execution.policy.action
-        if (action.surface_id != "world" or getattr(action.intent.working_text, "requested_change", None)
+        if (action.surface_id not in {"world", "build"} or getattr(getattr(action.intent, "working_text", None), "requested_change", None)
                 or completion.revision_offer.author_quote not in action.intent.message):
             raise ValueError("Offered revision does not belong to this World correction")
     if execution.policy.action.surface_id == "world":
@@ -528,11 +528,11 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         if offer is not None:
             raise ValueError("A revision offer must end the visible answer")
         if row.get("kind") == "revision_offer":
-            if execution.policy.action.surface_id != "world" or not evidence.revision_offers:
+            if execution.policy.action.surface_id not in {"world", "build"} or not evidence.revision_offers:
                 raise ValueError("This writer cannot propose a source revision")
             offer = RevisionOffer.model_validate(row)
             offer.bind(instruction=execution.policy.action.intent.message,
-                dialogue=evidence.work_frame["dialogue_reference"],
+                dialogue=evidence.work_frame.get("dialogue_reference", evidence.offer_dialogue),
                 supported=(segments[i].text for i in {c.segment_index for c in
                     (*body_cites, *statement_cites, *assertion_cites)}))
             segments.append(offer)

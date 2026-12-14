@@ -386,7 +386,9 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
         needs_variant_format = evidence.build_local and not frame.lookups and variant_sources(evidence.work_frame)
         from .revision_offer import FORMAT as OFFER_FORMAT, enabled as offers_enabled
         version = 1 if retained else 2
-        if offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution) and (not allow_retained_format or actual_format == OFFER_FORMAT):
+        if (not needs_variant_format and offers_enabled(evidence.work_frame, frame, evidence.frame, graph_execution,
+                history=bool(getattr(receipt.assembled_input, "included_history", ())))
+                and (not allow_retained_format or actual_format == OFFER_FORMAT)):
             version = 12
         elif needs_variant_format:
             if not allow_retained_format:
