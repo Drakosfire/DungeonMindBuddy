@@ -7,6 +7,7 @@ export class ComponentLoadBoundary extends Component<{
   retry: () => void;
   reloadAfterLoadFailure?: boolean;
   fallbackActions?: ReactNode;
+  wrapFallback?: (content: ReactNode) => ReactNode;
   children: ReactNode;
 }, { failed: boolean; loadFailure: boolean }> {
   state = { failed: false, loadFailure: false };
@@ -14,7 +15,8 @@ export class ComponentLoadBoundary extends Component<{
     return { failed: true, loadFailure: error instanceof DeferredLoadError };
   }
   render() {
-    if (this.state.failed) return <section role="alert">
+    if (!this.state.failed) return this.props.children;
+    const failure = <section role="alert">
       {this.props.fallbackActions}
       <p>Could not load {this.props.label}.</p>
       <button type="button" onClick={this.props.retry}>Retry {this.props.label}</button>
@@ -23,7 +25,7 @@ export class ComponentLoadBoundary extends Component<{
         <button type="button" onClick={() => window.location.reload()}>Reload page</button>
       </>}
     </section>;
-    return this.props.children;
+    return this.props.wrapFallback ? this.props.wrapFallback(failure) : failure;
   }
 }
 
@@ -32,6 +34,7 @@ export function deferredComponent<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>, label: string, options?: {
     reloadAfterLoadFailure: boolean;
     loadingFallback?: (props: ComponentProps<T>) => ReactNode;
+    wrapFallback?: (content: ReactNode, props: ComponentProps<T>) => ReactNode;
     fallbackActions?: (props: ComponentProps<T>) => ReactNode;
   },
 ): ComponentType<ComponentProps<T>> & { preload: () => void } {
@@ -63,11 +66,14 @@ export function deferredComponent<T extends ComponentType<any>>(
   function DeferredComponent(props: ComponentProps<T>) {
     const [{ key, active, Child }, setChild] = useState(() => selectChild(0));
     const actions = options?.fallbackActions?.(props);
-    return <ComponentLoadBoundary key={key} fallbackActions={actions} label={label} reloadAfterLoadFailure={options?.reloadAfterLoadFailure} retry={() => {
+    const wrap = options?.wrapFallback;
+    const wrapFallback = wrap && ((content: ReactNode) => wrap(content, props));
+    const loading = <>{actions}{options?.loadingFallback?.(props) ?? <p role="status">Loading {label}…</p>}</>;
+    return <ComponentLoadBoundary wrapFallback={wrapFallback} key={key} fallbackActions={actions} label={label} reloadAfterLoadFailure={options?.reloadAfterLoadFailure} retry={() => {
       if (current === active) current = createAttempt();
       setChild(selectChild(key + 1));
     }}>
-      <Suspense fallback={<>{actions}{options?.loadingFallback?.(props) ?? <p role="status">Loading {label}…</p>}</>}>
+      <Suspense fallback={wrapFallback ? wrapFallback(loading) : loading}>
         {createElement(Child as ComponentType<ComponentProps<T>>, props)}
       </Suspense>
     </ComponentLoadBoundary>;

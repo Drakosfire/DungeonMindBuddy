@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState, type ComponentType } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { deferredComponent } from "./deferredComponent";
@@ -9,6 +9,25 @@ function Counter({ label }: { label: string }) {
 }
 
 describe("deferred renderer ownership", () => {
+  it("lets a pending fallback close without mounting late content", async () => {
+    const child = vi.fn(Counter);
+    let finish!: () => void;
+    const Deferred = deferredComponent(() => new Promise<{ default: typeof Counter }>(resolve => {
+      finish = () => resolve({ default: child });
+    }), "history", {
+      reloadAfterLoadFailure: false,
+      wrapFallback: (content, props) => <section>{content}<button onClick={() => view.unmount()}>{props.label}</button></section>,
+    });
+    const view = render(<Deferred label="Close history" />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading history");
+    expect(screen.getByRole("button", { name: "Close history" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close history" }));
+    await act(async () => finish());
+    expect(child).not.toHaveBeenCalled();
+    render(<Deferred label="History" />);
+    expect(screen.getByRole("button", { name: "History 0" })).toBeVisible();
+  });
+
   it("reuses a preloaded module on repeated visits without showing the fallback", async () => {
     const load = vi.fn(async () => ({ default: Counter }));
     const Deferred = deferredComponent(load, "tool");
@@ -58,11 +77,13 @@ describe("deferred renderer ownership", () => {
       const Deferred = deferredComponent(load, "Build", {
         reloadAfterLoadFailure: true,
         fallbackActions: props => <button>Close {props.label}</button>,
+        wrapFallback: content => <aside>{content}</aside>,
       });
       render(<Deferred label="recovered" />);
       expect(screen.getByRole("button", { name: "Close recovered" })).toBeVisible();
       const reload = await screen.findByRole("button", { name: "Reload page" });
       expect(reload).toBeVisible();
+      expect(screen.getByRole("complementary")).toContainElement(reload);
       expect(screen.getByRole("button", { name: "Close recovered" })).toBeVisible();
       expect(load).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Retry Build" }));
