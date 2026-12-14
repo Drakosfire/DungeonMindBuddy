@@ -3827,6 +3827,34 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
+  it.each(['empty', 'intro', 'superseded', 'other page'])('restores saved Build questions without opening details (%s)', async state => {
+    const base = turn('plan', 1, state === 'intro' ? 'Before writing.' : '');
+    const row = {...base, provenance: {...base.provenance, surface_id: 'build' as const,
+      primary_work: {...base.provenance.primary_work, kind: 'build', object_id: state === 'other page' ? 'source-two' : 'source-one'}}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history(
+      state === 'superseded' ? [row, turn('plan', 2, 'Later answer')] : [row]));
+    const read = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    vi.mocked(readActiveConversationMessages).mockImplementationOnce(async (...args) => {
+      const page = await read(...args);
+      return {...page, messages: page.messages.map(message => message.turn_id !== row.turn_id ? message : {
+        ...message, reply_object: {kind: 'questions' as const, questions: [{text:'What tone?'}, {text:'Which conflict?'}],
+          source: {world_id: WORLD, conversation_id: page.conversation_id!, turn_id: row.turn_id,
+            document_id: row.provenance.primary_work.object_id, surface_id:'build' as const}},
+      })};
+    });
+    render(<Harness initial="build" buildBridge={retryBridge()} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
+    expect(await screen.findByLabelText('Question 1')).toHaveValue('What tone?');
+    expect(screen.getByLabelText('Question 2')).toHaveValue('Which conflict?');
+    expect(screen.queryByText(/find an answer in the sources|Open Details to inspect/)).toBeNull();
+    if (state === 'intro') expect(screen.getByText('Before writing.')).toBeVisible();
+    for (const field of ['Answer 1', 'Answer 2']) {
+      if (state === 'superseded' || state === 'other page') expect(screen.getByLabelText(field)).toBeDisabled();
+      else expect(screen.getByLabelText(field)).toBeEnabled();
+    }
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
   it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
     const rejected = state === 'rejected';
