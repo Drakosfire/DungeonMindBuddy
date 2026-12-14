@@ -634,7 +634,8 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         allow_generic_gap=has_cited_answer)
     # A selected question phrase does not establish an absence of evidence.
     segments.extend(limit for limit in limitations
-        if not has_cited_answer or limit.question_phrase is None)
+        if (not has_cited_answer or limit.question_phrase is None)
+        and not (evidence.frame['input_status'] == 'not_requested' and limit.code == 'partial_retrieval'))
     completion = SurfaceNativeCompletionV1(surface_id=execution.policy.action.intent.surface_id,
         context_receipt_sha256=receipt.context_receipt_sha256,producing_provider_attempt_id=authorization.provider_attempt_id,
         answer_context_status=status_for(segments) if segments else 'discussion',answer_segments=segments,collaboration=collaboration,saved_source_citations=saved_cites,

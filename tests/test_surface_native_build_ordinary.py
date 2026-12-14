@@ -131,6 +131,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert set(opening["questions"]) == {"requested_work", "source_need"}
     assert case.turn.status == "completed"
     assert case.turn.completion.collaboration.kind == "questions"
+    assert "partial retrieval" not in case.turn.assistant_text
     intent, = [event for event in case.turn.graph_context_execution.events
                if type(event) is t.BuildOpeningIntentSelectedV1]
     assert intent.requested_work == "clarify_request"
@@ -1713,6 +1714,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if mode:
                 inputs=[inputs[0]['native_evidence'],inputs[0]['surface_work']]
             frame = next(row for row in inputs if set(row)=={'input_status','user_question','native_body_evidence','native_statements','native_assertions'})
+            self.evidence_status = frame["input_status"]
             work = next(row['build_work'] for row in inputs if 'build_work' in row)
             if not mode:
                 if requested_work == "review_lore_page" and self.adapter.turn.sequence == 2:
@@ -1846,7 +1848,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     content=''.join('data: '+json.dumps(e)+'\n\n' for e in events).encode())
             candidate = dict(schema=NATIVE_ANSWER_POLICY,
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
-                limitations=[], requested_detail_gaps=[], collaboration=self.review)
+                limitations=getattr(self, "limitations", []), requested_detail_gaps=[], collaboration=self.review)
             if cite_optional_page and (current_work == 'discuss'
                     or (current_work == 'write_current_page' and self.adapter.request.build_write_capability is None)):
                 assert len(work['related_pages']) == len(optional_contents)
@@ -7393,6 +7395,7 @@ def test_anchored_chat_draft_from_captured_page(lane, tmp_path, monkeypatch, sna
     assert case.turn.status == "completed"
     writer_wire = case.writer.calls[0].content.decode()
     assert ("An unsaved orchid possibility." in writer_wire) == snapshot
+    assert case.writer.evidence_status == "not_requested"
     assert ("A proposed conversation." in writer_wire) != snapshot
     events = case.turn.graph_context_execution.events
     assert any(event.kind == "build_draft_context_captured_v1" for event in events) == snapshot
@@ -7404,9 +7407,36 @@ def test_anchored_chat_draft_from_captured_page(lane, tmp_path, monkeypatch, sna
         prefix = execution.model_copy(update={"events": (*events[:work.sequence], lookup)})
         assert pending_source_free_terminal(prefix) is None
     assert not any("source_settled" in event.kind or "retrieval" in event.kind for event in events)
+    draft = case.client.get(
+        f"/api/live/agent/worlds/{case.world}/conversations/{case.turn.conversation_id}/drafts/{case.turn.turn_id}")
+    assert draft.status_code == 200
+    assert draft.json()["markdown"] == case.turn.assistant_text == "Only the novices remain indoors."
     assert AgentConversationService().conversation_draft_turn_ids(
         case.world, case.turn.conversation_id, [case.turn.turn_id]) == {case.turn.turn_id}
     counts = len(case.decisions.calls), len(case.writer.calls)
     assert counts == (2, 1)
     assert send(case.client, case.world, case.request, case.decisions).status_code == 200
     assert counts == (len(case.decisions.calls), len(case.writer.calls))
+
+
+def test_pending_build_failed_graph_lookup_retains_warning(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import native_graph_reads
+    from application_state.agent_conversation.native_plan_statements import NativePlanQueryUnavailableV1
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+
+    monkeypatch.setattr(native_graph_reads, "prepare_query", lambda world_id, *args, **kwargs: (
+        None, NativePlanQueryUnavailableV1(managed_world_id=world_id, reason="native_graph_head_unavailable")))
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        message="Draft a short account in chat using evidence from the World.",
+        requested_work="draft_in_conversation", source_need="source_lookup", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:300]
+    source, = [event for event in case.turn.graph_context_execution.events
+               if isinstance(event, NativeBuildSourceSettledV1)]
+    assert isinstance(source.native_query, NativePlanQueryUnavailableV1)
+    assert case.writer.evidence_status == "partial"
+    assert "partial retrieval" in case.turn.assistant_text
