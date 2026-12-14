@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -251,6 +251,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
+    revoke = evidence == "revoke_offer"
+    accepting = revoke or evidence == "accept_offer"
+    revocations = []
+    if accepting:
+        evidence = "offer"
     source = evidence in {"source", "note", "reordered", "offer"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
@@ -262,7 +267,21 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         if evidence == "reordered":
             heading, first, second = BODY.strip().split("\n\n")
             body = "\n\n".join((heading, second, first)) + "\n"
-        admit(lane, body=body)
+        origin = None
+        if accepting:
+            from tests.page_fixtures import create_page_fixture, save_page
+            from application_state.content import pages
+            original = create_page_fixture(tmp_path, world_id="managed", campaign_id="managed",
+                title="Bells", kind="worldbuilding_source", source_domain="worldbuilding",
+                document_class="lore", authority_state="draft", visibility_state="internal")
+            original = save_page(tmp_path, original.document_id, body)
+            before = pages.snapshot_page(original.document_id, world_id="managed")
+            origin = dict(namespace="dungeonbuddy.workspace-document-registry",
+                object_id=original.document_id, revision_id=f"registry-revision:{original.revision}")
+            monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+            monkeypatch.setattr("apps.live_control_server.services.managed_world_graph_projection.resolve_managed_source_identity",
+                                lambda world: lane.bound)
+        admit(lane, body=body, origin=origin)
     world = lane.world.world_id if published else "managed"
     preparations = []
     def prepare(world_id, *args, **kwargs):
@@ -316,6 +335,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             answer = response.json()
             if reply_relation:
                 assert body["state"]["pending_revision"].endswith("three bells?")
+                if revoke and reply_relation == "accept":
+                    revocations.append("after_vote")
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
                     key:float(key == reply_relation) for key in body["questions"]["revision_reply"]["criteria"]})
                 return httpx2.Response(200, request=req, json=answer)
@@ -353,7 +374,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 assert "Éphanna heard" in excerpt["text"] and "bell is cracked" not in req.content.decode()
                 if evidence in {"note", "reordered"}:
                     assert "later reunited" not in req.content.decode()
-                segment = dict(kind="native_body_claim", text=excerpt["text"].strip(),
+                segment = dict(kind="native_body_claim", text="Éphanna heard the guard." if accepting else excerpt["text"].strip(),
                                excerpt_handles=[excerpt["excerpt_handle"]])
             elif published:
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
@@ -487,7 +508,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     denial = asyncio.run(post())
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
-    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    def access(_):
+        if revocations:
+            revocations.append("denied")
+            raise HTTPException(403)
+        return SimpleNamespace(role="gm", subject="test")
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", access)
     def check_delivery_reads(info, expected):
         from application_state.agent_conversation import library
         from application_state.agent_conversation.types import world_turn_key
@@ -809,7 +835,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 original.proposal.model_copy(update={"account_support": "conversation only"})})
             with pytest.raises(ValueError, match="supporting claims"):
                 verify_focus_locked(conn, pending, missing)
-        for reply_relation, message in (("explain", "Which change?"), ("cancel", "Forget that revision.")):
+        closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
+        for reply_relation, message in (("explain", "Which change?"), closing):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
             baseline = capture_pointer()
             history.reset_mock()
@@ -835,7 +862,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 reference = dict(conversation_id=str(conversation), turn_id=str(lost["turn_id"]),
                                  revision=lost["revision"])
                 history.reset_mock()
+            if revoke and reply_relation == "accept":
+                reader = Mock(wraps=native_corpus_source.cited_workspace_origin)
+                monkeypatch.setattr(native_corpus_source, "cited_workspace_origin", reader)
             follow = asyncio.run(post(continuation=reference))
+            if revoke and reply_relation == "accept":
+                assert revocations[:2] == ["after_vote", "denied"]
+                reader.assert_not_called()
+                assert follow.status_code != 200, follow.text[:300]
+                assert len(wire.calls) == calls[1]
+                denied_turn = service.list_turns(world, conversation)[-1]
+                assert not any(getattr(e, "revision_destination", None)
+                               for e in denied_turn.graph_context_execution.events)
+                return
             assert follow.status_code == 200, follow.text[:500]
             from application_state.agent_conversation.revision_objective import QUESTION
             opening = json.loads(decisions.calls[-1].content)
@@ -851,9 +890,22 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 assert str(turn.turn_id) not in content.decode()
                 assert str(conversation) not in content.decode()
             reopened = service.list_turns(world, conversation)
-            choice, = [e.revision_response for e in reopened[-1].graph_context_execution.events
-                       if getattr(e, "revision_response", None)]
+            opening_event, = [e for e in reopened[-1].graph_context_execution.events
+                              if getattr(e, "revision_response", None)]
+            choice = opening_event.revision_response
             assert choice.relation == reply_relation
+            if reply_relation == "accept":
+                target = opening_event.revision_destination
+                assert not isinstance(target, str) and target is not None, target
+                assert str(target.document_id) == str(before.page.work_object_id)
+                assert target.start_byte == body.encode().index("Éphanna".encode())
+                assert target.end_byte == target.start_byte + len("Éphanna heard the guard.".encode())
+                assert pages.snapshot_page(str(target.document_id), world_id=world) == before
+                for content in (decisions.calls[-1].content, wire.calls[-1].content):
+                    assert str(target.document_id) not in content.decode()
+                    assert target.paragraph_sha256 not in content.decode()
+            else:
+                assert opening_event.revision_destination is None
             assert choice.objective.offer_turn_id == turn.turn_id
             assert choice.objective.citations[0].turn_id == turn.turn_id
             _, focus = opening_dialogue(reopened, world_id=world, conversation_id=conversation)
@@ -879,6 +931,42 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert (len(decisions.calls), len(wire.calls)) == counts
         assert history.call_count == 1
         navigation.assert_not_called()
+
+
+def test_world_revision_uses_shared_source_and_reply_votes():
+    from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation.jev_retrieval_contract import (
+        NativeRetrievalDecisionInputV2, prepare_decision,
+    )
+    from application_state.agent_conversation.native_retrieval import revision_response
+    from application_state.agent_conversation.offer_lineage import AccountCitation, HistoricalOffer
+    from application_state.agent_conversation.revision_objective import RevisionObjective, OPTIONS
+
+    focus = RevisionObjective(world_id="managed", conversation_id=uuid4(), offer_turn_id=uuid4(),
+        offer_sequence=3, correction="Change the original to dusk.",
+        proposal=HistoricalOffer(kind="revision_offer", text="Revise the crossing to dusk?",
+            author_quote="dusk", basis_quote="crossing", account_support="multiple cited source revisions"),
+        citations=tuple(AccountCitation(uuid4(), 1, 0, name, "rev") for name in ("private-a", "private-b")))
+    parent = NativeRetrievalDecisionInputV2(request_id=uuid4(), parent_attempt_id=uuid4(),
+        scope_sha256="0"*64, question="Do it.", candidates=(), source_authority_status="unavailable",
+        source_revision=None, graph_revision=None, allowed_operations=("discover_more", "finish_retrieval"),
+        revision_objective=focus)
+    request = prepare_decision(parent)
+    assert [q.name for q in request.questions] == ["operation", "revision_reply", "revision_source"]
+    assert request.state["pending_revision"] == {"correction": focus.correction, "offer": focus.proposal.text}
+    assert "private-" not in str(request.state)
+    def decide(reply, source):
+        result = SimpleNamespace(answers={
+            "revision_reply": SimpleNamespace(selected="accept",
+                probabilities={key: reply if key == "accept" else 1-reply if key == "cancel" else 0 for key in OPTIONS}),
+            "revision_source": SimpleNamespace(selected="original_account",
+                probabilities={"original_account": source, "other_or_unclear": 1-source})})
+        return revision_response(parent, result)
+    assert decide(1, 1).original_account
+    assert decide(1, .5).original_account is None
+    assert decide(.5, 1).relation == "unclear"
+    assert decide(.5, 1).original_account is None
 
 
 def test_revision_offer_needs_literal_author_and_account_witnesses():

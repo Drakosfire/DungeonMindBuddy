@@ -573,7 +573,7 @@ class BuildJevDriver:
             from .build_contextual_reasoning import contextual_opening_eligible
 
             if focus is not None:
-                self._interaction["pending_revision"] = focus.build_prompt()
+                self._interaction["pending_revision"] = focus.pending_prompt()
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability, include_paragraph_catalog=not self.split_opening,
                 include_surface=True, include_related_catalog=not self.split_opening)

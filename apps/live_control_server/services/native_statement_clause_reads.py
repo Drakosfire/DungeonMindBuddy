@@ -137,6 +137,15 @@ def _verified_record(context, original, authored_cache=None):
     return reopened
 
 
+def revision_readers(principal):
+    """Only the host supplies current source authority for a conversational revision."""
+    from ..integrations.dungeonmind.native_corpus_source import cited_workspace_origin
+    return dict(
+        native_origin=lambda world, catalog: cited_workspace_origin(world, principal, catalog),
+        graph_claim=lambda prior, citations: graph_workspace_claim(prior, citations, principal),
+    )
+
+
 def graph_workspace_claim(turn, citations, principal):
     """Follow only the validated Graph citations of one account, without a new search."""
     from dungeonmind.application.vnext import list_admitted_native_text_sources
