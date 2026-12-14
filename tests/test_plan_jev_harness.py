@@ -979,6 +979,31 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if revoke and reply_relation == "accept":
                 reader = Mock(wraps=native_corpus_source.cited_workspace_origin)
                 monkeypatch.setattr(native_corpus_source, "cited_workspace_origin", reader)
+            if prep_accept and compare and reply_relation == "accept" and surface == "build":
+                # Lose the worker after the opening commits but before the comparison starts.
+                from apps.live_control_server.services import agent_turn_service
+                from application_state.agent_conversation import library
+                import psycopg
+
+                class LostBeforeComparison(BaseException):
+                    pass
+
+                with monkeypatch.context() as patch:
+                    patch.setattr(AgentConversationService, "revision_comparison",
+                                  Mock(side_effect=LostBeforeComparison()))
+                    patch.setattr(agent_turn_service, "_interrupt_policy_delivery",
+                                  Mock(side_effect=LostBeforeComparison()))
+                    with pytest.RaisesGroup(LostBeforeComparison, allow_unwrapped=True):
+                        asyncio.run(post())
+                lost = library.read_turn_status(world, request.turn_id)
+                with psycopg.connect(application_state_dsn) as conn:
+                    conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
+                                 (lost["turn_id"],))
+                expired = library.read_turn_status(world, request.turn_id)
+                assert expired["status"] == "expired"
+                reference = dict(conversation_id=str(conversation), turn_id=str(expired["turn_id"]),
+                                 revision=expired["revision"])
+                history.reset_mock()
             follow = asyncio.run(post(continuation=reference))
             if revoke and reply_relation == "accept":
                 assert revocations[:2] == ["after_vote", "denied"]

@@ -123,12 +123,10 @@ class PlanJevHarness(GovernedConversationRuntime):
             if driver is not None and detailed:
                 completed_at = monotonic()
                 observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
-            if writer is None:
-                if driver is None:
-                    proof = dict(plan_markdown=adapter.work.plan_markdown,
-                        session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),
-                        dialogue=list(dialogue))
-                writer = PlanJevWriter(adapter, proof, rules)
+            if driver is None:
+                from .plan_source_turn import native_writer_work_proof
+                proof = native_writer_work_proof(adapter, dialogue)
+            writer = PlanJevWriter(adapter, proof, rules)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 
         def run(opening=None):
@@ -142,7 +140,9 @@ class PlanJevHarness(GovernedConversationRuntime):
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
 
             if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
-                writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
+                # Pi can still need a passage comparison before the writer packet is known.
+                adapter._claim_initial(None, resume_writer_handoff=True)
+                rules.restore_committed_lookup()
                 return run()
             from application_state.agent_conversation import types as t
             from application_state.agent_conversation.native_context import NativeProviderInputV1
