@@ -726,8 +726,8 @@ def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaim
     assert not offered_revisions(turns, **scope)[turns[3].turn_id].evidence
 
 
-@pytest.mark.parametrize("window", [6, 50])
-def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window):
+@pytest.mark.parametrize("window,related", [(6, False), (50, False), (6, True), (50, True)])
+def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window, related):
     import psycopg
     from psycopg.types.json import Jsonb
     from application_state.agent_conversation import repository
@@ -753,7 +753,13 @@ def test_offer_keeps_competing_sources_when_first_claim_leaves_window(applicatio
     page = [dbrow(turn, None) for turn in reversed(turns[1:])]
     page[0]["completion"] = dict(answer_segments=[offer.model_dump()])
     clipped = dbrow(turns[0], dict(native_body_citations=[{}]))
-    if window == 6:
+    if related:
+        segment = t.RelatedPageClaim(kind="related_page_claim", text=quote, read_id=uuid4(),
+            page=dict(world_id=current.world_id, document_id=uuid4(), registry_revision=3,
+                      title="Private toll ledger", content_sha256="b"*64, visibility="internal"))
+        turns[0].completion = NS(answer_segments=[segment])
+        clipped = dbrow(turns[0], dict(answer_segments=[segment.model_dump(mode="json")]))
+    elif window == 6:
         basis = NS(world_id=current.world_id, document_id="first", registry_revision=1, content_sha256="a"*64)
         turns[0].graph_context_receipt = NS(work_context=NS(source_basis=basis))
         turns[0].completion = NS(saved_source_citations=[NS(segment_index=0)],
@@ -1070,3 +1076,36 @@ def test_second_clarification_and_explicit_retry_retain_search(lane, tmp_path, m
     assert case.client.post(route, json=retry).status_code == 200
     assert calls == (len(case.decisions.calls), len(case.writer.calls))
     assert len(service.list_turns(case.world, case.turn.conversation_id)) == 4
+
+
+def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation import AgentConversationService
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation import offer_lineage
+    from application_state.agent_conversation.dialogue_projection import semantic_pairs
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "related_offer", True, False, False,
+        message="The note needs a correction. Check the optional page and offer to revise it.",
+        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        cite_optional_page=True, finish_after_reads=True, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:300]
+    turn = case.turn
+    claim, = [s for s in turn.completion.answer_segments if isinstance(s, t.RelatedPageClaim)]
+    read, = [e for e in turn.graph_context_execution.events if isinstance(e, t.RelatedPageRead)]
+    passage, = claim.passages
+    assert read.page == claim.page
+    assert read.markdown.encode()[passage.start_byte:passage.end_byte] == read.markdown.encode()
+    scope = dict(world_id=case.world, conversation_id=turn.conversation_id)
+    history, focus = AgentConversationService().list_build_dialogue(**scope, with_objective=True)
+    ref, = focus.citations
+    assert ref.turn_id == turn.turn_id and ref.attempt == turn.attempt
+    assert turn.completion.answer_segments[ref.segment_index] == claim
+    assert ref.artifact == f"page:{claim.page.document_id}"
+    assert ref.revision == f"{claim.page.registry_revision}:{claim.page.content_sha256}"
+    pair, = semantic_pairs(history)
+    assert pair["proposed_work"]["account_support"] == "one cited source revision"
+    for private in (claim.page.content_sha256, claim.page.document_id, claim.read_id, turn.turn_id):
+        assert str(private) not in json.dumps(pair)
+    assert not list(offer_lineage.cited_claims(turn.model_copy(update={"assistant_text": "Unrelated."})))
+    with pytest.raises(ValueError, match="escaped"):
+        list(offer_lineage.cited_claims(turn.model_copy(update={"world_id": "other"})))

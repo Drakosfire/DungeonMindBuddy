@@ -2048,6 +2048,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 **({'incomplete_details':{'reason':'max_output_tokens' if failure=='writer_incomplete_limit' else 'content_filter'}}
                     if failure in {'writer_incomplete_limit','writer_incomplete_filter'} else {})))
     decisions, writer = Decisions(), Writer()
+    if failure == "related_offer":
+        writer.saved_offer = dict(kind="revision_offer", text="Shall I revise the note?",
+            author_quote="needs a correction", basis_quote="contains the relevant note")
     if failure == "saved_offer":
         writer.saved_offer = dict(kind="revision_offer", text="Replace the conversation with a duel?",
             author_quote="a duel", basis_quote="proposes a conversation")
