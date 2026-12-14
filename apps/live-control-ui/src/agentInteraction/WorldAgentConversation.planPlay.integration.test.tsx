@@ -3909,7 +3909,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const composer = screen.getByLabelText('Message DungeonBuddy');
       fireEvent.change(composer,{target:{value:'Unrelated work'}});
       expect(screen.getByLabelText('Question 1')).toHaveAttribute('readonly');
-      if (state === 'intro') fireEvent.change(screen.getByLabelText('Answer 1'),{target:{value:'Comic'}});
+      if (state === 'intro') fireEvent.change(screen.getByLabelText('Answer 1'),{target:{value:'Comic\n2. Warm'}});
       fireEvent.change(screen.getByLabelText('Answer 2'),{target:{value:'The lantern'}});
       const send = screen.getByRole('button',{name:'Send answers'});
       vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(()=>new Promise(()=>{}));
@@ -3917,8 +3917,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(send);
       await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
       expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
-        message:state === 'intro' ? '1. Comic\n2. The lantern' : '2. The lantern',
-        clarification_choice:{turn_id:row.turn_id,pointer_revision:1,answers:[state === 'intro' ? 'Comic' : null,'The lantern']},
+        message:state === 'intro' ? '1. Comic\n   2. Warm\n2. The lantern' : '2. The lantern',
+        clarification_choice:{turn_id:row.turn_id,pointer_revision:1,answers:[state === 'intro' ? 'Comic\n2. Warm' : null,'The lantern']},
       });
       expect(composer).toHaveValue('Unrelated work');
     }

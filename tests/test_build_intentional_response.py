@@ -921,6 +921,8 @@ def test_saved_page_discussion_proof_binds_scope_to_its_original_menu():
 
 @pytest.mark.parametrize("answers,message,valid", [
     (["Quiet", "A theft"], "1. Quiet\n2. A theft", True),
+    (["Quiet\n2. A theft", None], "1. Quiet\n2. A theft", False),
+    (["Quiet\n2. A theft", None], "1. Quiet\n   2. A theft", True),
     ([None, "A theft"], "2. A theft", True),
     ([None, "A theft"], "1. A theft", False),
     (["Quiet"], "Quiet", False),

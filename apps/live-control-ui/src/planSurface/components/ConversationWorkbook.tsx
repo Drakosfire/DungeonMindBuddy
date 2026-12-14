@@ -45,7 +45,7 @@ function WorkbookTextArea(props:ComponentProps<'textarea'>) {
   return <textarea {...props} ref={ref}/>
 }
 function Card({source, identity, mode, items, onAdd, onReply, disabled, onSavePlan, choiceUnavailable}: {
-  source: string; identity: string; mode: Mode; items: Row[]; onReply?: Reply; choiceUnavailable?: string; disabled: boolean; onSavePlan?:(rows:ReviewedRow[])=>Promise<void>
+  source: string; identity: string; mode: Mode; items: Row[]; onAdd: (text: string) => void | boolean; onReply?: Reply; choiceUnavailable?: string; disabled: boolean; onSavePlan?:(rows:ReviewedRow[])=>Promise<void>
 }) {
   const storageKey = `dmb:conversation-workbook:v1:${identity}:${mode}`
   const [notes, setNotes] = useState<Notes>(() => {

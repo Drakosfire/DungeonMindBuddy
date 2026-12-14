@@ -32,7 +32,7 @@ def validate_choice(conn, submission, pointer, intent):
             raise BuildClarificationChoiceUnavailable("The saved questions have changed.")
         # Preserve positions even when the author skips a question.
         expected = (choice.answers[0] if len(choice.answers) == 1 else
-                    "\n".join(f"{i}. {answer}" for i, answer in enumerate(choice.answers, 1)
+                    "\n".join(f"{i}. " + answer.replace("\n", "\n   ") for i, answer in enumerate(choice.answers, 1)
                               if answer is not None))
         if submission.user_text != expected:
             raise BuildClarificationChoiceUnavailable("The submitted answers differ from the message.")

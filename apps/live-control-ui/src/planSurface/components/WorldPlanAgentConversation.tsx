@@ -395,7 +395,7 @@ function isStoredBuildDraftContext(value:unknown,request:Record<string,unknown>)
 
 function answerText(answers: (string | null)[]): string {
   return answers.length === 1 ? answers[0] ?? ""
-    : answers.flatMap((answer, i) => answer === null ? [] : [`${i+1}. ${answer}`]).join("\n");
+    : answers.flatMap((answer, i) => answer === null ? [] : [`${i+1}. ${answer.replaceAll("\n", "\n   ")}`]).join("\n");
 }
 
 function storedBuildReply(choice: unknown, draft: unknown, message: unknown): boolean {
