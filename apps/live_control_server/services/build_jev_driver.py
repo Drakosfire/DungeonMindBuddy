@@ -566,13 +566,13 @@ class BuildJevDriver:
             and (shared_explicit or has_explicit_build_graph_reference(a.request.build_authored_references))
         )
         split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
-        self.split_opening = fresh and (pending or split_reference or split_image)
+        focus = getattr(a, "revision_objective", None) if fresh else None
+        self.split_opening = fresh and (pending or split_reference or split_image or focus is not None)
         contextual_followup = False
         if fresh:
             from application_state.agent_conversation.build_intentional_response import contextual_opening_state, semantic_routing_state
             from .build_contextual_reasoning import contextual_opening_eligible
 
-            focus = getattr(a, "revision_objective", None) if self.split_opening else None
             if focus is not None:
                 self._interaction["pending_revision"] = focus.proposal.text
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
@@ -610,7 +610,7 @@ class BuildJevDriver:
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
         mounted_draft_scope = shared_explicit and a.request.build_draft_context is not None
-        opening_discussion_scope = ((split_reference and shared_explicit) or (pending and not contextual_followup
+        opening_discussion_scope = ((self.split_opening and shared_explicit) or (pending and not contextual_followup
             and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (

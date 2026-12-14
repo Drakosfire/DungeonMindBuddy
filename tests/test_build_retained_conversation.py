@@ -745,6 +745,12 @@ def test_offer_keeps_competing_sources_when_first_claim_leaves_window(applicatio
     page = [dbrow(turn, None) for turn in reversed(turns[1:])]
     page[0]["completion"] = dict(answer_segments=[offer.model_dump()])
     clipped = dbrow(turns[0], dict(native_body_citations=[{}]))
+    if window == 6:
+        basis = NS(world_id=current.world_id, document_id="first", registry_revision=1, content_sha256="a"*64)
+        turns[0].graph_context_receipt = NS(work_context=NS(source_basis=basis))
+        turns[0].completion = NS(saved_source_citations=[NS(segment_index=0)],
+            answer_segments=[NS(kind="saved_source_claim", text=quote, content_sha256=basis.content_sha256)])
+        clipped = dbrow(turns[0], dict(saved_source_citations=[{}]))
     with psycopg.connect(application_state_dsn) as conn:
         class Cursor:
             def __init__(self, **kwargs):
@@ -813,13 +819,17 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
             "proposal": objective.proposal.model_dump() | {"account_support": "one cited source revision"}})
 
 
-@pytest.mark.parametrize("closing,relation_at_close", [("No, leave it.", "cancel"), ("Do it", "accept")])
-def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close):
+@pytest.mark.parametrize("closing,relation_at_close,attach", [
+    ("No, leave it.", "cancel", False), ("Do it", "accept", False), ("Do it", "accept", True)])
+def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close, attach):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.service import AgentConversationService
 
+    attachment = []
     def send(client, world, body, decisions):
-        body["build_authored_references"] = None
+        if not attachment:
+            attachment.append(body.get("build_authored_references"))
+        body["build_authored_references"] = attachment[0] if attach and body["message"] == "Which change?" else None
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
@@ -836,11 +846,17 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         case.writer.revision_relation = relation
         data = case.request | {"turn_id": str(uuid4()), "message": message}
         calls = len(case.decisions.calls), len(case.writer.calls)
+        if attach and message == "Which change?":
+            assert attachment[0] and not data.get("build_write_capability")
         result = send(case.client, case.world, data, case.decisions)
         assert result.status_code == 200, (message, result.text[:300])
+        after = len(case.decisions.calls), len(case.writer.calls)
         assert send(case.client, case.world, data, case.decisions).status_code == 200
-        assert (len(case.decisions.calls), len(case.writer.calls)) == (calls[0]+1, calls[1]+1)
-        wire = json.loads(case.decisions.calls[-1].content)
+        assert (len(case.decisions.calls), len(case.writer.calls)) == after
+        assert after[1] == calls[1] + 1
+        if not data["build_authored_references"]:
+            assert after[0] == calls[0] + 1
+        wire = json.loads(case.decisions.calls[calls[0]].content)
         assert wire["state"]["interaction"].get("pending_revision") == (proposal if relation else None)
         turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
         opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
@@ -863,3 +879,34 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     assert [(row["revision_reply"], row["responding_to"]) for row in replies if "revision_reply" in row] == [
         ("explain", proposal), (relation_at_close, proposal)]
     assert str(offered) not in json.dumps(messages)
+
+
+def test_saved_build_offer_support_in_same_and_previous_answer(lane, tmp_path, monkeypatch):
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation.service import AgentConversationService
+    from application_state.agent_conversation.offer_lineage import offered_revisions
+
+    def send(client, world, body, decisions):
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, True, False,
+        message="What is proposed in this page?", requested_work="discuss",
+        source_need="source_lookup", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:200]
+    assert case.turn.completion.saved_source_citations
+    case.writer.saved_offer = dict(kind="revision_offer", text="Replace the conversation with a duel?",
+        author_quote="a duel", basis_quote="proposes a conversation")
+    response = send(case.client, case.world, case.request | {"turn_id":str(uuid4()),
+        "message":"It should be a duel. Check what the page currently says."}, case.decisions)
+    assert response.status_code == 200, response.text[:200]
+    owner = AgentConversationService()
+    turn = owner.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    scope = dict(world_id=case.world, conversation_id=turn.conversation_id)
+    offer = offered_revisions([case.turn, turn], **scope)[turn.turn_id]
+    assert [ref.turn_id for ref in offer.evidence] == [case.turn.turn_id, turn.turn_id]
+    assert offer.account_support == "one cited source revision"
+    basis = turn.graph_context_receipt.work_context.source_basis
+    assert offer.evidence[0].artifact == f"page:{basis.document_id}"
+    assert offer.evidence[0].revision == f"{basis.registry_revision}:{basis.content_sha256}"
+    _, focus = owner.list_build_dialogue(**scope, with_objective=True)
+    assert focus.citations == offer.evidence

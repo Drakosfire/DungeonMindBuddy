@@ -1525,7 +1525,8 @@ def _include_offer_accounts(conn, world_id, conversation_id, page):
                     SELECT 1 FROM jsonb_each_text(%s::jsonb) q
                     WHERE sequence >= q.value::bigint AND strpos(assistant_text, q.key) > 0
                   )
-                  AND (completion @? '$.native_body_citations[0]'
+                  AND (completion @? '$.saved_source_citations[0]'
+                       OR completion @? '$.native_body_citations[0]'
                        OR completion @? '$.native_assertion_citations[0]'
                        OR completion @? '$.native_clause_citations[0]')
                 ORDER BY sequence DESC""",

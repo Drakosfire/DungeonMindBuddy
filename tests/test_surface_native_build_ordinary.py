@@ -1853,12 +1853,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
                     text='The saved source contains the relevant note.', read_id=related['selection'],
                     supporting_quotes=[related['markdown']]) for related in work['related_pages']]
+            if getattr(self, "saved_offer", None):
+                candidate["answer_segments"].append(self.saved_offer)
             if current_work == "clarify_request":
                 candidate.update(answer_segments=[], collaboration={
                     "kind": "questions", "questions": [{"text": "What should I change?",
                         "options": ["Origin", "Return"] if failure == "options_only" else None}],
                 })
-            if failure == "anchored_discussion":
+            if failure == "anchored_discussion" and not (handles and getattr(self, "revision_relation", None)):
                 assert not candidate["answer_segments"]
                 assert not frame["native_body_evidence"]["excerpts"]
                 candidate["answer_segments"] = [getattr(self, "discussion_segment",

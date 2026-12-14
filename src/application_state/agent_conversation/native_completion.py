@@ -534,7 +534,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             offer.bind(instruction=execution.policy.action.intent.message,
                 dialogue=evidence.work_frame.get("dialogue_reference", evidence.offer_dialogue),
                 supported=(segments[i].text for i in {c.segment_index for c in
-                    (*body_cites, *statement_cites, *assertion_cites)}))
+                    (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}))
             segments.append(offer)
         elif execution.policy.action.surface_id == "world" and row.get("kind") == "discussion":
             segments.append(DraftDiscussionV1.model_validate(row))
