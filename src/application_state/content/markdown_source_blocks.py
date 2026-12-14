@@ -22,7 +22,7 @@ def _partition(text):
     offsets = [0]
     for line in raw_lines:
         offsets.append(offsets[-1] + len(line.encode("utf-8")))
-    tokens = MarkdownIt("commonmark", {"html": True}).enable("table").parse(text)
+    tokens = MarkdownIt("commonmark", {"html": True, "store_labels": True}).enable("table").parse(text)
     spans = [
         (token.map[0], token.map[1])
         for token in tokens
@@ -77,6 +77,8 @@ def _graph_reference_row(inline) -> bool:
     if [t.type for t in parts] != ["link_open", "text", "link_close"]:
         return False
     link, label, _ = parts
+    if link.markup == "autolink" or "label" in link.meta:
+        return False
     return bool(label.content.strip() and link.attrGet("title") is None and re.fullmatch(
         r"(?:#dmb-ref:graph-node:|dmb-node:)[a-zA-Z0-9][a-zA-Z0-9_.:-]*", link.attrGet("href") or ""
     ))

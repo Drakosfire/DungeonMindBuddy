@@ -1224,8 +1224,11 @@ def test_cited_paragraph_separates_only_standalone_context():
             [(0, len(source)), (len(source)-len(tag.encode()), len(source))],
         ]:
             assert paragraph_span(source.decode(), ranges) == "unsupported"
+    cited = prose + "\n\n[Isle][ref]"
+    linked = cited + "\n\n[ref]: #dmb-ref:graph-node:ent:isle\n"
+    assert paragraph_span(linked, [(0, len(cited))]) == "unsupported"
     for other in [
-        prose, "Captain: " + tag, tag + " speaks.", "[Other](https://example.org)", "# Heading",
+        prose, "<dmb-node:ent:isle>", "Captain: " + tag, tag + " speaks.", "[Other](https://example.org)", "# Heading",
         tag.replace("]", r"\]"), tag.replace("Île", "**Île**"), tag.replace("Île", " "),
     ]:
         source = (prose + "\n\n" + other).encode()
