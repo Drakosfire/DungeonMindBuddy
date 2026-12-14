@@ -46,7 +46,6 @@ import {ConversationRelationshipReview} from './ConversationRelationshipReview';
 import {SourceCitedAnswer} from "./SourceCitedAnswer";
 import {ConversationConnectedPageReview} from "./ConversationConnectedPageReview";
 import {ConversationLorePageConfirmation} from "./ConversationLorePageConfirmation";
-import {ConversationLibrary} from '../../agentInteraction/ConversationLibrary';
 import {resumeConversation,changeConversationLifecycle,type ConversationLifecycleOperation,type ResumeConversationCommand} from '../../api/conversationLibraryApi';
 import {runBulkConversationLifecycle,type BulkConversationPlan} from '../../agentInteraction/conversationBulkLifecycle';
 import {ConversationExport} from '../../agentInteraction/ConversationExport';
@@ -126,6 +125,7 @@ import type {
   WorldPlanSelectedPlayableTargetV1,
 } from "../../api/types";
 import { deferredComponent } from "../../ui/deferredComponent";
+import { mountConversationDialog } from "../../agentInteraction/mountConversationDialog";
 
 import { useAskPluginSlotOptional, useRegisterAskPluginPresence } from "../../agentInteraction/AskPluginSlot";
 import { usePublishAgentSurfaceContext } from "../../agentInteraction/usePublishAgentSurfaceContext";
@@ -156,6 +156,23 @@ import {
 } from "./agentInteractionHistory";
 import "./WorldPlanAgentConversation.css";
 import "../../agentInteraction/WorldConversationPresentation.css";
+
+const ConversationLibrary = deferredComponent(
+  () => import("../../agentInteraction/ConversationLibrary").then(module => ({ default: module.ConversationLibrary })),
+  "conversation history",
+  {
+    reloadAfterLoadFailure: false,
+    wrapFallback: (content, { onClose }) => createPortal(
+      <dialog aria-label="Conversation history" className="conversation-history-loading"
+        ref={mountConversationDialog} onCancel={event => { event.preventDefault(); onClose(); }}>
+        {content}
+        <button type="button" onClick={onClose}>Close</button>
+      </dialog>, document.body),
+  },
+);
+
+
+const historyIntent = { onPointerEnter: ConversationLibrary.preload, onFocus: ConversationLibrary.preload };
 
 const LiveRetrieval = deferredComponent(() => import("./BuddyLiveRetrieval"), "live retrieval trail");
 
@@ -8512,7 +8529,7 @@ export function WorldPlanAgentConversation({
   const newConversationButton = (
     <><button type="button" className="conversation-dock__icon-button"
       aria-label="Conversation history" title="Conversation history" data-focus-label="Conversation history"
-      onClick={()=>setLibraryOpen(true)}>
+      {...historyIntent} onClick={()=>setLibraryOpen(true)}>
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
         strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M3 12a9 9 0 1 1 2.6 6.4M3 12V6m0 6h6m3-4v4l3 2" />
@@ -8623,7 +8640,7 @@ export function WorldPlanAgentConversation({
   );
   const managementDetails = (<>
       {!activityInComposer && replyActivity}
-      {verifiedWorldId&&<><button type="button" onClick={()=>setLibraryOpen(true)}>Conversations…</button>
+      {verifiedWorldId&&<><button type="button" {...historyIntent} onClick={()=>setLibraryOpen(true)}>Conversations…</button>
         {history?.world_id===verifiedWorldId&&history.conversation_id&&<ConversationExport key={`${verifiedWorldId}:${history.conversation_id}`} worldId={verifiedWorldId} conversationId={history.conversation_id}/>}
         {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} continueDisabledReason={libraryWriteDisabledReason} lifecycleDisabledReason={newConversationDisabledReason}/>}</>}
 

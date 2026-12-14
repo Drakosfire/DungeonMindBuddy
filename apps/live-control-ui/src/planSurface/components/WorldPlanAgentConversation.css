@@ -1308,3 +1308,11 @@
 .world-plan-agent-conversation__turn-details[open]:has(.buddy-evidence-viewer) {
   inline-size: 100%;
 }
+
+.conversation-history-loading {
+  color: var(--ui-text-primary);
+  background: var(--ui-background-chrome);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  max-width: min(26rem, 90vw);
+}
