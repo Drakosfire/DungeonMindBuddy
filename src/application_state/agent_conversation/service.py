@@ -2406,6 +2406,7 @@ class AgentConversationService:
         native_play_prepared_request_json: str | None = None,
         plan_jev_input_proof: dict | None = None,
         plan_jev_selection_proof: dict | None = None,
+        revision_access=None,
         native_origin=None,
         graph_claim=None,
         build_world_selection_proof: dict | None = None,
@@ -2854,8 +2855,11 @@ class AgentConversationService:
                              else "unvalidated-plan-jev-result")
                     captured = read_selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
                     verify_selection(turn, event, plan_jev_selection_proof, captured)
-                    if getattr(event, "revision_response", None) is not None:
+                    response = getattr(event, "revision_response", None)
+                    if response is not None and response.relation == "accept":
                         from .revision_destination import bind_destination
+                        if not callable(revision_access) or revision_access(conn, turn, None) is not True:
+                            raise ApplicationStateConflictError("Current World access does not authorize this revision")
                         event = bind_destination(conn, turn, event, native_origin=native_origin, graph_claim=graph_claim)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
                         from .rules_authority_store import native_batch_rules_settled_locked
@@ -3267,13 +3271,14 @@ class AgentConversationService:
             event=authorization, duplicate_key="provider_attempt_id", plan_jev_input_proof=producer_proof)
 
     def record_plan_jev_retrieval_selection(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof, native_origin=None, graph_claim=None):
+            expected_revision, expected_attempt, selection, producer_proof, revision_access=None,
+            native_origin=None, graph_claim=None):
         from .types import PlanJevRetrievalSelectionV1
         if not isinstance(selection, PlanJevRetrievalSelectionV1):
             raise ApplicationStateValidationError("Typed Plan Jev selection required")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            native_origin=native_origin, graph_claim=graph_claim,
+            revision_access=revision_access, native_origin=native_origin, graph_claim=graph_claim,
             event=selection, duplicate_key="event_id", plan_jev_selection_proof=producer_proof)
 
     def record_plan_requested_work_selection(self, world_id, conversation_id, turn_id, *,

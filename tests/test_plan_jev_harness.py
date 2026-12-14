@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -251,7 +251,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
-    accepting = evidence == "accept_offer"
+    revoke = evidence == "revoke_offer"
+    accepting = revoke or evidence == "accept_offer"
+    revocations = []
     if accepting:
         evidence = "offer"
     source = evidence in {"source", "note", "reordered", "offer"}
@@ -333,6 +335,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             answer = response.json()
             if reply_relation:
                 assert body["state"]["pending_revision"].endswith("three bells?")
+                if revoke and reply_relation == "accept":
+                    revocations.append("after_vote")
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
                     key:float(key == reply_relation) for key in body["questions"]["revision_reply"]["criteria"]})
                 return httpx2.Response(200, request=req, json=answer)
@@ -504,7 +508,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     denial = asyncio.run(post())
     assert denial.status_code == 403, denial.text
     assert not preparations and not queries and not decisions.calls and not wire.calls
-    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: SimpleNamespace(role="gm", subject="test"))
+    def access(_):
+        if revocations:
+            revocations.append("denied")
+            raise HTTPException(403)
+        return SimpleNamespace(role="gm", subject="test")
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", access)
     def check_delivery_reads(info, expected):
         from application_state.agent_conversation import library
         from application_state.agent_conversation.types import world_turn_key
@@ -853,7 +862,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 reference = dict(conversation_id=str(conversation), turn_id=str(lost["turn_id"]),
                                  revision=lost["revision"])
                 history.reset_mock()
+            if revoke and reply_relation == "accept":
+                reader = Mock(wraps=native_corpus_source.cited_workspace_origin)
+                monkeypatch.setattr(native_corpus_source, "cited_workspace_origin", reader)
             follow = asyncio.run(post(continuation=reference))
+            if revoke and reply_relation == "accept":
+                assert revocations[:2] == ["after_vote", "denied"]
+                reader.assert_not_called()
+                assert follow.status_code != 200, follow.text[:300]
+                assert len(wire.calls) == calls[1]
+                denied_turn = service.list_turns(world, conversation)[-1]
+                assert not any(getattr(e, "revision_destination", None)
+                               for e in denied_turn.graph_context_execution.events)
+                return
             assert follow.status_code == 200, follow.text[:500]
             from application_state.agent_conversation.revision_objective import QUESTION
             opening = json.loads(decisions.calls[-1].content)

@@ -9108,6 +9108,9 @@ def execute_agent_turn(
                 from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
                 history, adapter.revision_objective = opening_dialogue(
                     previous_turns, world_id=canonical_world_id, conversation_id=conversation_id)
+                if adapter.revision_objective is not None and callable(authorize_build_world):
+                    adapter.revision_access = _pending_build_app_access(
+                        canonical_world_id, authorize_build_world, native_principal)
                 previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
             if (previous_turns and adapter.bootstrap is not None and not adapter.bootstrap.navigation_candidates
                     and not adapter.bootstrap.retrieval_session.referents):

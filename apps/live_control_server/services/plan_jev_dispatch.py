@@ -690,6 +690,7 @@ class PlanJevDispatch:
                 if getattr(getattr(event, "revision_response", None), "relation", None) == "accept":
                     from .native_statement_clause_reads import revision_readers
                     readers = revision_readers(a.native_principal)
+                    readers["revision_access"] = getattr(a, "revision_access", None)
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
                     'selection', event, producer_proof=self.proof, **readers))
