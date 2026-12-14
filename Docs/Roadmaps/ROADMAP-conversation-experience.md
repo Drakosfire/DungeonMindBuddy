@@ -177,6 +177,14 @@ Land serially on main in the order below. Each PR depends on the previous merged
   [Live proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/7103#issuecomment-7712994719) saved the intended paragraph once. Repeat returned its link and a fresh Run quoted revision 4. Ingestion completion remains open.
 - [P9b.3](../Reports/REPORT-pi-conversation.md#p9b3-offer-a-correction-from-gm-run) starts and amends corrections in GM Run. Verify acceptance from unrelated Build and an unchanged Run.
 
+  [Activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49388527642) succeeded. The runner timed out resolving the public hostname. Independent checks returned 200 ready and 401 signed out. Reverse signed-in verification awaits restored account access.
+
+### P10 delivery record
+
+- [P10a](../Reports/REPORT-pi-conversation.md#p10a-retire-the-live-query-transport) removes the unreachable Graph request from the session client and HTTP dispatcher. Preserve the authorization check and retired response.
+- P10b removes the obsolete internal dispatch. Verify World isolation and source opening through the current Graph surface.
+- P10c moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.

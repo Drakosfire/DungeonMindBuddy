@@ -61,75 +61,13 @@ def _managed_query(world_id: str, *, graph_world_id: str | None = None) -> dict:
     }
 
 
-def test_managed_ask_uses_exact_world_packet_not_c2(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    world_id = "of-conks-cons-demo"
-    calls: list[dict] = []
-    monkeypatch.setattr(live, "get_world_container", lambda _id: SimpleNamespace(world_id=world_id))
-    monkeypatch.setattr(
-        live,
-        "get_workspace_document",
-        lambda _root, _id: SimpleNamespace(kind="plan", campaign_id=world_id, target_session=1),
-    )
-    monkeypatch.setattr(live, "load_session", lambda _base: pytest.fail("C2 packet was loaded"))
-    monkeypatch.setattr(
-        live,
-        "process_live_query",
-        lambda *_args, **kwargs: calls.append(kwargs) or {"status": "ok"},
-    )
-    response = live.post_live_query(live.LiveQueryRequest.model_validate(_managed_query(world_id)))
-    assert response == {"status": "ok"}
-    assert calls[0]["managed_world_packet"] == {"campaign_id": world_id, "session": 1}
-    assert calls[0]["outer_campaign_id"] == world_id
-
-    calls.clear()
+def test_managed_world_cannot_fall_through_to_live_session(monkeypatch):
+    monkeypatch.setattr(live, "get_world_container", lambda world: SimpleNamespace(world_id=world))
+    monkeypatch.setattr(live, "session_dir", lambda: pytest.fail("resolved a legacy session"))
+    body = live.LiveQueryRequest(campaign_id="of-conks-cons-demo", session=1, text="Weather 7.")
     with pytest.raises(HTTPException) as error:
-        live.post_live_query(live.LiveQueryRequest.model_validate(
-            _managed_query(world_id, graph_world_id="eldyrwild")
-        ))
+        live.post_live_query(body, request=None)
     assert error.value.status_code == 422
-    assert calls == []
-
-    for nested_campaign, mode in ((world_id, "world"), (world_id, "campaign")):
-        bad = _managed_query(world_id)
-        bad["world_graph_context"]["campaign_id"] = nested_campaign
-        bad["world_graph_context"]["scope_mode"] = mode
-        with pytest.raises(HTTPException) as error:
-            live.post_live_query(live.LiveQueryRequest.model_validate(bad))
-        assert error.value.status_code == 422
-        assert calls == []
-
-    missing_campaign = _managed_query(world_id)
-    missing_campaign["world_graph_context"]["scope_mode"] = "campaign"
-    with pytest.raises(ValueError, match="campaign_id is required"):
-        live.LiveQueryRequest.model_validate(missing_campaign)
-
-
-def test_legacy_c2_query_does_not_require_managed_world_registry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        live,
-        "get_world_container",
-        lambda _id: pytest.fail("legacy query consulted managed World registry"),
-    )
-    monkeypatch.setattr(
-        live,
-        "load_session",
-        lambda _base: ({"campaign_id": "longmont-c2", "session": 1}, None, None, None),
-    )
-    calls: list[dict] = []
-    monkeypatch.setattr(
-        live,
-        "process_live_query",
-        lambda *_args, **kwargs: calls.append(kwargs) or {"status": "ok"},
-    )
-    response = live.post_live_query(live.LiveQueryRequest.model_validate(
-        _managed_query("longmont-c2", graph_world_id="eldyrwild")
-    ))
-    assert response == {"status": "ok"}
-    assert calls[0]["managed_world_packet"] is None
 
 
 def test_managed_hermes_service_does_not_load_legacy_session(

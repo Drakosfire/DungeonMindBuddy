@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field
 
 from apps.live_control_server.routes.agent import router as agent_turn_router
 from apps.live_control_server.config import (
@@ -40,14 +40,11 @@ from apps.live_control_server.services.plan_action_consultation import (
 from apps.live_control_server.schema_validation import LiveRowValidationError
 from apps.live_control_server.services.agent_surface_context import (
     AgentSurfaceContextRequestAny,
-    AgentWorldPlaySurfaceContextRequestV2,
 )
 from apps.live_control_server.services.agent_world_graph_query_context import (
-    AgentWorldGraphQueryContextError,
     AgentWorldGraphQueryContextRequest,
 )
 from apps.live_control_server.services.agent_graph_auth import enforce_native_graph_gm
-from apps.live_control_server.services.hermes_graph_query import HermesGraphQueryRequestError
 from apps.live_control_server.services.live_agent_loop import process_live_query
 from apps.live_control_server.services.citation_source_reader import (
     CitationSourceError,
@@ -179,6 +176,7 @@ FORBIDDEN_PATH_QUERY_FIELDS = frozenset(
 
 
 class LiveQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     campaign_id: str
     session: int = Field(ge=1)
     mode: Literal["live"] = "live"
@@ -186,87 +184,9 @@ class LiveQueryRequest(BaseModel):
     text: str = Field(min_length=1)
     manifest_path: str | None = None
     agent_thread_id: str | None = None
-    hermes_session_id: str | None = None
-    hermes_session_pointer: str | None = None
-    trace_requested: bool | None = None
     world_graph_context: AgentWorldGraphQueryContextRequest | None = None
     conversation_history: Any | None = None
     surface_context: AgentSurfaceContextRequestAny | None = None
-
-
-def _history_is_absent(value: Any) -> bool:
-    return value is None or (isinstance(value, list) and len(value) == 0)
-
-
-_ROUTE_HISTORY_MAX_MESSAGES = 12
-_ROUTE_HISTORY_MAX_MESSAGE_CHARS = 4000
-_ROUTE_HISTORY_MAX_TOTAL_CHARS = 16000
-_ROUTE_HISTORY_ROLES = frozenset({"user", "assistant"})
-
-
-def _route_history_invalid(message: str) -> HermesGraphQueryRequestError:
-    return HermesGraphQueryRequestError(message, code="hermes_history_invalid")
-
-
-def _normalize_route_conversation_history(value: Any) -> list[dict[str, str]] | None:
-    """Route-owned wire parser — independent of the service normalizer."""
-    if value is None:
-        return None
-    if not isinstance(value, list):
-        raise _route_history_invalid("conversation_history must be a list, null, or absent.")
-    if len(value) == 0:
-        return None
-    if len(value) > _ROUTE_HISTORY_MAX_MESSAGES:
-        raise _route_history_invalid("conversation_history exceeds maximum message count.")
-    if len(value) % 2 != 0:
-        raise _route_history_invalid(
-            "conversation_history must contain complete user/assistant pairs."
-        )
-
-    normalized: list[dict[str, str]] = []
-    total_chars = 0
-    for index, item in enumerate(value):
-        expected_role = "user" if index % 2 == 0 else "assistant"
-        if not isinstance(item, dict):
-            raise _route_history_invalid("conversation_history entries must be objects.")
-        unknown = set(item.keys()) - {"role", "content"}
-        if unknown:
-            raise _route_history_invalid("conversation_history entries contain unknown keys.")
-        role = item.get("role")
-        if role not in _ROUTE_HISTORY_ROLES:
-            raise _route_history_invalid("conversation_history role must be user or assistant.")
-        if role != expected_role:
-            raise _route_history_invalid(
-                "conversation_history messages must alternate user then assistant."
-            )
-        content_raw = item.get("content")
-        if not isinstance(content_raw, str):
-            raise _route_history_invalid("conversation_history content must be a string.")
-        content = content_raw.strip()
-        if not content:
-            raise _route_history_invalid("conversation_history content must be non-empty.")
-        if len(content) > _ROUTE_HISTORY_MAX_MESSAGE_CHARS:
-            raise _route_history_invalid("conversation_history message exceeds maximum length.")
-        total_chars += len(content)
-        if total_chars > _ROUTE_HISTORY_MAX_TOTAL_CHARS:
-            raise _route_history_invalid("conversation_history exceeds total content budget.")
-        normalized.append({"role": role, "content": content})
-    return normalized
-
-
-def _parse_live_query_conversation_history(
-    *,
-    query_backend: str,
-    conversation_history: Any | None,
-) -> list[dict[str, str]] | None:
-    if _history_is_absent(conversation_history):
-        return None
-    if query_backend != "hermes":
-        raise HermesGraphQueryRequestError(
-            "conversation_history is supported only for Hermes queries.",
-            code="conversation_history_not_supported",
-        )
-    return _normalize_route_conversation_history(conversation_history)
 
 
 class ResolveRollRequest(BaseModel):
@@ -882,7 +802,13 @@ def post_live_query(body: LiveQueryRequest, request: Request) -> Any:
                 "statusCode": 410,
             },
         )
-    base = session_dir()
+    # A retired request must never fall through to a session mutation.
+    if body.surface_context is not None:
+        return JSONResponse(status_code=422, content={"code": "surface_context_unsupported"})
+    if body.query_backend != "live":
+        raise HTTPException(status_code=410, detail="Graph-attached live queries are retired.")
+    if body.conversation_history is not None and body.conversation_history != []:
+        return JSONResponse(status_code=422, content={"code": "conversation_history_not_supported"})
     if body.campaign_id not in {"longmont-c1", "longmont-c2"}:
         try:
             get_world_container(body.campaign_id)
@@ -890,14 +816,8 @@ def post_live_query(body: LiveQueryRequest, request: Request) -> Any:
             if exc.status_code != 404:
                 raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         else:
-            if body.query_backend != "hermes":
-                raise HTTPException(status_code=422, detail="managed World Ask requires Hermes")
-            raise HTTPException(status_code=422, detail="managed World graph context mismatch")
-    if isinstance(body.surface_context, AgentWorldPlaySurfaceContextRequestV2):
-        raise HTTPException(
-            status_code=422,
-            detail="World Play context V2 requires a selected managed World",
-        )
+            raise HTTPException(status_code=422, detail="Use World chat for managed World questions.")
+    base = session_dir()
     packet = load_session_packet(base)
     if body.campaign_id != packet["campaign_id"] or body.session != packet["session"]:
         raise HTTPException(
@@ -905,44 +825,9 @@ def post_live_query(body: LiveQueryRequest, request: Request) -> Any:
             detail="campaign_id/session do not match loaded live packet",
         )
     try:
-        normalized_history = _parse_live_query_conversation_history(
-            query_backend=body.query_backend,
-            conversation_history=body.conversation_history,
-        )
         return process_live_query(
-            body.text,
-            base=base,
-            request_manifest_path=body.manifest_path,
-            query_backend=body.query_backend,
+            body.text, base=base, request_manifest_path=body.manifest_path,
             agent_thread_id=body.agent_thread_id,
-            hermes_session_id=body.hermes_session_id,
-            hermes_session_pointer=body.hermes_session_pointer,
-            trace_requested=body.trace_requested,
-            world_graph_context=body.world_graph_context,
-            outer_campaign_id=body.campaign_id,
-            conversation_history=normalized_history,
-            surface_context=body.surface_context,
-        )
-    except HermesGraphQueryRequestError as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.response_body())
-    except AgentWorldGraphQueryContextError as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.response_body())
-    except ValidationError as exc:
-        return JSONResponse(
-            status_code=422,
-            content={
-                "schema": "dmb_world_graph_projection_error_v1",
-                "code": "invalid_request",
-                "message": str(exc),
-                "statusCode": 422,
-                "diagnostics": [
-                    {
-                        "code": "invalid_request",
-                        "message": str(exc),
-                        "severity": "error",
-                    }
-                ],
-            },
         )
     except LiveRowValidationError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
