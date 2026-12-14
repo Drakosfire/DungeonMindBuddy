@@ -744,3 +744,33 @@ Separate a retry of the same turn from a fresh message approving the last save. 
 The [P7d change](https://github.com/Drakosfire/DungeonMindBuddy/pull/7091) passed the repeated-approval checks in Build and World, including revoked access at delivery and a conflicting search vote. Twelve focused loss and atomic-save controls passed. The mounted sample `p7d-3358fc1f` passed both PAGE-EDIT-3 variants. CLARIFY-1 and CLARIFY-2 remain unproven. PLAN-CARDS-1 still failed source isolation and playable scene. 92 cases were unobserved. Median elapsed time was 2,947 ms against 2,830 ms pre-Pi. Five gpt-6-luna calls used 10,165 input and 733 output tokens. Eleven jev-1.14.0 calls used 13,169 input and 1,635 output tokens. Cost unavailable. Seed and reader cleanup verified.
 
 Open recovery control for the Build owner before final acceptance. `test_aw_edge_table_proposal_saves_and_reopens[cited-recover]` fails during initial pending source acquisition on both 6524e2a54b9 and the P7d branch. The cited variant requests a lookup but the fixture forbids all native source preparation before it reaches the simulated interruption. Verify the intended acquisition boundary and retain the no-repeat assertion on recovery.
+
+### P7d production verification
+
+[PR #7091](https://github.com/Drakosfire/DungeonMindBuddy/pull/7091) shipped at [662fb364657](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49355566280) on December 14, 2026. Release receipts and the healthy container matched image `ed7d873bf6f7`.
+
+**Repeated approval in unrelated Build.** Reopened the signed-in founding conversation. A fresh “Do it.” returned “That revision was already saved. I made no further changes.” Both links pointed to accepting turn `6c826a6d-6200-4986-9022-be48215f23ad` before and after reload. The second opened the saved evidence panel at Harbor chronicle with the founding account between the original bell and seal paragraphs. Turn 4 had one reference to turn 3, zero receipts and no writer. One receipt across five completed turns. Harbor stayed at revision 3 with one ingestion job, the tower at 2 and the recap at 3. The next question about the open page returned four towers in the swamp with a passage citation. No suggestion or placement prompt.
+
+**Deployment overlap.** In a different owned thread, a signed-in question about the founders reached the retiring process at 18:04:49.228 UTC. Docker signalled it at 18:04:51.421. Turn `647e2893-81f2-49b6-bba6-0be9e9e63ce7` completed at 18:05:05.801. The old container exited at 18:05:06.778 and its replacement started at 18:05:07.134. One attempt, one completion binding, one writer. During replacement the answer appeared alongside an irrelevant warning about earlier image directions. Reload showed one copy of the question and answer, two passage citations and no warning. No resend. This exercises graceful shutdown of a read. Forced loss and post-save acknowledgement loss were tested separately on disposable storage with synthetic transports.
+
+| Turn | Elapsed | Jev 1.14.0 calls, input / output | gpt-6-luna calls, input / output |
+| --- | ---: | ---: | ---: |
+| Deployment read | 16.57 s | 3, 21,378 / 4,710 | 1, 3,382 / 979 |
+| Repeat | 1.96 s | 1, 2,164 / 220 | 0 |
+| New question | 10.96 s | 3, 21,755 / 4,427 | 1, 3,233 / 121 |
+
+Costs unavailable. The two owned chats remain in the cleanup inventory with five and two turns respectively.
+
+### Ordinary Build controls
+
+The broader focused run had 430 passes and 49 failures. Removing a redundant destination check cleared eight discovery failures on rerun (63/63). Every other failing case reproduced on unchanged main `6524e2a54b9` with the same first error apart from generated identities. No rubric or threshold changed.
+
+Track the 41 cases in [ordinary Build](../../tests/test_surface_native_build_ordinary.py) by owner. Run the affected groups separately. First verify the current boundary before replacing an obsolete assertion, for example the removed driver method in checkpoint tests.
+
+| Boundary | Cases |
+| --- | ---: |
+| Pending native source checkpoints, ballot prefix, shared object navigation | 16 + 5 + 2 |
+| Image advice, Graph nomination, managed image projection | 1 + 1 + 1 |
+| Cited table recovery, reviewed questions, historical human source retry | 1 + 2 + 1 |
+| Saved statblock by name and follow-up support | 1 + 4 |
+| Consecutive mounted turns, anchored lore and populated lore drafts | 2 + 1 + 3 |
