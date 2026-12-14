@@ -153,7 +153,7 @@ def _lore_save_followup(request: AgentTurnRequest) -> bool:
     from application_state.agent_conversation.lore_page_confirmation import is_lore_save_followup
 
     return (
-        _governed_build_turn(request) and is_lore_save_followup(request.message)
+        _governed_build_turn(request) and request.clarification_choice is None and is_lore_save_followup(request.message)
         and request.retry_of is None and request.build_write_capability is None
         and request.build_authored_references is None and request.graph_selection is None
     )
@@ -7697,12 +7697,46 @@ def execute_agent_turn(
     from . import conversation_graph_write
     from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
 
-    # Only the submitted message can request a direct write. Saved Plan
-    # and Run operations keep their separate execution contracts.
-    graph_command = (
-        conversation_graph_write.parse_command(request.message)
-        if request.world_question or request.surface.surface_id in {"build", "index"} else None
-    )
+    canonical_world_id: str | None = None
+    local_lore = False
+    if request.owner_scope is not None and request.owner_scope.kind == "world":
+        requested_world_id = request.owner_scope.world_id
+        if (
+            owner is None
+            or owner.get("kind") != "world"
+            or owner.get("id") != requested_world_id
+        ):
+            raise AgentTurnServiceError(
+                "The submitted World could not be independently verified.",
+                code="world_owner_unverified",
+                status_code=403,
+            )
+        canonical_world_id = requested_world_id
+
+    original_graph_turn = None
+    graph_write_root_turn_id = None
+    graph_command = conversation_graph_write.command_for_turn(request)
+    if (graph_command is not None and request.retry_of is not None
+            and canonical_world_id is not None and conversation_service is not None):
+        try:
+            original = conversation_service.inspect_turn(
+                world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
+            )
+            if (not isinstance(original, Turn)
+                    or original.user_text != request.message
+                    or original.revision != request.retry_of.revision):
+                raise ApplicationStateConflictError("The retry does not match the original Graph command")
+            graph_write_root_turn_id = original.provenance.graph_write_root_turn_id
+            if graph_write_root_turn_id is None:
+                # A Build answer may quote a command. Its retry stays in Build.
+                graph_command = None
+            else:
+                original_graph_turn = original
+        except ApplicationStateError as exc:
+            raise AgentTurnServiceError(
+                str(exc), code="conversation_graph_write_retry_invalid",
+                status_code=exc.status_code, provider_dispatched=False,
+            ) from exc
     if graph_command is not None:
         if (conversation_service is None or native_principal is None or native_principal.role != "gm"
                 or request.owner_scope is None or request.owner_scope.kind != "world"
@@ -7732,25 +7766,9 @@ def execute_agent_turn(
             status_code=503,
         )
 
-    original_graph_turn = None
-    graph_write_root_turn_id = None
     durable_turn: Turn | MixedCompletedTurnV1 | None = None
     submitted_intent: SubmittedTurnIntentV1 | GovernedTurnIntent | None = None
-    canonical_world_id: str | None = None
-    local_lore = False
-    if request.owner_scope is not None and request.owner_scope.kind == "world":
-        requested_world_id = request.owner_scope.world_id
-        if (
-            owner is None
-            or owner.get("kind") != "world"
-            or owner.get("id") != requested_world_id
-        ):
-            raise AgentTurnServiceError(
-                "The submitted World could not be independently verified.",
-                code="world_owner_unverified",
-                status_code=403,
-            )
-        canonical_world_id = requested_world_id
+    if canonical_world_id is not None:
         if conversation_service is not None:
             idempotency_key = _turn_idempotency_key(canonical_world_id, request.turn_id)
             if _lore_save_followup(request) and native_principal is not None and native_principal.role == "gm":
@@ -7765,23 +7783,7 @@ def execute_agent_turn(
             submitted_intent = _submitted_turn_intent(
                 request, world_id=canonical_world_id, local_lore=local_lore,
             )
-            if graph_command is not None and request.retry_of is not None:
-                try:
-                    original_graph_turn = conversation_service.inspect_turn(
-                        world_id=canonical_world_id, turn_id=request.retry_of.turn_id,
-                    )
-                    if (not isinstance(original_graph_turn, Turn)
-                            or original_graph_turn.user_text != request.message
-                            or original_graph_turn.revision != request.retry_of.revision):
-                        raise ApplicationStateConflictError("The retry does not match the original Graph command")
-                    graph_write_root_turn_id = original_graph_turn.provenance.graph_write_root_turn_id
-                    if graph_write_root_turn_id is None:
-                        raise ApplicationStateConflictError("The original Graph operation identity is unavailable")
-                except ApplicationStateError as exc:
-                    raise AgentTurnServiceError(
-                        str(exc), code="conversation_graph_write_retry_invalid",
-                        status_code=exc.status_code, provider_dispatched=False,
-                    ) from exc
+            if graph_write_root_turn_id is not None:
                 submitted_intent = submitted_intent.model_copy(
                     update={"graph_write_root_turn_id": graph_write_root_turn_id},
                 )

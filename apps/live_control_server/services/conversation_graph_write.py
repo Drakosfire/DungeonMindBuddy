@@ -38,6 +38,16 @@ class CreateAndConnectCommand:
     predicate: str
 
 
+def command_for_turn(request):
+    # An answer can quote a command or carry a model-proposed continuation.
+    # It must reach question admission, never direct Graph execution.
+    if request.clarification_choice is not None:
+        return None
+    if request.world_question or request.surface.surface_id in {"build", "index"}:
+        return parse_command(request.message)
+    return None
+
+
 def parse_command(message: str) -> CreateAndConnectCommand | str | None:
     text = message.strip()
     match = _COMMAND.fullmatch(text)

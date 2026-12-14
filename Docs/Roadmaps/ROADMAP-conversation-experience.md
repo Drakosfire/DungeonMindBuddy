@@ -105,7 +105,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 ### P4 delivery record
 
 - [P4a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7049) shipped in [cbfca539471](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49218513020). [Signed-in readback](../Reports/REPORT-pi-conversation.md#p4a-live-draft-and-clarification) confirmed a clean, editable draft without a false retrieval warning. The saved page stayed at revision 2.
-- **P4b1 in progress.** Render the same saved Build questions on first delivery and reload. Verify the existing two-question transcript before changing how answers are submitted. P4b2 binds options and custom replies to the saved question. P4c removes length gates and generated continuation prose from ordinary follow-ups.
+- [P4b1](https://github.com/Drakosfire/DungeonMindBuddy/pull/7050) shipped in [c1a0202e09e](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49220468348/attempts/2). [Both questions and unsent answers survived reload](../Reports/REPORT-pi-conversation.md#p4b1-question-display). The mounted clarification cases still need complete owner and qualitative evidence.
+- **P4b2 in progress.** [Option admission](../Reports/REPORT-pi-conversation.md#p4b2-option-admission) uses the actual choice and saved question. Follow with written answers bound to the same active turn. P4c removes length gates and legacy continuation parsing.
 
 ### Release evidence
 

@@ -853,8 +853,9 @@ def test_fresh_build_source_ballot_distinguishes_corpus_research_from_anchored_c
     assert c.known_semantics(old_menu, c.SCOPED_BUILD_RESOLVER_DIGEST)
 
 
+@pytest.mark.parametrize("contextual", [False, True])
 @pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer"])
-def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change):
+def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change, contextual):
     from types import SimpleNamespace as Record
     from uuid import uuid4
     from application_state.agent_conversation import build_clarification_choice as choices
@@ -865,9 +866,7 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
     submission = Record(
         world_id="world", conversation_id=uuid4(),
         provenance=Record(primary_work=Record(object_id="current-page")),
-        user_text=("Continue my original Build request using my answers below.\n\nOriginal request:\n"
-                   "Develop the site.\n\nMy answer to your clarifying question:\n\n"
-                   "Question: Which direction?\nMy answer: Outline its history"),
+        user_text="Outline its history from the recap." if contextual else "Outline its history",
     )
     latest = Record(turn_id=uuid4()) if change == "later_turn" else saved
     if change == "mixed":
@@ -875,6 +874,8 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
     monkeypatch.setattr(choices.repository, "list_turn_page", lambda *args, **kwargs: ([latest], False))
     reply = {"kind": "questions", "source": {"surface_id": "build", "document_id": "current-page"},
              "questions": [{"text": "Which direction?", "options": ["Name the site", "Outline its history"]}]}
+    if contextual:
+        reply["continuations"] = ["Suggest a name from the recap.", "Outline its history from the recap."]
     monkeypatch.setattr(choices, "_reply_object", lambda *args: reply)
     if change == "other_page":
         reply["source"]["document_id"] = "unrelated-page"

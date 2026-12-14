@@ -7093,6 +7093,18 @@ def test_native_play_retry_reuses_only_the_frozen_play_receipt_and_source_scope(
     assert no_redispatch.value.code == "turn_receipt_unverifiable"
 
 
+def test_clarification_cannot_dispatch_a_direct_graph_command():
+    from apps.live_control_server.services import conversation_graph_write as graph
+    from application_state.agent_conversation.types import BuildClarificationChoiceV1
+    from uuid import uuid4
+
+    command = _request(message="Create a person named Witness and connect it to Tower as located in.",
+                       surface={"surface_id": "build", "instance_id": "build-main"})
+    assert isinstance(graph.command_for_turn(command), graph.CreateAndConnectCommand)
+    choice = BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, option_index=0)
+    assert graph.command_for_turn(command.model_copy(update={"clarification_choice": choice})) is None
+
+
 def test_explicit_graph_write_uses_durable_turn_without_provider(monkeypatch, tmp_path):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -7172,7 +7184,8 @@ def test_explicit_graph_write_denies_cross_world_or_unprivileged_turn(tmp_path, 
     assert denied.value.code == "conversation_graph_write_denied"
 
 
-def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path):
+@pytest.mark.parametrize("graph_origin", [True, False])
+def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_path, graph_origin):
     from types import SimpleNamespace
     from uuid import uuid4
 
@@ -7195,6 +7208,8 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
                          "editor_sha256": "0" * 64, "draft_generation": 0}},
         retry_of={"turn_id": str(previous_id), "revision": 2},
     )
+    if not graph_origin:
+        root_id = None
     previous = service.Turn.model_construct(
         turn_id=previous_id, conversation_id=conversation_id, revision=2,
         user_text=message, provenance=SimpleNamespace(graph_write_root_turn_id=root_id),
@@ -7223,6 +7238,26 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     monkeypatch.setattr(service, "_accept_world_turn", accept)
     monkeypatch.setattr(service, "_completed_turn_replay", lambda _request, **kwargs: kwargs["turn"])
     monkeypatch.setattr(conversation_graph_write, "execute", write)
+    if not graph_origin:
+        class ReachedBuild(Exception):
+            pass
+
+        def reconcile(world, key, intent, **kwargs):
+            assert isinstance(intent, service.BuildGraphIntentV1)
+            assert intent.retry_of == request.retry_of
+            raise ReachedBuild
+
+        durable.reconcile_turn = reconcile
+        with pytest.raises(ReachedBuild):
+            service.execute_agent_turn(
+                request, root=tmp_path, pointer_store=None,
+                owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
+                work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+                graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
+                conversation_service=durable,
+                native_principal=SimpleNamespace(role="gm", auth_method="local_operator"),
+            )
+        return
     assert service.execute_agent_turn(
         request, root=tmp_path, pointer_store=None,
         owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
