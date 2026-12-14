@@ -39,12 +39,6 @@ class PlanJevHarness(GovernedConversationRuntime):
     delivery_failure_suffix = "jev_delivery_failure"
     descriptor = AgentRuntimeDescriptor('buddy-plan-jev','generationengine','plan-jev-one-writer','graph')
 
-    def __init__(self, *, decision_transport=None, writer_transport=None, decision_api_key=None, writer_api_key=None):
-        self.decision_transport, self.writer_transport = decision_transport, writer_transport
-        self.decision_api_key, self.writer_api_key = decision_api_key, writer_api_key
-        self.calls = []
-        self.output_limit_exceeded = False
-
     def configured_budget(self, request):
         if request.surface.surface_id != 'plan' or request.plan_context_policy is None:
             raise ValueError('Plan Jev requires a governed Plan question')

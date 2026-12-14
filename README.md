@@ -50,12 +50,16 @@ claim that every action or end-to-end journey has passed. Start with the
 
 ## Run locally
 
-Use Python 3.13, uv, and Node 22. Prepare the pinned Hermes source before
-installing the locked Python dependencies.
+Use Python 3.13, uv, and Node 22.23.0. Build the [Pi worker](apps/pi-worker/README.md)
+before starting the server or running World conversation tests. Rebuild when
+its source or lockfile changes. Remaining Hermes callers still require the
+pinned source.
 
 ```sh
 python3.13 scripts/prepare_patched_hermes.py
 uv sync --locked
+npm --prefix apps/pi-worker ci --ignore-scripts
+npm --prefix apps/pi-worker run build
 ```
 
 Set up a local DungeonMindServer checkout beside Buddy, or point

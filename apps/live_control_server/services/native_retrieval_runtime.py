@@ -221,36 +221,46 @@ def conclude_final_batch(adapter, selection_event_id, *, scheduler_stop=None):
     adapter.turn = _require_fresh_execution_append(result)
     return True
 
-async def run_retrieval_loop(advance, dispatch, *, adapter, transport=None, api_key=None):
-    """Share one client while dispatch gates remain bound to the current ballot."""
-    from .plan_jev_dispatch import decision_client
+class RetrievalRounds:
+    """Bind one decision client to the ballot currently authorized by the host."""
 
-    current = advance(None)
-    if current is None:
-        return
-    trace = getattr(adapter, "trace", None)
-    measure = getattr(trace, "phase_before_first_jev", nullcontext)
-    measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
+    def __init__(self, advance, dispatch, *, adapter, transport, api_key):
+        from .plan_jev_dispatch import decision_client
 
-    async def authorize(prepared):
-        with measure("native_first_jev_authorization"):
-            return current.authorize(prepared) if current is not None else False
+        self._advance = advance
+        self._dispatch = dispatch
+        self.current = advance(None)
+        self.client = None
+        trace = getattr(adapter, "trace", None)
+        self.measure = getattr(trace, "measure_retrieval_interval", nullcontext)
+        if self.current is None:
+            return
+        measure = getattr(trace, "phase_before_first_jev", nullcontext)
 
-    async def record(event):
-        with (measure("native_first_jev_sending_acknowledgement")
-              if event.outcome == "sending" else nullcontext()):
-            return current.record(event) if current is not None else False
+        async def authorize(prepared):
+            with measure("native_first_jev_authorization"):
+                return self.current.authorize(prepared) if self.current is not None else False
 
-    async def select_context(prepared):
-        return await current.select_context(prepared)
+        async def record(event):
+            with (measure("native_first_jev_sending_acknowledgement")
+                  if event.outcome == "sending" else nullcontext()):
+                return self.current.record(event) if self.current is not None else False
 
-    client = decision_client(authorize=authorize, record=record, select_context=select_context,
-        transport=transport, api_key=api_key, trace=trace)
-    try:
-        while current is not None:
-            await dispatch(current, client)
-            previous, current = current, None
-            current = advance(previous)
-    finally:
-        with measure_interval("retrieval_client_close"):
-            await client.aclose()
+        async def select_context(prepared):
+            return await self.current.select_context(prepared)
+
+        self.client = decision_client(authorize=authorize, record=record, select_context=select_context,
+            transport=transport, api_key=api_key, trace=trace)
+
+    async def decide(self):
+        await self._dispatch(self.current, self.client)
+
+    def apply(self):
+        previous, self.current = self.current, None
+        self.current = self._advance(previous)
+
+    async def close(self):
+        if self.client is not None:
+            client, self.client = self.client, None
+            with self.measure("retrieval_client_close"):
+                await client.aclose()

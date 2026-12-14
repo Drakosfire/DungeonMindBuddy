@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -250,7 +250,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from tests.test_native_corpus_source_access import GM
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
-    published = evidence.startswith("kill_") or evidence in {"graph", "resume_opening", "resume_claim"} or reclaim
+    published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
     source = evidence in {"source", "note", "reordered"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
@@ -393,30 +393,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     decisions = SelectEvidence()
     wire = Answer(None, "", phase="final_answer")
 
-    class Harness(play_jev_harness.DiscussionJevHarness):
+    class Harness(play_jev_harness.WorldPiRuntime):
         def execute(self, adapter, **kwargs):
             wire.adapter = adapter
             return super().execute(adapter, **kwargs)
 
     harness = Harness(decision_transport=decisions, writer_transport=wire,
                       decision_api_key="synthetic", writer_api_key="synthetic")
-    # Exercise the real World route with a runtime outside the Plan hierarchy.
-    from apps.live_control_server.services.governed_conversation import GovernedConversationRuntime
-
-    class AlternateRuntime(GovernedConversationRuntime):
-        descriptor = harness.descriptor
-
-        def configured_budget(self, request):
-            return harness.configured_budget(request)
-
-        def execute(self, adapter, **kwargs):
-            try:
-                return harness.execute(adapter, **kwargs)
-            finally:
-                self.calls = harness.calls
-
-    runtime = AlternateRuntime() if evidence == "graph" else harness
-    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: runtime)
+    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: harness)
     import asyncio
     import httpx
     from apps.live_control_server.routes.live import router as live_router
@@ -653,7 +637,27 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert busy.status_code == 503, busy.text[:200]
             assert library.read_turn_status(world, request.turn_id)["continuation"] is True
             assert not wire.calls
+    if evidence == "pi_terminal_loss":
+        from apps.live_control_server.services import pi_world_loop
+
+        lost = []
+        reply = pi_world_loop._Worker.reply
+
+        def lose_terminal(worker, result, *args):
+            if result == "written" and not lost:
+                from application_state.agent_conversation import library
+
+                saved = library.read_turn_status(world, request.turn_id)
+                assert saved["status"] == "completed"
+                lost.append(saved["turn_id"])
+                worker.process.kill()
+                worker.process.wait(timeout=3)
+            return reply(worker, result, *args)
+
+        monkeypatch.setattr(pi_world_loop._Worker, "reply", lose_terminal)
     first = asyncio.run(post(stream=True, continuation=continuation))
+    if evidence == "pi_terminal_loss":
+        assert len(lost) == 1
     if evidence == "resume_opening":
         monkeypatch.setattr(repository, "WORLD_OPENING_SECONDS", opening_seconds)
     assert first.status_code == 200, first.text[:500]

@@ -1077,7 +1077,7 @@ class PlanJevDriver:
             return selected, dict(candidates=candidates, dialogue=self.dialogue,
                 examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
 
-    async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
+    def prepare_rounds(self, *, transport=None, api_key=None, observe_round=None, opening=None):
         trace = getattr(self.adapter, "trace", None)
         measure_host = getattr(trace, "measure_host_work", nullcontext)
         preflight_view = None
@@ -1098,13 +1098,13 @@ class PlanJevDriver:
                 if self.current is not None:
                     raise ValueError('Question-only work cannot carry an active retrieval dispatch')
                 self.finished = True
-                return self.proof()
+                return None
             if opening is not None:
                 with measure_host("plan_opening_selection_apply"):
                     self.apply_opening(opening)
             if self.finished:
-                return self.proof()
-            from .native_retrieval_runtime import continue_after_selection, run_retrieval_loop
+                return None
+            from .native_retrieval_runtime import continue_after_selection, RetrievalRounds
 
         measure = getattr(trace, "phase_before_first_jev", nullcontext)
         measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -1151,7 +1151,21 @@ class PlanJevDriver:
                     if observe_round is not None:
                         observe_round(current, finished=True)
 
-        await run_retrieval_loop(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+        return RetrievalRounds(advance, dispatch, adapter=self.adapter, transport=transport, api_key=api_key)
+
+    async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
+        rounds = self.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round, opening=opening)
+        if rounds is not None:
+            try:
+                while rounds.current is not None:
+                    await rounds.decide()
+                    rounds.apply()
+            finally:
+                await rounds.close()
+        return self.measured_proof()
+
+    def measured_proof(self):
+        measure_interval = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)
         with measure_interval("retrieval_proof_preparation"):
             return self.proof()
 

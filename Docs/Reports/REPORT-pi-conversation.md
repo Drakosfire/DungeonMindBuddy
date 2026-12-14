@@ -6,7 +6,7 @@ The [host port](../../apps/live_control_server/services/governed_conversation.py
 
 | Current entry | Owner until replacement |
 | --- | --- |
-| World discussion without primary work | DiscussionJevHarness through the port. P2 replaces its loop. |
+| World discussion without primary work | WorldPiRuntime through the governed port in P2. |
 | Build with work | BuildJevHarness with deferred page preparation and its own reply projection. Keep its separate budget until Build migrates. |
 | Adventure Prep and GM Run | PlanJevHarness and PlayJevHarness share the port. P8 and P9 move their respective loops. |
 | Graph query and consulted Adventure actions | hermes_graph_query and plan_action_consultation still construct Hermes. P10 and P11 own removal. |
@@ -45,7 +45,7 @@ Two runtime import checks passed. Additional Prep controls have **34 matching fa
 - Three [Plan harness](../../tests/test_plan_jev_harness.py) controls for replay, output limit and factory failure submit V1 requests. Admission refuses them before runtime selection. Port the fixtures to current requests and preserve the failure assertions.
 - The two [ordinary HTTP Prep groups](../../tests/test_agent_native_corpus_sources.py) for source answers and retained clarification produced 4 passes, 31 failures and 15 parameter skips per arm. Investigate selector policy (7), selection counts (6), opening authorizations (6), interruption expectations (4) and unexpected delivery failures (8, including creative source scans). Keep these open for Prep qualification. Resolve the underlying behavior or obsolete fixture at its owner before declaring parity.
 
-P1b still needs the rest of the benchmark inventory, rotating samples and baseline evidence. DO-IT remains unrun.
+See the [P1 inventory](../../evals/pre-pi-inventory.md) for remaining gaps. DO-IT remains unrun.
 
 ## P1e signed-in World baseline · 2026-12-14 UTC
 
@@ -65,3 +65,11 @@ Both discussions gave two relevant ideas. Both evidence answers cited the identi
 Only the two evidence turns recorded Graph catalog reads and source materialization. No document or editor operations appeared in captured App storage spans. This does not prove browser request absence, editor serialization counts or inventory equality. Build discussion initially failed to load evidence and diagnostics. Diagnostics worked after reopening. Build also showed “Getting things ready” while the answer was already visible.
 
 Six executing traces totalled 16 calls and 38,684 input / 7,233 output tokens. Six companion traces for the same turn IDs had zero model calls. Pricing unavailable. Keep the separate mounted and release gates open.
+
+## P2 World integration
+
+The host leases a warm worker exclusively per invocation and retains up to two idle workers per server process. Pi requests each decision, application of its selection and the final writer. The host checks ordered events and the dialogue digest, owns the current ballot and reuses the same GenerationEngine client, retrieval and writer fences. An already authorized writer handoff skips decisions. A worker failure has no fallback. The writer's durable outcome survives loss of the final Pi acknowledgement.
+
+The local process probe using three simulated decisions, three tool applications and one writer measured 21.19 ms cold, 0.20 ms warm median and 0.45 ms warm p95 over 100 warm invocations. This measures scheduling and IPC only. Use the signed-in comparison for user-visible latency.
+
+Two [Run work bounds](../../tests/test_shared_anchored_turn.py) remain open for P9. The anchored writer and source preparation both observe an unexpected turn copy. The same two checks failed with the three affected orchestration modules restored from pre-integration revision `db7b7129bae`. Preserve the zero-copy requirement.
