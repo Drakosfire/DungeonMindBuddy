@@ -327,11 +327,11 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         validate_turn_arguments(execution,user_text=action.intent.message,turn_id=turn_id,attempt=attempt)
         frame = _native_work_frame_from_validated_execution(execution, receipt.work_context.source_basis)
         if 'saved_page_markdown' in work_proof:
-            from .build_intentional_response import is_anchored_discussion, selected_action
+            from .build_intentional_response import uses_anchored_page, selected_action
 
             saved_markdown = work_proof['saved_page_markdown']
             if (action.intent.build_draft_context_sha256 is not None
-                    or not is_anchored_discussion(selected_action(execution))
+                    or not uses_anchored_page(selected_action(execution))
                     or not isinstance(saved_markdown, str)
                     or sha256(saved_markdown.encode()).hexdigest() != receipt.work_context.source_basis.content_sha256):
                 raise ValueError('Anchored Build text differs from its exact saved page')

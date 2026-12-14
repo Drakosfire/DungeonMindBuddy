@@ -655,9 +655,9 @@ class BuildJevHarness:
         try:
             proof = {}
             if pending:
-                from application_state.agent_conversation.build_intentional_response import is_anchored_discussion
+                from application_state.agent_conversation.build_intentional_response import uses_anchored_page
 
-                if (is_anchored_discussion(work_driver.selection)
+                if (uses_anchored_page(work_driver.selection)
                         and adapter.request.build_draft_context is None):
                     proof = {'saved_page_markdown': adapter.work.build_source.markdown}
             if pending or recovering:

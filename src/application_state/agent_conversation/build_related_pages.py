@@ -146,11 +146,10 @@ def records(execution):
 
 
 def is_anchored_conversation_draft(execution, selection):
-    from .types import BuildDraftContextCapturedV1, BuildRequestedWorkResolutionV1
+    from .types import BuildDraftContextCapturedV1
+    from .build_intentional_response import is_anchored_chat_draft
 
-    return (isinstance(selection, BuildRequestedWorkResolutionV1)
-            and selection.requested_work == "draft_in_conversation"
-            and selection.resolution.get("source_scope") == "anchored"
+    return (is_anchored_chat_draft(selection)
             and any(isinstance(event, BuildDraftContextCapturedV1) for event in execution.events))
 
 

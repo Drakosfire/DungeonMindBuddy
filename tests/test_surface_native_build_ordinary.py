@@ -1245,7 +1245,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
 
         def validate_variant(*, definition, client=None):
             if variant_validation is None:
-                return SimpleNamespace(validation_receipt=None)
+                return SimpleNamespace(validation_receipt=None, failure_category=None)
             if variant_validation == "malformed":
                 raise ValueError("validation digest mismatch between response and receipt")
             digest = "sha256:" + "0" * 64 if variant_validation == "mismatched" else compute_definition_digest(definition)
@@ -1853,6 +1853,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
                     text='The saved source contains the relevant note.', read_id=related['selection'],
                     supporting_quotes=[related['markdown']]) for related in work['related_pages']]
+            if current_work == "draft_in_conversation" and not saved_statblock and not candidate["answer_segments"]:
+                candidate["answer_segments"] = [dict(kind="proposal", label="invented_idea", text="Only the novices remain indoors.")]
             if getattr(self, "saved_offer", None):
                 candidate["answer_segments"].append(self.saved_offer)
             if current_work == "clarify_request":
@@ -7375,3 +7377,36 @@ def test_split_question_retry_continues_original_request_without_page_write(lane
     assert case.turn.completion.native_body_citations
     opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0')
     assert opened.status_code == 200 and opened.json()['content']
+
+
+@pytest.mark.parametrize("snapshot", [True, False])
+def test_anchored_chat_draft_from_captured_page(lane, tmp_path, monkeypatch, snapshot):
+    """A discussion draft with an editor snapshot needs no external source preparation."""
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, snapshot, False, False,
+        message="Show me a proposed revision to this account before we decide.",
+        requested_work="draft_in_conversation", source_need="anchored", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:260]
+    assert case.turn.status == "completed"
+    writer_wire = case.writer.calls[0].content.decode()
+    assert ("An unsaved orchid possibility." in writer_wire) == snapshot
+    assert ("A proposed conversation." in writer_wire) != snapshot
+    events = case.turn.graph_context_execution.events
+    assert any(event.kind == "build_draft_context_captured_v1" for event in events) == snapshot
+    from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+    execution = case.turn.graph_context_execution
+    work, = [e for e in events if type(e) is t.BuildRequestedWorkResolutionV1]
+    for scope in ("source_lookup", "uncertain"):
+        lookup = work.model_copy(update={"resolution": work.resolution | {"source_scope": scope}})
+        prefix = execution.model_copy(update={"events": (*events[:work.sequence], lookup)})
+        assert pending_source_free_terminal(prefix) is None
+    assert not any("source_settled" in event.kind or "retrieval" in event.kind for event in events)
+    assert AgentConversationService().conversation_draft_turn_ids(
+        case.world, case.turn.conversation_id, [case.turn.turn_id]) == {case.turn.turn_id}
+    counts = len(case.decisions.calls), len(case.writer.calls)
+    assert counts == (2, 1)
+    assert send(case.client, case.world, case.request, case.decisions).status_code == 200
+    assert counts == (len(case.decisions.calls), len(case.writer.calls))

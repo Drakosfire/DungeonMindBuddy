@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Draft in chat.** For an explicitly requested chat draft using only supplied context, expect one editable conversation draft, unchanged page and no source navigation. Replay must reuse the same draft. A factual lookup still follows the evidence path. Merely correcting a fact or asking whether to revise it is discussion.
+
 [Revision responses](../src/application_state/agent_conversation/revision_objective.py) record the relation to the pending correction in the first World or saved Build decision. Reopen the saved offer and compare every supporting source revision. In Build, conflict an acceptance with an open-page edit vote and check that the editor stays untouched. Score acceptance, explanation, preview, amendment, redirection, cancellation, topic change and uncertainty separately. Check that earlier instructions, hypothetical replies and quoted acceptances cannot authorize an edit. A classification is never a pass for a DO-IT save.
 
 [World and Build revision offers](../src/application_state/agent_conversation/revision_offer.py) must quote the current correction and an earlier assistant account or a cited claim. Verify the same proposal after reload. Neither quote establishes an editable destination, authorizes a write or creates a draft insertion. Score DO-IT separately against the saved result.
