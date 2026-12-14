@@ -1,6 +1,6 @@
 # Conversation experience roadmap
 
-**Open · 2026-12-13.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) reopened for D10–D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
+**Open · 2026-12-13.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) closed through D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 
@@ -183,7 +183,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P10a](../Reports/REPORT-pi-conversation.md#p10a-retire-the-live-query-transport) removes the unreachable Graph request from the session client and HTTP dispatcher. Preserve the authorization check and retired response.
   [Production 4432c909b2d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49391268082/attempts/2) passed activation and both public checks after a connection timeout before staging.
-- [P10b](../Reports/REPORT-pi-conversation.md#p10b-remove-session-dispatch) removes the obsolete internal dispatch. Verify World isolation and source opening through the current Graph surface.
+- [P10b](../Reports/REPORT-pi-conversation.md#p10b-remove-session-dispatch) removes the obsolete internal dispatch. Shipped in [#7112](https://github.com/Drakosfire/DungeonMindBuddy/pull/7112). Verified Graph loading and Build citation opening in the disposable World.
 - P10c moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
 
 ### Release evidence
