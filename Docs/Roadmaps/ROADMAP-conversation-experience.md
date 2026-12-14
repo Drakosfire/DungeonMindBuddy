@@ -184,7 +184,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P10a](../Reports/REPORT-pi-conversation.md#p10a-retire-the-live-query-transport) removes the unreachable Graph request from the session client and HTTP dispatcher. Preserve the authorization check and retired response.
   [Production 4432c909b2d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49391268082/attempts/2) passed activation and both public checks after a connection timeout before staging.
 - [P10b](../Reports/REPORT-pi-conversation.md#p10b-remove-session-dispatch) removes the obsolete internal dispatch. Shipped in [#7112](https://github.com/Drakosfire/DungeonMindBuddy/pull/7112). Verified Graph loading and Build citation opening in the disposable World.
-- P10c moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
+- [P10c.1](../Reports/REPORT-pi-conversation.md#p10c1-longmont-evidence-boundary) excludes request echoes and stops on scope or source drift.
+- P10c.2 moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
 
 ### Release evidence
 
