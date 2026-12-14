@@ -71,7 +71,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - **Before final cutover and closure:** Run the full inventory on the integrated candidate under each suite's prescribed conditions. Publish per-suite and per-route baseline, candidate, threshold, counts, verdict and evidence links. Include benchmarks added since P1. A pre-existing failure, unavailable fixture, skipped case, provider error or unverified result keeps the gate open. Do not lower thresholds, omit cases or count a successful runner exit as proof.
 - **Known gap:** [Shared retrieval](../Reports/REPORT-shared-retrieval-qualification.md) measured 71/72 on each of four routes. Require 15/15 questions and 72/72 evidence items on **each** route, including Q06 escape with Ephanna. Retain precision, exact reopening, scope and latency gates. Matching the prior miss fails.
 
-**Current status** — [P1a runtime port and matched sample](../Reports/REPORT-pi-conversation.md) covers four mounted cases. P1 stays open for the full inventory, pre-Pi evidence and outstanding controls before P2. No Pi qualification claimed.
+**Current status** — [P1a runtime port and matched sample](../Reports/REPORT-pi-conversation.md) covers four mounted cases. The [P1b register](../../evals/pre-pi-inventory.md) pins 85 groups and the retained four-route results. P1 remains open for outstanding case IDs, evidence and baseline controls before P2. No Pi qualification claimed.
+
+### P1 delivery record
+
+- [P1a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7029) shipped in [928166bb99e](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49188081879). From an empty Build page in the disposable Graph Corpus World, the signed-in test received one Veiled Star answer. The full-document citation opened the supporting sentence. Reopening chat after reload showed one turn and the page remained empty. The server recorded one attempt, 9,249 ms, four model calls, 16,470 input and 3,079 output tokens. Pricing was unavailable. [Focused checks and known failures](../Reports/REPORT-pi-conversation.md). Cleanup of the single test conversation is pending.
 
 ### Release evidence
 
