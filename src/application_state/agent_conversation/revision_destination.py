@@ -1,4 +1,5 @@
 """Read-only, host-owned passage identity. Never use a stored result as write authority."""
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal
@@ -39,6 +40,8 @@ MAX_REVISION_LEADS = 12
 
 class RevisionLeads(Closed):
     """Private locations for adjudication. Even a single lead is not a destination."""
+    page_catalog_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$",
+                                            exclude_if=lambda value: value is None)
     passages: tuple[CitedParagraph, ...] = Field(min_length=1, max_length=MAX_REVISION_LEADS)
 
 
@@ -156,19 +159,34 @@ def _native_body_claim(prior, ref, native_origin, origins):
     return "recap" if basis == "recap" else (basis, spans)
 
 
-def bind_destination(conn, turn, decision, *, native_origin, graph_claim, history=()):
+@dataclass(frozen=True)
+class RevisionReaders:
+    native_origin: Callable
+    graph_claim: Callable
+    may_search_pages: Callable[[str], bool]
+
+
+def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False):
     """Enrich only a verified acceptance while the admitted turn is locked."""
     response = decision.revision_response
     if response is None or response.relation != "accept":
         return decision
+    if readers is None:
+        raise ValueError("Accepted revision requires current source readers")
     # Reuse loaded rows for discovery, including claims beyond the opening history.
     from .dialogue_projection import prior_base
     rows = {prior_base(row)[0].turn_id: row for row in history}
-    destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=native_origin,
-                                     graph_claim=graph_claim, original_account=response.original_account is True)
-    if destination == "discovery_required" and native_origin is not None:
-        from .revision_discovery import prior_search_leads
-        destination = prior_search_leads(conn, turn, response.objective, rows, native_origin)
+    destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=readers.native_origin,
+                                     graph_claim=readers.graph_claim, original_account=response.original_account is True)
+    if destination == "discovery_required":
+        from .revision_discovery import prior_search_leads, saved_page_leads
+        destination = prior_search_leads(conn, turn, response.objective, rows, readers.native_origin)
+        if destination == "discovery_required":
+            if not readers.may_search_pages(turn.world_id):
+                destination = "unavailable"
+            else:
+                destination = saved_page_leads(conn, turn.world_id, response.objective.proposal,
+                    retained=decision.revision_destination if recheck else None)
     return decision.model_copy(update={"revision_destination": destination})
 
 

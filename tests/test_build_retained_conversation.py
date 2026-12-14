@@ -833,11 +833,15 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
             "proposal": objective.proposal.model_dump() | {"account_support": "one cited source revision"}})
 
 
-@pytest.mark.parametrize("closing,relation_at_close,attach", [
-    ("No, leave it.", "cancel", False), ("Do it", "accept", False), ("Do it", "accept", True)])
-def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close, attach):
+@pytest.mark.parametrize("closing,relation_at_close,attach,originals", [
+    ("No, leave it.", "cancel", False, 1), ("Do it", "accept", False, 0),
+    ("Do it", "accept", True, 0), ("Do it", "accept", False, 1), ("Do it", "accept", False, 2)])
+def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close, attach, originals):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.service import AgentConversationService
+    from application_state.agent_conversation.revision_selection import RevisionSelection
+    from application_state.content import pages
+    from tests.page_fixtures import create_page_fixture, save_page
 
     attachment = []
     def send(client, world, body, decisions):
@@ -851,6 +855,19 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         source_need="anchored", dispatch=send, capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
     history = [case.turn]
+    documents = []
+    for i in range(originals):
+        doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+            title=f"Treaty {i}", kind="worldbuilding_source", source_domain="worldbuilding",
+            document_class="lore", authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, doc.document_id, "Unrelated. 🌿\n\nThe truce was sealed by an oath.\n\nFin.")
+        documents.append(doc.document_id)
+    searches = []
+    search = pages.search_saved_prose
+    def observe(*args, **kwargs):
+        searches.append(args[1])
+        return search(*args, **kwargs)
+    monkeypatch.setattr(pages, "search_saved_prose", observe)
     proposal = "Replace the truce with a broken oath and keep the ending?"
     case.writer.discussion_segment = dict(kind="revision_offer", text=proposal,
         author_quote="broken oath", basis_quote=case.turn.assistant_text)
@@ -867,11 +884,15 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         result = send(case.client, case.world, data, case.decisions)
         assert result.status_code == 200, (message, result.text[:300])
         after = len(case.decisions.calls), len(case.writer.calls)
+        if relation != "accept" and message != "What did we just decide?":
+            assert not searches
+        acquired = len(searches)
         assert send(case.client, case.world, data, case.decisions).status_code == 200
+        assert len(searches) == acquired
         assert (len(case.decisions.calls), len(case.writer.calls)) == after
         assert after[1] == calls[1] + 1
         if not data["build_authored_references"]:
-            assert after[0] == calls[0] + 1
+            assert after[0] == calls[0] + 1 + int(relation == "accept" and bool(originals))
         wire = json.loads(case.decisions.calls[calls[0]].content)
         assert wire["state"]["interaction"].get("pending_revision") == (proposal if relation else None)
         if relation:
@@ -884,7 +905,16 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         if relation:
             assert opening.requested_work == "discuss"
             assert opening.revision_response.relation == relation
-            assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
+            if relation == "accept" and originals:
+                leads = opening.revision_destination.passages
+                assert sorted(str(p.document_id) for p in leads) == sorted(documents)
+                assert searches == [case.world]
+                settled, = [e for e in turn.graph_context_execution.events if type(e) is RevisionSelection]
+                assert settled.destination == (leads[0] if originals == 1 else "competing")
+                request = json.loads(case.decisions.calls[-1].content)["state"]
+                assert {p["text"] for p in request["passages"].values()} == {"The truce was sealed by an oath."}
+            else:
+                assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
             assert opening.revision_response.objective.offer_turn_id == offered
             if not data["build_authored_references"]:
                 assert "partial retrieval" not in turn.assistant_text
@@ -1349,7 +1379,9 @@ def _resolve_only_recap(turn, artifact, principal):
             author_quote="The courier stayed.", basis_quote=text[:100], account_support="one cited source revision"),
         citations=(ref,))
     accepted = NS(world_id=turn.world_id, conversation_id=turn.conversation_id, sequence=turn.sequence+2)
-    return resolve_cited_page(None, accepted, objective, {turn.turn_id: turn}, **revision_readers(principal))
+    readers = revision_readers(principal)
+    return resolve_cited_page(None, accepted, objective, {turn.turn_id: turn},
+                              native_origin=readers.native_origin, graph_claim=readers.graph_claim)
 
 
 def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch):

@@ -140,7 +140,12 @@ def _verified_record(context, original, authored_cache=None):
 def revision_readers(principal):
     """Only the host supplies current source authority for a conversational revision."""
     from ..integrations.dungeonmind.native_corpus_source import cited_workspace_origin
-    return dict(
+    from application_state.agent_conversation.revision_destination import RevisionReaders
+
+    # World access is rechecked by the turn owner before every use.
+    return RevisionReaders(
+        may_search_pages=lambda world: (getattr(principal, "role", None) == "gm"
+                                        and getattr(principal, "managed_world_id", world) == world),
         native_origin=lambda world, catalog: cited_workspace_origin(world, principal, catalog),
         graph_claim=lambda prior, citations: graph_workspace_claim(prior, citations, principal),
     )

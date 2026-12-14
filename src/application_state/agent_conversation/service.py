@@ -2407,8 +2407,7 @@ class AgentConversationService:
         plan_jev_input_proof: dict | None = None,
         plan_jev_selection_proof: dict | None = None,
         revision_access=None,
-        native_origin=None,
-        graph_claim=None,
+        revision_readers=None,
         build_world_selection_proof: dict | None = None,
         plan_jev_writer_proof: dict | None = None,
         native_source_materializer=None,
@@ -2867,7 +2866,7 @@ class AgentConversationService:
                         from .revision_destination import bind_destination
                         if not callable(revision_access) or revision_access(conn, turn, None) is not True:
                             raise ApplicationStateConflictError("Current World access does not authorize this revision")
-                        event = bind_destination(conn, turn, event, native_origin=native_origin, graph_claim=graph_claim)
+                        event = bind_destination(conn, turn, event, readers=revision_readers)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
                         from .rules_authority_store import native_batch_rules_settled_locked
 
@@ -3279,13 +3278,13 @@ class AgentConversationService:
 
     def record_plan_jev_retrieval_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection, producer_proof, revision_access=None,
-            native_origin=None, graph_claim=None):
+            revision_readers=None):
         from .types import PlanJevRetrievalSelectionV1
         if not isinstance(selection, PlanJevRetrievalSelectionV1):
             raise ApplicationStateValidationError("Typed Plan Jev selection required")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            revision_access=revision_access, native_origin=native_origin, graph_claim=graph_claim,
+            revision_access=revision_access, revision_readers=revision_readers,
             event=selection, duplicate_key="event_id", plan_jev_selection_proof=producer_proof)
 
     def record_plan_requested_work_selection(self, world_id, conversation_id, turn_id, *,
@@ -4533,7 +4532,7 @@ class AgentConversationService:
 
     def record_pending_build_opening_intent(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, decision, request_json, response_json,
-            authorize_current_access, native_origin=None, graph_claim=None, checkpoint_handoff=None, runtime_view=None):
+            authorize_current_access, revision_readers=None, checkpoint_handoff=None, runtime_view=None):
         """Persist the intent from the exact acknowledged opening ballot."""
         from .build_intentional_response import (
             opening_discussion_scope, require_captured_controller_response, verify_build_intent_opening,
@@ -4586,7 +4585,7 @@ class AgentConversationService:
             if objective is not None:
                 from .revision_destination import bind_destination
                 decision = bind_destination(conn, turn, decision, history=history,
-                                            native_origin=native_origin, graph_claim=graph_claim)
+                                            readers=revision_readers)
             if guarded_prefix is None:
                 return self._append_pending_checked(conn, turn, decision, expected_revision,
                     authorize_current_access=authorize_current_access, allow_native_build_intent=True)

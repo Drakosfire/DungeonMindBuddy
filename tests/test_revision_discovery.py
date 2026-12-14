@@ -19,7 +19,7 @@ def discover(monkeypatch):
         digest = sha256(body.encode()).hexdigest()
         basis = NativePageBasis(str(key), revision, digest)
         saved[key] = NS(**(dict(object_revision=revision, work_revision_id=uuid4(), working_copy_revision=2,
-            markdown=body, content_sha256=digest, recap_session=None, dirty=False) | changes))
+            title="Courier", markdown=body, content_sha256=digest, recap_session=None, dirty=False) | changes))
         start, end = bounds or (0, len(body.encode()))
         section = NS(section_id="section", byte_start=start, byte_end=end)
         catalog = NS(source=NS(revision=NS(content_sha256=digest)), sections=[section], basis=basis)
@@ -147,3 +147,65 @@ def test_reopen_all_competitors_before_selection(discover, change, reason):
     assert current_passages(None, "river", leads)["passage2"] == {"title": "B", "text": "The courier arrived."}
     vars(discover.saved[second]).update(change)
     assert current_passages(None, "river", leads) == reason
+
+
+def test_page_search_respects_world_recap_and_late_competitor(application_state_dsn, tmp_path):
+    from tests.page_fixtures import create_page_fixture, save_page
+    from application_state.agent_conversation.revision_discovery import saved_page_leads
+    from application_state.agent_conversation.revision_selection import current_passages
+
+    def add(world, text):
+        created = create_page_fixture(tmp_path, world_id=world, title=str(uuid4()), campaign_id=world,
+            kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+            authority_state="draft", visibility_state="internal")
+        save_page(tmp_path, created.document_id, text)
+        return created.document_id
+
+    world = "harbor-" + uuid4().hex
+    passage = "The courier left on foot."
+    doc = add(world, "A note. 🌿\n\n" + passage + "\n\nThe fire went out.")
+    add(world, "> The courier arrived by sea.")
+    add("other-" + uuid4().hex, passage)
+    recap = pages.create_page(world_id=world, title="Retelling", campaign_id="wharf",
+        metadata=pages.PageMetadata(document_class="lore", recap_campaign_id="wharf", recap_session=5))
+    save_page(tmp_path, str(recap.page.work_object_id), passage)
+    proposal = NS(basis_quote="Courier", author_quote="Sailed")
+    with pages.page_read_snapshot() as conn:
+        results = saved_page_leads(conn, world, proposal)
+        lead, = results.passages
+        assert str(lead.document_id) == doc
+        assert current_passages(conn, world, results)["passage1"]["text"] == passage
+        from application_state.agent_conversation.corpus_source_search import terms
+        assert pages.search_saved_prose(conn, world, {"courier"}, tokenize=terms, limit=1) is None
+        assert pages.search_saved_prose(conn, world, {"couriers"}, tokenize=terms, limit=1) == []
+    add(world, "The courier left by rail.")
+    with pages.page_read_snapshot() as conn:
+        assert saved_page_leads(conn, world, proposal, retained=results) == "stale"
+        assert len(saved_page_leads(conn, world, proposal).passages) == 2
+    # A database-only case comparison would drop one of these originals.
+    add(world, "Straße at dawn.")
+    add(world, "STRASSE at dawn.")
+    with pages.page_read_snapshot() as conn:
+        shared = saved_page_leads(conn, world, NS(basis_quote="Straße", author_quote="Dusk"))
+        assert len(shared.passages) == 2
+
+
+@pytest.mark.parametrize("principal", [None, NS(role="player"), NS(role="gm", managed_world_id="elsewhere")])
+def test_page_search_requires_gm_in_this_world(principal):
+    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
+    assert not revision_readers(principal).may_search_pages("harbor")
+
+
+@pytest.mark.parametrize("relation", ["preview", "explain", "cancel", "amend", "unclear", "redirect", "new_topic"])
+def test_page_discovery_never_runs_on_other_replies(relation):
+    from application_state.agent_conversation.revision_destination import bind_destination
+    event = NS(revision_response=NS(relation=relation))
+    assert bind_destination(None, None, event, readers=None) is event
+
+
+@pytest.mark.parametrize("count", [1, 4])
+def test_oversize_stops_before_comparison_without_dropping_competitors(discover, count):
+    from application_state.agent_conversation.revision_discovery import MAX_COMPARISON_PROSE_BYTES
+    for _ in range(count):
+        discover.add("Courier " + "x" * (MAX_COMPARISON_PROSE_BYTES // count))
+    assert discover.resolve() == "discovery_limit"
