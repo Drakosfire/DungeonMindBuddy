@@ -610,10 +610,15 @@ def pending_source_free_terminal(execution):
         return None
     work = [row for row in execution.events if type(row) is t.BuildRequestedWorkResolutionV1]
     if len(work) != 1 or work[0].requested_work not in {
-            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image'}:
+            'clarify_request', 'clarify_creation', 'review_blank_lore_page', 'write_current_page', 'prepare_image',
+            'draft_in_conversation'}:
         return None
     work = work[0]
     validate_resolution_metadata(work, execution.policy)
+    if work.requested_work == 'draft_in_conversation' and (
+            work.resolution.get('source_scope') != 'anchored' or work.resolution.get('barrier') is not None
+            or work.operation != 'answer_from_sources'):
+        return None
     if work.requested_work == 'prepare_image':
         barrier = work.resolution.get('barrier')
         can_prepare = (work.resolution.get('source_scope') == 'anchored'
