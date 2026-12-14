@@ -744,6 +744,15 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         messages = completed_dialogue([turn], world_id=world, conversation_id=conversation)
         assert json.loads(messages[-1]["content"])["proposed_work"] == (
             offer.model_dump(mode="json") | {"account_support": "one cited source revision"})
+        from application_state.agent_conversation.contextual_followup import build_followup_input
+        from application_state.agent_conversation.dialogue_projection import semantic_pairs
+        from uuid import uuid4 as fresh_id
+        history = service.list_build_dialogue(world, conversation)
+        followup = build_followup_input(world_id=world, conversation_id=conversation,
+            pointer_revision=1, turn_id=fresh_id(), original_message="Why?", history=history)
+        assert followup.dialogue[-2].provider_message()["proposed_work"] == (
+            semantic_pairs(history)[-1]["proposed_work"]
+        ) == json.loads(messages[-1]["content"])["proposed_work"]
     assert bool(turn.completion.native_body_citations) == source
     assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source
     assert result["answer"]["text"] and result["plan_context"]["delivery_replay"] is False

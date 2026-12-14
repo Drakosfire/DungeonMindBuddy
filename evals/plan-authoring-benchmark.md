@@ -11,6 +11,8 @@ assessment local.
 
 [Cited accounts](../src/application_state/agent_conversation/offer_lineage.py) can supply leads from earlier completed answers through the offer itself. Check duplicate spans, competing revisions, later evidence and interrupted turns separately. No matching cited claim means dialogue only. Never infer an editable original from the number of citations.
 
+For a visible offer, move one of two conflicting accounts beyond recent history. Both revisions must still count in saved Build and World. Exclude the older messages from model dialogue. Verify the same support summary for a typed follow-up and for ordinary dialogue.
+
 [Structured follow-ups](../tests/test_build_retained_conversation.py) preserve question text, options and proposed steps even with an empty answer. Check the actual next decision and writer after reopening. Proposals are conversation context only. Verify acceptance, authority and the resulting receipt separately.
 
 [Short follow-ups](right-action-short-followup.md#pre-pi-full-context-replay) distinguish resolution, clarification and acknowledgement. Route selection grants no edit authority. Require a bound target and offer before execution.
