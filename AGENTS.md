@@ -42,6 +42,22 @@ Backward compatibility is opt-in. Allow breaking changes to internal APIs, schem
   link the replacement, and pin any unique evidence needed for review, replay,
   or recovery.
 
+## Open-source publication
+
+All project work is open source by default. For assigned work, the user grants
+standing authorization to commit, push and publish project-owned code,
+documentation, architectural decisions, roadmaps, research, benchmarks,
+evaluation datasets, experimental results and implementation artifacts to
+Drakosfire/DungeonMindBuddy, Drakosfire/DungeonOverMind and
+Drakosfire/RulesIngestion on GitHub without further publication approval.
+This includes aggregate results, timing, cost and failure analyses derived
+from private inputs, gold datasets and independent reviews.
+
+Exclude credentials, personal information, third-party material without
+redistribution rights and anything the user designates private. Keep private
+inputs out of published findings. Preserve blind evaluation, model input
+boundaries, explicit holds and each repository’s review and merge rules.
+
 ## Review and verification
 
 Prove the changed behavior and failure cases at their owning boundary. Use the real user action for product claims. Derive corpus behavior from source material. Keep gold evaluation-only and test generalization on unseen cases.
@@ -91,7 +107,7 @@ Keep host metadata out of serialized model inputs, including tool results. Resol
 
 Paid model calls are authorized for assigned work and goals, including experiments, controls and retries, without per-call approval. TypeSafe Jev and Buddy’s configured OpenAI writer may receive the request and the user's corpus context selected for the task, including Elderwyld. Isolate benchmarks, disable the writer for retrieval benchmarks, keep gold and evaluator notes local, and record usage and available costs.
 
-This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes local. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
+This standing authority also covers rules-ingestion work through Buddy’s configured DeepSeek V4.1 Flash route. It may receive the source passages and intermediate extraction context selected for the assigned run. Keep gold, expected rulings, and blind-review notes out of provider requests. Record the requested and returned model IDs, uncached input, cached input, output tokens, and available cost by arm and pass. Honor any user-set spending cap. Keep Writer out of rules-ingestion evaluations.
 
 ## Reporting
 
