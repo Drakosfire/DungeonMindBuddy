@@ -214,6 +214,22 @@ def test_decision_offers_semantics_without_editor_geometry(captured_page):
         assert metadata not in model_input
 
 
+def test_placement_uses_last_typed_question_not_message_format(captured_page):
+    from application_state.build_proposal.prose_decision import build_boundary_opening
+
+    catalog = freeze_build_prose_catalog(*captured_page)
+    def policy(message, *history):
+        state, _ = build_boundary_opening(message, "Gate", catalog, history=history)
+        return state["placement_policy"]
+
+    reply = "Use the East section."
+    question = {"user": "After the moon.", "assistant": "", "proposed_work": {
+        "kind": "questions", "questions": [{"text": "Which section?"}]}}
+    assert policy("Continue my original Build request using my answers below.") == policy(reply)
+    assert policy(reply, question, {"user": "New topic", "assistant": "OK"}) == policy(reply)
+    assert "corresponding user request in history" in policy(reply, question)
+
+
 def test_altered_capture_cannot_grant_a_target(captured_page):
     basis, editor, draft = captured_page
     for edited_json, edited_draft in ((editor + " ", draft), (editor, draft + "\n")):
