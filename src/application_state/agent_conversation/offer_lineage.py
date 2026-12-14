@@ -34,10 +34,14 @@ class OfferedRevision:
 
     @property
     def account_support(self):
-        sources = {(ref.artifact, ref.revision) for ref in self.evidence}
-        if not sources:
-            return "conversation only"
-        return "one cited source revision" if len(sources) == 1 else "multiple cited source revisions"
+        return support_summary(self.evidence)
+
+
+def support_summary(evidence):
+    sources = {(ref.artifact, ref.revision) for ref in evidence}
+    if not sources:
+        return "conversation only"
+    return "one cited source revision" if len(sources) == 1 else "multiple cited source revisions"
 
 
 def cited_claims(turn):

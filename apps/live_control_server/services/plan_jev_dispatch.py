@@ -237,6 +237,8 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
+            if getattr(adapter, "revision_objective", None) is not None:
+                fields["revision_objective"] = adapter.revision_objective
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -655,6 +657,8 @@ class PlanJevDispatch:
             elif planned:
                 event_type, kind = NativeRetrievalSelectedV2, 'native_retrieval_selected_v2'
             elif native:
+                from application_state.agent_conversation.native_retrieval import revision_response
+                selected_fields["revision_response"] = revision_response(self.parent, result)
                 event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'

@@ -762,3 +762,41 @@ def test_offer_keeps_competing_sources_when_first_claim_leaves_window(applicatio
     assert opened[0]["turn_id"] == str(turns[1].turn_id)
     assert semantic_pairs(opened)[-1]["proposed_work"]["account_support"] == "multiple cited source revisions"
     assert repository._include_offer_accounts(None, current.world_id, current.conversation_id, page[1:]) == page[1:]
+
+
+@pytest.mark.parametrize("relation,remains_open", [
+    ("accept", False), ("cancel", False), ("redirect", False), ("amend", False),
+    ("new_topic", False), ("explain", True), ("preview", True), ("unclear", True),
+])
+def test_revision_objective_reopens_only_from_last_validated_decision(relation, remains_open):
+    from application_state.agent_conversation.dialogue_projection import opening_dialogue
+    from application_state.agent_conversation.revision_offer import RevisionOffer, enabled
+    from application_state.agent_conversation.revision_objective import RevisionResponse, RevisionObjective
+
+    current, turns = fixture_closure(54)
+    scope = dict(world_id=current.world_id, conversation_id=current.conversation_id)
+    first = turns[0]
+    first.user_text = "That should be a memory, not a coin."
+    first.assistant_text = "Change the price to a memory?"
+    first.completion = NS(revision_offer=RevisionOffer(kind="revision_offer",
+        text=first.assistant_text, author_quote="a memory", basis_quote="a coin"))
+    _, objective = opening_dialogue([first], **scope)
+    assert objective.offer_turn_id == first.turn_id
+    choice = RevisionResponse(objective=objective, relation=relation)
+    decision = NS(revision_response=RevisionResponse.model_validate_json(choice.model_dump_json()))
+    turns[-1].graph_context_execution = NS(events=(decision,))
+    dialogue, focus = opening_dialogue(turns[1:], **scope)
+    assert (focus == objective) is remains_open
+    assert (first.user_text in str(dialogue)) is remains_open
+    assert str(first.turn_id) not in str(dialogue)
+    assert enabled({"schema":"dmb_world_discussion_v1", "dialogue_reference": dialogue},
+        NS(lookups=[]), {}, turns[-1].graph_context_execution) == (relation in {"amend", "redirect", "new_topic"})
+    turns[-1].status = "interrupted"
+    assert opening_dialogue(turns, **scope)[1] is None
+    with pytest.raises(ValueError, match="authorized history"):
+        objective.require_scope(current.world_id, uuid4(), current.sequence)
+    with pytest.raises(ValueError, match="authorized history"):
+        objective.require_scope(current.world_id, current.conversation_id, first.sequence)
+    with pytest.raises(ValueError, match="summary"):
+        RevisionObjective.model_validate(objective.model_dump() | {
+            "proposal": objective.proposal.model_dump() | {"account_support": "one cited source revision"}})

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[Revision responses](../src/application_state/agent_conversation/revision_objective.py) record the relation to the pending correction in the first World decision. Score acceptance, explanation, preview, amendment, redirection, cancellation, topic change and uncertainty separately. Check that earlier instructions, hypothetical replies and quoted acceptances cannot authorize an edit. A classification is never a pass for a DO-IT save.
+
 [World revision offers](../src/application_state/agent_conversation/revision_offer.py) must quote the current correction and an earlier assistant account or a cited claim. Verify the same proposal after reload. Neither quote establishes an editable destination, authorizes a write or creates a draft insertion. Score DO-IT separately against the saved result.
 
 [Cited accounts](../src/application_state/agent_conversation/offer_lineage.py) can supply leads from earlier completed answers through the offer itself. Check duplicate spans, competing revisions, later evidence and interrupted turns separately. No matching cited claim means dialogue only. Never infer an editable original from the number of citations.
