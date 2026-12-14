@@ -1848,7 +1848,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     supporting_quotes=[related['markdown']]) for related in work['related_pages']]
             if current_work == "clarify_request":
                 candidate.update(answer_segments=[], collaboration={
-                    "kind": "questions", "questions": [{"text": "What should I change?", "options": None}],
+                    "kind": "questions", "questions": [{"text": "What should I change?",
+                        "options": ["Origin", "Return"] if failure == "options_only" else None}],
                 })
             if failure == "anchored_discussion":
                 assert not candidate["answer_segments"]

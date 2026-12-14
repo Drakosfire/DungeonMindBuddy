@@ -595,3 +595,54 @@ def test_flat_retained_question_is_reopened_from_original_turn(application_state
     successor = NS(**(vars(current) | {"sequence": 3, "turn_id": uuid4()}))
     reopened = capture(successor, (*turns, producing))
     assert reopened.history[0].proposed_work.questions[0].options == ("Here", "There")
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monkeypatch, reverse):
+    import httpx
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation import contextual_followup
+
+    first = "Where should this go?"
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "options_only", False, False, False,
+        message=first, requested_work=lambda message: "clarify_request" if message == first else "discuss",
+        dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.assistant_text == ""
+    original = contextual_followup.build_followup_input
+    captures = []
+    def capture(**kwargs):
+        if reverse:
+            from copy import deepcopy
+            kwargs["history"] = deepcopy(kwargs["history"])
+            kwargs["history"][0]["collaboration"]["questions"][0]["options"].reverse()
+        captured = original(**kwargs)
+        captures.append(captured)
+        return captured
+
+    dispatched = []
+    async def respond(request):
+        dispatched.append(json.loads(json.loads(request.content)["input"].split("\n", 1)[1]))
+        return httpx.Response(200, request=request, json={
+            "id": "resp_choice", "object": "response", "created_at": 1,
+            "model": "gpt-6-luna", "status": "completed", "output": [{
+                "type": "message", "id": "choice", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "annotations": [], "text": json.dumps(
+                    {"route": "reply_user", "reply": "We can discuss the return."})}],
+            }],
+        })
+    monkeypatch.setattr(contextual_followup, "build_followup_input", capture)
+    monkeypatch.setattr(case.writer, "handle_async_request", respond)
+    response = case.client.post("/api/live/agent/turn", json=case.request | {
+        "turn_id": str(uuid4()), "message": "The second", "build_authored_references": None})
+    assert len(captures) == 1, response.text
+    if reverse:
+        assert response.status_code in (409, 503) and not dispatched
+    else:
+        assert response.status_code == 200, response.text
+        assert dispatched[0][1]["text"] == ""
+        assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
