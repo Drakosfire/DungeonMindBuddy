@@ -1926,15 +1926,20 @@ def pending_adapter_driver_case(*, empty_pointer=False, observed=None, overrides
         assert command.expected_active_conversation_id == state.pointer.active_conversation_id
         state.created += 1
         state.pointer = state.pointer.model_copy(update={'active_conversation_id': conversation_id, 'revision': state.pointer.revision + 1})
-    def dialogue(world, conversation):
+        return SimpleNamespace(conversation_id=conversation_id)
+    def get_conversation(world, conversation):
+        assert conversation == state.pointer.active_conversation_id
+        return get_active(world)
+    def dialogue(world, conversation, *, with_objective):
         assert world == pointer.world_id and conversation == state.pointer.active_conversation_id
+        assert with_objective is True
         state.history_reads += 1
-        return history
+        return history, None
     def access(*args):
         state.access_calls += 1
         return True
     service = SimpleNamespace(get_world_pointer=get_pointer, get_active_conversation=get_active,
-        new_conversation=create, list_build_dialogue=dialogue)
+        new_conversation=create, get_conversation=get_conversation, list_build_dialogue=dialogue)
     inputs = dict(service=service, request=request, world_id=pointer.world_id, work=kwargs['work'],
         bootstrap=None, playable_target=None, submitted_intent=kwargs['submitted_intent'], existing_turn=None,
         budget=kwargs['budget'], pending_build_source_observation=kwargs['source_observation'],
@@ -1974,8 +1979,8 @@ def test_build_opening_dialogue_keeps_one_read_and_retains_its_outcome(monkeypat
     original = adapter.service.list_build_dialogue
     error = ValueError('synthetic dialogue failure')
 
-    def read(*args):
-        dialogue = original(*args)
+    def read(*args, **kwargs):
+        dialogue = original(*args, **kwargs)
         if failed:
             raise error
         return dialogue

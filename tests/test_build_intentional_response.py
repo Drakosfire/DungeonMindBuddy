@@ -887,3 +887,32 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
     else:
         with pytest.raises(choices.BuildClarificationChoiceUnavailable):
             choices.validate_choice(None, submission, pointer, intent)
+
+
+def test_saved_page_discussion_proof_binds_scope_to_its_original_menu():
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+
+    prior = "1f07f0f68bfcd083005cdc93eb110ccb4f31d3aca431055dfa31549e0a8d1e3c"
+    current = c.SCOPED_BUILD_MENU_DIGEST
+    assert prior != current
+    assert c.opening_work_question(prior, contextual=True)["criteria"] == (
+        c.opening_work_question(current, contextual=True)["criteria"])
+    assert c.opening_discussion_source_question(menu_digest=current) == c.opening_discussion_source_question()
+    for menu, other in ((prior, current), (current, prior)):
+        questions = dict(requested_work=c.opening_work_question(menu),
+                         source_need=c.opening_discussion_source_question(menu_digest=menu))
+        wire = dict(model="jev-1.14.0", state=dict(user_question="Cite the saved page.", interaction={}),
+                    questions=questions)
+        response = DecisionResult(
+            answers={key: ChoiceDecisionAnswer(selected=choice, probabilities={
+                label: float(label == choice) for label in questions[key]["criteria"]})
+                for key, choice in (("requested_work", "discuss"), ("source_need", "source_lookup"))},
+            observation=InferenceObservation(provider="typesafe", resolved_model="jev-1.14.0",
+                response_model="jev-1.14.0", latency_ms=1, retry_count=0, state="completed",
+                provider_attempt_count=1),
+        ).model_dump(mode="json")
+        assert c.verify_build_intent_opening(wire, response, menu_digest=menu) == "discuss"
+        assert c.source_need(wire, response) == "source_lookup"
+        questions["source_need"] = c.opening_discussion_source_question(menu_digest=other)
+        with pytest.raises(ValueError, match="admitted ballot"):
+            c.verify_build_intent_opening(wire, response, menu_digest=menu)
