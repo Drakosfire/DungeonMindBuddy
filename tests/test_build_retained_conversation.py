@@ -597,8 +597,8 @@ def test_flat_retained_question_is_reopened_from_original_turn(application_state
     assert reopened.history[0].proposed_work.questions[0].options == ("Here", "There")
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monkeypatch, reverse):
+@pytest.mark.parametrize("offer,reverse", [(False, False), (False, True), (True, False), (True, True)])
+def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane, tmp_path, monkeypatch, offer, reverse):
     import httpx
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation import contextual_followup
@@ -613,13 +613,28 @@ def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monke
         dispatch=send, capture_pending=True)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.assistant_text == ""
+    if offer:
+        from application_state.agent_conversation import repository
+        from application_state.agent_conversation.native_statement_input import digest
+        load = repository.list_build_dialogue
+        def with_offer(*args, **kwargs):
+            rows = load(*args, **kwargs)
+            card = dict(kind="revision_offer", text="Change the fare?", author_quote=first,
+                        basis_quote="the bridge", account_support="multiple cited source revisions")
+            rows[0].update(collaboration=card, collaboration_sha256=digest(card))
+            return rows
+        monkeypatch.setattr(repository, "list_build_dialogue", with_offer)
     original = contextual_followup.build_followup_input
     captures = []
     def capture(**kwargs):
         if reverse:
             from copy import deepcopy
             kwargs["history"] = deepcopy(kwargs["history"])
-            kwargs["history"][0]["collaboration"]["questions"][0]["options"].reverse()
+            card = kwargs["history"][0]["collaboration"]
+            if offer:
+                card["account_support"] = "one cited source revision"
+            else:
+                card["questions"][0]["options"].reverse()
         captured = original(**kwargs)
         captures.append(captured)
         return captured
@@ -645,7 +660,10 @@ def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monke
     else:
         assert response.status_code == 200, response.text
         assert dispatched[0][1]["text"] == ""
-        assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
+        if offer:
+            assert dispatched[0][1]["proposed_work"]["account_support"] == "multiple cited source revisions"
+        else:
+            assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
 
 
 def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaimed_support():
