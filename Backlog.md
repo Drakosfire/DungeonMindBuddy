@@ -49,6 +49,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Shared agent actions across surfaces](#idea-shared-agent-actions-across-surfaces) | Prove one inline text edit in Build and Plan through their native saves; then test a sourced Graph relationship. |
 | [Agent page-formatting benchmarks](#idea-agent-page-formatting-benchmarks) | Compare Buddy on repeatable Build formatting tasks; preserve content and prove the saved rendered result. |
 | [Report a bug from Buddy](#idea-report-a-bug-from-buddy) | One page and agent entry flow, with screenshot drop and a link to the filed issue. |
+| [Turn a hand-drawn map into a polished map in chat](#idea-turn-a-hand-drawn-map-into-a-polished-map-in-chat--captured-2026-12-14) | Attach a sketch, brainstorm with Buddy, and generate a polished version from the same conversation. |
 | [Layered map editor](Docs/Backlog/IDEA-layered-map-editor.md) | One durable map with editable overlays. Share coordinates where justified, not a single UI with page layout. |
 | [App-wide theming](#idea-app-wide-theme-system) | Build on shipped presets with advanced palette customization and reviewed agent proposals. |
 | [Composable spatial workspace](#deferred-composable-spatial-workspace) | Saved canvas arrangements; not page composition or a separate theme system. |
@@ -65,6 +66,14 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Background relationship suggestions](#deferred-background-suggestions-for-missing-world-graph-relationships) | One opt-in, source-backed suggested relationship with duplicate suppression. |
 | [Create a campaign inside an existing World](#deferred-create-a-campaign-inside-an-existing-world) | Define membership ownership and prove ordinary scoped creation. |
 | [Propose edits to a related page](#deferred-propose-edits-to-an-existing-related-page-from-the-current-workspace) | Target one existing passage without leaving or corrupting the current draft. |
+
+## [IDEA] Turn a hand-drawn map into a polished map in chat — captured 2026-12-14
+
+**Context:** The operator wants to post a hand-drawn map in a Buddy conversation, brainstorm it with Buddy, and have Buddy generate a fancier version.
+
+**Action:** Attach a photo or scan of the sketch in chat. Discuss the layout, features, and visual style with Buddy. When asked, generate a polished map from the original sketch and the decisions made in that conversation. Preserve the intended layout and connections unless the user asks to change them.
+
+**Surfaces when:** Planning conversation attachments, reference-image generation, or map authoring. See the [layered map editor idea](Docs/Backlog/IDEA-layered-map-editor.md) for editable overlays and durable maps.
 
 ## [IDEA] Extend bulk selection and deletion to other collections — captured 2026-11-25
 
