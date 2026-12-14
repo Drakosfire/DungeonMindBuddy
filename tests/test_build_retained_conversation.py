@@ -1304,7 +1304,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     for changes in ({"span_sha256": "0" * 64}, {"managed_world_id": "another-world"}, {"start_byte": 1}):
         forged = citations[0].model_copy(update=changes)
         assert graph_workspace_claim(case.turn, [citations[0], forged], GM) == "unavailable"
-    before = pages.snapshot_page(original.work_object_id, world_id=case.world)
+    before = pages.snapshot_page(str(original.work_object_id), world_id=case.world)
     case.writer.saved_offer = dict(kind="revision_offer", text="Change the original to say B stayed?",
         author_quote="B stayed", basis_quote="retains the qualified description")
     def send(message):
@@ -1320,7 +1320,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     assert not isinstance(target, str), target
     assert target.document_id == original.work_object_id
     assert target.paragraph_sha256 == sha256(BODY.strip().encode()).hexdigest()
-    assert pages.snapshot_page(original.work_object_id, world_id=case.world) == before
+    assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
     graph.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citations[0].source_artifact_id,
         source_revision_id=citations[0].source_revision_id)
     assert graph_workspace_claim(case.turn, citations, GM) == "unavailable"

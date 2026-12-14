@@ -73,11 +73,15 @@ def open_clause(*, world_id, turn_id, citation_index, principal, service=None):
     )
 
 
-def _reopen_record(context, grant, identity, principal, *, assertion):
+def _reopen_record(context, grant, identity, principal, *, assertion, authored_cache=None):
     from application_state.agent_conversation.authored_graph_references import BuildAuthoredReferenceAuthorizedV2
     from .native_graph_reads import read_authored_reference, read_selected
     if isinstance(grant, BuildAuthoredReferenceAuthorizedV2):
-        support = read_authored_reference(context, grant, principal, historical_view=assertion)
+        cache = {} if authored_cache is None else authored_cache
+        key = grant.event_id, assertion
+        if key not in cache:
+            cache[key] = read_authored_reference(context, grant, principal, historical_view=assertion)
+        support = cache[key]
         reads = support.assertion_reads if assertion else support.statement_reads
         return next(read for read in reads if
             (read.assertion.assertion_id if assertion else read.support.statement_id) == identity)
@@ -96,8 +100,8 @@ def _citation_context(turn, principal):
     return reopen_context(effective_native_query(turn.graph_context_receipt, turn.graph_context_execution), principal)
 
 
-def _verified_record(turn, citation, context):
-    """Reopen the precise grant and compare the original record for both readers and editors."""
+def _retained_record(turn, citation):
+    """Match the exact read and its original grant without fetching source bodies."""
     from application_state.agent_conversation import native_plan_assertions as assertions
     from application_state.agent_conversation import native_plan_statements as statements
     from application_state.agent_conversation.authored_graph_references import BuildAuthoredReferenceAuthorizedV2
@@ -117,7 +121,15 @@ def _verified_record(turn, citation, context):
                               if event.event_id == citation.read_event_id and row.assertion.assertion_id == identity)
     grant = next(e for e in execution.events if isinstance(e, (grant_type, BuildAuthoredReferenceAuthorizedV2))
                  and e.event_id == observed.authorization_event_id)
-    reopened = _reopen_record(context, grant, identity, context.principal, assertion=not clause)
+    return grant, identity, read, clause
+
+
+def _verified_record(context, original, authored_cache=None):
+    from application_state.agent_conversation import native_plan_assertions as assertions
+
+    grant, identity, read, clause = original
+    reopened = _reopen_record(context, grant, identity, context.principal, assertion=not clause,
+                              authored_cache=authored_cache)
     retained = (assertions.compact_assertion_read(reopened)
                 if type(read) is assertions.NativePlanAssertionReadV2 else reopened)
     if retained != read:
@@ -149,8 +161,8 @@ def graph_workspace_claim(turn, citations, principal):
             clause = isinstance(c, NativeStatementClauseCitationV1)
             key = (c.statement_id,) if clause else (c.read_event_id, c.assertion_id)
             if key not in records:
-                records[key] = _verified_record(turn, c, context)
-            record = records[key]
+                records[key] = _retained_record(turn, c)
+            record = records[key][2]
             if clause:
                 support = record.support
                 evidence.add(support.payload["proof"]["evidence_ref_id"])
@@ -176,7 +188,13 @@ def graph_workspace_claim(turn, citations, principal):
         ):
             return "unavailable"
         basis = workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
-        return (basis, spans) if basis else "unsupported"
+        if basis is None:
+            return "unsupported"
+        # Only editable workspace evidence warrants opening the retained grant.
+        authored = {}
+        for original in records.values():
+            _verified_record(context, original, authored)
+        return basis, spans
     except (ValueError, TypeError, KeyError, AttributeError, StopIteration):
         return "unavailable"
 
@@ -190,7 +208,7 @@ def _open_plan_clause(turn, world_id, turn_id, citation_index, principal):
         raise SourcePassageOpenError('native_clause_not_found', 404)
     citation = turn.completion.native_clause_citations[citation_index]
     try:
-        read = _verified_record(turn, citation, _citation_context(turn, principal))
+        read = _verified_record(_citation_context(turn, principal), _retained_record(turn, citation))
     except (ValueError, TypeError, KeyError, AttributeError, StopIteration) as exc:
         raise SourcePassageOpenError('native_clause_access_or_bytes_unavailable', 409) from exc
     return NativeStatementClauseReadV1(world_id=world_id, turn_id=str(turn_id),
@@ -218,7 +236,7 @@ def open_assertion_source(*, world_id, turn_id, citation_index, principal, servi
     citation = turn.completion.native_assertion_citations[citation_index]
     try:
         context = _citation_context(turn, principal)
-        reopened = _verified_record(turn, citation, context)
+        reopened = _verified_record(context, _retained_record(turn, citation))
         span = next(s for s in reopened.spans if s.evidence_ref_id == citation.evidence_ref_id)
         if isinstance(citation, NativeAssertionPdfCitationV1):
             from base64 import b64encode
