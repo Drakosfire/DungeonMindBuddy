@@ -73,3 +73,26 @@ The host leases a warm worker exclusively per invocation and retains up to two i
 The local process probe using three simulated decisions, three tool applications and one writer measured 21.19 ms cold, 0.20 ms warm median and 0.45 ms warm p95 over 100 warm invocations. This measures scheduling and IPC only. Use the signed-in comparison for user-visible latency.
 
 Two [Run work bounds](../../tests/test_shared_anchored_turn.py) remain open for P9. The anchored writer and source preparation both observe an unexpected turn copy. The same two checks failed with the three affected orchestration modules restored from pre-integration revision `db7b7129bae`. Preserve the zero-copy requirement.
+
+### P2 verification · 2026-12-14 UTC
+
+[World route](https://github.com/Drakosfire/DungeonMindBuddy/pull/7036) shipped at `2817e0690da`. [Image build](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49194008952) passed all four process checks. The first activation timed out before connecting. The previous image remained healthy and the candidate was absent. [Attempt two](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49194246634/attempts/2) passed activation, public readiness and signed-out authentication.
+
+60 focused host, World, recovery and failure checks passed. The terminal-loss cases killed the actual Pi process after the saved outcome was complete. Both origins retained the answer and replayed without another writer. The host also rejected a digest mismatch, stopped before application on worker loss and preserved cancellation. A separate concurrent check held six unique leases at once, observed four overflow processes exit and closed the two remaining workers at shutdown.
+
+**Mounted core.** Candidate `d9d770a0702`, same UI and Core pins as P1a, run `p2world-dadab82a`, coverage manifest SHA-256 `c9cc933dc593a5616d41ee5555d42c145959f516d073a3e275fa67f0f8eb51b3`. Both PAGE-EDIT-3 variants passed. CLARIFY-1 message changed from failed to unproven. CLARIFY-2 message and PLAN-CARDS-1 playable scene still failed. Same missing checks as P1a, 92 unobserved. Median server time was 2,505 ms and Prep took 5,551 ms. Jev made 11 calls with 13,073 / 1,635 tokens and the writer made five with 10,163 / 738. Prices unavailable. Verified removal of the temporary seed and reader.
+
+**Signed-in World sample.** Same question bodies and different test titles. Times use the [baseline definitions](#p1e-signed-in-world-baseline--2026-12-14-utc). All six executing traces recorded `pi-world-one-writer` with worker start, selection, next turn and terminal spans. Six companion traces made no provider calls. Only the two evidence turns recorded Graph reads and source materialization. No document operations appeared in App storage spans. Browser status onset, serialization and the entire document inventory remain unmeasured.
+
+| Origin and control | Context | First reply | Saved | Server | Calls | Input / output |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build discussion | 2457 | 4572 | 6129 | 5613 | 2 | 1325 / 191 |
+| Build evidence | 5822 | 7543 | 8862 | 8346 | 4 | 16457 / 3121 |
+| Build continuation | 1515 | 3947 | 5211 | 4715 | 2 | 1461 / 363 |
+| Prep discussion | 1688 | 3176 | 4983 | 4455 | 2 | 1325 / 196 |
+| Prep evidence | 4765 | 6401 | 8923 | 7770 | 4 | 16578 / 3110 |
+| Prep continuation | 1716 | 3747 | 5166 | 4720 | 2 | 1439 / 336 |
+
+Both discussions returned two ideas. Both continuations used eight words. Each chat survived reload with one copy of each turn, Build blank and Prep unsaved. The six turns used 16 calls, 38,585 input and 7,317 output tokens. Prices unavailable. These single samples cannot establish a speed improvement.
+
+**Citation finding.** Prep reopened the A8 sentence. Build cited reviewed Graph evidence with visible qualification. All six buttons reopened support, alternating between the subject and the predicate. The saved completion has one read, three assertion IDs, two evidence references and two byte ranges in one source revision. The [validator](../../src/application_state/agent_conversation/native_plan_assertions.py) requires each assertion and span pair. The [UI](../../apps/live-control-ui/src/planSurface/components/sourceCitationReads.ts) presents a button for every pair. Both files are unchanged since P1a. The exact cause of the different selection remains unproven. At citation qualification count distinct ranges and preserve every binding when presenting shared support. The two answers are not evidence of identical retrieval.
