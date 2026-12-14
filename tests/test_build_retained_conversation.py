@@ -646,3 +646,44 @@ def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monke
         assert response.status_code == 200, response.text
         assert dispatched[0][1]["text"] == ""
         assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
+
+
+def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaimed_support():
+    from application_state.agent_conversation.dialogue_projection import completed_dialogue
+    from application_state.agent_conversation.offer_lineage import offered_revisions
+    from application_state.agent_conversation.revision_offer import RevisionOffer
+
+    current, turns = fixture_closure(7)
+    scope = dict(world_id=current.world_id, conversation_id=current.conversation_id)
+    claim = "The bridge toll was paid in coins."
+    offer = RevisionOffer(kind="revision_offer", text="Replace coins with memories?",
+                          author_quote="a memory", basis_quote="paid in coins")
+    for turn in turns[1::2]:
+        turn.user_text = "Actually, a memory, not money."
+        turn.assistant_text = offer.text
+        turn.completion = NS(revision_offer=offer)
+    for turn in turns[::2]:
+        turn.assistant_text = claim
+        turn.completion = NS(answer_segments=[NS(kind="source_passage_claim", text=claim)])
+    # Same assertion cited twice, then a conflicting revision of that same artifact.
+    ref = NS(segment_index=0, source_artifact_id="private-artifact", source_revision_id="private-first")
+    turns[2].completion.native_assertion_citations = [ref, ref]
+    turns[4].completion.native_clause_citations = [NS(**(vars(ref) | {"source_revision_id": "private-other"}))]
+    turns[6].completion.native_body_citations = [
+        NS(segment_index=0, source_artifact_id="future", native_source_revision_id="later")]
+    revisions = list(offered_revisions(turns, **scope).values())
+    assert [r.correction for r in revisions] == [turn.user_text for turn in turns[1::2]]
+    assert [r.account_support for r in revisions] == [
+        "conversation only", "one cited source revision", "multiple cited source revisions"]
+    assert [[c.turn_id for c in r.evidence] for r in revisions] == [
+        [], [turns[2].turn_id], [turns[2].turn_id, turns[4].turn_id]]
+    messages = completed_dialogue(turns, **scope)
+    assert "private-" not in json.dumps(messages)
+    assert [json.loads(row["content"])["proposed_work"]["account_support"]
+            for row in messages[3::4]] == [r.account_support for r in revisions]
+    with pytest.raises(ValueError, match="order"):
+        offered_revisions(reversed(turns), **scope)
+    with pytest.raises(ValueError, match="authorized"):
+        offered_revisions(turns, **(scope | {"conversation_id": uuid4()}))
+    turns[2].status = "interrupted"
+    assert not offered_revisions(turns, **scope)[turns[3].turn_id].evidence

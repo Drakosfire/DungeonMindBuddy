@@ -130,10 +130,12 @@ def semantic_pairs(rows):
     return [semantic_pair(row) for row in expand_dialogue(list(rows))]
 
 
-def dialogue_messages(rows, *, writer=False):
+def dialogue_messages(rows, *, writer=False, offered=None):
     """Keep typed fields for the writer. Retrieval and Pi require string content."""
-    for row in rows:
+    for position, row in enumerate(rows):
         pair = semantic_pair(row)
+        if offered and position in offered:
+            pair["proposed_work"]["account_support"] = offered[position].account_support
         yield {"role": "user", "content": pair["user"]}
         message = {"role": "assistant", "content": pair["assistant"]}
         if "proposed_work" in pair:
@@ -166,6 +168,20 @@ def visible_assistant_text(message):
 
 
 def completed_dialogue(turns, *, world_id, conversation_id):
+    from .offer_lineage import offered_revisions
+
     scope = (world_id, conversation_id)
-    pairs = (pair for turn in turns if (pair := completed_pair(turn, scope=scope)) is not None)
-    return list(dialogue_messages(pairs))
+    pairs, completed, offers = [], [], {}
+    for turn in turns:
+        pair = completed_pair(turn, scope=scope)
+        if pair is None:
+            continue
+        if pair.get("collaboration", {}).get("kind") == "revision_offer":
+            offers[len(pairs)] = prior_base(turn)[0].turn_id
+        completed.append(turn)
+        pairs.append(pair)
+    if not offers:
+        return list(dialogue_messages(pairs))
+    revisions = offered_revisions(completed[:max(offers) + 1], world_id=world_id, conversation_id=conversation_id)
+    return list(dialogue_messages(pairs, offered={
+        index: revisions[key] for index, key in offers.items() if key in revisions}))

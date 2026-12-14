@@ -92,8 +92,9 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P3a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7038) shipped in [8a2f5b866b1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49198024681/attempts/3). It carries validated questions, options and proposals through [shared dialogue](../../src/application_state/agent_conversation/dialogue_projection.py), including replies without prose. [Evidence](../Reports/REPORT-pi-conversation.md#p3a--structured-dialogue) tracks route checks and outstanding baseline failures.
 - Signed-in Build identified the second option after reload and left the unrelated page unchanged. All ten P1a, P1e, P2b and P3a test conversation IDs and their turns are absent. See [verification and cleanup](../Reports/REPORT-pi-conversation.md#p3a-hosted-verification).
-- **P3b** captures a [specific World revision offer](../Reports/REPORT-pi-conversation.md#p3b--revision-offers) alongside the answer. Preserve both the correction and the earlier account through replay.
-- **P3c remains open.** Freeze the objective, decisions, outstanding offer and any verified source revision. A historical question or proposal alone grants no write authority.
+- [P3b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7040) shipped in [8590e7fe577](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49201042065). Signed-in blank Build preserved the [specific World revision offer](../Reports/REPORT-pi-conversation.md#p3b--revision-offers) through reload and explained both changes without altering the source.
+- **P3c** connects the offer to matching cited accounts in the governed history window. [Source support](../Reports/REPORT-pi-conversation.md#p3c--cited-accounts) stays distinct from the editable original.
+- **P3d remains open.** Freeze the objective, decisions, outstanding offer and any verified destination across retained and recent history. A historical question or proposal alone grants no write authority.
 
 ### Release evidence
 
