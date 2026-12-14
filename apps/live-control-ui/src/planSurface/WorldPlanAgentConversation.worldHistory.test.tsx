@@ -1603,27 +1603,27 @@ describe("World Plan conversation consumer", () => {
       actions: conversationId === "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" ? actions : [],
       next_before_action_sequence: null,
     }));
-        actions.push({
-          action_id: clarificationId, action_type: "revise", status: "completed",
-          basis: {
-            world_id: worldId, document_id: documentId, object_revision: 7,
-            work_revision_id: workRevisionId, revision_n: 1, content_sha256: contentSha256,
-          },
-          instruction: "Change Mira into the door keeper.",
-          selection_anchor: savedAnchor,
-          assistant_summary: "Mira owns the observatory. Did you mean her mother?",
-          action_sequence: 1, accepted_at: "2026-10-12T00:00:00Z",
-          completed_at: "2026-10-12T00:00:01Z", playable_target_receipt: null,
-          consultation: {
-            receipt: { origin_conversation_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", origin_pointer_revision: 4,
-              draft_sha256: captured.request.draft_sha256, selected_text_sha256: selectedDigest, continuation: null },
-            result: {
-              kind: "clarification", result_id: "00000000-0000-4000-8000-000000000082",
-              message: "Mira owns the observatory. Did you mean her mother?",
-            },
-          },
-          source_open_targets: [source],
-        });
+    actions.push({
+      action_id: clarificationId, action_type: "revise", status: "completed",
+      basis: {
+        world_id: worldId, document_id: documentId, object_revision: 7,
+        work_revision_id: workRevisionId, revision_n: 1, content_sha256: contentSha256,
+      },
+      instruction: "Change Mira into the door keeper.",
+      selection_anchor: savedAnchor,
+      assistant_summary: "Mira owns the observatory. Did you mean her mother?",
+      action_sequence: 1, accepted_at: "2026-10-12T00:00:00Z",
+      completed_at: "2026-10-12T00:00:01Z", playable_target_receipt: null,
+      consultation: {
+        receipt: { origin_conversation_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", origin_pointer_revision: 4,
+          draft_sha256: captured.request.draft_sha256, selected_text_sha256: selectedDigest, continuation: null },
+        result: {
+          kind: "clarification", result_id: "00000000-0000-4000-8000-000000000082",
+          message: "Mira owns the observatory. Did you mean her mother?",
+        },
+      },
+      source_open_targets: [source],
+    });
     const legacy = vi.spyOn(liveApi, "postWorldPlanDocumentEditProposal");
     const pending = deferred<never>();
     const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockReturnValue(pending.promise);
@@ -1686,6 +1686,11 @@ describe("World Plan conversation consumer", () => {
       target: { value: "Her mother." },
     });
     selectExplicitPlanChange();
+    const evidence = screen.getByRole("button", { name: "Find source passages" });
+    expect(evidence).toBeDisabled();
+    fireEvent.click(evidence);
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Her mother.");
     fireEvent.click(screen.getByRole("button", { name: "Propose edit" }));
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const sent = post.mock.calls[0]![0];
@@ -1702,6 +1707,10 @@ describe("World Plan conversation consumer", () => {
     for (const key of Object.keys(localStorage)) {
       if (localStorage.getItem(key)?.includes("Her mother.")) localStorage.removeItem(key);
     }
+    actions[0] = {...actions[0]!, reply_consumed:true};
+    mounted = await mountComponent(7, bridge);
+    expect(await screen.findByRole("button", {name:"Reply about this edit"})).toBeDisabled();
+    mounted.unmount();
     // Read a previously stored consultation independently of new Pi submissions.
     {
       const proposalResult = {
@@ -6813,6 +6822,21 @@ it.each([undefined,'discuss','write_current_page'] as const)('retries a lightwei
  expect(api.getHistory).toHaveBeenCalledExactlyOnceWith(worldId,expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true}));
  expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('My newer independent draft');
  expect(screen.getByText('Trace',{selector:'summary'}).closest('details')).not.toHaveAttribute('open');
+});
+
+it.each([true,false])('never resubmits a linked reply against today’s selection after inspection=%s',async inspect=>{
+ const turn={...makeTurn(1,'saved-link','Her mother.',null),lifecycle_status:'interrupted' as const,
+   plan_requested_operation:'write_current_page' as const,saved_plan_reply:true as const};
+ setupApi(history('conversation-a',4,[turn]),inspect);
+ const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+ render(conversationElement({selectionGeneration:9}));
+ await waitForConversationReady(inspect);
+ fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'My newer draft'}});
+ const retry=screen.queryByRole('button',{name:'Retry question'});
+ if(retry)fireEvent.click(retry);
+ expect(await screen.findByText(/This answer belongs to an earlier selection/)).toBeInTheDocument();
+ expect(post).not.toHaveBeenCalled();
+ expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('My newer draft');
 });
 
 it.each(['read-failure','foreign-pointer','changed-references','changed-editor'] as const)('keeps a lightweight Plan retry unsent after %s',async failure=>{

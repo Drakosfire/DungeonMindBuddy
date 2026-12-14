@@ -498,6 +498,22 @@ def list_basis(conn: psycopg.Connection, basis: PlanActionBasis) -> list[PlanAct
     return list(reversed(reconciled))
 
 
+def consumed_questions(conn, world_id: str, records: list[PlanActionRecord]) -> set[str]:
+    ids = [str(row.action_id) for row in records
+           if row.consultation and row.consultation.result and row.consultation.result.kind == "clarification"]
+    if not ids:
+        return set()
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT DISTINCT parent FROM (SELECT COALESCE("
+            "authoring_origin->>'continuation_of_action_id', "
+            "consultation->'receipt'->'continuation'->>'continuation_of_action_id') AS parent "
+            "FROM plan_action.action WHERE world_id = %s) links WHERE parent = ANY(%s)",
+            (world_id, ids),
+        )
+        return {row[0] for row in cur.fetchall()}
+
+
 def list_conversation(
     conn: psycopg.Connection, world_id: str, conversation_id: UUID, *,
     limit: int, before_action_sequence: int | None,

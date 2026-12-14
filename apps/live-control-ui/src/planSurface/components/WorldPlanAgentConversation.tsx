@@ -1870,6 +1870,10 @@ function isHistoryTurn(
       &&(!Object.hasOwn(value,'idempotency_key')||value.idempotency_key===proposal.origin.idempotency_key)
       &&isHistoryTurn(envelope,schema,worldId);
   }
+  if(Object.hasOwn(value,'saved_plan_reply')){
+    const {saved_plan_reply:linked,...envelope}=value;
+    return linked===true && value.plan_requested_operation==='write_current_page' && isHistoryTurn(envelope,schema,worldId);
+  }
   if(Object.hasOwn(value,'plan_requested_operation')){
     const {plan_requested_operation:operation,...envelope}=value;
     return ['discuss','write_current_page'].includes(String(operation))&&isRecord(value.provenance)
@@ -6158,6 +6162,7 @@ export function WorldPlanAgentConversation({
       await retryBuildTurn(full);
       return;
     }
+    if (full.saved_plan_reply) throw new Error("This answer belongs to an earlier selection. Start a fresh edit. Nothing was sent.");
     if (full.assistant_text || !['failed','interrupted'].includes(full.lifecycle_status)
       || full.provenance.surface_id !== 'plan' || full.provenance.primary_work.object_id !== documentId)
       throw new Error('This saved question is no longer retryable from this Plan. Nothing was sent.');
@@ -6759,6 +6764,7 @@ export function WorldPlanAgentConversation({
           disabled={sending || !editBridge || !scopeMatches || !currentBasisAction
             || action.consultation?.receipt.origin_pointer_revision !== history?.pointer_revision
             || history?.active_conversation_id !== history?.conversation_id
+            || action.reply_consumed
             || history?.turns.some(turn => turn.plan_proposal?.origin.continuation_of_action_id === action.action_id)
             || conversationActions.some((candidate) => candidate.consultation?.receipt.continuation?.continuation_of_action_id === action.action_id)}
           onClick={() => { void beginClarificationReply(action); }}>Reply about this edit</button> : null}
@@ -7274,7 +7280,7 @@ export function WorldPlanAgentConversation({
   const { intentBusy } = availability;
   const composerBusy = availability.blocked !== null;
   const sendDisabled = !availability.sendReady || !composerMessage.trim();
-  const evidenceDisabled = !workspaceAvailability.questionReady || !composerMessage.trim();
+  const evidenceDisabled = !!continuationOfActionId || !workspaceAvailability.questionReady || !composerMessage.trim();
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -7697,7 +7703,8 @@ export function WorldPlanAgentConversation({
             && (isBuild ? turn.provenance.surface_id === 'build'
               : turn.provenance.surface_id === 'plan' && turn.provenance.primary_work.object_id === documentId)
             && history?.active_conversation_id === history?.conversation_id
-            && (retryAvailability === "unavailable" ? retryUnavailableNotice : <>
+            && (turn.saved_plan_reply ? <p>This answer belongs to an earlier selection. Start a fresh edit.</p>
+              : retryAvailability === "unavailable" ? retryUnavailableNotice : <>
               <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>
               {isBuild && retryAvailability !== "retry-only" && <details><summary>Original request options</summary>{selectPassage ? passagePrompt(() => retrySavedMessage(turn, "selection"))
                 : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
@@ -7905,7 +7912,8 @@ export function WorldPlanAgentConversation({
               </>
             : !historicalAttempt && !isBuild && turn.provenance.surface_id === (isReadOnly ? "play" : "plan")
             && turn.provenance.primary_work.object_id === (isReadOnly ? playMode?.admittedRun?.runId : documentId)
-            ? graphContextForTurn(turn)?.receipt.assembled_input.assembler_version==='reviewed_author_admission_v1'
+            ? turn.saved_plan_reply ? <p>This answer belongs to an earlier selection. Start a fresh edit.</p>
+              : graphContextForTurn(turn)?.receipt.assembled_input.assembler_version==='reviewed_author_admission_v1'
               ? <p>Use “Try step again” in the saved reviewed plan to retain this step’s action.</p>
               : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                 onRetry={async(question)=>{

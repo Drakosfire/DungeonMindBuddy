@@ -458,6 +458,7 @@ class PlanActionRecord(ConsultationOptionalModel):
 
 
 class PlanActionProjection(ConsultationOptionalModel):
+    reply_consumed: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     action_id: UUID
     action_type: ActionType
     status: ActionStatus
