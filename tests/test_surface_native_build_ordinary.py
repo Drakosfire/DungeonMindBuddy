@@ -3692,6 +3692,107 @@ def test_ordinary_graph_checkpoint_survives_lease_renewal(lane, tmp_path, monkey
     assert all(row['metrics']['commit']['count'] == 1 for row in (renewal, ballot))
 
 
+def _anchored_proposal(lane, tmp_path, monkeypatch, message, *, dispatch=None):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import build_related_pages, native_graph_reads, plan_source_turn
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Anchored proposal attempted a new source or Graph read")
+
+    monkeypatch.setattr(native_corpus_source, "prepare_native_source_context", forbidden)
+    monkeypatch.setattr(plan_source_turn, "prepare_native_source_context", forbidden)
+    monkeypatch.setattr(native_graph_reads, "prepare_query", forbidden)
+    monkeypatch.setattr(build_related_pages, "discover", forbidden)
+    monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        if dispatch is not None:
+            return dispatch(client, world, body, decisions)
+        return client.post("/api/live/agent/turn", json=body)
+
+    return _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True, capture_pending=True,
+                       requested_work="write_current_page", source_need="anchored", message=message, dispatch=send)
+
+
+@pytest.mark.parametrize("long_instruction", [False, True])
+def test_ordinary_selected_proposal_is_persisted_in_same_conversation(lane, monkeypatch, tmp_path, long_instruction):
+    from application_state.build_proposal.service import BuildProposalService
+
+    message = "Add a copper lamp here for review."
+    if long_instruction:
+        message *= 140
+        assert len(message) > 4000
+    case = _anchored_proposal(lane, tmp_path, monkeypatch, message)
+    assert case.response.status_code == 200, case.response.text
+    assert case.turn.assistant_text == t.BUILD_PROPOSAL_READY_TEXT
+    assert len(case.writer.calls) == 1
+    ballots = [set(json.loads(call.content)["questions"]) for call in case.decisions.calls]
+    assert ballots == [{"requested_work", "source_need"}, {"source_need"}]
+    completion = case.turn.completion
+    assert isinstance(completion, t.BuildAuthoringCompletionV1)
+    action, = BuildProposalService().list(case.world, case.turn.conversation_id)
+    assert action.action_id == completion.action_id
+    assert action.state == "proposed" and not action.inserted_in_draft
+    assert action.reservation.instruction == message
+    assert action.proposal.assumptions == ["The lamp is invented."]
+    assert action.authorization.provider_attempt_id == completion.provider_attempt_id
+
+
+@pytest.mark.parametrize("recovery_state", ["live", "expired", "interrupted"])
+def test_ordinary_retry_recovers_persisted_proposal_without_model_replay(
+        lane, monkeypatch, tmp_path, application_state_dsn, recovery_state):
+    from application_state.build_proposal.service import BuildProposalService
+
+    def recover(client, world, body, decisions):
+        from application_state.errors import ApplicationStateConflictError
+        import psycopg
+
+        service = AgentConversationService()
+        captured = []
+        complete = AgentConversationService.complete_pending_native_base_turn
+
+        def crash(owner, result, **fields):
+            captured.append((result, fields))
+            raise SystemExit("after proposal persistence")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(AgentConversationService, "complete_pending_native_base_turn", crash)
+            with pytest.raises(SystemExit, match="after proposal persistence"):
+                client.post("/api/live/agent/turn", json=body)
+
+        (result, fields), = captured
+        prior = service.inspect_turn(world_id=world, turn_id=result.turn_id)
+        assert prior.status == "running"
+        proposals = BuildProposalService()
+        stored, = proposals.list(world, prior.conversation_id)
+        assert stored.action_id == result.completion.action_id
+        if recovery_state == "expired":
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 minute' "
+                             "WHERE turn_id=%s", (prior.turn_id,))
+            with pytest.raises(ApplicationStateConflictError, match="expired"):
+                complete(service, result, **fields)
+            body["continuation"] = dict(conversation_id=str(prior.conversation_id),
+                                        turn_id=str(prior.turn_id), revision=prior.revision)
+        elif recovery_state == "interrupted":
+            service.fail_turn(t.TurnFailure(world_id=world, conversation_id=prior.conversation_id,
+                turn_id=prior.turn_id, expected_revision=prior.revision,
+                failure_code="synthetic_transport_interrupt"), interrupted=True)
+        count = len(decisions.calls)
+        response = client.post("/api/live/agent/turn", json=body)
+        assert response.status_code == 200, response.text
+        assert response.json()["knowledge_context"]["delivery_replay"] is True
+        assert len(decisions.calls) == count
+        assert service.inspect_turn(world_id=world, turn_id=prior.turn_id).attempt == prior.attempt
+        assert proposals.list(world, prior.conversation_id) == [stored]
+        return response
+
+    case = _anchored_proposal(lane, tmp_path, monkeypatch, "Add a copper lamp here for review.", dispatch=recover)
+    assert case.turn.assistant_text == t.BUILD_PROPOSAL_READY_TEXT
+    assert len(case.writer.calls) == 1
+
+
 @pytest.mark.parametrize("mutation", ["caret", "instruction"])
 def test_changed_selected_instruction_or_capability_refuses_before_writer(lane, monkeypatch, tmp_path, mutation):
     from apps.live_control_server.services.build_jev_harness import BuildJevHarness
@@ -3714,14 +3815,8 @@ def test_changed_selected_instruction_or_capability_refuses_before_writer(lane, 
             refusals.append(str(exc))
             raise
 
-    def send(client, world, body, decisions):
-        body["build_authored_references"] = None
-        return client.post("/api/live/agent/turn", json=body)
-
     monkeypatch.setattr(BuildJevHarness, "_proposal", change_selected)
-    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True, capture_pending=True,
-                       requested_work="write_current_page", source_need="anchored",
-                       message="Add a copper lamp here for review.", dispatch=send)
+    case = _anchored_proposal(lane, tmp_path, monkeypatch, "Add a copper lamp here for review.")
     assert refusals == ["Captured capability or selected tool instruction changed"]
     assert case.response.status_code == 503 and case.turn.completion is None
     ballots = [set(json.loads(call.content)["questions"]) for call in case.decisions.calls]

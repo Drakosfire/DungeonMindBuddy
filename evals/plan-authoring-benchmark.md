@@ -41,6 +41,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Build discussion](../tests/test_surface_native_build_ordinary.py) must continue from the committed opening through Pi. Kill the worker at terminal acknowledgement on saved and draft discussion, page proposals and image directions. Reopen the same proposal or image record and require the original completion on replay. Replay the original turn and require one writer, unchanged page and no repeated decision. For mixed reads, interrupt after a committed observation and verify that resumed Pi work respects the original grants.
 
+At the [native proposal boundary](../tests/test_surface_native_build_ordinary.py), preserve short and long instructions exactly. Stop after proposal persistence and before turn completion. Live, expired and interrupted recovery must preserve the exact proposal, turn attempt and provider counts. An expired owner cannot complete directly.
+
 [Pi worker tests](../apps/pi-worker/worker.test.mjs) check ordered World decision and selection callbacks and stop on failed or cancelled work. The [host checks](../tests/test_pi_world_loop.py) reject a changed dialogue digest and a lost worker before selection application. In both World origins kill Pi after durable completion but before its final acknowledgement. Require one answer, unchanged citations, one writer and exact replay.
 
 [World discussion without work](../tests/test_plan_jev_harness.py) covers
