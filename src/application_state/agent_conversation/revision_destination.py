@@ -1,0 +1,165 @@
+"""Read-only, host-owned passage identity. Never use a stored result as write authority."""
+from hashlib import sha256
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from application_state.content.markdown_source_blocks import cited_prose_span
+from .collaboration import Closed
+
+
+class CitedParagraph(Closed):
+    document_id: UUID
+    object_revision: int = Field(strict=True, ge=1)
+    work_revision_id: UUID
+    working_copy_revision: int | None = Field(strict=True, ge=1)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    start_byte: int = Field(strict=True, ge=0)
+    end_byte: int = Field(strict=True, gt=0)
+    paragraph_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.end_byte <= self.start_byte:
+            raise ValueError("A cited paragraph must have a nonempty range")
+        return self
+
+
+Destination = CitedParagraph | Literal["discovery_required", "competing", "unavailable", "stale",
+                                      "dirty", "unsupported", "passage_required"]
+
+
+def paragraph_span(markdown, witnesses):
+    """All quoted ranges must identify the same single root prose block."""
+    if not witnesses:
+        return "passage_required"
+    source = markdown.encode()
+    # Saved section reads can include separator lines. They never belong to
+    # the replacement, nor do reference definitions adjacent to prose.
+    ranges = []
+    for start, end in witnesses:
+        if not 0 <= start < end <= len(source):
+            return "passage_required"
+        fragment = source[start:end]
+        if not fragment.strip():
+            return "passage_required"
+        ranges.append((end - len(fragment.lstrip()), start + len(fragment.rstrip())))
+    left = min(start for start, _ in ranges)
+    right = max(end for _, end in ranges)
+    span = cited_prose_span(markdown, left, right)
+    if span is None:
+        return "unsupported"
+    start, end = span
+    return start, end, sha256(source[start:end]).hexdigest()
+
+
+def _page_claim(prior, ref):
+    from . import types as t
+    from .build_related_pages import RelatedPageClaim
+
+    segment = prior.completion.answer_segments[ref.segment_index]
+    execution = prior.graph_context_execution
+    if isinstance(segment, RelatedPageClaim):
+        return segment.page, [(p.start_byte, p.end_byte) for p in segment.passages]
+    if isinstance(segment, t.SavedSourceClaimV1):
+        basis = prior.graph_context_receipt.work_context.source_basis
+        ids = {event_id for binding in prior.completion.saved_source_citations
+               if binding.segment_index == ref.segment_index for event_id in binding.section_event_ids}
+        reads = [event for event in execution.events if isinstance(event, t.ValidatedBuildSectionReadV1)
+                 and event.event_id in ids and event.source_basis == basis]
+        if not ids or len(reads) != len(ids):
+            raise ValueError("Missing cited saved section")
+        return basis, reads
+    return None
+
+
+def resolve_cited_page(conn, turn, objective, history):
+    """Called after the opening vote, current access check and offer verification."""
+    from .build_related_pages import RelatedPageClaim, validate_claims
+    from . import repository
+    from .dialogue_projection import prior_base
+    from .offer_lineage import cited_claims
+
+    objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+    if not objective.citations:
+        return "discovery_required"
+    if len({(ref.artifact, ref.revision) for ref in objective.citations}) > 1:
+        return "competing"
+    # Reuse the rows checked under the turn lock. After a preview or explanation
+    # the earlier cited answer may no longer be in the opening page.
+    rows = {prior_base(row)[0].turn_id: row for row in history}
+    claims = []
+    verified = {}
+    for ref in objective.citations:
+        if ref.turn_id not in verified:
+            if ref.turn_id not in rows:
+                rows[ref.turn_id] = repository.get_turn(conn, turn.world_id, ref.turn_id)
+            if rows[ref.turn_id] is None:
+                return "unavailable"
+            envelope, prior, _ = prior_base(rows[ref.turn_id])
+            if (prior is None or envelope.world_id != turn.world_id
+                    or envelope.conversation_id != turn.conversation_id
+                    or envelope.sequence > objective.offer_sequence):
+                return "unavailable"
+            bindings = {bound for text, bound in cited_claims(prior)
+                        if objective.proposal.basis_quote in text}
+            if any(isinstance(s, RelatedPageClaim) for s in prior.completion.answer_segments):
+                validate_claims(prior.completion, prior.graph_context_execution)
+            verified[ref.turn_id] = prior, bindings
+        prior, bindings = verified[ref.turn_id]
+        if ref not in bindings:
+            return "unavailable"
+        claim = _page_claim(prior, ref)
+        if claim is None:
+            return "discovery_required"
+        claims.append(claim)
+    return _current_paragraph(conn, turn.world_id, claims)
+
+
+def _current_paragraph(conn, world_id, claims):
+    from application_state.content import pages
+
+    basis = claims[0][0]
+    try:
+        document_id = UUID(str(basis.document_id))
+    except ValueError:
+        return "unavailable"
+    saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
+    if saved is None:
+        return "unavailable"
+    if any(b.content_sha256 != saved.content_sha256 or b.visibility != saved.visibility_state
+           or getattr(b, "title", saved.title) != saved.title for b, _ in claims):
+        return "stale"
+    if saved.dirty:
+        return "dirty"
+    if saved.object_revision != basis.registry_revision:
+        return "stale"
+    markdown = saved.markdown
+    witnesses = []
+    offsets = None
+    source = markdown.encode()
+    for _, reads in claims:
+        if not reads:
+            return "passage_required"
+        for read in reads:
+            if isinstance(read, tuple):
+                witnesses.append(read)
+            else:
+                if offsets is None:
+                    offsets = [0]
+                    for line in markdown.splitlines(keepends=True):
+                        offsets.append(offsets[-1] + len(line.encode()))
+                if read.line_end >= len(offsets):
+                    return "stale"
+                start, end = offsets[read.line_start - 1], offsets[read.line_end]
+                if source[start:end] != read.text.encode():
+                    return "stale"
+                witnesses.append((start, end))
+    span = paragraph_span(markdown, witnesses)
+    if isinstance(span, str):
+        return span
+    start, end, digest = span
+    return CitedParagraph(document_id=document_id, object_revision=saved.object_revision,
+        work_revision_id=saved.work_revision_id, working_copy_revision=saved.working_copy_revision,
+        content_sha256=saved.content_sha256, start_byte=start, end_byte=end, paragraph_sha256=digest)

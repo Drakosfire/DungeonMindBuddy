@@ -17,6 +17,8 @@ In saved Build, contrast a request to cite the saved page with a question restri
 
 [Cited accounts](../src/application_state/agent_conversation/offer_lineage.py) can supply leads from earlier completed answers through the offer itself. Include related-page claims alongside current-page and native citations. Verify unique passage bytes on reload and retain competing sources across the history limit. Check duplicate spans, competing revisions, later evidence and interrupted turns separately. No matching cited claim means dialogue only. Never infer an editable original from the number of citations.
 
+[Build destination resolution](../src/application_state/agent_conversation/revision_destination.py) runs on acceptance only. Check the saved paragraph bytes, object revision, committed revision and working copy against the original cited page. Reject forged selectors, stale or dirty pages and protected blocks. Competing sources and broad evidence must not silently choose a passage. Count no save for a resolved destination.
+
 For a visible offer, move one of two conflicting accounts beyond recent history. Both revisions must still count in saved Build and World. Exclude the older messages from model dialogue. Verify the same support summary for a typed follow-up and for ordinary dialogue.
 
 [Structured follow-ups](../tests/test_build_retained_conversation.py) preserve question text, options and proposed steps even with an empty answer. Check the actual next decision and writer after reopening. Proposals are conversation context only. Verify acceptance, authority and the resulting receipt separately.
