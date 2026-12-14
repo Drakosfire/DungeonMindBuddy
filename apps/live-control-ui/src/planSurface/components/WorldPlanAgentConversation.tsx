@@ -2917,6 +2917,7 @@ export function WorldPlanAgentConversation({
   const surfacePreparationRef = useRef(false);
   const [surfacePreparing,setSurfacePreparing] = useState(false);
   const [libraryOpen,setLibraryOpen]=useState(false);
+  const historyButtonRef = useRef<HTMLButtonElement>(null);
   const [conversationSwitching,setConversationSwitching]=useState(false);
   const conversationSwitchRef=useRef(false);
 
@@ -8041,6 +8042,7 @@ export function WorldPlanAgentConversation({
   </BuddyTurnInspection> : activityBusy ? <div className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
   const newConversationButton = (
     <><button type="button" className="conversation-dock__icon-button"
+      ref={historyButtonRef}
       aria-label="Conversation history" title="Conversation history" data-focus-label="Conversation history"
       {...historyIntent} onClick={()=>setLibraryOpen(true)}>
       <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
@@ -8153,7 +8155,11 @@ export function WorldPlanAgentConversation({
   );
   const managementDetails = (<>
       {!activityInComposer && replyActivity}
-      {verifiedWorldId&&<><button type="button" {...historyIntent} onClick={()=>setLibraryOpen(true)}>Conversations…</button>
+      {verifiedWorldId&&<><button type="button" {...historyIntent} onClick={()=>{
+        // The options menu collapses, so give the dialog a visible return target.
+        historyButtonRef.current?.focus();
+        setLibraryOpen(true);
+      }}>Conversations…</button>
         {history?.world_id===verifiedWorldId&&history.conversation_id&&<ConversationExport key={`${verifiedWorldId}:${history.conversation_id}`} worldId={verifiedWorldId} conversationId={history.conversation_id}/>}
         {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} continueDisabledReason={libraryWriteDisabledReason} lifecycleDisabledReason={libraryWriteDisabledReason}/>}</>}
 

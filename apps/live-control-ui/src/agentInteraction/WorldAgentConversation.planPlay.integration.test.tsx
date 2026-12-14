@@ -2196,11 +2196,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input,{target:{value:'Keep current work'}});openConversationOptions();
     expect(screen.getByRole('button',{name:'Export conversation',exact:true})).toBeInTheDocument();
     expect(screen.getByRole('button',{name:'Export with diagnostics'})).toBeInTheDocument();
+    screen.getByRole('button',{name:'Conversations…'}).focus();
     fireEvent.click(screen.getByRole('button',{name:'Conversations…'}));await screen.findByText('Archived library question');
     expect(readConversationMessages).toHaveBeenCalledWith(WORLD, '33333333-3333-4333-8333-333333333333', undefined, expect.any(AbortSignal));
     expect(readConversationTurns).not.toHaveBeenCalled();
     expect(input).toHaveValue('Keep current work');expect(postWorldAgentNewConversation).not.toHaveBeenCalled();expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button',{name:'Close conversations'}));expect(input).toHaveValue('Keep current work');
+    expect(screen.getByRole('button',{name:'Conversation history'})).toHaveFocus();
   });
   it('retires an authoring gesture on document departure while history is still loading',async()=>{
     let finish!:(value:ReturnType<typeof history>)=>void;
