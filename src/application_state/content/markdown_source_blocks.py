@@ -84,10 +84,19 @@ def _graph_reference_row(inline) -> bool:
     ))
 
 
-def cited_prose_span(text: str, ranges: list[tuple[int, int]]) -> tuple[int, int] | None:
+def cited_prose_span(text: str, ranges: list[tuple[int, int]], *, covering_reads=()) -> tuple[int, int] | None:
     """Require each witness to cover the same plain paragraph, parsing Markdown once."""
     blocks, offsets, tokens = _partition(text)
     raw = text.encode()
+    if covering_reads:
+        # A quote inside a broad read must not hide clipped blocks at its edges.
+        starts, ends = set(), set()
+        for left, right in blocks:
+            block = raw[left:right]
+            starts.add(right - len(block.lstrip()))
+            ends.add(left + len(block.rstrip()))
+        if any(a not in starts or b not in ends for a, b in covering_reads):
+            return None
     start = min(a for a, _ in ranges)
     end = max(b for _, b in ranges)
     paragraphs = iter(

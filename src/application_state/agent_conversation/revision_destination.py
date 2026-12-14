@@ -38,7 +38,41 @@ Destination = CitedParagraph | Literal["discovery_required", "competing", "unava
                                       "dirty", "unsupported", "passage_required"]
 
 
-def paragraph_span(markdown, witnesses):
+def _quoted_paragraph(markdown, ranges, claim):
+    """Narrow a broad read only with the entire prior cited statement."""
+    from .source_quote_binding import unique_quote_span
+
+    if not claim or len(set(claim.casefold().split())) < 4:
+        return None
+    match = unique_quote_span(markdown, claim)
+    if match is None:
+        return None
+    first, last = match
+    a = len(markdown[:first].encode())
+    b = a + len(markdown[first:last].encode())
+    if any(left > a or right < b for left, right in ranges):
+        return None
+    span = cited_prose_span(markdown, [(a, b)], covering_reads=ranges)
+    if span is None:
+        return None
+    start, end = span
+    if not start <= a < b <= end:
+        return None
+    raw = markdown.encode()
+    if any(raw[start:left].strip() or raw[right:end].strip() for left, right in ranges):
+        return None
+    # Boundaries are characters. Only the saved paragraph coordinates are bytes.
+    before = raw[start:a].decode()
+    after = raw[b:end].decode()
+    punctuation = (".", "!", "?")
+    if before.strip() and not (before[-1].isspace() and before.rstrip().endswith(punctuation)):
+        return None
+    if after.strip() and not (markdown[first:last].endswith(punctuation) and after[0].isspace()):
+        return None
+    return span
+
+
+def paragraph_span(markdown, witnesses, *, claim=None):
     """All quoted ranges must identify the same single root prose block."""
     if not witnesses:
         return "passage_required"
@@ -54,6 +88,8 @@ def paragraph_span(markdown, witnesses):
             return "passage_required"
         ranges.append((end - len(fragment.lstrip()), start + len(fragment.rstrip())))
     span = cited_prose_span(markdown, ranges)
+    if span is None and claim:
+        span = _quoted_paragraph(markdown, ranges, claim)
     if span is None:
         return "unsupported"
     start, end = span
@@ -131,6 +167,7 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
     verified = {}
     origins = {}
     graph_by_turn = {}
+    statements = set()
     for ref in objective.citations:
         if ref.turn_id not in verified:
             if ref.turn_id not in rows:
@@ -150,6 +187,7 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
         prior, bindings = verified[ref.turn_id]
         if ref not in bindings:
             return "unavailable"
+        statements.add(prior.completion.answer_segments[ref.segment_index].text)
         claim = _page_claim(prior, ref)
         if claim is not None:
             claims.append(claim)
@@ -181,10 +219,11 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
         if isinstance(claim, str):
             return claim
         claims.append(claim)
-    return _current_paragraph(conn, turn.world_id, claims, original_account=original_account)
+    return _current_paragraph(conn, turn.world_id, claims, original_account=original_account,
+                              claim=next(iter(statements)) if len(statements) == 1 else None)
 
 
-def _current_paragraph(conn, world_id, claims, *, original_account):
+def _current_paragraph(conn, world_id, claims, *, original_account, claim=None):
     from application_state.content import pages
 
     candidates = {}
@@ -236,7 +275,7 @@ def _current_paragraph(conn, world_id, claims, *, original_account):
                 if source[start:end] != read.text.encode():
                     return "stale"
                 witnesses.append((start, end))
-    span = paragraph_span(markdown, witnesses)
+    span = paragraph_span(markdown, witnesses, claim=claim)
     if isinstance(span, str):
         return span
     start, end, digest = span

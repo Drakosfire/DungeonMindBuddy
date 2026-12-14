@@ -124,7 +124,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5c3](https://github.com/Drakosfire/DungeonMindBuddy/pull/7063) shipped at 38d4e3517db. The native citation reached the correct page but included a separate Graph tag, blocking paragraph selection.
 - [P5c4](https://github.com/Drakosfire/DungeonMindBuddy/pull/7064) shipped at e7c74c7d679. [Signed-in readback](../Reports/REPORT-pi-conversation.md#p5c4-signed-in-readback) isolated the original paragraph beside a Graph reference. Repeating an accepted offer still reached the legacy different-page restriction. Track repeat handling under P7.
 - [P5c5](https://github.com/Drakosfire/DungeonMindBuddy/pull/7065) shipped at 0fac8fe3c44. [Live Graph evidence](../Reports/REPORT-pi-conversation.md#p5c5-signed-in-graph-readback) resolved two spans to one original paragraph and kept a second account with recap support unresolved.
-- [P5d](../Reports/REPORT-pi-conversation.md#p5d-original-account-and-later-recap) distinguishes explicit original-account requests from unspecified targets. Wider evidence, unnamed discovery and clarification of competing originals remain open.
+- [P5d](https://github.com/Drakosfire/DungeonMindBuddy/pull/7066) shipped at f621c5e1c8f. [Signed-in “Do it”](../Reports/REPORT-pi-conversation.md#p5d-signed-in-source-choice) selected the original Bellweather passage and preserved the later session recap.
+- [P5e](../Reports/REPORT-pi-conversation.md#p5e-broad-evidence) narrows broad evidence using a unique cited statement. Unnamed discovery and clarification of competing originals remain open.
 
 ### Release evidence
 
