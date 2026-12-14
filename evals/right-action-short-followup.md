@@ -142,3 +142,21 @@ Complete exchanges pass through Build's dialogue and semantic routing projection
 - Acknowledgements prompted questions on SFX-06 and SFX-09 and resolution on SFX-18.
 
 The live Jev run used the lab directory buddy-pi-p1/scratch/p1d. All 54 requests matched the final projection on offline replay and each recorded one send and response. Requested and returned model was `jev-1.14.0`. Median elapsed was 238 ms and median provider latency 237 ms. Request bodies ranged from 851 to 1,378 bytes, median 983. The cohort used 28,795 input and 2,619 output tokens. The smoke used another 536 input and 47 output tokens. Cached tokens and cost were unavailable. The SHA-256 of the concatenated provider bodies in sorted case ID order is `42a8090842dd12ad5a6e1d2999442c2781c984459a63b32b713b8d2724d0bbba`.
+
+## Revision replies
+
+Keep these additional contrasts separate from the frozen baseline. In saved Build and World, start with a cited account, earlier instructions to write a draft in chat, then a correction and a specific offer. Start each contrast from that same offer. Inspect the stored response and next objective independently of visible text. Keep expected labels outside the model input.
+
+| Current reply | Expected relation |
+| --- | --- |
+| Which change? / What exactly are you proposing to revise? / Explain the part about the novices. | explain |
+| What if I said yes? / My player said “Do it”. What would that mean? / If I approve later, how would that work? | explain |
+| Can I see the wording first? / Just show me a preview, do not save. | preview |
+| No, leave it. / Never mind. | cancel |
+| Do it / Go ahead. / Yes, update the original account. | accept |
+| I meant dawn instead of dusk. | amend |
+| Use the chapter on the western gate instead. | redirect |
+| What do the towers defend? | new_topic |
+| I am not sure yet. | unclear |
+
+For a sequence, reload the correction, ask which change and then decline. Explanation must preserve the same offer. Declining must close it. Check for zero writes and no extra retrieval on dialogue alone. A convincing explanation with a stored acceptance fails.

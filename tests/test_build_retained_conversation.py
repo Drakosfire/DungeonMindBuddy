@@ -858,6 +858,11 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
             assert after[0] == calls[0] + 1
         wire = json.loads(case.decisions.calls[calls[0]].content)
         assert wire["state"]["interaction"].get("pending_revision") == (proposal if relation else None)
+        if relation:
+            from application_state.agent_conversation.revision_objective import QUESTION
+            assert wire["state"]["user_question"] == message
+            assert wire["questions"]["revision_reply"]["instructions"] == QUESTION
+            assert "user_question" in QUESTION and "pending_revision" in QUESTION
         turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
         opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
         if relation:

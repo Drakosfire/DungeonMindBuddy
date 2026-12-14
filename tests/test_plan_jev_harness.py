@@ -837,6 +837,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 history.reset_mock()
             follow = asyncio.run(post(continuation=reference))
             assert follow.status_code == 200, follow.text[:500]
+            from application_state.agent_conversation.revision_objective import QUESTION
+            opening = json.loads(decisions.calls[-1].content)
+            assert opening["state"]["question"] == message
+            assert opening["questions"]["revision_reply"]["instructions"] == QUESTION
+            assert "question (World)" in QUESTION and "pending_revision" in QUESTION
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
             assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1, calls[1] + 1)
