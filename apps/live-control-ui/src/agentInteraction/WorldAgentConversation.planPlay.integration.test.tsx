@@ -3855,7 +3855,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['active', 'superseded', 'rejected', 'contextual', 'command'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+  it.each(['active', 'superseded', 'rejected', 'contextual', 'command', 'lost', 'malformed'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
     const rejected = state === 'rejected';
     const rejection = new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'});
@@ -3870,7 +3870,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     });
     const base = turn('plan', 1, 'I can check either record.');
     const row = {
-      ...base,
+      ...base, turn_id: "22222222-2222-4222-8222-000000000001",
       user_text: 'Check what the Exchange called itself.',
       provenance: {...base.provenance, surface_id:'build', surface_instance_id:'build-instance',
         primary_work: {...reference('build','source-one','2'),content_sha256:SHA},
@@ -3906,7 +3906,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(bridge.capture).mockResolvedValue({
       ...captured, basis: {...captured.basis, selection: {end: 4, text: "site"}},
     });
-    render(<Harness initial="build" buildBridge={bridge} />);
+    const pending = state === 'lost' || state === 'malformed';
+    if (pending) vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(()=>new Promise(()=>{}));
+    const view = render(<Harness initial="build" buildBridge={bridge} />);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const option = await screen.findByRole('button',{name:'The played recap'});
     const composer = screen.getByLabelText('Message DungeonBuddy');
@@ -3930,6 +3932,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
         graph_request: {mode:'world'},
         message: continuations?.[0] ?? 'The played recap ',
       });
+      if (pending) {
+        const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+        const key = canonicalPendingKey(WORLD, request.turn_id);
+        const saved = JSON.parse(localStorage.getItem(key)!);
+        expect(saved.request.clarification_choice).toEqual(request.clarification_choice);
+        if (state === 'malformed') saved.request.clarification_choice.option_index = 5;
+        const bytes = JSON.stringify(saved);
+        view.unmount();
+        localStorage.setItem(key, bytes);
+        render(<Harness initial="build" buildBridge={bridge} />);
+        fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+        if (state === 'malformed') await screen.findByText(/saved Play request is malformed/i);
+        else expect(screen.queryByText(/saved Play request is malformed/i)).toBeNull();
+        const storedKey = state === 'malformed' ? key : `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+        await waitFor(()=>expect(localStorage.getItem(storedKey)).toBe(bytes));
+        expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+        return;
+      }
       if (rejected) {
         await screen.findByText(rejection.message);
         const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];

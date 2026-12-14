@@ -406,6 +406,7 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
       ...(isRecord(value.request) && "build_write_capability" in value.request ? ["build_write_capability"] : []),
       ...(isRecord(value.request) && "build_draft_context" in value.request ? ["build_draft_context"] : []),
       ...(isRecord(value.request) && "build_image_move_capture" in value.request ? ["build_image_move_capture"] : []),
+      ...(isRecord(value.request) && "clarification_choice" in value.request ? ["clarification_choice"] : []),
       ...(isRecord(value.request) && "reviewed_step" in value.request ? ["reviewed_step"] : []),
       ...(isRecord(value.request) && "retry_of" in value.request ? ["retry_of"] : []),
       ...(isRecord(value.request) && "build_authored_references" in value.request ? ["build_authored_references"] : []),
@@ -437,6 +438,17 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
     || !isSavedPlayGraphRequest(value.request.graph_request, worldId)
     || ("build_draft_context" in value.request && (value.request.surface.surface_id!=="build"
       || !isStoredBuildDraftContext(value.request.build_draft_context,value.request)))
+    || ("clarification_choice" in value.request && (value.request.surface.surface_id !== "build"
+      || !isRecord(value.request.graph_request) || value.request.graph_request.mode !== "world"
+      || !isRecord(value.request.build_draft_context) || "retry_of" in value.request || "reviewed_step" in value.request
+      || "build_image_move_capture" in value.request || "build_authored_references" in value.request
+      || !hasExactKeys(value.request.clarification_choice, ["turn_id", "pointer_revision", "option_index"])
+      || !commandUuid(value.request.clarification_choice.turn_id)
+      || !isPositiveRevision(value.request.clarification_choice.pointer_revision)
+      || value.request.clarification_choice.pointer_revision !== value.request.build_draft_context.expected_pointer_revision
+      || typeof value.request.clarification_choice.option_index !== "number"
+      || !Number.isInteger(value.request.clarification_choice.option_index)
+      || value.request.clarification_choice.option_index < 0 || value.request.clarification_choice.option_index >= 5))
     || ("build_image_move_capture" in value.request && (value.request.surface.surface_id !== 'build'
       || value.request.client_work_state !== 'saved_clean' || !isRecord(value.request.graph_request) || value.request.graph_request.mode !== 'world'
       || 'reviewed_step' in value.request || 'retry_of' in value.request
@@ -5396,7 +5408,7 @@ export function WorldPlanAgentConversation({
       const pendingBuild=isRecord(observed)&&isSharedBuildReceipt(pendingReceipt,request.owner_scope.world_id)
         &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
-      const directGraphReply = request.primary_work.kind === "build" && !guestBuildActive()
+      const directGraphReply = !pendingBuild && request.primary_work.kind === "build" && !guestBuildActive()
         && !("clarification_choice" in request && request.clarification_choice) && isDirectGraphCommand(request.message)
         && matchesPlayGraphResponse(response.graph, { ...request, graph_request: { mode: "none" } });
       const contextKeys = [...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !directGraphReply ? ['knowledge_context'] : []),

@@ -946,3 +946,38 @@ def test_first_saved_offer_support_without_history(lane, tmp_path, monkeypatch):
     offer = offered_revisions([turn], world_id=turn.world_id, conversation_id=turn.conversation_id)[turn.turn_id]
     assert len(offer.evidence) == 1 and offer.evidence[0].turn_id == turn.turn_id
     assert offer.evidence[0].artifact.startswith("page:")
+
+
+def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkeypatch):
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation import AgentConversationService
+
+    first = "Where should this go?"
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "options_only", True, False, False,
+        message=first, requested_work=lambda message: "clarify_request" if message == first else "draft_in_conversation",
+        dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    service = AgentConversationService()
+    pointer = service.get_world_pointer(case.world)
+    choice = dict(turn_id=str(case.turn.turn_id), pointer_revision=pointer.revision, option_index=1)
+    body = case.request | dict(turn_id=str(uuid4()), message="Return", clarification_choice=choice,
+        build_authored_references=None, build_draft_context=case.request["build_draft_context"] |
+        dict(expected_pointer_revision=pointer.revision))
+    prior_decisions = len(case.decisions.calls)
+    response = case.client.post("/api/live/agent/turn", json=body)
+    assert response.status_code == 200, response.text
+    opening = json.loads(case.decisions.calls[prior_decisions].content)["state"]["interaction"]
+    assert opening["history"][0]["user"] == first
+    assert opening["history"][0]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
+    calls = len(case.decisions.calls), len(case.writer.calls)
+    assert case.client.post("/api/live/agent/turn", json=body).status_code == 200
+    stale = case.client.post("/api/live/agent/turn", json=body | dict(turn_id=str(uuid4())))
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "build_choice_unavailable"
+    assert calls == (len(case.decisions.calls), len(case.writer.calls))
+    assert len(service.list_turns(case.world, case.turn.conversation_id)) == 2
