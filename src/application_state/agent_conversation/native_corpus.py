@@ -784,13 +784,16 @@ def native_corpus_search_handle(query_sha256):
 
 @dataclass(frozen=True)
 class _ClarificationSearch:
-    """Keep the original scope distinct from the literal words used for navigation."""
-    query: str
-    answers: tuple[str, ...]
+    """Names may come from any answer. Evaluate time bounds per input."""
+    inputs: tuple[str, ...]
+
+    @property
+    def query(self):
+        return "\n".join(self.inputs)
 
     @property
     def search_text(self):
-        return "\n".join((self.query, *self.answers))
+        return self.query
 
     @property
     def lexical_query(self):
@@ -807,7 +810,7 @@ def contextual_source_request(execution, original_message):
     if clarified is not None:
         if search is not None or original_message != action.intent.message:
             raise ValueError("Conflicting search inputs for a bound clarification")
-        return _ClarificationSearch(clarified[0], clarified[1:])
+        return _ClarificationSearch(clarified)
     if search is not None:
         search.require_request(world_id=action.intent.world_id, original_message=original_message)
     return search
@@ -823,7 +826,7 @@ def lexical_session_cutoff(execution, original_message):
 
     search = contextual_source_request(execution, original_message)
     if isinstance(search, _ClarificationSearch):
-        texts = (search.query, *search.answers)
+        texts = search.inputs
     else:
         texts = (original_message, search.query) if search is not None else (original_message,)
     matches = (session_cutoff(text) for text in texts)
