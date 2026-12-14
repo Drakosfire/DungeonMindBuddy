@@ -222,6 +222,11 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
   legible without reshaping the composer or bouncing an open Details panel.
   Preserve the draft or saved turn and offer an explicit recovery action when
   the outcome is uncertain.
+- Show **Open saved passage in [title] ↗** below a committed revision in
+  the shared conversation dock. Wrap long titles on narrow screens. Open
+  Build in a new tab with the saved reader expanded at the verified lines.
+  Closing the tab returns to the original workspace and its unsent draft.
+  When the revision has changed, explain why no highlight is available.
 - Put citations and execution details behind disclosure. Organize the trace by
   meaningful operations. Show the composed prompt and call configuration
   together when inspecting a model call. Keep credentials out of diagnostics.

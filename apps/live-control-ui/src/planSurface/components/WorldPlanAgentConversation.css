@@ -192,6 +192,13 @@
   font-size: 0.82rem;
 }
 
+.world-plan-agent-conversation__source-actions > a[target="_blank"] {
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
 .world-plan-agent-conversation__source-actions-label {
   color: var(--ui-text-secondary, #b8c0ce);
 }

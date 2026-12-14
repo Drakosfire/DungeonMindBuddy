@@ -1757,7 +1757,13 @@ export interface ConversationGraphWriteReceipt {
   assertion_id: string;
 }
 
+export interface SavedPassageLink {
+  document_id: string;
+  title: string;
+}
+
 export interface WorldAgentConversationHistoryTurnV1 {
+  saved_passage?: SavedPassageLink;
   graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
   conversation_draft_available?: true;

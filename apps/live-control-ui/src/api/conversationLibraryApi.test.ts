@@ -99,6 +99,31 @@ it('admits only scoped active-message metadata without execution or action grant
  response({...v,conversation_state:'absent',conversation_id:null,active_conversation_id:null,messages:[],next_before_sequence:null});expect((await readActiveConversationMessages('world')).conversation_state).toBe('absent');
 });
 
+it('reads saved passage links as metadata on completed turns', async () => {
+  const receipt = { document_id: cid, title: 'My page' };
+  const message = {
+    turn_id: tid, idempotency_key: tid, revision: 2, sequence: 3, status: 'completed',
+    user_text: 'Do it.', assistant_text: 'Saved the revised passage.',
+    citation_preview: null, reply_object: null, authored_references: null,
+    provenance: { world_id: 'world', surface_id: 'build' }, saved_passage: receipt,
+  };
+  const page = {
+    schema: 'dmb_active_conversation_messages_v4', world_id: 'world', conversation_state: 'active',
+    conversation_id: cid, active_conversation_id: cid, pointer_revision: 4,
+    messages: [message], next_before_sequence: null,
+  };
+  response(page);
+  expect((await readActiveConversationMessages('world')).messages[0]?.saved_passage).toEqual(receipt);
+  for (const change of [
+    { status: 'running' },
+    { saved_passage: { ...receipt, document_id: 'invalid' } },
+    { saved_passage: { ...receipt, href: '/graph?world=foreign' } },
+  ]) {
+    response({ ...page, messages: [{ ...message, ...change }] });
+    await expect(readActiveConversationMessages('world')).rejects.toThrow('Saved passage');
+  }
+});
+
 it('reads saved Graph receipt IDs as metadata on completed turns', async () => {
   const receipt = { node_id: 'entity:saved', assertion_id: 'assertion:saved' };
   const message = {

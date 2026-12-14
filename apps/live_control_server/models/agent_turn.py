@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from application_state.agent_conversation.revision_commit import SavedPassageLink
+
 from application_state.agent_conversation.reviewed_action import ReviewedStepReference
 from application_state.agent_conversation.plan_authoring import PlanAuthoredProposalV1
 
@@ -1174,6 +1176,7 @@ class AgentNativeStatementTurnResponseV1(AgentTurnResponse):
 
 
 class AgentConversationHistoryTurn(BaseModel):
+    saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     model_config = ConfigDict(extra="forbid")
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     lore_save_review: LoreSaveReviewReference | None = Field(default=None, exclude_if=lambda value: value is None)

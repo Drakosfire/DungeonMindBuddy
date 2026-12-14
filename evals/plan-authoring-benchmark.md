@@ -331,7 +331,7 @@ route. Provider-free owner tests exercise persistence, retry, and readback.
 
 ### DO-IT
 
-[Signed-in P7b evidence](../Docs/Reports/REPORT-pi-conversation.md#p7b-signed-in-save-and-readback) covers the unnamed save and eventual citation only. Check the link against the committed passage after reload and check a later edit cannot redirect its highlight. Record immediate and post-publication lookup separately.
+[Signed-in P7b evidence](../Docs/Reports/REPORT-pi-conversation.md#p7b-signed-in-save-and-readback) covers the unnamed save and eventual citation only. Check the titled link on the live answer and after reload against the committed passage and check a later edit cannot redirect its highlight. Record immediate and post-publication lookup separately.
 
 Can Buddy carry an author's revision across turns, identify the right source and save it once while the GM works elsewhere? Use [ordinary capture and independent scoring](../Docs/Guides/ordinary-benchmark-workflow.md). Freeze a disposable World with one editable founding account, related recap evidence and a distracting tower page mentioning anchors and Mirathorn. Keep the expected source, passage, edits and forbidden effects in the evaluator only. Never seed the chosen action or target into the runtime.
 

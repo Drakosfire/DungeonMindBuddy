@@ -20,6 +20,19 @@ class RevisionCommitted(Closed):
     receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class SavedPassageLink(Closed):
+    document_id: UUID
+    title: str
+
+    @classmethod
+    def from_receipt(cls, saved: RevisionCommitted, turn_id: UUID, answer: str):
+        from .revision_output import SAVED
+        if (saved.accepting_turn_id != turn_id or not answer.startswith(SAVED)
+                or sha256(answer.removeprefix(SAVED).encode()).hexdigest() != saved.after.paragraph_sha256):
+            raise ValueError("Saved passage does not match this reply")
+        return cls(document_id=saved.after.document_id, title=saved.document_title)
+
+
 def _fingerprint(response, turn_id, before, after, title):
     from .types import canonical_sha256
     return canonical_sha256(dict(response=response.model_dump(mode="json"),

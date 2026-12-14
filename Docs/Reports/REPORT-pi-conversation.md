@@ -724,3 +724,7 @@ At 17:08 UTC a new conversation received the identical question about the founde
 ### P7c saved passage lookup
 
 A read takes only the World and accepting turn. Authenticate the owner, validate the receipt, then resolve its exact revision against committed prose. Return document identity, digest and line range without copying the page into history. Stale or unavailable pages cannot silently select another paragraph. This lookup has no model or write path.
+
+### P7c saved passage link
+
+The shared conversation reads the same title and document ID from lightweight messages and full history. Only the accepting turn identifies the saved location. Build resolves it with [the owner-only lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/7088) and compares the result against its own committed snapshot before highlighting. A changed revision, revoked access or mismatched identity cannot select unrelated text. Opening the link leaves the original editor and composer mounted. No retrieval, writer, or tool selection path changed. Reuse the P7b mounted sample for this display change and verify the real link from the retained conversation.
