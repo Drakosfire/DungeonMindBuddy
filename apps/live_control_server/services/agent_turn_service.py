@@ -8327,9 +8327,10 @@ def execute_agent_turn(
     if work is not None and work.build_source is not None:
         if request.surface.surface_id != "build" or work.kind != "build":
             raise AgentTurnServiceError("Build source resolved outside Build", code="build_source_scope_rejected", status_code=403)
-        runtime_message = _build_invocation_message(work, request.message)
-        if _governed_build_turn(request):
-            runtime_message += "\n\n" + _BUILD_GRAPH_ANSWER_INSTRUCTIONS
+        if not pending_build:
+            runtime_message = _build_invocation_message(work, request.message)
+            if _governed_build_turn(request):
+                runtime_message += "\n\n" + _BUILD_GRAPH_ANSWER_INSTRUCTIONS
     if work is not None and work.plan_markdown is not None:
         if (
             (work.content_basis is None and durable_turn is None)
@@ -8814,100 +8815,97 @@ def execute_agent_turn(
                 pointer_work_id = segment_thread_id
                 pointer_thread_id = segment_thread_id
 
-    context_assembly_span = trace.start_phase("context_assembly")
-    context_assembly_status = "ok"
-    try:
-        if (
-            _governed_graph_turn(request)
-            and durable_turn is None
-            and policy_conversation_id is None
-        ):
-            # A first Ask has no canonical segment key yet. Do not fall back
-            # to the legacy Plan/client-thread binding: it may belong to an
-            # unrelated conversation and leak into this Ask. Reconciled turns
-            # already selected their frozen canonical segment above.
-            pointer = HermesStructuredPointerResolution(
-                continuity_session_id=None,
-                pointer_status="absent",
-                pointer_in_request=False,
-            )
-        else:
-            pointer = pointer_store.resolve_structured_for_request(
-                owner_kind=pointer_owner_kind,
-                owner_id=pointer_owner_id,
-                work_kind=pointer_work_kind,
-                work_id=pointer_work_id,
-                agent_thread_id=pointer_thread_id,
-                pointer_id=None,
-            )
-        if pointer.pointer_status == "rejected" and plan_continuity:
-            if running_turn is not None and conversation_service is not None:
-                conversation_service.fail_turn(
-                    TurnFailure(
-                        world_id=running_turn.world_id,
-                        conversation_id=running_turn.conversation_id,
-                        turn_id=running_turn.turn_id,
-                        expected_revision=running_turn.revision,
-                        failure_code="hermes_continuity_unavailable",
-                    )
+    # Pending Build uses the durable conversation and Jev's typed inputs.
+    # It never consumes a Hermes session pointer or a generic invocation.
+    if not pending_build:
+        with trace.phase("context_assembly"):
+            if (
+                _governed_graph_turn(request)
+                and durable_turn is None
+                and policy_conversation_id is None
+            ):
+                # A first Ask has no canonical segment key yet. Do not fall back
+                # to the legacy Plan/client-thread binding: it may belong to an
+                # unrelated conversation and leak into this Ask. Reconciled turns
+                # already selected their frozen canonical segment above.
+                pointer = HermesStructuredPointerResolution(
+                    continuity_session_id=None,
+                    pointer_status="absent",
+                    pointer_in_request=False,
                 )
-            raise AgentTurnServiceError(
-                "Saved conversation continuity is unavailable or expired. "
-                "Choose New conversation to start fresh; the saved work was not changed.",
-                code="hermes_continuity_unavailable",
-                status_code=409,
-            )
-        if pointer.pointer_status == "rejected" or (plan_binding and not plan_continuity):
-            pointer = HermesStructuredPointerResolution(
-                continuity_session_id=None,
-                pointer_status="recovered",
-                pointer_in_request=pointer.pointer_in_request,
-                recovery_message=pointer.recovery_message,
-            )
-        if envelope is None:
-            assembly = assemble_agent_conversation_context(
-                question=runtime_message,
-                runtime_session_id=pointer.continuity_session_id,
-                thread_id=pointer_thread_id,
-                turn_id=request.turn_id,
-                surface_context=surface_context,
-            )
-        else:
-            assembly = assemble_agent_graph_context(
-                question=runtime_message,
-                graph_envelope=envelope,
-                root=root,
-                thread_id=pointer_thread_id,
-                turn_id=request.turn_id,
-                runtime_session_id=pointer.continuity_session_id,
-                surface_context=surface_context,
-                retrieval_session=(
-                    None if policy_bootstrap is None else policy_bootstrap.retrieval_session
-                ),
-            )
-        if work is not None and work.session_evidence is not None and request.surface.surface_id != "play":
-            assembly = replace(assembly, invocation=replace(assembly.invocation,
-                context_packet=replace(assembly.invocation.context_packet,session_evidence=work.session_evidence),
-                input_kind="server_assembled_saved_work" if work.session_evidence.get("sessions") else assembly.invocation.input_kind))
-        if selected_knowledge_context is not None:
-            assembly = replace(assembly, invocation=replace(
-                assembly.invocation,
-                context_packet=replace(assembly.invocation.context_packet,
-                                       selected_knowledge_context=selected_knowledge_context),
-                input_kind="server_assembled_saved_work",
-            ))
-        if work is not None and (work.build_source is not None or work.plan_markdown is not None
-                or request.surface.surface_id == "play" and request.play_target is not None):
-            # This field contains verified saved-work assembly, not only the
-            # public question. IPC and final provider budgets bound its full bytes.
-            assembly = replace(assembly, invocation=replace(
-                assembly.invocation, input_kind="server_assembled_saved_work",
-            ))
-    except Exception:
-        context_assembly_status = "error"
-        raise
-    finally:
-        trace.complete_phase(context_assembly_span, status=context_assembly_status)
+            else:
+                pointer = pointer_store.resolve_structured_for_request(
+                    owner_kind=pointer_owner_kind,
+                    owner_id=pointer_owner_id,
+                    work_kind=pointer_work_kind,
+                    work_id=pointer_work_id,
+                    agent_thread_id=pointer_thread_id,
+                    pointer_id=None,
+                )
+            if pointer.pointer_status == "rejected" and plan_continuity:
+                if running_turn is not None and conversation_service is not None:
+                    conversation_service.fail_turn(
+                        TurnFailure(
+                            world_id=running_turn.world_id,
+                            conversation_id=running_turn.conversation_id,
+                            turn_id=running_turn.turn_id,
+                            expected_revision=running_turn.revision,
+                            failure_code="hermes_continuity_unavailable",
+                        )
+                    )
+                raise AgentTurnServiceError(
+                    "Saved conversation continuity is unavailable or expired. "
+                    "Choose New conversation to start fresh; the saved work was not changed.",
+                    code="hermes_continuity_unavailable",
+                    status_code=409,
+                )
+            if pointer.pointer_status == "rejected" or (plan_binding and not plan_continuity):
+                pointer = HermesStructuredPointerResolution(
+                    continuity_session_id=None,
+                    pointer_status="recovered",
+                    pointer_in_request=pointer.pointer_in_request,
+                    recovery_message=pointer.recovery_message,
+                )
+            if envelope is None:
+                assembly = assemble_agent_conversation_context(
+                    question=runtime_message,
+                    runtime_session_id=pointer.continuity_session_id,
+                    thread_id=pointer_thread_id,
+                    turn_id=request.turn_id,
+                    surface_context=surface_context,
+                )
+            else:
+                assembly = assemble_agent_graph_context(
+                    question=runtime_message,
+                    graph_envelope=envelope,
+                    root=root,
+                    thread_id=pointer_thread_id,
+                    turn_id=request.turn_id,
+                    runtime_session_id=pointer.continuity_session_id,
+                    surface_context=surface_context,
+                    retrieval_session=(
+                        None if policy_bootstrap is None else policy_bootstrap.retrieval_session
+                    ),
+                )
+            if work is not None and work.session_evidence is not None and request.surface.surface_id != "play":
+                assembly = replace(assembly, invocation=replace(assembly.invocation,
+                    context_packet=replace(assembly.invocation.context_packet,session_evidence=work.session_evidence),
+                    input_kind="server_assembled_saved_work" if work.session_evidence.get("sessions") else assembly.invocation.input_kind))
+            if selected_knowledge_context is not None:
+                assembly = replace(assembly, invocation=replace(
+                    assembly.invocation,
+                    context_packet=replace(assembly.invocation.context_packet,
+                                           selected_knowledge_context=selected_knowledge_context),
+                    input_kind="server_assembled_saved_work",
+                ))
+            if work is not None and (work.build_source is not None or work.plan_markdown is not None
+                    or request.surface.surface_id == "play" and request.play_target is not None):
+                # This field contains verified saved-work assembly, not only the
+                # public question. IPC and final provider budgets bound its full bytes.
+                assembly = replace(assembly, invocation=replace(
+                    assembly.invocation, input_kind="server_assembled_saved_work",
+                ))
+        trace.context_summary = dict(assembly.trace_summary)
 
     renewer: _TurnClaimRenewer | None = None
     if (
@@ -9009,7 +9007,6 @@ def execute_agent_turn(
     trace.runtime = descriptor.trace_runtime
     trace.backend = descriptor.trace_backend
     trace.mode = descriptor.trace_mode
-    trace.context_summary = dict(assembly.trace_summary)
     if _governed_graph_turn(request):
         if (
             conversation_service is None or canonical_world_id is None

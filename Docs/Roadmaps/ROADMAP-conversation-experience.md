@@ -196,6 +196,12 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P11b.2](../Reports/REPORT-pi-conversation.md#p11b2-editor-handoff) routes local replies through the Plan composer and retains historical evidence. [#7118](https://github.com/Drakosfire/DungeonMindBuddy/pull/7118) passed local selection, suggestion, save and reload and signed-in hosted Prep access.
 - [P11c](../Reports/REPORT-pi-conversation.md#p11c-retire-world-plan-submission) shipped in #7119 at `20fca6cf340` and removes the displaced World Plan endpoint, Hermes writer and client. Keep historical proposal, citation and diagnostic reads. P12 still depends on P10 and P11.
 
+### Cutover findings
+
+- [#7121](https://github.com/Drakosfire/DungeonMindBuddy/pull/7121) records which Python paths ran on mounted clarification and scene-card turns. Keep the independent journal and meaning checks.
+- [Saved Build input](../Reports/REPORT-pi-conversation.md#saved-build-input) removes unused session lookup and generic message assembly for the Pi route with deferred source selection. Verify the saved basis separately. The current resolver still reads the page.
+- Scene cards need both selected-source proof and a host-owned playable identity. Keep evaluation criteria unchanged.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.
