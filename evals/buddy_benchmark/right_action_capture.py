@@ -254,7 +254,8 @@ def retain_member_assessment(directory, case, kind, variant):
         observation = directory / "clarification-observation.json"
         immutable_save(directory, "clarification-assessment", {
             "schema": "dmb_aw_assessment_v1",
-            "cases": [{"id": case, "kind": kind, "observation": pin(observation)}],
+            "cases": [{"id": case, "kind": kind, "observation": pin(observation),
+                       "turn_inventory": pin(directory / "turn-inventory.json")}],
         })
         path = directory / "clarification-assessment.json"
     elif kind == "plan_cards":
@@ -266,7 +267,8 @@ def retain_member_assessment(directory, case, kind, variant):
         } | {"fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest()})
         immutable_save(directory, "plan-cards-assessment", {
             "schema": "dmb_aw_assessment_v1",
-            "cases": [{"id": case, "kind": kind, "observation": pin(directory / "plan-cards-observation.json")}],
+            "cases": [{"id": case, "kind": kind, "observation": pin(directory / "plan-cards-observation.json"),
+                       "turn_inventory": pin(directory / "turn-inventory.json")}],
         })
         path = directory / "plan-cards-assessment.json"
     else:

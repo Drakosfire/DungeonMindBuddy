@@ -724,3 +724,13 @@ separately. An observed fresh read fails the effects check even with
 partial evidence. The current trace projections do not cover every read
 owner, so this adapter records incomplete journal coverage. An empty
 projection cannot clear the zero-read gate.
+
+The mounted clarification and PLAN-CARDS-1 assessments pin
+`turn-inventory.json` alongside their observations. For one isolated turn
+POST, inspect Python functions started or resumed across all threads by
+module, qualified name and first line against the pinned source tree.
+Include unexpected concurrent work in the investigation. The inventory
+does not capture ordering, arguments, native internals, child processes or
+work after the handler exits. Check the bound provider inputs, trace,
+owner probes and durable state separately. This inventory helps identify
+missing probes and cannot by itself establish a complete journal.

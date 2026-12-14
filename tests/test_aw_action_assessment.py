@@ -931,3 +931,31 @@ def test_local_right_action_retains_executed_recipe_and_cleanup_on_failure(tmp_p
     assert json.loads((output / "recipe-pin.json").read_bytes())["sha256"] == sha256(original).hexdigest()
     cleanup = json.loads((output / "seed-cleanup.json").read_bytes())
     assert cleanup == {"app": dict(app, database="benchmark_run_owned", oid="11"), "status": "removed"}
+
+
+def test_turn_inventory_includes_workers_and_releases_hooks_on_error(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import json
+    import sys
+
+    import pytest
+
+    from evals.buddy_benchmark.turn_inventory import capture_turn_inventory
+
+    def worker(secret):
+        return secret.upper()
+
+    with pytest.raises(RuntimeError, match="aborted"):
+        with capture_turn_inventory(tmp_path, "first"):
+            raise RuntimeError("aborted")
+    assert not (tmp_path / "turn-inventory.json").exists()
+    assert sys.monitoring.get_tool(3) is None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with capture_turn_inventory(tmp_path, "next"):
+            assert pool.submit(worker, "private text").result() == "PRIVATE TEXT"
+    assert sys.monitoring.get_tool(3) is None
+    raw = (tmp_path / "turn-inventory.json").read_text()
+    data = json.loads(raw)
+    assert data["client_turn_id"] == "next"
+    assert [__name__, worker.__qualname__, worker.__code__.co_firstlineno] in data["entries"]
+    assert "private text" not in raw.lower()
