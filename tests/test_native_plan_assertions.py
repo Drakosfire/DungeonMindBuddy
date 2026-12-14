@@ -1295,6 +1295,13 @@ def _ordinary_native_case(
             if writer_interruption is not None:
                 sdk_request, = wire.calls
                 assert sha256(sdk_request.content).hexdigest() == interrupted.graph_context_execution.events[-1].envelope_sha256
+    if failure == 'pi_missing':
+        assert response.status_code == 503, response.text
+        assert len(decision_requests) == 1 and not wire.calls
+        failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        assert failed.status == 'interrupted' and failed.completion is None
+        assert not any(isinstance(e, NativeWriterAuthorizedV1) for e in failed.graph_context_execution.events)
+        return
     if anchored:
         assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
         assert len(decision_requests) == len(wire.calls) == 1
@@ -1845,6 +1852,51 @@ def _ordinary_native_case(
     return turn
 
 
+@pytest.mark.parametrize("loss", ["pi_missing", "terminal"])
+def test_ordinary_prep_worker_loss(lane, tmp_path, monkeypatch, native_read_admission_probes, loss):
+    from apps.live_control_server.services import pi_world_loop as pi
+
+    monkeypatch.setattr(pi, "_IDLE", pi.LifoQueue(maxsize=2))
+    terminal = []
+    if loss == "pi_missing":
+        monkeypatch.setattr(pi, "_BUNDLE", tmp_path / "missing.mjs")
+    else:
+        reply = pi._Worker.reply
+
+        def stop_before_ack(worker, result, expected, digest=None):
+            if expected == "complete":
+                terminal.append(result)
+                worker.process.kill()
+                worker.process.wait(timeout=5)
+            return reply(worker, result, expected, digest)
+
+        monkeypatch.setattr(pi._Worker, "reply", stop_before_ack)
+    try:
+        _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+                              'pi_missing' if loss == 'pi_missing' else None, False,
+                              native_read_admission_probes, anchored='What visit is proposed on the open page?')
+        assert terminal == (['written'] if loss == "terminal" else [])
+        assert pi._IDLE.empty()
+    finally:
+        pi._shutdown()
+
+
+@pytest.fixture
+def prep_pi_phases(monkeypatch):
+    """Observe acknowledged frames from the bundled worker, including recovery."""
+    from apps.live_control_server.services import pi_world_loop
+
+    phases = []
+    exchange = pi_world_loop._Worker.exchange
+
+    def observe(worker, payload, expected, digest=None):
+        exchange(worker, payload, expected, digest)
+        phases.append(expected)
+
+    monkeypatch.setattr(pi_world_loop._Worker, "exchange", observe)
+    return phases
+
+
 @pytest.mark.parametrize('qualified,unavailable,advancement,failure,mixed', [
     (False,False,None,None,False),(True,False,None,None,False),(False,True,None,None,False),
     (False,False,'original',None,False),(False,False,'extension',None,False),
@@ -1852,14 +1904,22 @@ def _ordinary_native_case(
     (False,False,None,'timeout',False),(False,False,None,None,True),
     (False,False,None,'query_missing',False)])
 def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_source(
-        lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes):
+        lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes,
+        prep_pi_phases):
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
+    if failure is None:
+        assert prep_pi_phases[-2:] == ["write", "complete"]
+        assert prep_pi_phases.count("write") == 1
+        decisions = prep_pi_phases.count("decide")
+        assert prep_pi_phases == ["decide", "apply"] * decisions + ["write", "complete"]
+        if not (qualified or unavailable or mixed):
+            assert decisions >= 1
 
 
 @pytest.mark.parametrize('recovery', [None, 'intent', 'writer', 'lost_ack'], ids=['fresh', 'recover', 'writer', 'lost_ack'])
 def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn,
-        recovery):
+        recovery, prep_pi_phases):
     import sys
 
     from application_state.agent_conversation import native_writer
@@ -1879,6 +1939,9 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
                           native_read_admission_probes, anchored='What visit is proposed on the open page?',
                           recovery_dsn=application_state_dsn if recovery else None,
                           writer_interruption=recovery if recovery in {'writer', 'lost_ack'} else None)
+    assert prep_pi_phases[-2:] == ["write", "complete"]
+    assert prep_pi_phases.count("complete") == 1
+    assert "decide" not in prep_pi_phases
     if recovery in {"writer", "lost_ack"}:
         assert full_frame_validation == [True]
     elif recovery is None:

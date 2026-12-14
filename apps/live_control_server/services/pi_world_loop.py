@@ -119,11 +119,12 @@ def _lease():
             worker.close()
 
 
-async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None):
+async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None, opening=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
     if driver is not None:
-        rounds = driver.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round)
+        rounds = driver.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round,
+                                       opening=opening)
 
     from .revision_selection import compare, pending
 
