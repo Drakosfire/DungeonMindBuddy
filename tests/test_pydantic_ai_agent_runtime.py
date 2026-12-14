@@ -32,7 +32,6 @@ from apps.live_control_server.services.hermes_graph_interaction_tools import (
     hermes_model_visible_tool_definitions,
 )
 from apps.live_control_server.services.hermes_graph_query import run_hermes_graph_query
-from apps.live_control_server.services.live_agent_loop import process_live_query
 from apps.live_control_server.services.pydantic_ai_agent_runtime import (
     CREDENTIALS_MISSING,
     PROVIDER_ERROR,
@@ -430,31 +429,6 @@ def test_product_path_uses_pydantic_ai_descriptor_and_grounds(tmp_path: Path) ->
     assert trace["schema"] == "dmb_agent_turn_trace_v1"
 
 
-def test_process_live_query_descriptor_is_not_hermes(tmp_path: Path, monkeypatch) -> None:
-    adapter, _executor, _captured = _adapter_for(_expand_then_answer())
-    monkeypatch.setattr(
-        "apps.live_control_server.services.live_agent_loop.resolve_agent_world_graph_query_context",
-        lambda *args, **kwargs: READY_ENVELOPE,
-    )
-    monkeypatch.setattr(
-        "apps.live_control_server.services.live_agent_loop.load_session_packet",
-        lambda *_args, **_kwargs: PACKET,
-    )
-    response = process_live_query(
-        "Where is Tripod?",
-        query_backend="hermes",
-        world_graph_context=READY_ENVELOPE,  # type: ignore[arg-type]
-        outer_campaign_id="campaign:c1",
-        agent_runtime=adapter,
-        base=tmp_path,
-        root=tmp_path,
-    )
-    trace = response["agent_trace"]
-    assert trace["backend"] == "pydantic_ai"
-    assert trace["mode"] == "pydantic_ai_graph_agent"
-    assert trace["runtime"] == "in_process"
-
-
 def test_conversation_context_journey() -> None:
     steps = [
         ModelResponse(
@@ -655,7 +629,7 @@ def test_no_production_selection_imports() -> None:
                     names.add(alias.name)
         assert forbidden not in names, f"{path} imported {forbidden}"
     live_py = (SERVICES / "live_agent_loop.py").read_text(encoding="utf-8")
-    assert 'query_backend: str = "live"' in live_py or "LIVE_QUERY_BACKENDS" in live_py
+    assert "query_backend" not in live_py
     assert "pydantic_ai" not in live_py
     routes_live = (ROUTES / "live.py").read_text(encoding="utf-8")
     assert "pydantic_ai" not in routes_live

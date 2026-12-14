@@ -888,3 +888,11 @@ Focused checks covered Graph retirement with campaign, World and object scope, m
 Review caught an unscoped World Run returning 410 for the retired backend before validating the unsupported surface. Restore 422 for unscoped surface context. The expanded 23 checks include the World Run pin and foreign World case. The Longmont agent benchmark still sends a retired request with a trace flag and requires a sealed campaign revision. P10c owns this migration. Its result remains unproven.
 
 Mounted q10aWire-0b42d12a at 6fdfd1da069 measured 2,798 ms median against 2,830 ms pre-Pi. Prep took 5,616 ms against 5,383 ms. Both page edits passed. Both clarifications remain unproven. PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 used 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 717 output). Pricing unavailable. Seed and reader cleanup verified.
+
+[Production 4432c909b2d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49391268082/attempts/2) passed activation, readiness and signed-out authentication. The first attempt timed out connecting before staging. Verified the predecessor was still healthy before retrying.
+
+### P10b Remove session dispatch
+
+The [session service](../../apps/live_control_server/services/live_agent_loop.py) has two callers, the live session endpoint and the C2 smoke runner. Both supply a session and a question. Remove Graph prompt injection, backend selection, history, pointers and runtime creation. Session answers count only evidence actually admitted. An optional thread identifier cannot confer prior context. The old Graph response harness now requires an explicitly supplied runtime and has no production caller. The separate Adventure consultation and general fallback remain P11 and P12 work.
+
+Review the two service files first. The large deletions in tests remove direct calls to the eliminated session arguments and their host stubs. Keep independent Graph grounding, scope, citation, unavailable-provider and trace tests. Retain the ordinary session lookup and command tests, authenticated retirement and isolation. The focused selection passed 57 checks including manifest retrieval, direct provider doubles, foreign scope, Graph citations, session freshness and World Run validation. No benchmark rubric changed.

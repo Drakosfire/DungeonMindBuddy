@@ -27,7 +27,6 @@ from apps.live_control_server.services.hermes_graph_query import (
     build_hermes_graph_turn_request,
     run_hermes_graph_query,
 )
-from apps.live_control_server.services.live_agent_loop import process_live_query
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ROOT / "apps/live_control_server/services"
@@ -372,70 +371,6 @@ def test_continuity_uses_runtime_session_id_not_generic_hermes_field(tmp_path: P
     assert second_runtime.calls[0].run_options.runtime_session_id == "runtime-internal-s1"
     assert "hermes_session_id" not in second_runtime.calls[0].run_options.__dataclass_fields__
     assert second["hermes_session"]["sessionId"] == pointer
-
-
-def test_process_live_query_injects_runtime_once(tmp_path: Path, monkeypatch) -> None:
-    runtime = _FakeRuntime(_ok_result())
-    monkeypatch.setattr(
-        "apps.live_control_server.services.live_agent_loop.resolve_agent_world_graph_query_context",
-        lambda *args, **kwargs: READY_ENVELOPE,
-    )
-    monkeypatch.setattr(
-        "apps.live_control_server.services.live_agent_loop.load_session_packet",
-        lambda *_args, **_kwargs: PACKET,
-    )
-    response = process_live_query(
-        "Where is Tripod?",
-        query_backend="hermes",
-        world_graph_context=READY_ENVELOPE,  # type: ignore[arg-type]
-        outer_campaign_id="campaign:c1",
-        agent_runtime=runtime,
-        base=tmp_path,
-        root=tmp_path,
-    )
-    assert len(runtime.calls) == 1
-    assert response["grounding"]["state"] == "grounded"
-    trace = response["agent_trace"]
-    assert trace["backend"] == HERMES_RUNTIME_DESCRIPTOR.trace_backend
-    assert trace["runtime"] == HERMES_RUNTIME_DESCRIPTOR.trace_runtime
-    assert trace["mode"] == HERMES_RUNTIME_DESCRIPTOR.trace_mode
-
-
-def test_process_live_query_trace_identity_follows_runtime_descriptor(
-    tmp_path: Path, monkeypatch
-) -> None:
-    runtime = _FakeRuntime(_ok_result(), descriptor=CHALLENGER_RUNTIME_DESCRIPTOR)
-    monkeypatch.setattr(
-        "apps.live_control_server.services.live_agent_loop.resolve_agent_world_graph_query_context",
-        lambda *args, **kwargs: READY_ENVELOPE,
-    )
-    monkeypatch.setattr(
-        "apps.live_control_server.services.live_agent_loop.load_session_packet",
-        lambda *_args, **_kwargs: PACKET,
-    )
-    response = process_live_query(
-        "Where is Tripod?",
-        query_backend="hermes",
-        world_graph_context=READY_ENVELOPE,  # type: ignore[arg-type]
-        outer_campaign_id="campaign:c1",
-        agent_runtime=runtime,
-        base=tmp_path,
-        root=tmp_path,
-    )
-    trace = response["agent_trace"]
-    provenance = response["provenance"]
-    assert runtime.descriptor == CHALLENGER_RUNTIME_DESCRIPTOR
-    assert trace["backend"] == "pydantic_ai"
-    assert trace["runtime"] == "in_process"
-    assert trace["mode"] == "challenger_graph_agent"
-    assert trace["backend"] != "hermes"
-    assert trace["runtime"] != "process_isolated"
-    assert trace["mode"] != "hermes_graph_agent"
-    assert provenance["backend"] == "pydantic_ai"
-    assert provenance["runtime"] == "in_process"
-    assert provenance["mode"] == "challenger_graph_agent"
-    assert response["grounding"]["state"] == "grounded"
-    assert len(runtime.calls) == 1
 
 
 def test_descriptor_for_runtime_preserves_hermes_default() -> None:
