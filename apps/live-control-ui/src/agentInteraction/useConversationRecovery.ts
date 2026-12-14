@@ -1,4 +1,4 @@
-import {recoverSavedDelivery, type SavedRequest} from './turnDelivery';
+import {newestMessage, recoverSavedDelivery, type SavedRequest} from './turnDelivery';
 import {observeRecovery, observable} from './recoverySchedule';
 import {useCallback, useEffect, useRef, useState} from 'react';
 import type {ActiveConversationMessages} from '../api/conversationLibraryApi';
@@ -150,9 +150,9 @@ export function useConversationRecovery(account: string | null, world: string | 
   const [unconfirmed, setUnconfirmed] = useState<{world:string;id:string;revision:number} | null>(null);
   const lastChecked = useRef<string | null>(null);
   useEffect(() => {
-    if (!account || !page || !requests?.length || page.world_id !== history?.world
-        || page.messages.at(-1)?.status !== 'unconfirmed') return;
-    const row = page.messages.at(-1)!;
+    if (!account || !page || !requests?.length || page.world_id !== history?.world) return;
+    const row = newestMessage(page.messages);
+    if (row?.status !== 'unconfirmed') return;
     const identity = JSON.stringify([account,page.world_id,page.conversation_id,row.turn_id,row.revision]);
     if (lastChecked.current === identity) return;
     const controller = new AbortController();

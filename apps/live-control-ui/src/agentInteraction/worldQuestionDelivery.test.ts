@@ -496,3 +496,15 @@ it.each(['build','plan'] as const)('receives a visible %s revision offer without
     expect(await checkedWorldReply(req,reply)).toBeNull();
   }
 });
+
+it('keeps a superseded World request without blocking a newer send or leaking host predicates', async () => {
+  vi.mocked(postWorldQuestion).mockRejectedValue(new Error('lost stream'));
+  await expect(deliverWorldQuestion('gm',request,vi.fn())).rejects.toThrow('lost');
+  const prior = storedQuestion('gm',world);
+  const superseded = (id:string) => id === request.turn_id;
+  await expect(deliverWorldQuestion('gm',{...request,turn_id:'next',superseded},vi.fn())).rejects.toThrow('lost');
+  expect(postWorldQuestion).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(postWorldQuestion).mock.calls[1][0]).not.toHaveProperty('superseded');
+  expect(storedQuestion('gm',world)).toEqual(prior);
+  expect(localStorage.length).toBe(2);
+});

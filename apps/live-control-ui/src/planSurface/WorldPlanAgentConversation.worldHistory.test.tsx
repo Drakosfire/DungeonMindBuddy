@@ -1424,7 +1424,9 @@ async function leavePendingGraphAsk(
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   expect(await screen.findByText(/outcome of this Ask is uncertain/)).toBeInTheDocument();
   expect(await screen.findByText(/Saved Asks stay in browser storage/)).toBeInTheDocument();
-  expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Who watches the western gate?");
+  // An uncertain submission stays in recovery. Prefilling it risks a duplicate.
+  expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+  expect(JSON.parse(localStorage.getItem(pendingAskKeys()[0]!)!).request.message).toBe("Who watches the western gate?");
   expect(screen.getByRole("button", { name: "Refresh World history" })).toBeEnabled();
   expect(postAsk).toHaveBeenCalledTimes(1);
   expect(pendingAskKeys()).toHaveLength(1);
@@ -5957,7 +5959,8 @@ describe("World Plan conversation consumer", () => {
     expect(pendingAskKeys()).toHaveLength(1);
     expect(screen.queryByText("Old conversation answer")).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "World conversation transcript" })).not.toHaveTextContent("Keep this in conversation A");
-    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Keep this in conversation A");
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+    expect(JSON.parse(localStorage.getItem(pendingAskKeys()[0]!)!).request.message).toBe("Keep this in conversation A");
     expect(harness.agent.updateThread).not.toHaveBeenCalled();
   });
 

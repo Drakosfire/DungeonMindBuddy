@@ -109,6 +109,7 @@ function isQuestion(value: unknown, world: string): value is WorldQuestionReques
 export type QuestionScope = {
   conversation: string | null;
   revision: number;
+  superseded?: (turn:string) => boolean;
   hasInstance?: (turn:string) => boolean;
 };
 
@@ -126,6 +127,7 @@ function matchingKey(account:string, request:WorldQuestionRequest) {
 }
 
 function belongs(request:WorldQuestionRequest, scope:QuestionScope) {
+  if (scope.superseded?.(request.turn_id)) return false;
   const baseline = request.conversation_baseline;
   if (baseline.expected_active_conversation_id) return baseline.expected_active_conversation_id === scope.conversation;
   // Before first acceptance there is no ID. After assignment, only the
@@ -134,11 +136,11 @@ function belongs(request:WorldQuestionRequest, scope:QuestionScope) {
     : scope.hasInstance?.(request.turn_id) === true;
 }
 
-export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest & Pick<QuestionScope,'hasInstance'>,
+export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest & Pick<QuestionScope,'hasInstance'|'superseded'>,
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
   const key = questionKey(account,request);
-  const {working_text, hasInstance, ...recovery} = request;
+  const {working_text, hasInstance, superseded, ...recovery} = request;
   const bytes = JSON.stringify(recovery);
   const original: unknown = JSON.parse(bytes);
   if (!isQuestion(original, world)) throw new Error('Invalid World question.');
@@ -148,7 +150,7 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
   return navigator.locks.request(key, {}, async () => {
     await withPendingTurnSlot(world, () => {
       const prior = storedQuestion(account,world,{conversation:baseline.expected_active_conversation_id,
-        revision:baseline.expected_pointer_revision,hasInstance});
+        revision:baseline.expected_pointer_revision,hasInstance,superseded});
       if (prior?.status === 'stored' || localStorage.getItem(key) !== null)
         throw new Error('The previous question in this conversation is still pending.');
       saveConversationRequest(localStorage, key, bytes);

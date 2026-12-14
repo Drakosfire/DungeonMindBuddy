@@ -1,3 +1,4 @@
+import { newestMessage } from "../../agentInteraction/turnDelivery";
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
 import {conversationAccount} from "../../agentInteraction/workingTarget";
@@ -3387,15 +3388,22 @@ export function WorldPlanAgentConversation({
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
   const authoringWorkspace = !guestBuildActive() && (isBuild || !isReadOnly);
+  const latestMessage = messagePage && newestMessage(messagePage.messages);
   const questionScope = useMemo(() => history && history.world_id === verifiedWorldId
     && history.active_conversation_id === history.conversation_id ? {
       conversation:history.conversation_id, revision:history.pointer_revision,
+      superseded:(turn:string) => {
+        const page = messagesRef.current?.source;
+        return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
+          && page.messages.some(row => row.sequence < (latestMessage?.sequence ?? 0)
+            && row.provenance.primary_work.resolution === "absent" && row.provenance.surface_instance_id === turn);
+      },
       hasInstance:(turn:string) => {
         const page = messagesRef.current?.source;
         return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
           && page.messages.some(row => row.provenance.surface_instance_id === turn);
       },
-    } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId]);
+    } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId,latestMessage?.turn_id,latestMessage?.sequence]);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -3423,8 +3431,10 @@ export function WorldPlanAgentConversation({
   const worldReadOnlyRecoveries = useMemo(() => observedReadOnlyRecoveries.filter(recovery =>
     recovery.stored.request.owner_scope.world_id === verifiedWorldId),
   [observedReadOnlyRecoveries, verifiedWorldId]);
+  const [historical, setHistorical] = useState<ReadonlySet<string>>(() => new Set());
   const checkingReadOnly = useMemo(() => worldReadOnlyRecoveries.filter(recovery =>
-    recovery.conversationId === history?.conversation_id), [worldReadOnlyRecoveries, history?.conversation_id]);
+    recovery.conversationId === history?.conversation_id && !historical.has(recovery.stored.request.turn_id)),
+    [worldReadOnlyRecoveries, history?.conversation_id, historical]);
   const readOnlyCheckKey = checkingReadOnly.length
     ? JSON.stringify([verifiedWorldId, history?.conversation_id, checkingReadOnly.map(item => item.stored.request.turn_id)])
     : null;
@@ -3950,7 +3960,7 @@ export function WorldPlanAgentConversation({
 
   const [stoppedAsk, setStoppedAsk] = useState<string | null>(null);
   const unresolvedPlanAskKey = pendingAsks.filter((item) => item.envelope
-    && item.envelope.request.turn_id !== stoppedAsk
+    && !historical.has(item.envelope.request.turn_id) && item.envelope.request.turn_id !== stoppedAsk
     && !isPendingAskFailureConfirmed(item)).map(item => item.envelope!.request.turn_id).join("\u001f");
   const historyRequested = Boolean(isBuild && buildMode?.savedSource) || agent.paneState.isOpen || sending || newConversationSending
     || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn)
@@ -4064,7 +4074,30 @@ export function WorldPlanAgentConversation({
           if (stored.envelope) { const key = await pendingKey(stored.envelope.request.turn_id); if (key) keys.add(key); }
         }
         finishCorrelation?.();
+        if (!active || generation !== historyGenerationRef.current) return null;
+        // A later saved message supersedes observation, never proves success.
+        // Keep the original bytes. A historical receipt cannot own readiness.
+        const older = new Set<string>();
+        const lastSequence = newestMessage(metadata.turns)?.sequence ?? 0;
+        const byKey = new Map(Array.from(correlations, ([id, key]) => [key, id]));
         for (const row of metadata.turns) {
+          if (row.sequence >= lastSequence) continue;
+          const id = byKey.get(row.idempotency_key);
+          if (id) older.add(id);
+          if (correlations.has(row.turn_id)) older.add(row.turn_id);
+        }
+        setHistorical(previous => !older.size && !previous.size ? previous : older);
+        if (older.size) {
+          sharedConversation?.setPendingTurn(current => current && older.has(current.turnId) ? null : current);
+          setSubmittedMessage(current => current && older.has(current.id) ? null : current);
+          if (pendingPlayTurn && older.has(pendingPlayTurn.request.turn_id)) {
+            if (buildReplyAwaitingHistory.current === pendingPlayTurn.request.turn_id) buildReplyAwaitingHistory.current = null;
+            if (pendingPlayTurn.storageKey === keptTurnKey(pendingPlayTurn)) setPendingPlayTurn(null);
+            else void preservePendingTurn(pendingPlayTurn);
+          }
+        }
+        for (const row of metadata.turns) {
+          if (row.sequence < lastSequence) continue;
           // The light row owns live activity. Only terminal receipts can settle recovery.
           if (!["completed", "failed", "interrupted"].includes(row.lifecycle_status)) continue;
           const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id
@@ -4254,7 +4287,7 @@ export function WorldPlanAgentConversation({
     sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
 
   const checkingHistory = messagePage?.world_id === verifiedWorldId
-    && messagePage?.messages.find(row => ["checking", "accepted", "running"].includes(row.status));
+    && latestMessage && ["checking", "accepted", "running"].includes(latestMessage.status) && latestMessage;
   const savedTurnId = sharedConversation?.pendingTurn?.turnId;
   const pendingAsk = scopeMatches && documentId ? unresolvedPlanAskKey : null;
   const historyObservation = visible && verifiedWorldId && verifiedWorldId === worldId && !sending
@@ -5980,7 +6013,7 @@ export function WorldPlanAgentConversation({
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       recovery.clearInterruption();
       const result = await deliverWorldQuestion(account, {
-        hasInstance:questionScope?.hasInstance,
+        hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded,
         ...(workingText && {working_text: workingText}),
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},
@@ -7640,7 +7673,7 @@ export function WorldPlanAgentConversation({
   const pendingSavedAsk = pendingAsks.some((item) => item.envelope !== null);
   const savedAskRecords = pendingAsks.filter((item): item is StoredPendingAsk & { envelope: WorldPlanPendingAskEnvelope } =>
     item.envelope !== null);
-  const pendingAskRecords = savedAskRecords;
+  const pendingAskRecords = savedAskRecords.filter(item => !historical.has(item.envelope.request.turn_id));
   const confirmedFailureCount = pendingAskRecords.filter((item) => isPendingAskFailureConfirmed(item)).length;
   const unconfirmedAskCount = pendingAskRecords.length - confirmedFailureCount;
   const detectedComposerIntent = continuationOfActionId ? "propose" : composerIntentCorrection?.message === composerMessage

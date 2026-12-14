@@ -1237,6 +1237,63 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(navigation).toHaveFocus();
   });
 
+
+  it.each([['choice',true,true],['typed',true,true],['prose',true,false],['plus',false,true],['plus',true,true]] as const)('isolates five-turn Build history from %s (copies %s, command %s)', async (action,copies,command)=>{
+    vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(new Error('Connection lost'));
+    const mount=render(<Harness initial="build" buildBridge={retryBridge()}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Do it'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![0];
+    const key=legacyPendingKey(WORLD)+':retained:'+request.turn_id;
+    await waitFor(()=>expect(localStorage.getItem(key)).not.toBeNull());
+    mount.unmount();
+    const base=turn('plan',3,'');
+    const row={...base,idempotency_key:await expectedHistoryCorrelationKey(WORLD,request.turn_id),user_text:request.message,lifecycle_status:'unconfirmed' as const,assistant_text:null,
+      provenance:{...base.provenance,surface_id:'build' as const,surface_instance_id:request.surface.instance_id,
+      primary_work:{...base.provenance.primary_work,kind:'build' as const,object_id:'source-one',revision:String(request.primary_work.expected_revision)}}};
+    const fifth={...turn('plan',5,'Tower clarification'),turn_id:'22222222-2222-4222-8222-000000000005',provenance:row.provenance};
+    const fourth={idempotency_key:"",...turn('plan',4,'Later answer'),provenance:row.provenance};
+    const other=JSON.parse(localStorage.getItem(key)!);
+    other.request.turn_id='44444444-4444-4444-8444-444444444444';other.request.message=fourth.user_text;
+    fourth.idempotency_key=await expectedHistoryCorrelationKey(WORLD,other.request.turn_id);
+    localStorage.setItem(legacyPendingKey(WORLD)+':retained:'+other.request.turn_id,JSON.stringify(other));
+    if (!copies) { localStorage.removeItem(key); localStorage.removeItem(legacyPendingKey(WORLD)+':retained:'+other.request.turn_id); }
+    const commandId="55555555-5555-4555-8555-555555555555";
+    const cmdkey='dmb:world-agent-new-conversation:v1:'+encodeURIComponent(WORLD)+':'+commandId;
+    if (command) localStorage.setItem(cmdkey,JSON.stringify({schema:'dmb_world_pending_new_conversation_v1',worldId:WORLD,documentId:null,request:{schema:'dmb_agent_new_conversation_v1',command_id:commandId,expected_pointer_revision:1018,expected_active_conversation_id:history().conversation_id}}));
+    const read=vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    vi.mocked(readActiveConversationMessages).mockImplementation(async(...args)=>{
+      const page=await read(...args);
+      return {...page,messages:(action==='typed'?[...page.messages].reverse():page.messages).map(m=>m.sequence!==5?m:{...m,reply_object:{kind:'questions' as const,questions:[{text:'Keep the towers?', options:['Keep them','Remove them']}],source:{world_id:WORLD,conversation_id:page.conversation_id!,turn_id:fifth.turn_id,document_id:'source-one',surface_id:'build' as const}}})}
+    });
+    vi.mocked(getWorldAgentConversationHistory).mockImplementation(async(_w,o)=>{if(o?.limit===1){return new Promise<never>(()=>{})};return {...history([turn('plan',1,'Intro'),turn('plan',2,'Offer'),row,fourth,fifth]),pointer_revision:1021}});
+    render(<Harness initial="build" buildBridge={retryBridge()}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await screen.findByLabelText('Your answer');
+    await waitFor(()=>expect(screen.getByLabelText('Your answer')).toBeEnabled());
+    expect(screen.queryByText(/Buddy is checking saved history/)).toBeNull();
+    if (copies) expect(localStorage.getItem(key)).not.toBeNull();
+    expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.some(([,opts])=>opts?.limit===1)).toBe(false);
+    const plus=screen.getByRole('button',{name:'New conversation'});
+    expect(plus).toBeEnabled();
+    if (action==='plus') {
+      fireEvent.click(plus);
+      await waitFor(()=>expect(postWorldAgentNewConversation).toHaveBeenCalledOnce());
+      expect(postWorldBuildAgentTurn).toHaveBeenCalledOnce();
+      return;
+    }
+    vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(()=>new Promise(()=>{}));
+    if(action==='choice') fireEvent.click(screen.getByRole('button',{name:'Keep them'}));
+    else fireEvent.change(screen.getByLabelText(action==='typed'?'Your answer':'Message DungeonBuddy'),{target:{value:'New answer'}});
+    if (action!=='choice') fireEvent.click(screen.getByRole('button',{name:action==='prose'?'Send message':'Send answer'}));
+    await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(2));
+    const next=vi.mocked(postWorldBuildAgentTurn).mock.calls[1]![0];
+    expect(next.turn_id).not.toBe(request.turn_id);
+    if(action==='prose') expect(next.clarification_choice).toBeUndefined();
+    else expect(next.clarification_choice).toMatchObject({turn_id:fifth.turn_id,pointer_revision:1021,...(action==='choice'?{option_index:0}:{answers:['New answer']})});
+  });
   it('starts a new conversation while preserving an unresolved saved request', async () => {
     vi.mocked(postWorldPlayAgentTurn).mockRejectedValue(new Error('Connection lost'));
     vi.mocked(postWorldAgentNewConversation).mockImplementation(async (worldId, command) => {
