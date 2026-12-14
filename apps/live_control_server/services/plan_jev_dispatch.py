@@ -186,6 +186,11 @@ class PlanJevDispatch:
         authority = getattr(adapter, "native_source_authority", None)
         self._pending_prefix = None
         self.proof = None
+        if (getattr(adapter, "revision_objective", None) is not None and adapter.request.world_question
+                and not candidates and not examined_candidates
+                and tuple(allowed_operations) == ("discover_more", "finish_retrieval")
+                and (turn is None or not turn.graph_context_execution.events)):
+            fields["revision_objective"] = adapter.revision_objective
         if pending:
             from application_state.agent_conversation.native_retrieval import retrieval_ballot_scope
 
@@ -237,8 +242,6 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
-            if getattr(adapter, "revision_objective", None) is not None:
-                fields["revision_objective"] = adapter.revision_objective
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1

@@ -84,27 +84,16 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
 
 
 def verify_focus_locked(conn, turn, objective):
-    """Confirm the last completed owner without loading a second history or any source text."""
-    row = conn.execute(
-        """SELECT turn_id, sequence, status, user_text,
-                  jsonb_path_query_first(completion, '$.answer_segments[*] ? (@.kind == "revision_offer")'),
-                  jsonb_path_query_array(graph_context_execution, '$.events[*].revision_response')
-           FROM agent.turn
-           WHERE world_id=%s AND conversation_id=%s AND sequence<%s
-           ORDER BY sequence DESC LIMIT 1""",
-        (turn.world_id, turn.conversation_id, turn.sequence),
-    ).fetchone()
-    if not row or row[2] != "completed":
-        raise ValueError("No completed owner for this revision")
-    key, sequence, _, user_text, offer, responses = row
-    if offer is not None:
-        if (key != objective.offer_turn_id or sequence != objective.offer_sequence
-                or objective.correction != user_text
-                or objective.proposal.model_dump(exclude={"account_support"}) != offer):
-            raise ValueError("Revision differs from its saved offer")
-    elif (not responses or len(responses) != 1
-          or RevisionResponse.model_validate(responses[0]).pending != objective):
-        raise ValueError("Revision is no longer pending")
+    """Reopen the producing row plus only its matching claims under the owner lock."""
+    from .repository import list_turn_page
+    from .offer_lineage import offered_revisions
+
+    scope = dict(world_id=turn.world_id, conversation_id=turn.conversation_id)
+    prior, _ = list_turn_page(conn, **scope, limit=1, before_sequence=turn.sequence,
+                              lookahead=False, opening=True)
+    current = active_objective(prior, **scope, revisions=offered_revisions(prior, **scope))
+    if current != objective:
+        raise ValueError("Revision differs from the saved offer or supporting claims")
 
 
 def response_guidance(execution):

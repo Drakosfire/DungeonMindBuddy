@@ -666,7 +666,7 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
             assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
 
 
-def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaimed_support():
+def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaimed_support(monkeypatch):
     from application_state.agent_conversation.dialogue_projection import completed_dialogue
     from application_state.agent_conversation.offer_lineage import offered_revisions
     from application_state.agent_conversation.revision_offer import RevisionOffer
@@ -695,6 +695,16 @@ def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaim
         "conversation only", "one cited source revision", "multiple cited source revisions"]
     assert [[c.turn_id for c in r.evidence] for r in revisions] == [
         [], [turns[2].turn_id], [turns[2].turn_id, turns[4].turn_id]]
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.revision_objective import active_objective, verify_focus_locked
+    prior = turns[:6]
+    focus = active_objective(prior, **scope, revisions=offered_revisions(prior, **scope))
+    monkeypatch.setattr(repository, "list_turn_page", lambda conn, **kw: (prior, False))
+    verify_focus_locked(None, turns[6], focus)
+    subset = focus.model_copy(update={"citations": focus.citations[:1], "proposal":
+        focus.proposal.model_copy(update={"account_support": "one cited source revision"})})
+    with pytest.raises(ValueError, match="supporting claims"):
+        verify_focus_locked(None, turns[6], subset)
     messages = completed_dialogue(turns, **scope)
     assert "private-" not in json.dumps(messages)
     assert [json.loads(row["content"])["proposed_work"]["account_support"]

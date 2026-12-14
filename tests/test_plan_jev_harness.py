@@ -795,12 +795,47 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")
     if evidence == "offer":
         from application_state.agent_conversation.dialogue_projection import opening_dialogue
+        from application_state.agent_conversation.revision_objective import verify_focus_locked
+        from dataclasses import replace
+        _, original = opening_dialogue([turn], world_id=world, conversation_id=conversation)
+        pending = SimpleNamespace(world_id=world, conversation_id=conversation, sequence=turn.sequence + 1)
+        with psycopg.connect(application_state_dsn) as conn:
+            verify_focus_locked(conn, pending, original)
+            fake = replace(original.citations[0], revision="invented")
+            forged = original.model_copy(update={"citations": (fake, *original.citations[1:])})
+            with pytest.raises(ValueError, match="supporting claims"):
+                verify_focus_locked(conn, pending, forged)
+            missing = original.model_copy(update={"citations": (), "proposal":
+                original.proposal.model_copy(update={"account_support": "conversation only"})})
+            with pytest.raises(ValueError, match="supporting claims"):
+                verify_focus_locked(conn, pending, missing)
         for reply_relation, message in (("explain", "Which change?"), ("cancel", "Forget that revision.")):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
             baseline = capture_pointer()
             history.reset_mock()
             calls = len(decisions.calls), len(wire.calls)
-            follow = asyncio.run(post())
+            reference = None
+            if surface == "plan" and reply_relation == "explain":
+                from application_state.agent_conversation import library
+                from application_state.errors import ApplicationStateConflictError
+                with monkeypatch.context() as patch:
+                    patch.setattr(AgentConversationService, "_claim_turn",
+                                  Mock(side_effect=ApplicationStateConflictError("before first dispatch")))
+                    assert asyncio.run(post()).status_code in {409, 503}
+                pending = library.read_turn_status(world, request.turn_id)
+                restarted = AgentConversationService()
+                claim, _ = restarted.claim_shared_opening(
+                    restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120)
+                assert claim.disposition == "claimed" and not claim.turn.graph_context_execution.events
+                with psycopg.connect(application_state_dsn) as conn:
+                    conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
+                                 (pending["turn_id"],))
+                lost = library.read_turn_status(world, request.turn_id)
+                assert lost["status"] == "expired"
+                reference = dict(conversation_id=str(conversation), turn_id=str(lost["turn_id"]),
+                                 revision=lost["revision"])
+                history.reset_mock()
+            follow = asyncio.run(post(continuation=reference))
             assert follow.status_code == 200, follow.text[:500]
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
