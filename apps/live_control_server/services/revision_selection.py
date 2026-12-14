@@ -121,3 +121,24 @@ async def compare(adapter, opening, *, transport, api_key):
                 adapter.context_capture.provider_usage([call])
         finally:
             await client.aclose()
+
+
+def revision_authority(adapter):
+    from .native_statement_clause_reads import revision_readers
+    from .tiptap_markdown_write import commit_verified_paragraph
+    from .hosted_native_graph_access import HostedGuestGraphPrincipal
+
+    principal = adapter.native_principal
+    if isinstance(principal, HostedGuestGraphPrincipal) or getattr(principal, "auth_method", None) == "hosted_guest":
+        from .agent_turn_service import AgentTurnServiceError
+        raise AgentTurnServiceError("Guest Buddy cannot revise saved documents from chat.",
+                                    code="guest_turn_capability_unavailable", status_code=403)
+    readers = revision_readers(principal)
+    access = (getattr(adapter, "revision_access", None) or adapter.pending_build_access
+              or getattr(adapter, "build_intent_access", None))
+
+    def can_write(conn, turn, saved, size):
+        return saved.page.world_id == turn.world_id and readers.may_search_pages(turn.world_id)
+
+    return dict(authorize_current_access=access, readers=readers, authorize_write=can_write,
+                write_paragraph=commit_verified_paragraph)

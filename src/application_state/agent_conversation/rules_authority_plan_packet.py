@@ -350,7 +350,12 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
     operation=selected.operation if selected is not None else None
     creative = (operation in {'propose_build_insertion', 'prepare_build_image'}
                 and placement_question(graph_execution, selected) is None)
-    if creative:
+    if evidence.revision_input is not None:
+        from .revision_output import output_format as revision_format
+        if creative or execution.budget_use.calls or execution.supports or frame.lookups:
+            raise ValueError("A passage revision cannot carry another action or Rules lookup")
+        output_format = revision_format()
+    elif creative:
         from application_state.build_proposal.types import BuildComposeOutput, BuildProseBoundaryOutput, ImageDirectionV2
         if execution.budget_use.calls or execution.supports or frame.lookups:
             raise ValueError('Used Rules cannot be silently omitted from Build authoring')

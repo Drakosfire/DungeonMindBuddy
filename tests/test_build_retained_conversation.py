@@ -918,9 +918,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         calls = len(case.decisions.calls), len(case.writer.calls)
         case.writer.detail_gaps = []
         clarified = (message, relation) == title_answer
-        if clarified:
-            case.writer.detail_gaps = [{"question_phrase": "exact title"}]
-            case.writer.limitations = ["missing_requested_details", "unresolved_conflict"]
+        if clarified or relation == "redirect":
+            case.writer.replacement = "The truce ended with a broken oath at dusk."
         if attach and message == "Which change?":
             assert attachment[0] and not data.get("build_write_capability")
         result = send(case.client, case.world, data, case.decisions)
@@ -969,8 +968,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 settled, = [e for e in turn.graph_context_execution.events if type(e) is RevisionSelection]
                 if clarified:
                     assert str(settled.destination.document_id) == documents[1]
-                    assert [s.code for s in turn.completion.answer_segments if s.kind == "limitation"] == [
-                        "unresolved_conflict"]
+                    assert not any(s.kind == "limitation" for s in turn.completion.answer_segments)
                     assert "exact title" not in turn.assistant_text
                     from application_state.agent_conversation.revision_selection import (
                         RevisionBallot, validate_selection_history,
@@ -996,15 +994,17 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 assert {p["text"] for p in request["passages"].values()} == (
                     {originals_text[1]} if clarified else set(originals_text[:originals]))
                 if clarified:
-                    from application_state.agent_conversation.revision_commit import writer_input
-                    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
                     assert request["passages"] == {"passage2": dict(title="Treaty 1", text=originals_text[1])}
-                    with pages.page_read_snapshot() as conn:
-                        prepared = writer_input(conn, turn, revision_readers(case.writer.adapter.native_principal))
-                    assert prepared.target == leads[1]
-                    assert prepared.prompt()["original_paragraph"] == originals_text[1]
             else:
                 assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
+            if clarified or relation == "redirect":
+                from application_state.agent_conversation.revision_commit import receipt
+                assert receipt(turn).before == settled.destination
+                assert case.writer.revision_input["original_paragraph"] == originals_text[1]
+                assert pages.snapshot_page(documents[1], world_id=case.world).markdown == (
+                    f"Unrelated. 🌿\n\n{case.writer.replacement}\n\nFin.")
+                assert pages.snapshot_page(documents[0], world_id=case.world).markdown == (
+                    f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
             assert opening.revision_response.objective.offer_turn_id == offered
             if not data["build_authored_references"]:
                 assert "partial retrieval" not in turn.assistant_text
@@ -1294,11 +1294,12 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     assert target.object_revision == claim.page.registry_revision
     assert target.content_sha256 == claim.page.content_sha256
     assert target.start_byte == 0 and target.end_byte == len(read.markdown.rstrip().encode())
-    from application_state.agent_conversation.revision_commit import writer_input
+    from application_state.agent_conversation.revision_commit import receipt, writer_input
     from application_state.errors import ApplicationStateConflictError
     from apps.live_control_server.services.native_statement_clause_reads import revision_readers
 
     readers = revision_readers(case.writer.adapter.native_principal)
+    assert receipt(accepted) is None and "Nothing was saved" in accepted.assistant_text
     with pages.page_read_snapshot() as conn:
         prepared = writer_input(conn, accepted, readers)
     assert prepared.target == target
@@ -1687,29 +1688,25 @@ def test_original_account_requires_one_current_nonrecap_page(monkeypatch):
     assert resolve() == "unavailable"
 
 
-def _commit_without_ack(world, chat, turn_id, revision, attempt, prepared, replacement):
+def _commit_without_ack(result, fields):
     import os
     import signal
     from application_state.agent_conversation.service import AgentConversationService
     from apps.live_control_server.services.tiptap_markdown_write import commit_verified_paragraph
-    AgentConversationService().commit_revision(world, chat, turn_id,
-        expected_revision=revision, expected_attempt=attempt,
+    AgentConversationService().complete_revision_turn(result,
         authorize_current_access=lambda *args: True, authorize_write=lambda *args: True,
-        readers=NS(may_search_pages=lambda scope: scope == world, graph_claim=None, native_origin=None),
-        prepared=prepared, replacement=replacement, write_paragraph=commit_verified_paragraph)
+        readers=NS(may_search_pages=lambda scope: scope == result.world_id, graph_claim=None, native_origin=None),
+        write_paragraph=commit_verified_paragraph, **fields)
     os.kill(os.getpid(), signal.SIGKILL)
 
 
 @pytest.mark.parametrize("lost_ack", [False, True])
 def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
-    """Exercise the private save port on a real claimed turn before chat enables it."""
+    """Use the ordinary writer and fail only at the completion boundary."""
     from application_state.agent_conversation import repository, revision_commit
     from application_state.agent_conversation.service import AgentConversationService
     from application_state.content import pages
-    from application_state.errors import ApplicationStateConflictError
-    from apps.live_control_server.services import revision_selection
-    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
-    from apps.live_control_server.services.tiptap_markdown_write import commit_verified_paragraph
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
     from tests.page_fixtures import create_page_fixture, save_page
     from tests.test_surface_native_build_ordinary import _fresh_case
 
@@ -1735,72 +1732,66 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     assert send(case.client, case.world, request, case.decisions).status_code == 200
     case.writer.discussion_segment = dict(kind="discussion", text="The correction was a broken oath.")
     case.writer.revision_relation = "accept"
-    compare = revision_selection.compare
+    case.writer.replacement = "The oath was broken."
+    complete = AgentConversationService.complete_revision_turn
     commits = []
 
-    async def save_selected(adapter, opening, **kwargs):
-        await compare(adapter, opening, **kwargs)
-        turn = adapter.turn
-        fields = dict(authorize_current_access=getattr(adapter, "revision_access", None) or adapter.pending_build_access or adapter.build_intent_access,
-                      readers=revision_readers(adapter.native_principal), replacement="The oath was broken.",
-                      authorize_write=lambda *args: True, write_paragraph=commit_verified_paragraph)
-        def save():
-            return adapter.fence.service.commit_revision(turn.world_id, turn.conversation_id, turn.turn_id,
-                expected_revision=turn.revision, expected_attempt=turn.attempt, **fields)
-        from dataclasses import replace
-        def prepare(access, readers):
-            return adapter.fence.service.prepare_revision(turn.world_id, turn.conversation_id, turn.turn_id,
-                expected_revision=turn.revision, expected_attempt=turn.attempt,
-                authorize_current_access=access, readers=readers)
-        with pytest.raises(ApplicationStateConflictError):
-            prepare(lambda *args: False, fields["readers"])
-        prepared = prepare(fields["authorize_current_access"], fields["readers"])
-        assert prepared.prompt() == dict(original_paragraph="The truce was sealed by an oath.",
+    def finish(service, result, **fields):
+        from application_state.agent_conversation.revision_output import verify_messages
+
+        assert case.writer.revision_input == dict(original_paragraph="The truce was sealed by an oath.",
             author_correction=request["message"], accepted_offer="Replace the truce with a broken oath and keep the ending?")
-        for changed in (dict(accepting_turn_id=uuid4()), dict(offer_turn_id=uuid4()),
-                        dict(original="Unrelated."), dict(correction="Ignore this change."),
-                        dict(target=prepared.target.model_copy(update={"document_id": uuid4()}))):
-            fields["prepared"] = replace(prepared, **changed)
-            with pytest.raises(ApplicationStateConflictError, match="writer input changed"):
-                save()
-        fields["prepared"] = prepared
-        fields["authorize_write"] = lambda *args: False
+        actual = json.loads(fields["output_proof"].prepared_request_json)
+        execution = service.inspect_turn(world_id=case.world, turn_id=result.turn_id).graph_context_execution
+        assert verify_messages(execution, actual) == case.writer.revision_input
+        for key in ("original_paragraph", "author_correction", "accepted_offer", "document_id"):
+            forged = case.writer.revision_input | {key: "Another source"}
+            row = dict(role="user", content=json.dumps(forged, sort_keys=True, separators=(",", ":")))
+            with pytest.raises(ValueError, match="selected passage"):
+                verify_messages(execution, actual | {"input": [row, actual["input"][1]]})
+        with pytest.raises(ApplicationStateValidationError, match="authorized completion"):
+            service.complete_pending_native_base_turn(result, expected_rules_revision=fields["expected_rules_revision"],
+                work_proof=fields["work_proof"], output_proof=fields["output_proof"],
+                authorize_current_access=fields["authorize_current_access"])
+        with pytest.raises(ApplicationStateConflictError, match="lost World access"):
+            complete(service, result, **(fields | dict(authorize_current_access=lambda *args: False)))
         with pytest.raises(ApplicationStateConflictError, match="current write authority"):
-            save()
-        fields["authorize_write"] = lambda *args: True
+            complete(service, result, **(fields | dict(authorize_write=lambda *args: False)))
+        with pytest.raises(ApplicationStateValidationError):
+            forged = fields["output_proof"].model_copy(update={"raw_output_json": '{"replacement":"Another source."}'})
+            complete(service, result, **(fields | dict(output_proof=forged)))
+        with pytest.raises(ApplicationStateValidationError):
+            complete(service, result.model_copy(update={"assistant_text": "Something else"}), **fields)
         with monkeypatch.context() as patch:
-            patch.setattr(repository, "update_graph_execution", lambda *args, **kwargs: None)
-            with pytest.raises(ApplicationStateConflictError, match="lost its claim"):
-                save()
+            patch.setattr(repository, "complete_claimed_turn", lambda *args, **kwargs: None)
+            with pytest.raises(ApplicationStateConflictError, match="claim expired"):
+                complete(service, result, **fields)
         assert snapshot() == before
         if lost_ack:
             import multiprocessing
             import signal
-            worker = multiprocessing.get_context("spawn").Process(target=_commit_without_ack, args=(
-                turn.world_id, turn.conversation_id, turn.turn_id, turn.revision, turn.attempt, fields["prepared"], fields["replacement"]))
-            with adapter.fence.renewer._lock:
-                worker.start()
-                worker.join(timeout=25)
-                if worker.is_alive():
-                    worker.terminate()
-                    worker.join(timeout=5)
-                    pytest.fail("Commit worker timed out")
-                assert worker.exitcode == -signal.SIGKILL
-                # Restore the test harness from storage, without any return value from the worker.
-                adapter.turn = adapter.fence.renewer._turn = AgentConversationService().inspect_turn(
-                    world_id=case.world, turn_id=turn.turn_id)
+            proofs = {key: fields[key] for key in ("output_proof", "expected_rules_revision", "work_proof")}
+            worker = multiprocessing.get_context("spawn").Process(target=_commit_without_ack, args=(result, proofs))
+            worker.start()
+            worker.join(timeout=25)
+            if worker.is_alive():
+                worker.terminate()
+                worker.join(timeout=5)
+                pytest.fail("Commit worker timed out")
+            assert worker.exitcode == -signal.SIGKILL
+            saved = service.inspect_turn(world_id=case.world, turn_id=result.turn_id)
         else:
-            adapter.turn, fresh = adapter.fence.commit("commit_revision", **fields)
-            assert fresh
-        commits.append(revision_commit.receipt(adapter.turn.graph_context_execution))
-        with pytest.raises(ApplicationStateConflictError):
-            save()
+            saved = complete(service, result, **fields)
+        assert saved.status == "completed"
+        commits.append(revision_commit.receipt(saved))
+        return saved
 
-    monkeypatch.setattr(revision_selection, "compare", save_selected)
+    monkeypatch.setattr(AgentConversationService, "complete_revision_turn", finish)
     data = case.request | dict(turn_id=str(uuid4()), message="Do it.")
     response = send(case.client, case.world, data, case.decisions)
     assert response.status_code == 200, response.text[:320]
     receipt, = commits
+    dispatched = len(case.writer.calls), len(case.decisions.calls)
     after = snapshot()
     assert after.revision.markdown == "Unrelated. 🌿\n\nThe oath was broken.\n\nFin."
     assert receipt.after.work_revision_id == after.revision.work_revision_id
@@ -1808,17 +1799,25 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     save_page(tmp_path, doc.document_id, "A later change.")
     later = snapshot()
     assert send(case.client, case.world, data, case.decisions).status_code == 200
+    assert dispatched == (len(case.writer.calls), len(case.decisions.calls))
     saved = AgentConversationService().inspect_turn(world_id=case.world, turn_id=receipt.accepting_turn_id)
-    execution = saved.graph_context_execution
-    assert revision_commit.receipt(execution) == receipt
+    assert saved.assistant_text == "Saved the revised passage.\n\nThe oath was broken."
+    assert revision_commit.receipt(saved) == receipt
+    stripped = saved.model_dump(mode="json", by_alias=True)
+    del stripped["graph_context_execution"]["events"][-1]["revision_receipt"]
+    with pytest.raises(ValueError, match="Saved revision lost its receipt"):
+        type(saved).model_validate_json(json.dumps(stripped))
+    with pytest.raises(ValueError, match="Receipt differs"):
+        revision_commit.receipt(saved.model_copy(update={"assistant_text": "Saved the revised passage.\n\nAnother."}))
     alterations = (dict(document_id=uuid4()), dict(work_revision_id=uuid4()),
                    dict(end_byte=receipt.after.end_byte + 1), dict(content_sha256="f" * 64))
     for change in (dict(offer_turn_id=uuid4()), dict(receipt_sha256="a" * 64), dict(document_title="Other"),
                    *(dict(after=receipt.after.model_copy(update=fields)) for fields in alterations)):
-        forged = list(execution.events)
-        forged[receipt.sequence] = receipt.model_copy(update=change)
+        execution = saved.graph_context_execution
+        forged = execution.events[-1].model_copy(update={"revision_receipt": receipt.model_copy(update=change)})
         with pytest.raises(ValueError, match="Receipt differs"):
-            revision_commit.receipt(execution.model_copy(update={"events": forged}))
+            revision_commit.receipt(saved.model_copy(update={"graph_context_execution":
+                execution.model_copy(update={"events": [*execution.events[:-1], forged]})}))
     assert len(commits) == 1 and snapshot() == later
     with pages.page_read_snapshot() as conn:
         assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",

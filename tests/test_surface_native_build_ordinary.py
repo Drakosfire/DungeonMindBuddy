@@ -1766,6 +1766,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if failure=='retry_unknown':
                 raise httpx.ReadTimeout('synthetic unknown writer outcome',request=req)
             body = json.loads(req.content)
+            if body.get("text", {}).get("format", {}).get("name") == "revise_paragraph":
+                revision, rules = [json.loads(row["content"]) for row in body["input"]]
+                assert set(revision) == {"original_paragraph", "author_correction", "accepted_offer"}
+                assert not rules["lookups"]
+                self.revision_input = revision
+                return self.output_response(req, body, dict(replacement=getattr(self, "replacement", None)))
             placement_question = contextual in {"ambiguous", "missing"} and self.adapter.request.message == message
             if placement_question or requested_work == "clarify_request":
                 mode = False
@@ -2107,6 +2113,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 candidate["answer_segments"] = [
                     dict(kind="discussion", text="We can explore a truce for this creature.")
                 ]
+            return self.output_response(req, body, candidate)
+
+        def output_response(self, req, body, candidate):
             self.actual_output=json.dumps(candidate)
             return httpx.Response(200, request=req, json=dict(id='resp_native_build', object='response',
                 created_at=1, status='incomplete' if failure in {'writer_incomplete_limit','writer_incomplete_filter','writer_incomplete_unknown'} else 'completed', model=body['model'], output=[dict(type='message', id='msg_native_build',

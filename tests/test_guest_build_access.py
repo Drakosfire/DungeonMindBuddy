@@ -12,6 +12,23 @@ from dungeonmind.infrastructure.memory.vnext_sources import InMemoryNativeSource
 from tests.test_native_plan_assertions import lane as native_build_lane
 
 
+@pytest.mark.parametrize("method_only", [False, True])
+def test_guest_cannot_acquire_revision_writer_or_save_authority(monkeypatch, method_only):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from apps.live_control_server.services.hosted_native_graph_access import HostedGuestGraphPrincipal
+    from apps.live_control_server.services.revision_selection import revision_authority
+
+    monkeypatch.setenv("DMB_HOSTED_GUEST_BUILD_PROPOSALS_ENABLED", "1")
+    fields = dict(subject="hosted_guest", role="gm", auth_method="hosted_guest",
+                  managed_world_id="guest-world", session_id="session", request=SimpleNamespace())
+    principal = SimpleNamespace(**fields) if method_only else HostedGuestGraphPrincipal(**fields)
+    adapter = SimpleNamespace(native_principal=principal, revision_access=lambda *args: True)
+    with pytest.raises(AgentTurnServiceError) as denied:
+        revision_authority(adapter)
+    assert denied.value.status_code == 403
+
+
 def test_guest_build_decision_guard_rejects_effects(monkeypatch):
     from types import SimpleNamespace
     from apps.live_control_server.services.build_jev_driver import _require_guest_build_discussion
