@@ -1,15 +1,15 @@
 # One retrieval execution owner
 
-**Shared owner for Build and Adventure.** One attempt owns one admitted Turn from claim through writer admission. Build and Adventure Prep and Run supply current work, permissions, destination capabilities and presentation to that attempt. The shared owner schedules the opening decisions, retrieval rounds and persistence sequence. The roadmap defines the regression gates. The production proof records the removed paths, exact evidence, capped passage reuse and timing limits from the deployed release. [Roadmap](../Roadmaps/ROADMAP-shared-retrieval.md) · [Production proof](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof)
+**Shared owner for Build and Adventure.** One attempt owns one admitted Turn from claim through writer admission. Build and Adventure Prep and Run supply current work, permissions, destination capabilities and presentation to that attempt. The shared owner schedules the opening decisions, retrieval rounds and persistence sequence. The archived roadmap preserves the release regression gates. The production proof records the removed paths, exact evidence, capped passage reuse and timing limits from the deployed release. [Roadmap](../Roadmaps/archive/ROADMAP-shared-retrieval.md) · [Production proof](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof)
 
 This decision supersedes earlier retrieval sequencing in handoffs and drafts. Keep the [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog), [context compilation policy](DECISION-agent-context-compilation.md), [regression audit](../Reports/REPORT-retrieval-rebuilds.md) and [prior implementation record](https://github.com/Drakosfire/DungeonMindBuddy/blob/020b72f1a00ad69a3981728db14cdf189e844bec/Docs/Design/DECISION-action-and-retrieval.md) for their respective contracts and evidence.
 
 ## World-first execution design
 
-**Proposed after A8.** Keep the shared scheduler and make its decisions
+**Delivered after A8.** Keep the shared scheduler and make its decisions
 independent of whether the editor has a saved object. The [delivery sequence
-and measurements](../Roadmaps/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution)
-define what must improve. The original release proved the saved routes.
+and measurements](../Roadmaps/archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution)
+record the delivered change and measured results. The original release proved the saved routes.
 
 ```mermaid
 flowchart TD

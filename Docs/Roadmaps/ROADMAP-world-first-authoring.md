@@ -7,7 +7,7 @@ A GM can open Build or Adventure, ask about their World, write the first line
 with Buddy, revise it, save and continue the same conversation. A new page
 requires no preliminary save, source selection or routine review.
 
-The [shared retrieval follow-up](ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) owns retrieval parity and conversation execution costs after A8. The workspace and first-save contracts below still apply.
+The [completed shared retrieval follow-up](archive/ROADMAP-shared-retrieval.md#world-first-retrieval-and-execution) records retrieval parity and conversation execution costs after A8. The workspace and first-save contracts below still apply.
 
 ## Gates for every slice
 

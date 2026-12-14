@@ -1,5 +1,7 @@
 # Surface overhaul
 
+Archived 2026-12-14. This record preserves the completed delivery and its evidence. See the [roadmap index](../README.md) for current work.
+
 **Status: Roadmap delivered.** Build resume, shared
 loading, Run admission, Graph startup and narrow navigation shipped. The
 targeted Prep, Combat, Home, Ingest, Statblock and Live Control changes

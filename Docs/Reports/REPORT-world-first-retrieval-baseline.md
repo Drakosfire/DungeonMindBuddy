@@ -1,6 +1,6 @@
 # World-first retrieval baseline
 
-The [shared retrieval roadmap](../Roadmaps/ROADMAP-shared-retrieval.md) uses a saved page, a saved Plan and two empty-work origins as separate controls. A World question can run without attaching either document. Keep the saved routes as controls while changing the common execution path.
+The [shared retrieval roadmap](../Roadmaps/archive/ROADMAP-shared-retrieval.md) used a saved page, a saved Plan and two empty-work origins as separate controls. A World question can run without attaching either document. Keep the saved routes as controls while changing the common execution path.
 
 ## Method
 
