@@ -6,7 +6,7 @@ import {ConversationExport} from './ConversationExport';
 import {LiveApiError} from '../api/liveApi';
 import {groupRetryLineage} from './conversationAttemptGroups';
 import {ConversationRetryAttempts} from './ConversationRetryAttempts';
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {memo,useMemo,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {listConversations,readConversationName,readConversationTurns,readConversationMessages,renameConversation,type ConversationSummary,type LibraryTurn,type ResumeConversationCommand,type ConversationLifecycleOperation,type ConversationLibraryFilter} from '../api/conversationLibraryApi';
 import {WorldPlanAgentAnswer} from '../planSurface/components/WorldPlanAgentAnswer';
@@ -214,10 +214,18 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const deleteDisabled=libraryBusy||!pointer||Boolean(deleteDisabledReason||pendingResume.current);
  const batchBlocker=pendingResume.current?'A previous action is unconfirmed. Reopen Conversations to check its saved state.'
   :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
- const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
- const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
+ const query=titleFilter.trim().toLocaleLowerCase();
+ const visibleItems=useMemo(()=>{
+  if(listOwner!==worldId)return [];
+  return query?items.filter(item=>item.title.toLocaleLowerCase().includes(query)):items;
+ },[items,listOwner,worldId,query]);
+ let shownSelected=0;
+ if(bulkSelection.size){
+  for(const item of visibleItems)if(bulkSelection.has(item.conversation_id))shownSelected++;
+ }
+ const hiddenSelectionCount=bulkSelection.size-shownSelected;
  const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
- const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
+ const allShownSelected=visibleItems.length>0&&shownSelected===visibleItems.length;
  return createPortal(<dialog ref={mountConversationDialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
@@ -323,7 +331,19 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    {notice&&<p role="status">{notice}</p>}
    {error&&<p role="alert">{error}</p>}{loading&&<p role="status">Loading messages…</p>}
    {before!==null&&<button type="button" disabled={loading} onClick={()=>void olderTurns()}>Earlier messages</button>}
-   {ownDetail&&groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}>
+   {ownDetail&&<SavedTranscript turns={turns} worldId={worldId} conversationId={ownDetail.conversation_id} fullDetails={fullDetails}/>}
+   {ownDetail&&!loading&&!turns.length&&<p>No messages in this conversation yet.</p>}
+  </div></section></div>
+ </dialog>,document.body);
+}
+
+const SavedTranscript=memo(function SavedTranscript({turns,worldId,conversationId,fullDetails}:{
+ turns:LibraryTurn[];
+ worldId:string;
+ conversationId:string;
+ fullDetails:boolean;
+}){
+ return groupRetryLineage(turns,t=>t.retry_context).map(({item:turn,historical})=>{const content=<article key={turn.turn_id}>
     <h3>You</h3><p className="conversation-library__question">{turn.user_text}</p>
     {turn.authored_references&&<SurfaceGraphReferenceInput worldId={worldId} label="Message references" readOnly value={turn.authored_references.references} onChange={()=>{}}/>}<h3>Buddy</h3>
     {turn.assistant_text&&<WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/>}
@@ -331,13 +351,10 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     {turn.reply_object?.kind==='page_object'&&<p>{turn.reply_object.object_kind==='plan'?'Work plan proposed on page.':turn.reply_object.object_kind==='connected_page'?'Connected-page review prepared.':'Relationship review prepared.'}{' '}<a href={'/'+turn.reply_object.source.surface_id+'?'+new URLSearchParams({world:turn.reply_object.source.world_id,documentId:turn.reply_object.source.document_id})}>Open source page</a></p>}
     {!turn.assistant_text&&!turn.reply_object&&<p>{deliveryNotice(turn.status) ?? (!fullDetails&&turn.status==='completed'?'Load saved details to inspect this reply.':['failed','interrupted'].includes(turn.status)?'This reply did not finish.':['accepted','running'].includes(turn.status)?'Reply in progress.':'No saved reply.')}</p>}
     {fullDetails&&turn.retry_context&&<ConversationRetryAttempts context={turn.retry_context}/>}
-    {fullDetails&&<SavedTurnTrace worldId={worldId} conversationId={ownDetail.conversation_id} turnId={turn.turn_id} status={turn.status}/>}
+    {fullDetails&&<SavedTurnTrace worldId={worldId} conversationId={conversationId} turnId={turn.turn_id} status={turn.status}/>}
 
-   </article>;return historical?<details key={turn.turn_id}><summary>Earlier attempt of a request with a later response</summary>{content}</details>:content;})}
-   {ownDetail&&!loading&&!turns.length&&<p>No messages in this conversation yet.</p>}
-  </div></section></div>
- </dialog>,document.body);
-}
+   </article>;return historical?<details key={turn.turn_id}><summary>Earlier attempt of a request with a later response</summary>{content}</details>:content;});
+});
 
 function SavedTurnTrace({worldId,conversationId,turnId,status}:{worldId:string;conversationId:string;turnId:string;status:string}){
  const [open,setOpen]=useState(false);
