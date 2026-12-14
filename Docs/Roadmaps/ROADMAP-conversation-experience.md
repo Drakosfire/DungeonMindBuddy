@@ -81,6 +81,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P1d full-context replay](../../evals/right-action-short-followup.md#pre-pi-full-context-replay) preserved all 54 dialogues on the wire. Jev chose 45/54 correct routes and resolved two ambiguous inputs without asking. Preserve objective, offer and clarification identity through the Pi migration. This remains a decision-only baseline.
 
+- [P1e route controls](../../evals/pre-pi-inventory.md#p1e-route-controls) pin the archived surface arms, historical grades, decision experiments and loss cases. Use the separate blank-workspace sample alongside the saved-work cohort. No new workflow passes claimed.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.
