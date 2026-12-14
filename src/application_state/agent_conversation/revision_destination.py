@@ -148,6 +148,18 @@ def _native_body_claim(prior, ref, native_origin, origins):
     return "recap" if basis == "recap" else (basis, spans)
 
 
+def bind_destination(conn, turn, decision, *, native_origin, graph_claim, history=()):
+    """Enrich only a verified acceptance while the admitted turn is locked."""
+    response = decision.revision_response
+    if response is None or response.relation != "accept":
+        return decision
+    # World verified the objective before dispatch and checked that same parent
+    # digest on return. Reopen only cited rows. Build can reuse its locked rows.
+    destination = resolve_cited_page(conn, turn, response.objective, history, native_origin=native_origin,
+                                     graph_claim=graph_claim, original_account=response.original_account is True)
+    return decision.model_copy(update={"revision_destination": destination})
+
+
 def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, graph_claim=None, original_account=False):
     """Called after the opening vote, current access check and offer verification."""
     from .build_related_pages import RelatedPageClaim, validate_claims

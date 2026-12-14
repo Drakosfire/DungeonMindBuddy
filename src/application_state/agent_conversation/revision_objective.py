@@ -56,7 +56,7 @@ class RevisionObjective(Closed):
     def multiple_sources(self):
         return self.proposal.account_support == "multiple cited source revisions"
 
-    def build_prompt(self):
+    def pending_prompt(self):
         if self.multiple_sources:
             return {"correction": self.correction, "offer": self.proposal.text}
         return self.proposal.text
@@ -137,14 +137,21 @@ def build_response(objective, wire, response):
         if pending is not None or "revision_reply" in response["answers"]:
             raise ValueError("Build revision requires a saved offer")
         return None
-    if pending != objective.build_prompt():
+    if pending != objective.pending_prompt():
         raise ValueError("Build revision changed the pending offer")
+    return decide_response(objective, DecisionResult.model_validate(response))
+
+
+def decide_response(objective, result):
+    """Interpret the same acknowledged revision votes on every surface."""
     from .build_intentional_response import _selected_choice
-    DecisionResult.model_validate(response)
-    relation = _selected_choice(response["answers"]["revision_reply"], OPTIONS, top_tie_fallback="unclear")
+    def vote(name, options, fallback):
+        answer = result.answers[name]
+        return _selected_choice(dict(selected=answer.selected, probabilities=dict(answer.probabilities)),
+                                options, top_tie_fallback=fallback)
+    relation = vote("revision_reply", OPTIONS, "unclear")
     if objective.multiple_sources:
-        source = _selected_choice(response["answers"]["revision_source"], SOURCE_OPTIONS,
-                                  top_tie_fallback="other_or_unclear")
+        source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")
         if relation == "accept" and source == "original_account":
             return RevisionResponse(objective=objective, relation=relation, original_account=True)
     return RevisionResponse(objective=objective, relation=relation)

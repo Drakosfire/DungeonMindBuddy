@@ -301,6 +301,10 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                 or request.allowed_operations != ("discover_more", "finish_retrieval")):
             raise ValueError("Revision response requires the initial World decision")
         questions.append(ChoiceDecisionQuestion(name="revision_reply", options=OPTIONS, question=QUESTION))
+        if request.revision_objective.multiple_sources:
+            from .revision_objective import SOURCE_OPTIONS, SOURCE_QUESTION
+            questions.append(ChoiceDecisionQuestion(name="revision_source", options=SOURCE_OPTIONS,
+                                                    question=SOURCE_QUESTION))
     if _planned_input(request):
         questions.append(ChoiceDecisionQuestion(name='post_read_plan',
             options=('review_after_reads', 'finish_if_selected_reads_succeed'),
@@ -446,7 +450,7 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         del work['dialogue_reference']  # The parent supplies dialogue exactly once below.
         state['surface_work']=work
     if getattr(request, "revision_objective", None) is not None:
-        state["pending_revision"] = request.revision_objective.proposal.text
+        state["pending_revision"] = request.revision_objective.pending_prompt()
     if request.dialogue:
         state["dialogue_reference"] = [row.model_dump() for row in request.dialogue]
     if controller_accounting is not None:
@@ -501,6 +505,8 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
         expected.add('post_read_plan')
     if getattr(request, "revision_objective", None) is not None:
         expected.add("revision_reply")
+        if request.revision_objective.multiple_sources:
+            expected.add("revision_source")
     choices = validated_choice_answers(result, expected)
     if "revision_reply" in choices and choices["revision_reply"] not in OPTIONS:
         raise ValueError("Unknown reply to a revision offer")

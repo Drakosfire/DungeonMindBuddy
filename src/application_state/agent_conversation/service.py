@@ -2406,6 +2406,8 @@ class AgentConversationService:
         native_play_prepared_request_json: str | None = None,
         plan_jev_input_proof: dict | None = None,
         plan_jev_selection_proof: dict | None = None,
+        native_origin=None,
+        graph_claim=None,
         build_world_selection_proof: dict | None = None,
         plan_jev_writer_proof: dict | None = None,
         native_source_materializer=None,
@@ -2821,6 +2823,9 @@ class AgentConversationService:
                         elif source_observations:
                             raise ApplicationStateValidationError("source passage trace is not active")
                         return turn, False
+                    if getattr(prior, "revision_destination", None) is not None and type(prior) is type(event):
+                        if prior.model_copy(update={"revision_destination": None}) == event:
+                            return turn, False
                     if prior == event:
                         return turn, False
                     raise ApplicationStateConflictError("Graph execution event ID was reused with changed content")
@@ -2849,6 +2854,9 @@ class AgentConversationService:
                              else "unvalidated-plan-jev-result")
                     captured = read_selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
                     verify_selection(turn, event, plan_jev_selection_proof, captured)
+                    if getattr(event, "revision_response", None) is not None:
+                        from .revision_destination import bind_destination
+                        event = bind_destination(conn, turn, event, native_origin=native_origin, graph_claim=graph_claim)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
                         from .rules_authority_store import native_batch_rules_settled_locked
 
@@ -3259,12 +3267,13 @@ class AgentConversationService:
             event=authorization, duplicate_key="provider_attempt_id", plan_jev_input_proof=producer_proof)
 
     def record_plan_jev_retrieval_selection(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof):
+            expected_revision, expected_attempt, selection, producer_proof, native_origin=None, graph_claim=None):
         from .types import PlanJevRetrievalSelectionV1
         if not isinstance(selection, PlanJevRetrievalSelectionV1):
             raise ApplicationStateValidationError("Typed Plan Jev selection required")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
+            native_origin=native_origin, graph_claim=graph_claim,
             event=selection, duplicate_key="event_id", plan_jev_selection_proof=producer_proof)
 
     def record_plan_requested_work_selection(self, world_id, conversation_id, turn_id, *,
@@ -4517,11 +4526,10 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the opening intent')
-            if objective is not None and decision.revision_response.relation == "accept":
-                from .revision_destination import resolve_cited_page
-                destination = resolve_cited_page(conn, turn, objective, history, native_origin=native_origin,
-                    graph_claim=graph_claim, original_account=decision.revision_response.original_account is True)
-                decision = decision.model_copy(update={"revision_destination": destination})
+            if objective is not None:
+                from .revision_destination import bind_destination
+                decision = bind_destination(conn, turn, decision, history=history,
+                                            native_origin=native_origin, graph_claim=graph_claim)
             if guarded_prefix is None:
                 return self._append_pending_checked(conn, turn, decision, expected_revision,
                     authorize_current_access=authorize_current_access, allow_native_build_intent=True)

@@ -15,7 +15,8 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field
 from . import types as t
-from .revision_objective import RevisionResponse
+from .revision_objective import RevisionResponse, decide_response
+from .revision_destination import Destination
 from .jev_retrieval_contract import parse_native_retrieval_input
 
 
@@ -59,6 +60,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"
     eligible_offer_sha256: str | None = Field(
         default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda value: value is None)
@@ -450,6 +452,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     receipt, execution, pins = _ballot_binding(turn, reuse_locked_pending_turn=reuse_locked_pending_turn)
     if (
         type(event) not in NATIVE_RETRIEVAL_SELECTION_TYPES
+        or event.revision_destination is not None
         or not isinstance(proof, dict)
         or set(proof) != {"parent_request_json", "request_json", "response_json"}
         or not all(isinstance(value, str) for value in proof.values())
@@ -1045,5 +1048,5 @@ def revision_response(parent, result):
     """Bind a validated Jev answer to the frozen offer without accepting a target from the model."""
     objective = getattr(parent, "revision_objective", None)
     if objective is not None:
-        return RevisionResponse(objective=objective, relation=result.answers["revision_reply"].selected)
+        return decide_response(objective, result)
     return None

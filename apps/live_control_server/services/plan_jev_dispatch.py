@@ -686,9 +686,13 @@ class PlanJevDispatch:
                     'record_pending_native_selection', 'selection', event, producer_proof=self.proof,
                     authorize_current_access=a.pending_build_access))
             else:
+                readers = {}
+                if getattr(getattr(event, "revision_response", None), "relation", None) == "accept":
+                    from .native_statement_clause_reads import revision_readers
+                    readers = revision_readers(a.native_principal)
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
-                    'selection', event, producer_proof=self.proof))
+                    'selection', event, producer_proof=self.proof, **readers))
             with measure_interval("controller_selection_post_append"):
                 if not semantic and getattr(event, "exclusion_replay", None) is not None:
                     from .build_construction_stream import observe_retrieval_exclusions
