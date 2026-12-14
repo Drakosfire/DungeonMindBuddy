@@ -109,6 +109,8 @@ function isQuestion(value: unknown, world: string): value is WorldQuestionReques
 export type QuestionScope = {
   conversation: string | null;
   revision: number;
+  truncated?: boolean;
+  superseded?: (turn:string) => boolean;
   hasInstance?: (turn:string) => boolean;
 };
 
@@ -126,6 +128,7 @@ function matchingKey(account:string, request:WorldQuestionRequest) {
 }
 
 function belongs(request:WorldQuestionRequest, scope:QuestionScope) {
+  if (scope.superseded?.(request.turn_id)) return false;
   const baseline = request.conversation_baseline;
   if (baseline.expected_active_conversation_id) return baseline.expected_active_conversation_id === scope.conversation;
   // Before first acceptance there is no ID. After assignment, only the
@@ -134,11 +137,11 @@ function belongs(request:WorldQuestionRequest, scope:QuestionScope) {
     : scope.hasInstance?.(request.turn_id) === true;
 }
 
-export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest & Pick<QuestionScope,'hasInstance'>,
+export async function deliverWorldQuestion(account: string, request: WorldQuestionRequest & Pick<QuestionScope,'hasInstance'|'superseded'|'truncated'>,
   ...observers: Tail<Parameters<typeof postWorldQuestion>>) {
   const world = request.owner_scope.world_id;
   const key = questionKey(account,request);
-  const {working_text, hasInstance, ...recovery} = request;
+  const {working_text, hasInstance, superseded, truncated, ...recovery} = request;
   const bytes = JSON.stringify(recovery);
   const original: unknown = JSON.parse(bytes);
   if (!isQuestion(original, world)) throw new Error('Invalid World question.');
@@ -146,9 +149,11 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
   // Only the sending tab holds this turn lock. Closing that tab releases
   // observers without a heartbeat or a status poll during healthy delivery.
   return navigator.locks.request(key, {}, async () => {
+    const scope = {conversation:baseline.expected_active_conversation_id,
+      revision:baseline.expected_pointer_revision,hasInstance,superseded,truncated};
+    const isolated = await offPageCopies(account, world, scope);
     await withPendingTurnSlot(world, () => {
-      const prior = storedQuestion(account,world,{conversation:baseline.expected_active_conversation_id,
-        revision:baseline.expected_pointer_revision,hasInstance});
+      const prior = storedQuestion(account, world, scope, isolated);
       if (prior?.status === 'stored' || localStorage.getItem(key) !== null)
         throw new Error('The previous question in this conversation is still pending.');
       saveConversationRequest(localStorage, key, bytes);
@@ -164,7 +169,7 @@ export async function deliverWorldQuestion(account: string, request: WorldQuesti
 type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : never;
 
 /** Keep only the submitted identity and message. The server retains working text. */
-export function storedQuestion(account:string, world:string, scope?:QuestionScope) {
+export function storedQuestion(account:string, world:string, scope?:QuestionScope, isolated?:ReadonlyMap<string,string>) {
   const prefix = questionPrefix(account,world);
   const keys = [worldQuestionSlot(account,world)];
   for (let i=0;i<localStorage.length;i++) {
@@ -174,7 +179,7 @@ export function storedQuestion(account:string, world:string, scope?:QuestionScop
   let unreadable: {status:'unreadable'; key:string; bytes:string} | null = null;
   for (const key of keys) {
     const bytes = localStorage.getItem(key);
-    if (bytes === null) continue;
+    if (bytes === null || isolated?.get(key) === bytes) continue;
     let request: unknown;
     try { request = JSON.parse(bytes); } catch { /* Preserve the unreadable copy below. */ }
     if (!isQuestion(request, world) || (key.startsWith(prefix) && key !== questionKey(account,request))) {
@@ -184,6 +189,23 @@ export function storedQuestion(account:string, world:string, scope?:QuestionScop
     if (!scope || belongs(request,scope)) return {status:'stored', request, bytes, key} as const;
   }
   return unreadable;
+}
+
+// Missing from a partial transcript is ambiguous. A live peer publishes its
+// envelope under its own lock. Probe without waiting or holding the World
+// slot, then exclude only the exact bytes seen while the key was unowned.
+export async function offPageCopies(account:string, world:string, scope?:QuestionScope) {
+  const isolated = new Map<string,string>();
+  if (!scope?.truncated || !navigator.locks) return isolated;
+  for (;;) {
+    const candidate = storedQuestion(account, world, scope, isolated);
+    if (candidate?.status !== 'stored' || scope.hasInstance?.(candidate.request.turn_id)) break;
+    const free = await navigator.locks.request(candidate.key, {ifAvailable:true},
+      lock => !!lock && localStorage.getItem(candidate.key) === candidate.bytes);
+    if (!free) break;
+    isolated.set(candidate.key, candidate.bytes);
+  }
+  return isolated;
 }
 
 export function matchesPeerQuestion(account:string,world:string,key:string,bytes:string,scope?:QuestionScope) {

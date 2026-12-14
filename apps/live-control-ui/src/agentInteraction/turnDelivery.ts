@@ -82,11 +82,17 @@ export type SavedRequest = {
   serialized: string;
 };
 
+/** Both ascending and descending saved pages are valid. */
+export function newestMessage<T extends {sequence:number}>(rows: readonly T[]): T | undefined {
+  return rows.reduce<T | undefined>((latest, row) =>
+    !latest || row.sequence > latest.sequence ? row : latest, undefined);
+}
+
 /** A page identifies a candidate, never authorizes execution. Ignore archived,
  * unrelated and older work. Receipt validation stays with its surface. */
 export async function recoverSavedDelivery(page: import('../api/conversationLibraryApi').ActiveConversationMessages,
   stored: readonly SavedRequest[], correlate:(world:string,turn:string)=>Promise<string|null>, signal:AbortSignal) {
-  const row = page.messages.at(-1);
+  const row = newestMessage(page.messages);
   if (!row || row.status !== 'unconfirmed' || !page.conversation_id
       || page.active_conversation_id !== page.conversation_id || page.conversation_state !== 'active') return;
   const basis = row.provenance.primary_work;
