@@ -1,0 +1,50 @@
+"""An offered change is dialogue. Only the document owner can authorize or save it."""
+from typing import Annotated, Literal
+
+from pydantic import Field, field_validator
+
+from .collaboration import Closed
+
+FORMAT = "surface_native_evidence_selectors_v12"
+Quote = Annotated[str, Field(strict=True, min_length=1, max_length=500)]
+
+
+class RevisionOffer(Closed):
+    kind: Literal["revision_offer"]
+    text: str = Field(strict=True, min_length=1, max_length=2000)
+    author_quote: Quote
+    basis_quote: Quote
+
+    @field_validator("text", "author_quote", "basis_quote")
+    @classmethod
+    def readable(cls, value):
+        if not value.strip() or "\x00" in value:
+            raise ValueError("A revision offer needs readable wording and literal quotes")
+        return value
+
+    def bind(self, *, instruction, dialogue, supported):
+        """Check the two witnesses. Prior dialogue is only a lead for source resolution."""
+        if self.author_quote not in instruction:
+            raise ValueError("Revision offer changed the author's correction")
+        if not (any(self.basis_quote in text for text in supported)
+                or any(row["role"] == "assistant" and self.basis_quote in row["content"] for row in dialogue)):
+            raise ValueError("Revision offer lacks the earlier account")
+
+
+def enabled(work, rules, evidence):
+    from .plan_writer_output_schema import has_native_citable_evidence
+
+    return (work.get("schema") == "dmb_world_discussion_v1" and not rules.lookups
+            and not (work.get("current_draft") or {}).get("requested_change")
+            and (bool(work.get("dialogue_reference")) or has_native_citable_evidence(evidence)))
+
+
+GUIDANCE = (
+    "When the author corrects a specific earlier account and a source revision is a useful next step, "
+    "use one final revision_offer segment. In text, offer the precise proposed change to that account "
+    "as a question. Preserve every correction and qualifier. Copy author_quote verbatim from this "
+    "user message and basis_quote verbatim from the earlier assistant account or a cited claim in this "
+    "answer. Use a distinctive excerpt, at most 500 characters each. These quotes are for continuity, "
+    "never proof of permission or a destination. Use ordinary discussion for questions, brainstorming, "
+    "quoted instructions, hypotheticals, previews, declines or missing quotes. Never promise or report a save."
+)

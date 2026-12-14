@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -251,7 +251,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
-    source = evidence in {"source", "note", "reordered"}
+    source = evidence in {"source", "note", "reordered", "offer"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -291,6 +291,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 "Add a section about dusk to this page." if evidence == "section" else
                 "Replace the selected text with dusk." if evidence == "replace_selection" else
                 "Start this page with a sentence about dusk." if evidence == "opening" else
+                "Read the full source. Correction: Éphanna heard three bells." if evidence == "offer" else
                 "Read the full source. What did Éphanna hear?" if source else "What did B do?",
         owner_scope=dict(kind="world", world_id=world), primary_work=None,
         client_work_state="none" if evidence == "replace_selection" else "new_unsaved",
@@ -371,7 +372,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert "only the requested text" in instructions
                     assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
-            self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[segment],
+            segments = [segment]
+            if evidence == "offer":
+                assert "revision_offer" in json.loads(req.content)["instructions"]
+                segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
+                    basis_quote="Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
+            self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=segments,
                                         limitations=[], requested_detail_gaps=[]))
             response = await super().handle_async_request(req)
             if not json.loads(req.content).get("stream"):
@@ -730,6 +736,13 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     assert not can_resume(start + 2)
     assert preparations == [world] * int(research)
     assert bool(turn.completion.native_assertion_citations) == published
+    if evidence == "offer":
+        from application_state.agent_conversation.dialogue_projection import completed_dialogue
+        offer = turn.completion.revision_offer
+        assert offer.text in result["answer"]["text"].splitlines()
+        assert offer.model_dump(mode="json") in replay["plan_context"]["completion"]["answer_segments"]
+        messages = completed_dialogue([turn], world_id=world, conversation_id=conversation)
+        assert json.loads(messages[-1]["content"])["proposed_work"] == offer.model_dump(mode="json")
     assert bool(turn.completion.native_body_citations) == source
     assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source
     assert result["answer"]["text"] and result["plan_context"]["delivery_replay"] is False
@@ -783,3 +796,30 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert (len(decisions.calls), len(wire.calls)) == counts
         assert history.call_count == 1
         navigation.assert_not_called()
+
+
+def test_revision_offer_needs_literal_author_and_account_witnesses():
+    from application_state.agent_conversation.revision_offer import RevisionOffer, enabled
+    from types import SimpleNamespace
+
+    offer = RevisionOffer(kind="revision_offer", text="Shall I change the arrival to dusk?",
+        author_quote="at dusk", basis_quote="at dawn")
+    instruction = "Correction: she arrived at dusk."
+    prior = "The keeper arrived at dawn."
+    offer.bind(instruction=instruction, supported=[prior], dialogue=[])
+    offer.bind(instruction=instruction, supported=[], dialogue=[{"role":"assistant","content":prior}])
+    with pytest.raises(ValueError, match="earlier account"):
+        offer.bind(instruction=instruction, supported=[], dialogue=[{"role":"user","content":prior}])
+    with pytest.raises(ValueError, match="correction"):
+        offer.bind(instruction="How did she arrive?", supported=[prior], dialogue=[])
+    for field, value in (("authorized",True),("document_id","page"),("basis_quote"," ")):
+        with pytest.raises(ValueError):
+            RevisionOffer.model_validate(offer.model_dump() | {field:value})
+    work = {"schema":"dmb_world_discussion_v1"}
+    frame = {"native_assertions":None, "native_body_evidence":{"excerpts":[]}, "native_statements":{"statements":[]}}
+    assert not enabled(work, SimpleNamespace(lookups=[]), frame)
+    work["dialogue_reference"] = [{"role":"assistant", "content":prior}]
+    assert enabled(work, SimpleNamespace(lookups=[]), frame)
+    assert not enabled(work, SimpleNamespace(lookups=["rule"]), frame)
+    assert not enabled(work | {"current_draft":{"requested_change":"opening"}}, SimpleNamespace(lookups=[]), frame)
+    assert not enabled({"schema":"dmb_native_play_work_v1"}, SimpleNamespace(lookups=[]), frame)

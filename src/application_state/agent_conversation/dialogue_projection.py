@@ -3,10 +3,11 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
+from .revision_offer import RevisionOffer
 from .lore_page_review import ProposedLorePage
 from .relationship_review import RelationshipCollaboration, RelationshipCollaborationV2, RelationshipCollaborationV3
 
-DialogueProposal = RelationshipCollaborationV3 | RelationshipCollaborationV2 | RelationshipCollaboration | ProposedLorePage
+DialogueProposal = RelationshipCollaborationV3 | RelationshipCollaborationV2 | RelationshipCollaboration | ProposedLorePage | RevisionOffer
 
 RULE = (" In dialogue arrays, same_text_as is a zero-based index of an earlier literal "
         "row: reuse only that row's user and assistant text. Each occurrence keeps "
@@ -72,6 +73,8 @@ def semantic_collaboration(card):
     if card is None:
         return None
     kind = card.get("kind")
+    if kind == "revision_offer":
+        return RevisionOffer.model_validate(card).model_dump(mode="json")
     if kind == "lore_page":
         draft = ProposedLorePage.model_validate(card)
         return {"kind": kind, "title": draft.destination.title,
@@ -100,7 +103,8 @@ def prior_base(stored):
     if envelope.status != "completed":
         return envelope, None, None
     completion = getattr(prior if prior is not None else base, "completion", None)
-    return envelope, prior, getattr(completion, "collaboration", None)
+    return envelope, prior, (getattr(completion, "collaboration", None)
+                             or getattr(completion, "revision_offer", None))
 
 
 def completed_pair(stored, *, scope=None):

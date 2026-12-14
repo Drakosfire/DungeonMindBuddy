@@ -150,7 +150,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
                             single_variant_base=False, build_source_status=False,
-                            build_clarification_choices=False, current_draft=None, world_discussion=False):
+                            build_clarification_choices=False, current_draft=None, world_discussion=False, revision_offers=False):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     components = (VOICE, EVIDENCE, CITATIONS, OUTPUT)
     if task not in TASKS:
@@ -205,6 +205,11 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "passage and proposed meaning from the conversation. Give paste-ready wording when requested "
             "and tell the user where to apply it. If the destination is unclear, ask. Never promise or "
             "report an edit, even if an earlier reply offered one."),)
+    if revision_offers:
+        from .revision_offer import GUIDANCE
+        if not world_discussion or rules_instructions or (current_draft and current_draft.get("requested_change")):
+            raise ValueError("Revision offers require ordinary World discussion")
+        components += (ResponsePromptComponent("revision_offer", "1", GUIDANCE),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if build_source_status:
