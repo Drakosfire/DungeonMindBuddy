@@ -336,3 +336,14 @@ def test_redirect_only_compares_unique_current_original_in_authorized_world(appl
     bind_destination(None, NS(world_id=world, conversation_id=uuid4(), sequence=4), event,
                      readers=NS(may_search_pages=lambda scope: False))
     event.model_copy.assert_called_once_with(update={"revision_destination": "unavailable"})
+
+
+@pytest.mark.parametrize("instruction", [
+    "Update it in The Key in the River instead.",
+    "Edit that passage in The Key in the River instead.",
+    "Revise The Key in the River instead.",
+    "Apply that correction to The Key in the River instead.",
+])
+def test_redirect_title_preserves_internal_prepositions(instruction):
+    from application_state.agent_conversation.revision_discovery import redirect_title
+    assert redirect_title(instruction) == "The Key in the River"
