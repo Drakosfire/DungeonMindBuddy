@@ -1876,6 +1876,27 @@ def confirm_world_lore_page(world_id: str, body: LorePageConfirmation, request: 
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
 
+@router.get("/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage")
+def get_saved_passage(world_id: str, turn_id: UUID, request: Request):
+    from application_state.agent_conversation.revision_commit import passage_location
+    from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
+
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    if getattr(request.state, "guest_conversation_world", None) is not None:
+        raise HTTPException(status_code=403, detail={"code": "saved_passage_owner_required"})
+    if request.query_params:
+        raise HTTPException(status_code=422, detail={"code": "saved_passage_selector_invalid"})
+    verified = _verified_world_id(world_id)
+    try:
+        location = passage_location(_conversation_service(request), verified, turn_id)
+    except ApplicationStateError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": "saved_passage_unavailable"}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "saved_passage_binding_invalid"}) from exc
+    require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
+    return location
+
+
 @router.get("/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin")
 def get_world_turn_connected_page_origin(world_id: str, turn_id: UUID, request: Request):
     from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
