@@ -953,3 +953,9 @@ The browser checks the proposal key against the original turn on delivery and re
 Mounted p11b1head-83d58941 at 3f54bedcf9c measured 2,701 ms median against 2,830 ms pre-Pi and Prep 5,797 ms against 5,383 ms. Both PAGE-EDIT-3 variants passed. Both CLARIFY cases remain unproven. PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,636 output), gpt-6-luna five (10,165 input, 740 output). Cost unavailable. Verified seed and reader cleanup. The cohort does not exercise the local historical reply key. Targeted cases cover its correction.
 
 Four adjacent Rules cases expected another decision after the final public Rules selection. Verify the exact last offer, the durable exhausted stop and no additional calls on replay. The writer still has to produce the proposal from the Rules support.
+
+### P11b.2 Editor handoff
+
+[Server deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49416055769) served healthy 075ea4e3f229. Only local operators can answer historical consultation questions. Reply restores the directional selection and carries the question in the sealed Plan capture. Use the ordinary turn, recovery envelope and saved suggestion. Remove the parallel submission and temporary review. Historical proposals keep their evidence.
+
+155 proposal, parser and review checks and nine mounted conversation checks passed, including failed selection restore, a short reply outside the latest actions and unknown delivery. TypeScript and Vite passed. Two additional history checks also fail on unchanged 075ea4e3f229 (five reads versus one and paragraph identity after detail hydration). Track those independently. Hosted GM verification cannot prove a local operator reply.

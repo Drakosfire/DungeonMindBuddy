@@ -106,3 +106,25 @@ it('admits structural capture with its original selection witness and exact reso
   expect(api.isPlanAuthoredProposal({...proposal,capture:{...capture,to:12}})).toBe(false);
   expect(await api.planProposalDigestsBound({...proposal,capture:{...capture,root_boundary:0}})).toBe(false);
 });
+
+it('binds a saved reply to the original selection and originating action on reload', async()=>{
+  const {api}=await modules();
+  Object.defineProperty(globalThis,'crypto',{configurable:true,value:webcrypto});
+  const base=authoredFixture();
+  const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
+  const selection_json=JSON.stringify({type:'text',anchor:9,head:1});
+  const selection_anchor={schema_version:'dmb_plan_selection_anchor_v1',editor_format:'world-plan-tiptap-json-v1',
+    editor_json_sha256:base.capture.editor_sha256,anchor:9,head:1,from:1,to:9,section:null};
+  const capture={...base.capture,from:1,to:9,selection_json,selection_sha256:hash(selection_json),
+    selected_text:'Original',target_kind:'replace_selection',saved_reply:{action_id:commandId,clarification_id:action,selection_anchor}};
+  const origin={...base.origin,capture_sha256:hash(canonical(capture)),continuation_of_action_id:commandId};
+  const proposal={...base,capture,origin};
+  expect(api.isPlanAuthoredProposal(proposal)).toBe(true);
+  expect(await api.planProposalDigestsBound(proposal)).toBe(true);
+  expect(api.isPlanAuthoredProposal({...proposal,origin:base.origin})).toBe(false);
+  expect(api.isPlanAuthoredProposal({...proposal,origin:{...origin,continuation_of_action_id:action}})).toBe(false);
+  for(const patch of [{anchor:1,head:9},{to:10},{editor_json_sha256:'f'.repeat(64)},{extra:true}]){
+    const saved_reply={...capture.saved_reply,selection_anchor:{...selection_anchor,...patch}};
+    expect(api.isPlanAuthoredProposal({...proposal,capture:{...capture,saved_reply}})).toBe(false);
+  }
+});

@@ -193,7 +193,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P11a](../Reports/REPORT-pi-conversation.md#p11a-saved-clarification-identity) resolves the exact saved clarification and rechecks it before dispatch. This is independent of P10c.3.
   [#7116](https://github.com/Drakosfire/DungeonMindBuddy/pull/7116) deployed and passed signed-in Prep access.
 - [P11b.1](../Reports/REPORT-pi-conversation.md#p11b1-plan-turn-handoff) admits the saved question on the ordinary Pi Plan turn. Revalidate before reserving a single proposal.
-- P11b.2 switches the local editor, removes its separate submit path and verifies rendered reply and review controls, including older history.
+- [P11b.2](../Reports/REPORT-pi-conversation.md#p11b2-editor-handoff) routes local replies through the Plan composer and retains historical evidence. Track browser proof separately from component checks.
 - P11c removes the displaced consultation writer and its clients. Keep historical proposal, citation and diagnostic reads. P12 still depends on P10 and P11.
 
 ### Release evidence

@@ -76,7 +76,6 @@ import { BuddyReadiness } from "../../agentInteraction/BuddyReadiness";
 import { ConversationRecovery } from "../../agentInteraction/ConversationRecovery";
 import { ConversationDock } from "../../ui/ConversationDock";
 import type { PlanConversationPresentationHosts } from "./PlanConversationDockAdapter";
-import { PlanEditReview } from "./PlanEditReview";
 import { ConversationWorkbook } from "./ConversationWorkbook";
 import { BuddyActivity } from "./BuddyActivity";
 import { BuddyInlineRetrieval } from "./BuddyInlineRetrieval";
@@ -84,7 +83,7 @@ import type { RetrievalFrame } from "../../api/buildConstructionStream";
 import { BuddyContextTraceLoader } from "./BuddyContextTraceLoader";
 import { BuddyTurnInspection } from "./BuddyTurnInspection";
 
-import { getWorldCommandResolution, postWorldCommandResolution, getWorldAgentNewConversationStatus, getWorldAgentConversationHistory, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, getWorldPlanConversationActions, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldPlanDocumentEditProposal, postWorldGraphSourceAnchorRead, postWorldGraphRecapContextReadV2, connectNativeGraphSession, revokeNativeGraphSession, isValidWorldPlanGraphContextFailure, LiveApiError } from "../../api/liveApi";
+import { getWorldCommandResolution, postWorldCommandResolution, getWorldAgentNewConversationStatus, getWorldAgentConversationHistory, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, getWorldPlanConversationActions, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldGraphRecapContextReadV2, connectNativeGraphSession, revokeNativeGraphSession, isValidWorldPlanGraphContextFailure, LiveApiError } from "../../api/liveApi";
 import type {
   AgentInteractionThread,
   AgentInteractionTurn,
@@ -134,12 +133,8 @@ import { useAgentInteraction } from "../../agentInteraction/useAgentInteraction"
 import { useWorldAgentConversationState } from "../../agentInteraction/WorldAgentConversation";
 import { useSelectedWorld } from "../../selectedWorld/SelectedWorldContext";
 import {
-  admitWorldPlanEditProposal,
-  type AdmittedWorldPlanEditProposal,
   type CapturedWorldPlanEditTarget,
-  type ExpectedWorldPlanEditAgentBinding,
   type WorldPlanEditBridge,
-  type WorldPlanEditContextualPreview,
   PlanEditGuardError,
   editablePlanSections,
   worldPlanSectionUnavailableReason,
@@ -148,12 +143,10 @@ import type { PlanSectionTarget } from "../agentEdit/planSectionTarget";
 import { WorldPlanAgentAnswer, type InlineAnswerCitation } from "./WorldPlanAgentAnswer";
 import { BuddySourceProvenance, sourceCitationTitle } from "./BuddySourceProvenance";
 import {
-  AGENT_TURN_HISTORY_CAP,
   createAgentInteractionThread,
   listAgentThreads,
   readAgentThreadSnapshot,
   threadStorageKey,
-  threadTitleFromQuestion,
 } from "./agentInteractionHistory";
 import "./WorldPlanAgentConversation.css";
 import "../../agentInteraction/WorldConversationPresentation.css";
@@ -224,25 +217,6 @@ interface ValidatedWorldPlanResponse {
   conversationId: string | null;
   replayed: boolean;
   planReceiptBasis: WorldPlanGraphContextReceiptV1["plan_basis"] | null;
-}
-
-interface WorldPlanEditReview {
-  captured: CapturedWorldPlanEditTarget;
-  admitted: AdmittedWorldPlanEditProposal;
-  expectedAgentBinding: ExpectedWorldPlanEditAgentBinding;
-  threadId: string;
-  turnId: string;
-  fenceKey: string;
-}
-
-interface FrozenPlanEditReview {
-  scopeKey: string;
-  worldId: string;
-  documentId: string;
-  threadId: string;
-  conversationId: string | null;
-  targetLabel: string;
-  preview: WorldPlanEditContextualPreview;
 }
 
 type WorldPlanEditReviewBefore =
@@ -1046,28 +1020,6 @@ function readLocalProposalOrder(storageKey: string): WorldPlanLocalProposalOrder
     return { schema: WORLD_PLAN_LOCAL_PROPOSAL_ORDER_SCHEMA, positions };
   } catch {
     return empty;
-  }
-}
-
-function appendLocalProposalPosition(
-  storageKey: string,
-  turnId: string,
-  conversationId: string,
-  afterSequence: number,
-): boolean {
-  try {
-    const current = readLocalProposalOrder(storageKey);
-    if (current.positions.some((position) => position.turnId === turnId)) return true;
-    const ordinal = current.positions.reduce((largest, position) => Math.max(largest, position.ordinal), -1) + 1;
-    const positions = [...current.positions, { turnId, conversationId, afterSequence, ordinal }]
-      .slice(-AGENT_TURN_HISTORY_CAP);
-    window.localStorage.setItem(storageKey, JSON.stringify({
-      schema: WORLD_PLAN_LOCAL_PROPOSAL_ORDER_SCHEMA,
-      positions,
-    } satisfies WorldPlanLocalProposalOrderEnvelope));
-    return true;
-  } catch {
-    return false;
   }
 }
 
@@ -2900,7 +2852,6 @@ export function WorldPlanAgentConversation({
   playableTargetLabel,
   playableEditTargetLabel,
   onClearPlayableEditTarget = () => undefined,
-  onSavePlan,
   savePlanEnabled = false,
   imagePromptHost,
 }: WorldPlanAgentConversationProps) {
@@ -3369,7 +3320,6 @@ export function WorldPlanAgentConversation({
       || (observedProseConversationId !== undefined && current.conversationId !== observedProseConversationId))
       ? null : current);
   }, [scopeKey, retrievalSurface, observedProseConversationId]);
-  const [composing, setComposing] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const connectionOptionsRef = useRef<HTMLDetailsElement | null>(null);
   const [traceVisible, setTraceVisible] = useState(false);
@@ -3407,7 +3357,6 @@ export function WorldPlanAgentConversation({
           && page.messages.some(row => row.provenance.surface_instance_id === turn);
       },
     } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId,latestMessage?.turn_id,latestMessage?.sequence,messagePage?.next_before_sequence]);
-  const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
     if (!submittedMessage || submittedMessage.kind !== "discuss"
@@ -3477,10 +3426,6 @@ export function WorldPlanAgentConversation({
     answer: string;
     notice: string;
   } | null>(null);
-  const [editReview, setEditReview] = useState<WorldPlanEditReview | null>(null);
-  const [reviewSnapshots, setReviewSnapshots] = useState<Record<string, FrozenPlanEditReview>>({});
-  const [applyingTurnId, setApplyingTurnId] = useState<string | null>(null);
-  const applyingReviewRef = useRef<WorldPlanEditReview | null>(null);
   const [sectionTargets, setSectionTargets] = useState<PlanSectionOption[]>([]);
   const [selectedSectionTargetId, setSelectedSectionTargetId] = useState("");
   const [sectionTargetStatus, setSectionTargetStatus] = useState<PlanSectionTargetStatus | null>(null);
@@ -3501,9 +3446,6 @@ export function WorldPlanAgentConversation({
   const olderHistoryReadRef = useRef<AbortController | null>(null);
   const historyReadScopeRef = useRef<string | null>(null);
   const legacyHistoryRef = useRef<{ scopeKey: string; thread: AgentInteractionThread; rawBytes: string | null } | null>(null);
-  const proposalRequestRef = useRef<{ token: symbol; threadId: string; fenceKey: string; providerThreadId: string | null } | null>(null);
-  const proposalIntentRef = useRef<{ fingerprint: string; idempotencyKey: string } | null>(null);
-  const editReviewRef = useRef<WorldPlanEditReview | null>(null);
   const sectionScanRef = useRef<PlanSectionScan | null>(null);
   const sectionOperationRef = useRef<symbol | null>(null);
   const latestRef = useRef({
@@ -3569,7 +3511,7 @@ export function WorldPlanAgentConversation({
       }
     }
     return { storedLegacyHistory, archivedProposalTurns, archivedProposalPositions };
-  }, [namespace, documentId, scopeKey, proposalThreadId, legacySearchId, proposalOrderRevision]);
+  }, [namespace, documentId, scopeKey, proposalThreadId, legacySearchId]);
   if (storedLegacyHistory
     && (!legacyHistoryRef.current || legacyHistoryRef.current.scopeKey !== scopeKey)) {
     legacyHistoryRef.current = storedLegacyHistory;
@@ -3585,7 +3527,7 @@ export function WorldPlanAgentConversation({
     : null;
   const proposalOrderForDisplay = useMemo(
     () => proposalOrderKeyForDisplay ? readLocalProposalOrder(proposalOrderKeyForDisplay) : null,
-    [proposalOrderKeyForDisplay, proposalOrderRevision],
+    [proposalOrderKeyForDisplay],
   );
   const [playEditMode, setPlayEditMode] = useState(false);
   const playCompose = usePlaySceneEdits({ worldId, runId: playMode?.admittedRun?.runId ?? null,
@@ -3802,8 +3744,6 @@ export function WorldPlanAgentConversation({
       newConversationRef.current = null;
       historyGenerationRef.current += 1;
       sourceReadEpochRef.current += 1;
-      proposalRequestRef.current = null;
-      editReviewRef.current = null;
       sectionScanRef.current = null;
       sectionOperationRef.current = null;
     };
@@ -3857,14 +3797,6 @@ export function WorldPlanAgentConversation({
   }, [localOperator, isReadOnly, scopeMatches, verifiedWorldId, history?.conversation_id, history?.pointer_revision]);
 
   useLayoutEffect(() => {
-    proposalRequestRef.current = null;
-    if (applyingReviewRef.current?.fenceKey !== proposalFenceKey) {
-      applyingReviewRef.current = null;
-      setApplyingTurnId(null);
-    }
-    editReviewRef.current = null;
-    setComposing(false);
-    setEditReview(null);
     setEditError(null);
   }, [proposalFenceKey]);
 
@@ -4354,18 +4286,6 @@ export function WorldPlanAgentConversation({
     restoreSubmittedDraft(interruptedQuestion.message,0);
   }, [interruptedQuestion]);
 
-  useLayoutEffect(() => {
-    const pending = proposalRequestRef.current;
-    if (!isReadOnly && scopeMatches && pending && latestRef.current.providerThreadId !== pending.providerThreadId) {
-      proposalRequestRef.current = null;
-      setComposing(false);
-    }
-    const review = editReviewRef.current;
-    if (!isReadOnly && scopeMatches && review && activeThread && activeThread.threadId !== review.threadId) {
-      editReviewRef.current = null;
-      setEditReview(null);
-    }
-  }, [activeThread?.threadId, agent.activeThread?.threadId, isReadOnly, scopeMatches]);
 
   useLayoutEffect(() => {
     requestOwner.abandon(requestOwnerId.current);
@@ -4570,8 +4490,6 @@ export function WorldPlanAgentConversation({
         setSubmittedMessage(null);
         setContinuationOfActionId(null);
         setConversationActions([]);
-        editReviewRef.current = null;
-        setEditReview(null);
         if (namespace && documentId && activeThread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY) {
           setRetiredProposalTurns((current) => ({ scopeKey,
             turns: [...activeThread.turns.filter((turn) => turn.planEdit), ...(current?.scopeKey === scopeKey ? current.turns : [])],
@@ -4622,7 +4540,7 @@ export function WorldPlanAgentConversation({
   async function startNewConversation() {
     const pointer = historySnapshotRef.current;
     if (!verifiedWorldId || !pointer || newConversationRef.current !== null
-      || historyLoading || sending || composing || newConversationSending || requestRef.current !== null
+      || historyLoading || sending || newConversationSending || requestRef.current !== null
       || pendingPlayLoadError) return;
     const scope = commandScope.current;
     const world = verifiedWorldId, preparation = Symbol("new-conversation-preparation");
@@ -4701,7 +4619,7 @@ export function WorldPlanAgentConversation({
   }
 
   function toggleTraceVisibility() {
-    if (!scopeMatches || sending || composing || requestRef.current || proposalRequestRef.current) return;
+    if (!scopeMatches || sending || requestRef.current) return;
     setTraceVisible((current) => !current);
   }
 
@@ -4902,6 +4820,7 @@ export function WorldPlanAgentConversation({
     const question = composerSnapshotAtSubmit.trim();
     const message = evidenceRequest && question ? evidenceRequest(question) : question;
     let pointerSnapshot = historySnapshotRef.current;
+    const replyId = questionOverride === undefined ? continuationOfActionId : null;
     const targetAtSubmit = playableTarget;
     const targetBasisAtSubmit = playableTargetBasis;
     const isRetry = questionOverride !== undefined;
@@ -4960,6 +4879,27 @@ export function WorldPlanAgentConversation({
       workingContextReady?.();
       if (!stillPreparing()) return;
       if(planOperation==='write_current_page'&&frozenTarget)assertDisplayedPlanTarget(frozenTarget);
+      let savedReply: import('../../api/planAuthoringReviewApi').PlanOriginalAuthoringCapture['saved_reply'];
+      if (replyId) {
+        const prior = conversationActions.find(action => action.action_id === replyId);
+        const receipt = prior?.consultation?.receipt;
+        const result = prior?.consultation?.result;
+        const target = frozenTarget?.request;
+        if (!localOperator || !prior?.selection_anchor || !receipt || result?.kind !== "clarification"
+          || !target || target.target_kind !== "replace_selection" || !target.selection_anchor
+          || targetAtSubmit || planReferenceInput || prior.basis.world_id !== target.world_id
+          || prior.basis.document_id !== target.document_id || prior.basis.object_revision !== target.base_revision
+          || prior.basis.content_sha256 !== target.base_content_sha256 || receipt.draft_sha256 !== target.draft_sha256
+          || canonicalJson(target.selection_anchor) !== canonicalJson(prior.selection_anchor)
+          || receipt.origin_conversation_id !== pointerSnapshot.conversation_id
+          || receipt.origin_conversation_id !== pointerSnapshot.active_conversation_id
+          || receipt.origin_pointer_revision !== pointerSnapshot.pointer_revision
+          || receipt.selected_text_sha256 !== await textSha256(target.selected_text)) {
+          throw new Error("The saved selection or conversation changed. Start a fresh edit.");
+        }
+        savedReply = {action_id: replyId, clarification_id: result.result_id, selection_anchor: target.selection_anchor};
+        if (!stillPreparing()) return;
+      }
       const readRevision = () => getWorldOwnedPlanCommittedRevision(
         documentId, undefined, timing ? step => timing.startSendWork(step) : undefined,
       );
@@ -5034,8 +4974,8 @@ export function WorldPlanAgentConversation({
           if (!stillPreparing()) return;
           if(capture.schema!=='dmb_plan_authoring_capture_v1'||!editBridge.capturePlacementCatalog)
             throw new Error('This Plan cannot capture its page locations. Your request was not sent.');
-          authoringCapture=capture;
-          placementCatalog=await editBridge.capturePlacementCatalog(frozenTarget,capture);
+          authoringCapture=savedReply ? {...capture, saved_reply:savedReply} : capture;
+          placementCatalog=await editBridge.capturePlacementCatalog(frozenTarget,authoringCapture);
         }
         if (!stillPreparing()) return;
         if(authoringCapture?.base_revision!==revision||authoringCapture.base_content_sha256!==contentBasis.content_sha256)
@@ -5107,6 +5047,7 @@ export function WorldPlanAgentConversation({
         throw new Error(`The Ask was not sent because its recovery envelope could not be saved. ${reason instanceof Error ? reason.message : "Browser storage is unavailable."}`);
       }
       recoverySaved?.();
+      if (replyId) setContinuationOfActionId(current => current === replyId ? null : current);
       refreshPendingAskList();
       if(planReferenceInput&&planReferenceDraft&&referenceWorld&&referencePage
         &&sessionStorage.getItem(referenceScopeKey!)===planReferenceDraft.serialized){
@@ -5271,10 +5212,10 @@ export function WorldPlanAgentConversation({
   useEffect(() => {
     if (!pendingPlayTurn || pendingPlayTurn.storageKey === keptTurnKey(pendingPlayTurn)
       || pendingPlayTurn.request.turn_id === buildReplyAwaitingHistory.current
-      || pendingPlayLoadedWorldId !== verifiedWorldId || sending || composing || buildCompose.busy
+      || pendingPlayLoadedWorldId !== verifiedWorldId || sending || buildCompose.busy
       || playCompose.busy || requestRef.current !== null || newConversationSending) return;
     void preservePendingTurn(pendingPlayTurn);
-  }, [pendingPlayTurn, pendingPlayLoadedWorldId, verifiedWorldId, sending, composing,
+  }, [pendingPlayTurn, pendingPlayLoadedWorldId, verifiedWorldId, sending,
     buildCompose.busy, playCompose.busy, newConversationSending]);
 
   function editKeptTurnCopy(stored: StoredPendingPlayTurn) {
@@ -6112,12 +6053,10 @@ export function WorldPlanAgentConversation({
     setComposerIntent(intent);
     setError(null);
     setEditError(null);
-    if (intent === "propose" && continuationOfActionId) void composeEdit(event, intent);
-    else {
-      const explicit = composerIntentCorrection?.message===composerMessage ? composerIntentCorrection.intent : null;
-      const operation = explicit==='propose' ? 'write_current_page' : explicit==='discuss'&&useWorldGraphForAsk ? 'discuss' : undefined;
-      void submit(event, "discuss", undefined, undefined, operation);
-    }
+    const explicit = composerIntentCorrection?.message===composerMessage ? composerIntentCorrection.intent : null;
+    const operation = continuationOfActionId || explicit==='propose' ? 'write_current_page'
+      : explicit==='discuss' && useWorldGraphForAsk ? 'discuss' : undefined;
+    void submit(event, "discuss", undefined, undefined, operation);
   }
 
   async function readExactMessageTurn(snapshot: WorldAgentConversationHistoryResponse, row: WorldAgentConversationHistoryTurn,
@@ -6731,7 +6670,6 @@ export function WorldPlanAgentConversation({
 
   async function beginClarificationReply(action: WorldPlanActionProjection) {
     setContinuationOfActionId(null);
-    proposalIntentRef.current = null;
     const receipt = action.consultation?.receipt;
     const anchor = action.selection_anchor;
     if (!editBridge || !anchor || !receipt || !documentId || !history
@@ -6756,7 +6694,7 @@ export function WorldPlanAgentConversation({
         || captured.request.base_revision !== revision
         || captured.request.base_content_sha256 !== action.basis.content_sha256
         || captured.request.target_kind !== "replace_selection"
-        || JSON.stringify(captured.request.selection_anchor) !== JSON.stringify(anchor)
+        || canonicalJson(captured.request.selection_anchor) !== canonicalJson(anchor)
         || historySnapshotRef.current?.conversation_id !== receipt.origin_conversation_id
         || historySnapshotRef.current?.pointer_revision !== receipt.origin_pointer_revision) {
         throw new PlanEditGuardError("The saved Plan basis or World conversation changed. Start a fresh edit.");
@@ -6788,8 +6726,9 @@ export function WorldPlanAgentConversation({
     const grounding = result.kind === "proposal"
       ? savedProposalGrounding(action, worldId, history?.conversation_id ?? null, history?.pointer_revision ?? null)
       : null;
-    if (result.kind === "proposal" && (!grounding || currentReview?.admitted.response.action_id === action.action_id)) return null;
-    const currentBasisAction = actionHistory.some((candidate) => candidate.action_id === action.action_id);
+    if (result.kind === "proposal" && !grounding) return null;
+    const currentBasisAction = action.basis.world_id === worldId && action.basis.document_id === documentId
+      && action.basis.object_revision === revision;
     const targets = action.source_open_targets?.filter((target) => target.kind === "evidence_anchor") ?? [];
     return <article key={action.action_id} className="world-plan-agent-conversation__proposal-event"
       data-plan-action-id={action.action_id}>
@@ -6817,9 +6756,10 @@ export function WorldPlanAgentConversation({
           ? <p role="note">This older clarification has no saved selection. Start a fresh edit to continue.</p>
           : null}
         {result.kind === "clarification" && action.selection_anchor ? <button type="button"
-          disabled={composing || !editBridge || !scopeMatches || !currentBasisAction
+          disabled={sending || !editBridge || !scopeMatches || !currentBasisAction
             || action.consultation?.receipt.origin_pointer_revision !== history?.pointer_revision
             || history?.active_conversation_id !== history?.conversation_id
+            || history?.turns.some(turn => turn.plan_proposal?.origin.continuation_of_action_id === action.action_id)
             || conversationActions.some((candidate) => candidate.consultation?.receipt.continuation?.continuation_of_action_id === action.action_id)}
           onClick={() => { void beginClarificationReply(action); }}>Reply about this edit</button> : null}
       </div>
@@ -7065,30 +7005,8 @@ export function WorldPlanAgentConversation({
     return `Playable target: ${targetKind} ${id} · marker grammar ${reference.revision} · committed Plan ${primary.object_id}, object revision ${primary.object_revision}, WorkRevision ${primary.work_revision_id}, revision ${primary.revision_n}, SHA-256 ${primary.content_sha256}`;
   }
 
-  function getLiveEditAgentBinding() {
-    return {
-      mounted: latestRef.current.mounted && latestRef.current.askVisible,
-      verifiedWorldId: latestRef.current.verifiedWorldId,
-      activeThreadId: latestRef.current.providerThreadId,
-      scope: latestRef.current.scope,
-    };
-  }
-
-  function isProposalRequestCurrent(
-    token: symbol,
-    fenceKey: string,
-    providerThreadId: string | null,
-  ) {
-    return latestRef.current.mounted
-      && latestRef.current.askVisible
-      && latestRef.current.scopeMatches
-      && latestRef.current.proposalFenceKey === fenceKey
-      && latestRef.current.providerThreadId === providerThreadId
-      && proposalRequestRef.current?.token === token;
-  }
-
   async function refreshPlanSections() {
-    if (!editBridge || !documentId || !scopeMatches || composing || sending || saveInFlight || editReviewRef.current) return;
+    if (!editBridge || !documentId || !scopeMatches || sending || saveInFlight) return;
     const token = Symbol("world-plan-section-scan");
     const fenceKey = proposalFenceKey;
     sectionOperationRef.current = token;
@@ -7152,24 +7070,6 @@ export function WorldPlanAgentConversation({
         && latestRef.current.documentId === documentId
         && latestRef.current.revision === revision) {
         setActionHistoryError(reason instanceof Error ? reason.message : "Could not load Plan edit action status.");
-      }
-    }
-  }
-
-  async function refreshConversationActions(conversationId: string, pointerRevision: number) {
-    if (!localOperator || !verifiedWorldId || !scopeMatches) return;
-    try {
-      const page = await getWorldPlanConversationActions(verifiedWorldId, conversationId);
-      if (page.schema_version === "dmb_world_plan_action_conversation_projection_v1"
-        && page.world_id === verifiedWorldId && page.conversation_id === conversationId
-        && historySnapshotRef.current?.conversation_id === conversationId
-        && historySnapshotRef.current?.pointer_revision === pointerRevision) {
-        setConversationActions(page.actions);
-      }
-    } catch (reason) {
-      if (historySnapshotRef.current?.conversation_id === conversationId
-        && historySnapshotRef.current?.pointer_revision === pointerRevision) {
-        setConversationActionsError(reason instanceof Error ? reason.message : "Could not refresh World edit dialogue.");
       }
     }
   }
@@ -7240,15 +7140,6 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function verifySceneCommittedBasis(captured: CapturedWorldPlanEditTarget) {
-    const request = captured.request;
-    const committed = await getWorldOwnedPlanCommittedRevision(request.document_id);
-    const basis = readCommittedPlanBasis(committed, request.world_id, request.document_id, request.base_revision);
-    if (!basis || basis.content_sha256 !== request.base_content_sha256) {
-      throw new Error("The committed Plan changed. Refresh the Plan and select the scene again before editing.");
-    }
-  }
-
   function assertDisplayedPlanTarget(
     captured: Awaited<ReturnType<WorldPlanEditBridge["capture"]>>,
   ): asserts captured is Awaited<ReturnType<WorldPlanEditBridge["capture"]>> & {
@@ -7271,326 +7162,6 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function composeEdit(event: FormEvent<HTMLFormElement>, intent = composerIntent) {
-    event.preventDefault();
-    if(composerReferences.length){setEditError('Selected references are available in Automatic Plan messages. Remove the references to continue this edit request, or use Automatic.');return;}
-    const composerSnapshotAtSubmit = composerMessage;
-    const instruction = composerSnapshotAtSubmit.trim();
-    if (intent !== "propose" || !planReady || !scopeMatches || !namespace || !documentId || !editBridge
-      || !isPositiveRevision(revision) || saveInFlight || !instruction
-      || composing || sending || requestRef.current || proposalRequestRef.current) return;
-    if (effectiveEditTarget && effectiveEditTargetStale) {
-      setEditError("The selected card is stale or no longer unique in this draft. Select it again before composing.");
-      return;
-    }
-    const submittedEditId = crypto.randomUUID();
-    const composerGenerationAtSubmit = composerEditGenerationRef.current;
-    setSubmittedMessage({ id: submittedEditId, scopeKey, conversationId: historySnapshotRef.current?.conversation_id ?? null,
-      pointerRevision: historySnapshotRef.current?.pointer_revision ?? null, message: instruction, kind: "propose" });
-    setComposerMessage((current) => current === composerSnapshotAtSubmit ? "" : current);
-
-    const dispatchHistory = historySnapshotRef.current;
-    const canAnchorProposal = !historyLoading && !historyError
-      && dispatchHistory?.world_id === worldId
-      && typeof dispatchHistory.conversation_id === "string"
-      && dispatchHistory.conversation_id.length > 0
-      && dispatchHistory.active_conversation_id === dispatchHistory.conversation_id
-      && sameHistoryPointer(history, dispatchHistory);
-    const proposalAnchor = canAnchorProposal && dispatchHistory
-      ? {
-        conversationId: dispatchHistory.conversation_id!,
-        afterSequence: dispatchHistory.turns.reduce((max, turn) => Math.max(max, turn.sequence), 0),
-      }
-      : null;
-
-    const providerThreadId = agent.activeThread?.threadId ?? null;
-    if (activeThread?.worldPlanProposalHistory !== WORLD_PLAN_LOCAL_PROPOSAL_HISTORY) {
-      let rawBytes: string | null = null;
-      if (activeThread) {
-        try {
-          rawBytes = window.localStorage.getItem(threadStorageKey(activeThread.campaignId, activeThread.threadId));
-        } catch {
-          rawBytes = null;
-        }
-        legacyHistoryRef.current = { scopeKey, thread: activeThread, rawBytes };
-      }
-    }
-    const currentThread = activeThread?.worldPlanProposalHistory === WORLD_PLAN_LOCAL_PROPOSAL_HISTORY
-      ? activeThread
-      : {
-        ...createAgentInteractionThread(
-          namespace,
-          null,
-          "plan",
-          "hermes",
-          threadTitleFromQuestion(instruction),
-          documentId,
-        ),
-        worldPlanProposalHistory: WORLD_PLAN_LOCAL_PROPOSAL_HISTORY,
-      };
-    const token = Symbol("world-plan-edit-proposal");
-    const fenceKey = proposalFenceKey;
-    proposalRequestRef.current = { token, threadId: currentThread.threadId, fenceKey, providerThreadId };
-    setComposing(true);
-    setEditError(null);
-    setEditReview(null);
-    editReviewRef.current = null;
-
-    const isCurrent = () => isProposalRequestCurrent(token, fenceKey, providerThreadId);
-    try {
-      const captured = await editBridge.capture();
-      if (!isCurrent()) return;
-      assertDisplayedPlanTarget(captured);
-      if (continuationOfActionId && captured.request.target_kind !== "replace_selection") {
-        throw new Error("Reply to this clarification with the original Plan selection active.");
-      }
-      if (continuationOfActionId) {
-        const predecessor = conversationActions.find((action) => action.action_id === continuationOfActionId);
-        if (!predecessor?.selection_anchor
-          || JSON.stringify(captured.request.selection_anchor) !== JSON.stringify(predecessor.selection_anchor)
-          || predecessor.basis.world_id !== captured.request.world_id
-          || predecessor.basis.document_id !== captured.request.document_id
-          || predecessor.basis.object_revision !== captured.request.base_revision
-          || predecessor.basis.content_sha256 !== captured.request.base_content_sha256
-          || predecessor.consultation?.receipt.draft_sha256 !== captured.request.draft_sha256
-          || predecessor.consultation?.receipt.selected_text_sha256 !== await textSha256(captured.request.selected_text)
-          || predecessor.consultation?.receipt.origin_conversation_id !== dispatchHistory?.conversation_id
-          || predecessor.consultation?.receipt.origin_pointer_revision !== dispatchHistory?.pointer_revision) {
-          throw new Error("The saved selection or World conversation changed. Start a fresh edit.");
-        }
-      }
-      if (captured.playableTargetSource === "scene") {
-        await verifySceneCommittedBasis(captured);
-        if (!isCurrent()) return;
-      }
-      const conversationHistory: WorldPlanDocumentEditProposalRequest["conversation_history"] = [];
-      const { selection_anchor: capturedAnchor, ...capturedRequest } = captured.request;
-      const requestWithoutKey = {
-        ...capturedRequest,
-        target_kind: captured.request.target_kind,
-        ...(capturedAnchor && proposalAnchor ? { selection_anchor: capturedAnchor } : {}),
-        instruction,
-        conversation_history: conversationHistory,
-        ...(continuationOfActionId ? { continuation_of_action_id: continuationOfActionId } : {}),
-        ...(captured.request.target_kind === "replace_selection" && proposalAnchor && dispatchHistory
-          ? { expected_active_conversation_id: proposalAnchor.conversationId,
-              expected_pointer_revision: dispatchHistory.pointer_revision }
-          : {}),
-      };
-      const fingerprint = JSON.stringify(requestWithoutKey);
-      const idempotencyKey = proposalIntentRef.current?.fingerprint === fingerprint
-        ? proposalIntentRef.current.idempotencyKey
-        : crypto.randomUUID();
-      proposalIntentRef.current = { fingerprint, idempotencyKey };
-      const request: WorldPlanDocumentEditProposalRequest = {
-        ...requestWithoutKey,
-        idempotency_key: idempotencyKey,
-      };
-      const response = await postWorldPlanDocumentEditProposal(request);
-      if (!isCurrent()) return;
-      if (response.idempotency_key !== request.idempotency_key
-        || typeof response.action_id !== "string" || !response.action_id.trim()) {
-        throw new Error("DungeonBuddy's Plan action response did not match this edit request. No proposal was opened.");
-      }
-      if (response.schema_version === "dmb_world_plan_edit_clarification_v1") {
-        if (captured.request.target_kind !== "replace_selection"
-          || response.world_id !== request.world_id
-          || response.document_id !== request.document_id
-          || response.base_revision !== request.base_revision
-          || response.base_content_sha256 !== request.base_content_sha256
-          || response.draft_sha256 !== request.draft_sha256
-          || response.selected_text_sha256 !== await textSha256(request.selected_text)
-          || !["clarification", "context_unavailable"].includes(response.kind)) {
-          throw new Error("The saved Plan clarification did not match this captured selection.");
-        }
-        if (!isCurrent()) return;
-        proposalRequestRef.current = null;
-        setComposing(false);
-        setSubmittedMessage((current) => current?.id === submittedEditId ? null : current);
-        setComposerIntent("propose");
-        setContinuationOfActionId(null);
-        proposalIntentRef.current = null;
-        await refreshActionHistory();
-        if (proposalAnchor && dispatchHistory) {
-          await refreshConversationActions(proposalAnchor.conversationId, dispatchHistory.pointer_revision);
-        }
-        return;
-      }
-      const admitted = await admitWorldPlanEditProposal(captured, response, request.idempotency_key);
-      if (!isCurrent()) return;
-
-      const now = new Date().toISOString();
-      const turnId = crypto.randomUUID();
-      const turn: AgentInteractionTurn = {
-        turnId,
-        askedAt: now,
-        completedAt: now,
-        question: instruction,
-        answer: response.summary,
-        backend: "plan_edit",
-        status: "ok",
-        planEdit: {
-          proposalSummary: response.summary,
-          replacementMarkdown: admitted.canonicalMarkdown,
-          applied: false,
-          targetKind: captured.request.target_kind,
-        },
-      };
-      if (proposalAnchor) {
-        const orderStorageKey = localProposalOrderStorageKey(namespace, currentThread.threadId);
-        if (appendLocalProposalPosition(
-          orderStorageKey,
-          turnId,
-          proposalAnchor.conversationId,
-          proposalAnchor.afterSequence,
-        )) {
-          setProposalOrderRevision((current) => current + 1);
-        }
-      }
-      proposalRequestRef.current = null;
-      setComposing(false);
-      setSubmittedMessage((current) => current?.id === submittedEditId ? null : current);
-      agent.updateThread({
-        ...currentThread,
-        campaignId: namespace,
-        session: null,
-        documentId,
-        surfaceId: "plan",
-        hermesSession: null,
-        title: currentThread.turns.length ? currentThread.title : threadTitleFromQuestion(instruction),
-        updatedAt: now,
-        turns: [turn, ...currentThread.turns].slice(0, AGENT_TURN_HISTORY_CAP),
-      });
-      // A newly created local proposal thread must remain the selected Plan thread
-      // after Play temporarily rehydrates a different Agent Interaction scope.
-      agent.switchThread?.(currentThread.threadId);
-      const expectedAgentBinding: ExpectedWorldPlanEditAgentBinding = {
-        worldId,
-        documentId,
-        threadId: currentThread.threadId,
-        namespace,
-      };
-      const nextReview: WorldPlanEditReview = {
-        captured,
-        admitted,
-        expectedAgentBinding,
-        threadId: currentThread.threadId,
-        turnId,
-        fenceKey: latestRef.current.proposalFenceKey,
-      };
-      if (editBridge.preview) {
-        const preview = editBridge.preview(captured, admitted);
-        setReviewSnapshots((current) => ({ ...current, [turnId]: {
-          scopeKey, worldId: captured.request.world_id, documentId: captured.request.document_id,
-          threadId: currentThread.threadId, conversationId: proposalAnchor?.conversationId ?? null,
-          targetLabel: captured.playableTargetLabel || captured.playableBodyTarget?.target.id
-            || captured.sectionTarget?.heading || (captured.request.target_kind === "insert_at_caret" ? "at the captured caret" : "selected text"),
-          preview,
-        } }));
-      }
-      editReviewRef.current = nextReview;
-      setEditReview(nextReview);
-      setComposerIntent("discuss");
-      setContinuationOfActionId(null);
-      proposalIntentRef.current = null;
-      if (localOperator) void getWorldPlanDocumentEditActions(worldId, documentId)
-        .then((page) => {
-          if (page.schema_version === "dmb_world_plan_action_projection_v1"
-            && page.basis.world_id === worldId
-            && page.basis.document_id === documentId
-            && page.basis.object_revision === revision
-            && latestRef.current.scopeMatches
-            && latestRef.current.verifiedWorldId === worldId
-            && latestRef.current.documentId === documentId
-            && latestRef.current.revision === revision) {
-            setActionHistory(page.actions);
-          }
-        })
-        .catch(() => undefined);
-      if (proposalAnchor && dispatchHistory) {
-        void refreshConversationActions(proposalAnchor.conversationId, dispatchHistory.pointer_revision);
-      }
-    } catch (reason) {
-      if (isCurrent()) {
-        restoreSubmittedDraft(composerSnapshotAtSubmit, composerGenerationAtSubmit);
-        setEditError(reason instanceof Error ? reason.message : "The Plan edit proposal failed. Try again.");
-        void refreshActionHistory();
-        if (proposalAnchor && dispatchHistory) {
-          void refreshConversationActions(proposalAnchor.conversationId, dispatchHistory.pointer_revision);
-        }
-      }
-    } finally {
-      if (isCurrent()) {
-        proposalRequestRef.current = null;
-        setComposing(false);
-      }
-    }
-  }
-
-  function discardEditReview() {
-    editReviewRef.current = null;
-    setEditReview(null);
-    setEditError(null);
-  }
-
-  async function applyEditReview(review: WorldPlanEditReview) {
-    if (applyingReviewRef.current) return;
-    if (worldPlanEditReviewBefore(review.captured) === null) {
-      discardEditReview();
-      setEditError("The captured Plan target no longer has a valid Before snapshot. Reselect it and compose the proposal again.");
-      return;
-    }
-    if (!editBridge || editReviewRef.current !== review
-      || latestRef.current.proposalFenceKey !== review.fenceKey
-      || !latestRef.current.scopeMatches
-      || latestRef.current.threadId !== review.threadId) {
-      discardEditReview();
-      setEditError("World Plan or Agent thread changed. Compose the proposal again.");
-      return;
-    }
-    applyingReviewRef.current = review;
-    setApplyingTurnId(review.turnId);
-    try {
-      if (review.captured.playableTargetSource === "scene") {
-        await verifySceneCommittedBasis(review.captured);
-        if (editReviewRef.current !== review || latestRef.current.proposalFenceKey !== review.fenceKey
-          || !latestRef.current.scopeMatches || latestRef.current.threadId !== review.threadId) {
-          throw new Error("World Plan or selected scene changed. Compose the proposal again.");
-        }
-      }
-      await editBridge.apply(
-        review.captured,
-        review.admitted,
-        review.expectedAgentBinding,
-        getLiveEditAgentBinding,
-      );
-      const currentThread = agent.activeThread;
-      if (!currentThread || currentThread.threadId !== review.threadId) {
-        throw new Error("The Agent thread changed before the proposal could be recorded.");
-      }
-      const now = new Date().toISOString();
-      agent.updateThread({
-        ...currentThread,
-        updatedAt: now,
-        turns: currentThread.turns.map((turn) => turn.turnId === review.turnId && turn.planEdit
-          ? { ...turn, planEdit: { ...turn.planEdit, applied: true } }
-          : turn),
-      });
-      discardEditReview();
-    } catch (reason) {
-      if (editReviewRef.current !== review || !latestRef.current.mounted
-        || latestRef.current.threadId !== review.threadId || !latestRef.current.scopeMatches) return;
-      setComposerIntent("propose");
-      if (reason instanceof PlanEditGuardError || (reason instanceof Error && reason.message.includes("committed Plan changed"))) discardEditReview();
-      setEditError(reason instanceof Error ? reason.message : "The proposal could not be applied to this mounted Plan.");
-    } finally {
-      if (applyingReviewRef.current === review) {
-        applyingReviewRef.current = null;
-        setApplyingTurnId(null);
-      }
-    }
-  }
-
   const presentAvailability = (message: string) => presentationHosts?.composer
     ? createPortal(<p className="world-plan-agent-draft-note" role="status">{message}</p>, presentationHosts.composer)
     : null;
@@ -7600,7 +7171,7 @@ export function WorldPlanAgentConversation({
     const source=buildMode?.savedSource;
     if(!visible||!isBuild||!source||!requestedSurfaceTurn||requestedSurfaceTurn.status!=='pending'
       ||historyLoading||!historySnapshotRef.current||pendingPlayLoadedWorldId!==verifiedWorldId)return;
-    if(sending||composing||buildCompose.busy||requestRef.current||sharedConversation?.pendingTurn||pendingPlayTurn||pendingPlayLoadError||historyError){
+    if(sending||buildCompose.busy||requestRef.current||sharedConversation?.pendingTurn||pendingPlayTurn||pendingPlayLoadError||historyError){
       const occupied=claimSurfaceConversationRequest(requestedSurfaceTurn.id);
       if(occupied){failSurfaceConversationRequest(occupied.id);setError('Finish or recover the current reply, then try build out.');}
       return;
@@ -7618,11 +7189,11 @@ export function WorldPlanAgentConversation({
       }catch(reason){if(latestRef.current.mounted&&request.isCurrent())setError(reason instanceof Error?reason.message:'Build out could not start.');}
       finally{surfacePreparationRef.current=false;if(latestRef.current.mounted)setSurfacePreparing(false);if(ownsSurfaceConversationRequest(request))failSurfaceConversationRequest(request.id);}
     })();
-  },[requestedSurfaceTurn,visible,isBuild,buildMode?.savedSource,buildMode?.composeBridge,sending,composing,
+  },[requestedSurfaceTurn,visible,isBuild,buildMode?.savedSource,buildMode?.composeBridge,sending,
     buildCompose.busy,sharedConversation?.pendingTurn,pendingPlayTurn,pendingPlayLoadError,historyLoading,historyError,
     pendingPlayLoadedWorldId,verifiedWorldId,useWorldGraphForAsk]);
 
-  const activityBusy = sending || composing || buildCompose.busy || playCompose.busy;
+  const activityBusy = sending || buildCompose.busy || playCompose.busy;
   const pendingActivityId = activityBusy ? sharedConversation?.pendingTurn?.turnId
     ?? pendingPlayTurn?.request.turn_id
     ?? (submittedMessage?.scopeKey === scopeKey ? submittedMessage.id : null) : null;
@@ -7660,30 +7231,6 @@ export function WorldPlanAgentConversation({
   if (!isReadOnly && !worldOnly && (!planReady || !askSlot?.hostElement || !scopeMatches))
     return presentAvailability("Verifying saved Plan conversation context…");
 
-  const currentReviewBefore = editReview ? worldPlanEditReviewBefore(editReview.captured) : null;
-  const currentReview = editReview
-    && currentReviewBefore !== null
-    && editReview.fenceKey === proposalFenceKey
-    && editReview.threadId === activeThread?.threadId
-    ? editReview
-    : null;
-  const reviewGrounding = (() => {
-    if (!currentReview || !history || history.active_conversation_id !== history.conversation_id) return null;
-    const response = currentReview.admitted.response;
-    const consultation = response.consultation;
-    if (!consultation || consultation.result.kind !== "proposal"
-      || consultation.origin_conversation_id !== history.conversation_id
-      || consultation.origin_pointer_revision !== history.pointer_revision) return null;
-    const action = conversationActions.find((candidate) => candidate.action_id === response.action_id);
-    if (!action || action.basis.world_id !== response.world_id
-      || action.basis.document_id !== response.document_id
-      || action.basis.object_revision !== response.base_revision
-      || action.basis.content_sha256 !== response.base_content_sha256
-      || action.consultation?.receipt.draft_sha256 !== response.draft_sha256
-      || action.consultation?.receipt.selected_text_sha256 !== response.selected_text_sha256
-      || action.consultation?.result?.result_id !== consultation.result.result_id) return null;
-    return savedProposalGrounding(action, worldId, history.conversation_id, history.pointer_revision);
-  })();
   const hostedNewConversationAuthError = !localOperator
     && Boolean(newConversationError?.includes("local Agent and Graph session is missing or was rejected"));
   const authorizationBlocked = hostedNewConversationAuthError || [historyError, error, editError].some((message) =>
@@ -7705,13 +7252,13 @@ export function WorldPlanAgentConversation({
   const unboundComposer = authoringWorkspace && useWorldGraphForAsk && composerReferencesReady
     && !composerReferences.length && !composerIntentCorrection && !continuationOfActionId
     && !playableTarget && !playableEditTarget;
-  const savedWorldQuestion = !worldOnly && !currentReview && !questionTargetStale && unboundComposer && asksWorldOnly(composerMessage);
+  const savedWorldQuestion = !worldOnly && !questionTargetStale && unboundComposer && asksWorldOnly(composerMessage);
   const availabilityFor = (worldRequest: boolean) => conversationAvailability({
     world: worldId, verifiedWorld: verifiedWorldId,
     surface: worldRequest ? {kind: "world", authorized: !!account} : isReadOnly ? {
       kind: isBuild ? "build" : "play", workWorld: currentReadOnlyContext?.worldId,
     } : {
-      kind: "plan", scopeMatches, saving: saveInFlight, reviewing: currentReview !== null,
+      kind: "plan", scopeMatches, saving: saveInFlight, reviewing: false,
       action: continuationOfActionId ? "continue" : detectedComposerIntent === "propose" ? "write" : "question",
       staleQuestion: questionTargetStale,
       editTargetReady: Boolean(editBridge && !effectiveEditTargetStale),
@@ -7731,7 +7278,7 @@ export function WorldPlanAgentConversation({
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== "Enter" || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-    if (composerBusy || requestRef.current !== null || proposalRequestRef.current !== null) return;
+    if (composerBusy || requestRef.current !== null) return;
 
     event.preventDefault();
     if (sendDisabled) return;
@@ -7741,34 +7288,6 @@ export function WorldPlanAgentConversation({
     [...archivedProposalPositions, ...(retiredProposalTurns?.scopeKey === scopeKey ? retiredProposalTurns.positions : []),
       ...(proposalOrderForDisplay?.positions ?? [])].map((position) => [position.turnId, position]),
   );
-  const renderFrozenReview = (turn: AgentInteractionTurn) => {
-    const snapshot = reviewSnapshots[turn.turnId];
-    if (!snapshot || snapshot.scopeKey !== scopeKey) return null;
-    if (isReadOnly) return <details className="world-plan-agent-conversation__review" aria-label="Read-only Plan proposal preview">
-      <summary>Plan proposal preview · return to Plan to review or apply</summary>
-      <div className="world-plan-agent-conversation__preview">
-        <section><h5>Before</h5><WorldPlanAgentAnswer answer={snapshot.preview.before.markdown} /></section>
-        <section><h5>After</h5><WorldPlanAgentAnswer answer={snapshot.preview.after.markdown} /></section>
-      </div>
-    </details>;
-    const executable = !isReadOnly && currentReview?.turnId === turn.turnId ? currentReview : null;
-    const status = turn.planEdit?.applied ? "applied"
-      : executable ? applyingTurnId === turn.turnId ? "applying" : "review" : "stale";
-    const canOfferSave = status === "applied" && savedDirty && snapshot.threadId === activeThread?.threadId
-      && (!snapshot.conversationId || snapshot.conversationId === history?.conversation_id) && onSavePlan;
-    return <PlanEditReview targetLabel={snapshot.targetLabel} before={snapshot.preview.before} after={snapshot.preview.after}
-        status={status} onApply={() => { if (executable) void applyEditReview(executable); }}
-        onDiscard={() => { if (executable && editReviewRef.current === executable) discardEditReview(); }}
-        supportingFacts={executable ? renderProposalGrounding(reviewGrounding) : undefined}
-        saveAction={canOfferSave ? { disabled: !savedDirty || !savePlanEnabled || saveInFlight, onSave: () => {
-          if (latestRef.current.mounted && latestRef.current.verifiedWorldId === snapshot.worldId
-            && latestRef.current.documentId === snapshot.documentId && latestRef.current.threadId === snapshot.threadId
-            && (!snapshot.conversationId || historySnapshotRef.current?.conversation_id === snapshot.conversationId)
-            && latestRef.current.scopeMatches && latestRef.current.savedDirty && latestRef.current.savePlanEnabled
-            && !latestRef.current.saveInFlight) onSavePlan?.();
-        } } : undefined}
-      />;
-  };
   const renderProposalEvent = (
     turn: AgentInteractionTurn,
     position: WorldPlanLocalProposalPosition | null,
@@ -7785,7 +7304,7 @@ export function WorldPlanAgentConversation({
       <p className="world-plan-agent-conversation__context">
         Local proposal · {turn.planEdit?.applied
           ? "Applied to your draft"
-          : currentReview?.turnId === turn.turnId ? "Ready for review" : "Not applied"}
+          : "Not applied"}
       </p>
       {detached ? (
         <p className="world-plan-agent-conversation__context">
@@ -7813,8 +7332,7 @@ export function WorldPlanAgentConversation({
       {turn.planEdit?.applied ? (
         <p className="world-plan-agent-conversation__context">Apply changes your draft. Save keeps the changes.</p>
       ) : null}
-      {turn.planEdit && !turn.planEdit.applied && reviewSnapshots[turn.turnId]?.scopeKey !== scopeKey
-        && currentReview?.turnId !== turn.turnId ? (
+      {turn.planEdit && !turn.planEdit.applied ? (
         <>
           <p role="status">Review expired after reload. This proposal was not applied; request a new proposal to review it.</p>
           <details>
@@ -7825,39 +7343,6 @@ export function WorldPlanAgentConversation({
       ) : null}
       {isReadOnly && turn.planEdit && !turn.planEdit.applied ? (
         <p role="note">Return to Plan to review or apply this proposal.</p>
-      ) : null}
-      {reviewSnapshots[turn.turnId]?.scopeKey === scopeKey ? renderFrozenReview(turn) : !isReadOnly && currentReview?.turnId === turn.turnId ? (
-        <section className="world-plan-agent-conversation__review" aria-label="Review proposed Plan edit">
-          <h4>Review this proposal</h4>
-          {currentReview.admitted.response.assumptions.length ? (
-            <ul>{currentReview.admitted.response.assumptions.map((assumption, index) => <li key={`${index}:${assumption}`}>{assumption}</li>)}</ul>
-          ) : null}
-          <div className="world-plan-agent-conversation__preview">
-            <div>
-              <h5>Before</h5>
-              {currentReviewBefore?.kind === "captured-text" && currentReviewBefore.target ? (
-                <p className="world-plan-agent-conversation__context">
-                  Card target · {currentReview.captured.playableTargetLabel ? `${currentReview.captured.playableTargetLabel} · ` : ""}{currentReviewBefore.target.kind} {currentReviewBefore.target.id}
-                </p>
-              ) : null}
-              <pre>{currentReviewBefore?.kind === "caret"
-                ? "Nothing selected · text will be inserted at the captured caret."
-                : currentReviewBefore?.kind === "captured-text" && currentReviewBefore.markdown === "" && currentReviewBefore.target
-                  ? "Empty card body"
-                  : currentReviewBefore?.kind === "captured-text" ? currentReviewBefore.markdown : ""}</pre>
-            </div>
-            <div>
-              <h5>After</h5>
-              <pre>{currentReview.admitted.canonicalMarkdown}</pre>
-            </div>
-          </div>
-          {renderProposalGrounding(reviewGrounding)}
-          <p className="world-plan-agent-conversation__context">Apply changes your draft. Save keeps the changes.</p>
-          <div className="world-plan-agent-conversation__review-actions">
-            <button type="button" onClick={discardEditReview}>Discard proposal</button>
-            <button type="button" onClick={() => { void applyEditReview(currentReview); }}>Apply changes</button>
-          </div>
-        </section>
       ) : null}
     </article>
   );
@@ -8500,7 +7985,7 @@ export function WorldPlanAgentConversation({
     + pendingAsks.filter((item) => item.error).length;
   const libraryWriteDisabledReason = conversationSwitching ? "A conversation action is in progress." : newConversationSending
     ? "A new conversation is already starting."
-    : surfacePreparing || sending || composing || Boolean(pendingPlayLoadError)
+    : surfacePreparing || sending || Boolean(pendingPlayLoadError)
         || Boolean(sharedConversation?.pendingTurn && sharedConversation.pendingTurn.turnId !== pendingPlayTurn?.request.turn_id)
       ? "Wait for the current message to finish."
       : historyLoading ? "Conversation history is still loading."
@@ -8870,14 +8355,14 @@ export function WorldPlanAgentConversation({
           <button
             type="button"
             aria-pressed={traceVisible}
-            disabled={sending || composing || requestRef.current !== null || proposalRequestRef.current !== null}
+            disabled={sending || requestRef.current !== null}
             onClick={toggleTraceVisibility}
           >
             {traceVisible ? "Hide trace details" : "Show trace details"}
           </button>
           {localOperator ? <section aria-label="Plan edit action status">
             <h3>Plan edit activity</h3>
-            <button type="button" onClick={() => { void refreshActionHistory(); }} disabled={!scopeMatches || composing}>
+            <button type="button" onClick={() => { void refreshActionHistory(); }} disabled={!scopeMatches}>
               Refresh action status
             </button>
             {actionHistoryError ? <p role="alert">{actionHistoryError}</p> : null}
@@ -8908,9 +8393,8 @@ export function WorldPlanAgentConversation({
                     {action.status !== "pending" ? (
                       <button
                         type="button"
-                        disabled={composing || currentReview !== null}
+                        disabled={sending}
                         onClick={() => {
-                          proposalIntentRef.current = null;
                           retireComposerReferenceSubmission();
                           setComposerMessage(action.instruction);
                           setComposerIntent("propose");
@@ -9226,7 +8710,7 @@ export function WorldPlanAgentConversation({
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
             disabled={sendDisabled}
           >
-            {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight && !savedWorldQuestion ? "Saving…" : "Send"}
+            {sending || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight && !savedWorldQuestion ? "Saving…" : "Send"}
           </button>
           {!worldOnly && !guestBuildActive() && (showRuling || !isReadOnly) && (
             <div className="world-plan-agent-conversation__evidence-actions" role="group" aria-label="Evidence requests">
