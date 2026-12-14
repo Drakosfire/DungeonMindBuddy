@@ -1286,10 +1286,12 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
 def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
     from application_state.agent_conversation.revision_destination import _native_body_claim
+    from tests.test_native_plan_assertions import GM
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
-    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False, native_body="direct_support")
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+                       native_body="direct_support", authored_source="published_recap")
     citation = case.turn.completion.native_body_citations[0]
     ref = NS(segment_index=citation.segment_index, artifact=citation.source_artifact_id,
              revision=citation.native_source_revision_id)
