@@ -560,3 +560,13 @@ Exercise World conversation from both surfaces, saved Build with a broad source,
 74 focused checks passed. Four quotation cases passed again after tightening word boundaries. Independent review prompted a two-page regression test. Two editable originals sharing a verbatim sentence retained both source revisions across replay and acceptance. The resolver returned competing.
 
 Mounted p5k-c0e31b1f at 60cd7b09e22 (coverage manifest df29e1332c321b09f9b3b8f0f685cee813f79298e12010194bcc12ba6fa78176) passed both PAGE-EDIT-3 controls. CLARIFY-1/2 remained unproven on message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 3,054 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 714 output). Cost unavailable. Seed and reader cleanup verified. Subsequent changes were tests and documentation only.
+
+### P5k Signed-in correction and acceptance
+
+[Release da00b1d603b](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49293751177) completed all three turns once in a fresh blank Build conversation. The first answer used the original and the dockhand retelling, with an unnecessary tower fact. The correction quoted the original and offered to revise the chronicle without naming its full title. The quote ran into the surrounding prose. Acceptance selected Harbor chronicle revision 2 bytes [34,193) directly from the cited offer. Reload retained the turns and blank editor. All three fixture revisions and hashes stayed unchanged.
+
+The suggestion weakened membership to alignment despite two occurrences of the literal author wording in the prepared writer request. Require faithful replacement before enabling the P6–P7 save. No DO-IT pass. Across the three turns Jev 1.14 reported seven calls (35,884 input and 6,745 output tokens), gpt-6-luna three (5,332 input and 758 output). Cost unavailable.
+
+### P5l Label the cited extent
+
+The correction reader said Full document while displaying only lines 3–4. Both turns retained identical excerpt hashes. The second selected a smaller interval inside a full-document read and inherited its title. Use the existing selector and two verified hashes to display line numbers for that interval in the shared reader and citation fallback. Leave original headings, whole-document reads, requests and stored receipts unchanged. No model or retrieval change. 43 citation tests passed including single-line and multiline reopen. Verify the same signed-in correction after deployment.

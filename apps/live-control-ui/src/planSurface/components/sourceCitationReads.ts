@@ -5,7 +5,7 @@ import {getAgentSavedSection} from '../../api/liveApi';
 import {readSavedSourcePage, savedSourceSections} from './savedSourceSections';
 import {isSavedSectionTargets} from './BuildSavedSectionEvidence';
 import {getAgentNativeAssertionSource,getAgentNativeSourceClause,getAgentSourcePassage,getAgentNativeSourceSection,getAgentNativeBodyExcerpt,getAgentRelatedPage} from '../../api/liveApi';
-import type {WorldBuildSourceCompletion,SurfaceSourceCompletionV1,SurfaceEvidenceCompletion,SurfaceEvidenceCompletionV3,SurfaceEvidenceCompletionV5,SurfaceEvidenceCompletionV6,SurfaceEvidenceCompletionV7,SurfaceNativeCompletionV1} from '../../api/types';
+import type {NativeBodyExcerptCitationV1,WorldBuildSourceCompletion,SurfaceSourceCompletionV1,SurfaceEvidenceCompletion,SurfaceEvidenceCompletionV3,SurfaceEvidenceCompletionV5,SurfaceEvidenceCompletionV6,SurfaceEvidenceCompletionV7,SurfaceNativeCompletionV1} from '../../api/types';
 import {exact,canonical} from '../../shared/sourcePassageProtocol';
 import type {CitationChoice} from './SourceCitationEvidence';
 export type PassageCompletion=WorldBuildSourceCompletion|SurfaceSourceCompletionV1|SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;
@@ -133,6 +133,14 @@ export function relatedPageChoice(segment:Extract<import('../../api/types').Worl
       }};
 }
 
+// A writer can cite a smaller range from an authorized full-document read.
+export function bodyCitationTitle(citation:NativeBodyExcerptCitationV1) {
+  if(citation.selector_policy!=='native_full_document_v1' || citation.excerpt_sha256===citation.content_sha256)
+    return citation.section_title;
+  const {line_start:start,line_end:end}=citation;
+  return start===end ? `Line ${start}` : `Lines ${start}–${end}`;
+}
+
 export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV3,"native_source_citations"> & Pick<SurfaceEvidenceCompletionV5,"native_body_citations"> & Pick<SurfaceEvidenceCompletionV6,"native_clause_citations"> & Pick<SurfaceEvidenceCompletionV7,"native_assertion_citations">>,worldId:string,turnId:string,segmentIndex:number):CitationChoice[] {
   const sections=(completion.native_source_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex ? [] : [{
     key:`section:${index}`,retainText:true,number:index+1,title:`${citation.source_name} · ${citation.section_title}`,
@@ -146,8 +154,8 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
     },
   }]);
   return [...sections,...(completion.native_body_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
-    key:`body:${index}`,retainText:true,number:sections.length+index+1,resolveTitle:true,title:`Source · ${citation.section_title}`,
-      label:`Read source · ${citation.section_title}`,kind:'section' as const,
+    key:`body:${index}`,retainText:true,number:sections.length+index+1,resolveTitle:true,title:`Source · ${bodyCitationTitle(citation)}`,
+      label:`Read source · ${bodyCitationTitle(citation)}`,kind:'section' as const,
       savedReferenceMarkdown:savedTextReference('excerpt',turnId,index),load:async()=>{
       const result=await getAgentNativeBodyExcerpt(worldId,turnId,index);
       if(!exact(result,['schema','world_id','turn_id','citation_index','citation','content','display_label'])
@@ -156,7 +164,7 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
         || (result.display_label!==null && (typeof result.display_label!=='string' || !result.display_label.trim()))
         || typeof result.content!=='string' || !result.content || await hash(result.content)!==citation.excerpt_sha256)
         throw new Error('Source excerpt binding differs');
-      return result.display_label===null ? result.content : {content:result.content,title:`${result.display_label} · ${citation.section_title}`};
+      return result.display_label===null ? result.content : {content:result.content,title:`${result.display_label} · ${bodyCitationTitle(citation)}`};
     },
   }]),...(completion.native_clause_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
     key:`statement:${index}`,retainText:true,number:sections.length+index+1,title:`Source statement · ${citation.campaign_id}`,
