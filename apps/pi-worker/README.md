@@ -1,6 +1,6 @@
 # Conversation worker
 
-World discussion, native Build and Adventure Prep share one loop. With an open Plan, Buddy applies its authorized opening once and supplies remaining decisions to Pi. An anchored Prep answer or recovered writer handoff starts at `write`. Build uses the same writer handoff for answers, page proposals and image directions. Build resolves the requested work first. Its authorized writer-only turns skip retrieval, including when recovering a saved handoff.
+World discussion, native Build, Adventure Prep and Run share one loop. With an open Plan, Buddy applies its authorized opening once and supplies remaining decisions to Pi. An anchored Prep answer or recovered writer handoff starts at `write`. Build uses the same writer handoff for answers, page proposals and image directions. Build resolves the requested work first. Its authorized writer-only turns skip retrieval, including when recovering a saved handoff.
 
 Use Node 22.23.0. Run `npm ci --ignore-scripts` then `npm test` here. The tests build the production bundle and exercise it as a child process with an empty environment and read access to the bundle. Only the bundled module belongs in the runtime image. Pi's package graph includes provider dependencies for development. The bundle supplies an explicit host transport and has no default provider.
 

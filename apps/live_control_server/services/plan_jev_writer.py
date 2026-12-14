@@ -431,14 +431,6 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
 
 
 class PlanJevWriter:
-    @classmethod
-    def reclaim(cls, adapter, rules, *, dialogue):
-        from .plan_source_turn import native_writer_work_proof
-
-        adapter._claim_initial(None, resume_writer_handoff=True)
-        rules.restore_committed_lookup()
-        return cls(adapter, native_writer_work_proof(adapter, dialogue), rules)
-
     def __init__(self, adapter, proof, rules, *, dialogue=()):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         with measure("writer_packet_composition"):

@@ -1096,7 +1096,7 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
     from application_state.content.service import create_world_plan, commit_plan
     from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
     from apps.live_control_server.services import play_jev_harness
-    from apps.live_control_server.services.play_jev_harness import PlayJevHarness
+    from apps.live_control_server.services.play_jev_harness import PlayPiRuntime
     monkeypatch.setenv('DMB_HOSTED_GUEST_PLAY_ENABLED', '1')
     monkeypatch.setenv('DMB_HOSTED_GUEST_PLAY_BUDDY_ENABLED', '1')
     play_plan = create_world_plan(title='Guest Play', world_id=world.world_id)
@@ -1119,11 +1119,11 @@ def test_native_source_world_bootstraps_real_guest_copy(application_state_dsn, t
                 'answer_segments': [{'kind': 'native_assertion_claim', 'text': 'A reports that B fled; uncertain.', 'assertion_handles': ['assertion0']}]})
             return await super().handle_async_request(req)
     play_wire = PlayWriter(None, '')
-    class PlayHarness(PlayJevHarness):
+    class PlayHarness(PlayPiRuntime):
         def execute(self, adapter, **kwargs):
             play_wire.adapter = adapter
             return super().execute(adapter, **kwargs)
-    monkeypatch.setattr(play_jev_harness, 'default_play_jev_runtime', lambda: PlayHarness(
+    monkeypatch.setattr(play_jev_harness, 'default_play_pi_runtime', lambda: PlayHarness(
         decision_transport=Decisions(), writer_transport=play_wire,
         decision_api_key='synthetic', writer_api_key='synthetic'))
     play_payload = {'schema': 'dmb_agent_turn_request_v1', 'client_thread_id': str(uuid4()), 'turn_id': str(uuid4()),

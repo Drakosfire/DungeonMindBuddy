@@ -8950,7 +8950,7 @@ def execute_agent_turn(
         with trace.phase("runtime_creation"):
             from .build_jev_harness import BuildJevHarness
             from .plan_jev_harness import default_plan_jev_runtime
-            from .play_jev_harness import default_play_jev_runtime, default_discussion_runtime
+            from .play_jev_harness import default_play_pi_runtime, default_discussion_runtime
             from .build_jev_runtime import BuildJevRuntimeUnavailable as unavailable_type, PreparedBuildJevRuntime
             # Saved Build and Rules remain usable before source ingestion. The
             # current driver validates discovery status; never silently switch to
@@ -8967,7 +8967,7 @@ def execute_agent_turn(
                 elif default_plan_jev:
                     selected_runtime = default_plan_jev_runtime()
                 elif request.surface.surface_id == "play" and native_surface_sources:
-                    selected_runtime = default_play_jev_runtime()
+                    selected_runtime = default_play_pi_runtime()
                 else:
                     selected_runtime = default_hermes_agent_runtime()
             descriptor = descriptor_for_runtime(selected_runtime)
