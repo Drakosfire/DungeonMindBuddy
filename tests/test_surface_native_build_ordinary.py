@@ -1339,6 +1339,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         field,value = {'revision':('graph_revision','rev:missing'), 'node':('node_id','ent:missing'),
             'reference_world':('managed_world_id','foreign-world')}[failure]
         selected = selected.model_copy(update={'references':(selected.references[0].model_copy(update={field:value}),)})
+    quoted_offer = failure in {"quoted_native_offer", "quoted_competing"}
     if stafl_target:
         _publish_timeline_recaps(lane, world, monkeypatch,
             [(sha256(native_source_text.encode()).hexdigest(), native_source_text), *native_corpus_sources])
@@ -1367,18 +1368,35 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                           and direct_source not in {"lexical-then-page-and-passage", "covered-batch", "lexical-world"}
                           else 'dungeonbuddy.source:worldbuilding')
         native_origin = None
-        if failure in {"native_offer", "native_competing", "quoted_native_offer"}:
+        if failure in {"native_offer", "native_competing"} or quoted_offer:
             original = create_page_fixture(tmp_path, world_id=world, campaign_id=world, title="Episode original",
                 kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
                 authority_state="draft", visibility_state="internal")
             original = save_page(tmp_path, original.document_id, human_text)
             native_origin = dict(namespace="dungeonbuddy.workspace-document-registry",
                 object_id=original.document_id, revision_id=f"registry-revision:{original.revision}")
-        admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
-            semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
+        def publish_selected_text(request):
+            return publish_native_text_source_evidence(repository=lane.repo,
+                domain_contract=dungeonbuddy_world_domain_contract(),
+                semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=request)
+        primary = NativeTextSourceAdmissionV1(
                 space_id=world,admission_id='human-selected-source',origin=native_origin,expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
-                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans))
+                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans)
+        admission = publish_selected_text(primary)
+        if failure == "quoted_competing":
+            other = create_page_fixture(tmp_path, world_id=world, campaign_id=world, title="Episode alternate",
+                kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+                authority_state="draft", visibility_state="internal")
+            alternate = human_text + "\nA separate telling."
+            other = save_page(tmp_path, other.document_id, alternate)
+            digest = sha256(alternate.encode()).hexdigest()
+            second = publish_selected_text(NativeTextSourceAdmissionV1.model_validate(primary.model_dump() | dict(
+                admission_id="alternate", origin=dict(native_origin, object_id=other.document_id,
+                    revision_id=f"registry-revision:{other.revision}"),
+                expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                body_text=alternate, expected_body_sha256=digest,
+                spans=[dict(span, end_byte=len(alternate.encode()), expected_slice_sha256=digest)])))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
                 resolve_identity=lambda _:SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id=None))
@@ -1400,7 +1418,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             source_ref=AuthoredSourceReferenceV1(managed_world_id=world,native_world_id=world,binding_version=1,knowledge_revision=context.authority.revision_id,
                 source_artifact_id=admission.source_artifact_id,source_revision_id=admission.source_revision_id,evidence_ref_id=admission.bindings[0].evidence_ref_id,content_sha256=sha256(raw).hexdigest(),
                 selection_kind='full_document' if authored_source=='full_document' else 'section',section_id=section_id,label='DISPLAY ONLY source label')
-            selected=AuthoredReferencesV2(references=(() if authored_source=='source_only' else selected.references)+(source_ref,))
+            if failure == "quoted_competing":
+                other_ref = source_ref.model_copy(update=dict(source_artifact_id=second.source_artifact_id,
+                    source_revision_id=second.source_revision_id, evidence_ref_id=second.bindings[0].evidence_ref_id,
+                    content_sha256=digest))
+                selected=AuthoredReferencesV2(references=selected.references + (source_ref, other_ref))
+            else:
+                selected=AuthoredReferencesV2(references=(() if authored_source=='source_only' else selected.references)+(source_ref,))
     admit_unrelated(lane, 'after-human-pick-before-http')
     current_revision = lane.repo.get_head(world).head_revision_id
     assert current_revision != original_revision
@@ -2008,7 +2032,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if stafl_target:
                     assert "Before heading to sleep Stafl asks" in json.dumps(exposed)
                 supports_answer = bool(authored_source) or native_body != 'irrelevant'
-                if exposed and supports_answer and not mode and failure != "quoted_native_offer":
+                if exposed and supports_answer and not mode and not quoted_offer:
                     if failure == "native_offer":
                         exposed = [row for row in exposed if "The source describes a source-local episode." in row["text"]]
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
@@ -2018,10 +2042,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
                         candidate['answer_segments'].append(dict(kind='discussion',
                             text='The retrieved sources do not support a summary, and nothing was written to the page.'))
-            if failure in {"native_offer", "native_competing", "quoted_native_offer"} and not getattr(self, "revision_relation", None):
+            if (failure in {"native_offer", "native_competing"} or quoted_offer) and not getattr(self, "revision_relation", None):
                 candidate["answer_segments"].append(dict(kind="revision_offer",
                     text="Replace the episode with a flood?", author_quote="a flood",
-                    basis_quote="The source describes a source-local episode." if failure == "quoted_native_offer"
+                    basis_quote="The source describes a source-local episode." if quoted_offer
                     else "source-local episode"))
             if using_prior_citations and failure != "anchored_discussion":
                 exposed = frame["native_body_evidence"]["excerpts"]
