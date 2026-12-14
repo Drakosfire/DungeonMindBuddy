@@ -15,6 +15,12 @@ class RevisionBallot(t.PlanJevProviderAuthorizedV1):
     build_context: NativeBuildDecisionContextV1 | None = None
 
 
+class RevisionInvalidated(t.GraphExecutionEventBaseV1):
+    kind: Literal["revision_invalidated"] = "revision_invalidated"
+    decision_request_id: UUID
+    destination: Literal["stale", "dirty", "unavailable"]
+
+
 class RevisionSelection(t.GraphExecutionEventBaseV1):
     kind: Literal["revision_selection"] = "revision_selection"
     provider_attempt_id: UUID
@@ -37,9 +43,14 @@ def validate_selection_history(execution):
     ballot = None
     settled = False
     for event in events:
-        if type(event) is RevisionBallot:
+        if type(event) is RevisionInvalidated:
             opening = accepted(events[:event.sequence])
-            if (ballot or not opening or event.decision_request_id != opening.event_id
+            if ballot or settled or not opening or event.decision_request_id != opening.event_id:
+                raise ValueError("Only an unresolved offer can lose its candidates before dispatch")
+            settled = True
+        elif type(event) is RevisionBallot:
+            opening = accepted(events[:event.sequence])
+            if (settled or ballot or not opening or event.decision_request_id != opening.event_id
                     or event.parent_request_sha256 != t.canonical_sha256(opening)
                     or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.controller.identity()):
                 raise ValueError("Revision ballot requires one accepted offer with unresolved leads")

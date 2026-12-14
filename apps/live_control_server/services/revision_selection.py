@@ -12,7 +12,9 @@ from application_state.agent_conversation.jev_retrieval_contract import MODEL, P
 def pending(adapter):
     execution = getattr(getattr(adapter, "turn", None), "graph_context_execution", None)
     events = getattr(execution, "events", ())
-    return selection.accepted(events) if not any(type(e) is selection.RevisionBallot for e in events) else None
+    if any(type(e) in (selection.RevisionBallot, selection.RevisionInvalidated) for e in events):
+        return None
+    return selection.accepted(events)
 
 
 async def compare(adapter, opening, *, transport, api_key):
@@ -84,7 +86,7 @@ async def compare(adapter, opening, *, transport, api_key):
             return False
         attempt = UUID(authorized.attempt_id)
         transition = "sdk_entered" if event.outcome == "sending" else event.outcome
-        commit(event=t.ProviderOutcomeEventV1(kind="provider_outcome", event_id=uuid4(),
+        commit(prepared=authorized, event=t.ProviderOutcomeEventV1(kind="provider_outcome", event_id=uuid4(),
             sequence=len(adapter.turn.graph_context_execution.events), provider_attempt_id=attempt,
             outcome=transition, status_code=event.http_status))
         if transition == "sdk_entered":

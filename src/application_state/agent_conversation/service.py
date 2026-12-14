@@ -2439,8 +2439,8 @@ class AgentConversationService:
             NativePlanGraphQueryStartedV1, NativePlanGraphQueryClosedV1,
             NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
         )
-        from .revision_selection import RevisionBallot, RevisionSelection
-        if type(event) in (RevisionBallot, RevisionSelection):
+        from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection
+        if type(event) in (RevisionBallot, RevisionInvalidated, RevisionSelection):
             raise ApplicationStateValidationError("Revision decisions require the verified comparison owner")
         reader_only_events = (NativePlanGraphNeedAuthorizedV1, NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1,
             NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
@@ -2528,6 +2528,10 @@ class AgentConversationService:
                     "Shared native provider requires its exact prepared-input admission owner")
             validate_authoring_writer(conn,action,turn,event)
             if isinstance(event, ProviderOutcomeEventV1):
+                if event.outcome == "sdk_entered" and any(
+                        type(e) is RevisionBallot and e.provider_attempt_id == event.provider_attempt_id
+                        for e in turn.graph_context_execution.events):
+                    raise ApplicationStateValidationError("Revision dispatch requires current source authority")
                 from .native_plan_opening import validate_opening_sdk_entry
                 try:
                     validate_opening_sdk_entry(turn.graph_context_execution, event, opening_authorization)
@@ -4182,15 +4186,24 @@ class AgentConversationService:
             opening = selection.accepted(prior.events)
             if not opening or authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError("Revision comparison requires a current accepted offer")
+            invalidated = None
             if type(event) is ProviderOutcomeEventV1:
                 if not any(type(e) is selection.RevisionBallot and e.provider_attempt_id == event.provider_attempt_id
                            for e in prior.events):
                     raise ApplicationStateValidationError("Provider outcome belongs to another decision")
+                if event.outcome == "sdk_entered":
+                    request = selection.verified_request(conn, turn, opening, readers)
+                    ballot, = (e for e in prior.events if type(e) is selection.RevisionBallot)
+                    selection.verify_authorization(turn, ballot, prepared, request)
             else:
                 request = selection.verified_request(conn, turn, opening, readers)
                 if event is None and response is None:
-                    return turn, True, request
-                if type(event) is selection.RevisionBallot:
+                    if not isinstance(request, str):
+                        return turn, True, request
+                    invalidated = request
+                    event = selection.RevisionInvalidated(event_id=uuid4(), sequence=len(prior.events),
+                        destination=request, decision_request_id=opening.event_id)
+                elif type(event) is selection.RevisionBallot:
                     selection.verify_authorization(turn, event, prepared, request)
                 elif event is None and isinstance(response, str):
                     event = selection.settle(conn, turn, opening, response, request)
@@ -4202,7 +4215,7 @@ class AgentConversationService:
                 expected_revision=expected_revision, execution=execution, locked_turn=turn)
             if updated is None:
                 raise ApplicationStateConflictError("Revision comparison lost its claim")
-            return updated, True, None
+            return updated, True, invalidated
 
     def settle_pending_build_source(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
