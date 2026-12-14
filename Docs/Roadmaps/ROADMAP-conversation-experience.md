@@ -75,22 +75,23 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### P1 delivery record
 
-- [P1a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7029) shipped in [928166bb99e](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49188081879). From an empty Build page in the disposable Graph Corpus World, the signed-in test received one Veiled Star answer. The full-document citation opened the supporting sentence. Reopening chat after reload showed one turn and the page remained empty. The server recorded one attempt, 9,249 ms, four model calls, 16,470 input and 3,079 output tokens. Pricing was unavailable. [Focused checks and known failures](../Reports/REPORT-pi-conversation.md). Cleanup of the single test conversation is pending.
+- [P1a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7029) shipped in [928166bb99e](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49188081879). From an empty Build page in the disposable Graph Corpus World, the signed-in test received one Veiled Star answer. The full-document citation opened the supporting sentence. Reopening chat after reload showed one turn and the page remained empty. The server recorded one attempt, 9,249 ms, four model calls, 16,470 input and 3,079 output tokens. Pricing was unavailable. [Focused checks and known failures](../Reports/REPORT-pi-conversation.md).
 
 - [P1c decision evidence](../Reports/REPORT-pre-pi-decisions.md) records the fresh standalone, surface and synthetic controller runs. The scoped Run menu missed both held-out cross-document edits. Preserve these as destination controls before executing writes. The full-context, mounted and signed-in workflow gates remain open.
 
 - [P1d full-context replay](../../evals/right-action-short-followup.md#pre-pi-full-context-replay) preserved all 54 dialogues on the wire. Jev chose 45/54 correct routes and resolved two ambiguous inputs without asking. Preserve objective, offer and clarification identity through the Pi migration. This remains a decision-only baseline.
 
-- [P1e route controls](../../evals/pre-pi-inventory.md#p1e-route-controls) pin the archived surface arms, historical grades, decision experiments and loss cases. The [signed-in baseline](../Reports/REPORT-pi-conversation.md#p1e-signed-in-world-baseline--2026-12-14-utc) retained six replies after reload. The four additional test chats await cleanup.
+- [P1e route controls](../../evals/pre-pi-inventory.md#p1e-route-controls) pin the archived surface arms, historical grades, decision experiments and loss cases. The [signed-in baseline](../Reports/REPORT-pi-conversation.md#p1e-signed-in-world-baseline--2026-12-14-utc) retained six replies after reload.
 
 ### P2 delivery record
 
 - [P2a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7035) isolates the [Pi 1.10.0 worker](../../apps/pi-worker/README.md). Four process tests cover multi-round selection, writer handoff, warm reuse, cancellation, failures and malformed input.
-- [P2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7036) shipped in [2817e0690da](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49194246634/attempts/2). [Verification](../Reports/REPORT-pi-conversation.md#p2-verification--2026-12-14-utc) traced all six unsaved Build and Prep questions to Pi. All replies survived reload. Post-commit worker loss on both origins preserved the saved answer. Build exposed six Graph citations for two distinct snippets. Keep the citation and mounted gaps open. Cleanup of four P2b chats is pending.
+- [P2b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7036) shipped in [2817e0690da](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49194246634/attempts/2). [Verification](../Reports/REPORT-pi-conversation.md#p2-verification--2026-12-14-utc) traced all six unsaved Build and Prep questions to Pi. All replies survived reload. Post-commit worker loss on both origins preserved the saved answer. Build exposed six Graph citations for two distinct snippets. Keep the citation and mounted gaps open.
 
 ### P3 delivery record
 
-- **P3a** carries validated questions, options and proposals through [shared dialogue](../../src/application_state/agent_conversation/dialogue_projection.py), including replies without prose. [Evidence](../Reports/REPORT-pi-conversation.md#p3a--structured-dialogue) tracks route checks and outstanding baseline failures.
+- [P3a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7038) shipped in [8a2f5b866b1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49198024681/attempts/3). It carries validated questions, options and proposals through [shared dialogue](../../src/application_state/agent_conversation/dialogue_projection.py), including replies without prose. [Evidence](../Reports/REPORT-pi-conversation.md#p3a--structured-dialogue) tracks route checks and outstanding baseline failures.
+- Signed-in Build identified the second option after reload and left the unrelated page unchanged. All ten P1a, P1e, P2b and P3a test conversation IDs and their turns are absent. See [verification and cleanup](../Reports/REPORT-pi-conversation.md#p3a-hosted-verification).
 - **P3b remains open.** Freeze the objective, decisions, outstanding offer and any verified source revision. A historical question or proposal alone grants no write authority.
 
 ### Release evidence
