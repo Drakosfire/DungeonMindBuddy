@@ -126,3 +126,19 @@ World discussion can end with one proposed revision. Its visible question travel
 Focused validation passed 64 route and recovery cases, then 13 overlapping cases after narrowing eligibility. Blank Build and Prep exercise citation, replay and rejection of altered excerpts. The client passed 28 checks and both type checks. It rejects a mismatched author quote and keeps an offer out of draft insertion. Objective transitions, destination proof and actual DO-IT saves remain open.
 
 Mounted sample `p3b-f2265f16` on `97dde94d99a`, manifest `f979c7b4c1f8372ae36f3b19f3426af7f41632491f82b05cfed9a6390a5832f7`. PAGE-EDIT-3 passed both variants. CLARIFY-1 unproven, CLARIFY-2 and PLAN-CARDS-1 failed, 92 unobserved. Median 2,477 ms versus 2,830 pre-Pi. Prep 5,461 ms. Jev 11 calls (13,073 / 1,635), writer 5 (10,163 / 735), prices unavailable. Owned seed and reader removed. Independent review found that quotes could match hidden proposal fields. The fix checks only visible assistant prose and preserves literal JSON-shaped prose. Fifteen focused cases passed including escaped quotes, line breaks and hidden fields.
+
+[Image publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49200778087) and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49201042065) matched revision `8590e7fe577`. Public readiness and signed-out authentication passed. Signed-in blank Build asked about the Veiled Star in the disposable World. The first answer cited the single-sentence full document. After a correction Buddy offered to replace celestial omens in temple libraries with tidal omens on moonlit piers and reserved the libraries for the eldest. The offer survived reload. Asked only to explain, Buddy preserved both decisions. Save remained disabled on the blank page. The original reopened at revision 2 with its original wording.
+
+| Observed turn | Stored segments | Trace duration | Calls | Input / output tokens |
+| --- | --- | ---: | ---: | ---: |
+| Original account | Passage claim, limitation, one body citation | 8,898 ms | 4 | 16,549 / 3,083 |
+| Correction | Revision offer, limitation, no new citation | 12,228 ms | 4 | 16,907 / 3,264 |
+| Explanation after reload | Discussion | 4,236 ms | 2 | 2,052 / 134 |
+
+All three completed on attempt one. Prices unavailable. The correction still spent four calls despite the account already being visible. Keep dialogue-only cost and limitations in P4. Only the first answer carried the citation. The offer alone cannot identify an editable original. Test chat P3b Veiled Star 0251 is staged for cleanup.
+
+## P3c · Cited accounts
+
+The signed-in correction above referred to an earlier cited sentence. The host now matches that literal quotation against visible cited claims through the offer, keeping the producing turn, attempt, segment, source artifact and revision together. Repeated references to the same revision count once. Competing revisions remain distinct. Interrupted turns, unclaimed reads and later answers cannot supply support. Pi, retrieval and the writer see only whether the quote matches no cited account, one source revision or several.
+
+Scope is the governed opening history already read for World, Prep and Run. No extra acquisition. A match does not prove which source is editable. It cannot authorize a write. The six-slot saved Build opening, longer retained history, objective transitions and destination verification still need explicit coverage.

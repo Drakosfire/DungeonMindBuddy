@@ -742,7 +742,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert offer.text in result["answer"]["text"].splitlines()
         assert offer.model_dump(mode="json") in replay["plan_context"]["completion"]["answer_segments"]
         messages = completed_dialogue([turn], world_id=world, conversation_id=conversation)
-        assert json.loads(messages[-1]["content"])["proposed_work"] == offer.model_dump(mode="json")
+        assert json.loads(messages[-1]["content"])["proposed_work"] == (
+            offer.model_dump(mode="json") | {"account_support": "one cited source revision"})
     assert bool(turn.completion.native_body_citations) == source
     assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source
     assert result["answer"]["text"] and result["plan_context"]["delivery_replay"] is False
