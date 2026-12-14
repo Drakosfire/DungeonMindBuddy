@@ -225,7 +225,7 @@ class NativeCorpusExcerptV1(Strict):
     """Selected body text; neither an APP source nor an admitted assertion span."""
     schema_version: Literal["dmb_native_body_excerpt_v1"] = "dmb_native_body_excerpt_v1"
     catalog_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1",
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "markdown_sections_v5", "native_full_document_v1",
                              "native_published_recap_passage_v1"]
     section: NativeCorpusSectionV1
     text: str = Field(min_length=1)

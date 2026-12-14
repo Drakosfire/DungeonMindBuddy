@@ -432,7 +432,7 @@ def score_source_match(words, matched_terms, frequency, eligible_count):
 def score_native_body_search(capture, authority, user_text, *, retained_catalogs=()):
     """Build lexical ballot inputs from the exact admitted bodies and passages."""
     from .corpus_source_search import terms
-    from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
+    from .native_source_catalog import INSPECTED_SOURCE_SELECTOR, RECAP_AUTHORITY_SELECTOR
 
     from collections import Counter
     import re
@@ -463,9 +463,11 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
         body = capture.bodies[key]
         selector = retained_selectors.get(key)
         if selector is None:
+            # Use the same passage handles as direct inspection. Otherwise a
+            # whole-body hit loses its matching terms when only the title is offered.
             selector = (RECAP_AUTHORITY_SELECTOR
                         if artifact.source_classification == "dungeonbuddy.source:session_recap"
-                        else SELECTOR)
+                        else INSPECTED_SOURCE_SELECTOR)
         catalog = build_native_body_catalog(authority, member, body, selector_policy=selector)
         catalogs.append(catalog)
         for section in catalog.sections:

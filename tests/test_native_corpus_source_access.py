@@ -457,7 +457,8 @@ def test_archived_recap_catalog_omits_metadata_and_splits_played_and_planned_byt
 
 
 @pytest.mark.parametrize("separator", ["\r\n", "\r\n\r\n"])
-def test_archived_recap_catalog_reconstructs_a_heading_free_citation(lane, separator):
+@pytest.mark.parametrize("recap", [False, True], ids=["ordinary", "recap"])
+def test_search_reconstructs_a_heading_free_citation(lane, separator, recap):
     from application_state.agent_conversation.native_corpus import (
         NativeBodyReadObservedV1, NativeBodySearchObservedV1, NativeBodySupport,
         body_citation, resolve_retained_body_citation, select_native_body_excerpt,
@@ -465,10 +466,22 @@ def test_archived_recap_catalog_reconstructs_a_heading_free_citation(lane, separ
     from application_state.agent_conversation.native_reads import score_native_body_search
 
     body = f"The party left at sunrise.{separator}Éphanna found the agreement.\r\n"
-    captured = archived_recap_capture(lane, body)
+    if recap:
+        captured = archived_recap_capture(lane, body)
+    else:
+        admit(lane, body=body)
+        captured = capture(lane)
     catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
     catalog, = catalogs
     match, = matches
+    assert catalog.selector_policy == ("markdown_sections_v4" if recap else "markdown_sections_v5")
+    if not recap:
+        from application_state.agent_conversation.native_corpus import build_native_body_catalog, build_native_full_document
+        direct, _ = build_native_full_document(captured.authority, captured.members[0], body)
+        assert direct == catalog
+        prior = build_native_body_catalog(captured.authority, captured.members[0], body)
+        retained, _ = score_native_body_search(captured, captured.authority, "agreement", retained_catalogs=(prior,))
+        assert retained == (prior,)
     assert len(catalog.sections) == 2
     excerpt = select_native_body_excerpt(catalog, body, match.section_id)
     assert excerpt.text == "Éphanna found the agreement.\r\n"

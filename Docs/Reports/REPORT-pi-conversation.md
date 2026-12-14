@@ -528,3 +528,15 @@ The Build control uses actual retained search hits. The World controls supply on
 Mounted p5i-e0132dc1 at dae4aacd1cf (coverage manifest 6fd6c56f26f97fb2cf26b523fe00a401b3b197759d6a7addc5d13dc3cd17ad35) passed PAGE-EDIT-3 and its stale variant. CLARIFY-1/2 remain unproven for message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,595 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 750 output). Cost unavailable. Seed and reader cleanup verified. This cohort does not exercise candidate comparison.
 
 Independent review found two gaps outside that sample. Invalidation before dispatch now persists a reason without a provider call. SDK entry checks the actual request against current sources once more. A changed source during inference invalidates the result.
+
+### P5i Signed-in original selection
+
+[Release e808e25c62c](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49286742875) passed 69 focused checks before deployment. Signed in on a blank Build page, the three original messages completed on their first attempts and survived reload. The question still cited only Graph evidence from the retelling and tower. The offer and unsaved suggestion preserved that the crew were secretly rebels. “Do it” selected the chronicle founding paragraph [34,193) at revision 2 and excluded the tower mention [137,226) and session recap. The comparison used one Jev request, 790 input and 79 output tokens. Cost unavailable. All three fixture hashes stayed unchanged. The source was not named in the offer. No save or DO-IT pass.
+
+### P5j Keep narrow search hits on unheaded sources
+
+The first signed-in question on e808e25c62c searched the corpus. Search matched the place name in the chronicle, tower and recap. The next decision excluded every candidate, leaving only Graph reads. The chronicle's sole section spanned all 229 bytes, so the section offer was correctly suppressed. Its separate direct-read offer had only a title. The match was lost at that boundary.
+
+Reuse the existing inspected-source selector for ordinary source searches. It keeps real headings and subdivides otherwise whole documents when possible. The retained catalog still controls replay. A single indivisible source still requires explicit full-document selection. Preserve session recap authority, planning ranges, access checks and exact citation bytes. Accept the same passage format in the server excerpt and citation and in the browser reader. No new search, ranking algorithm or evidence shortcut.
+
+Controls cover ordinary and recap sources, CRLF and UTF-8, direct/search identity, retained selectors, unavailable or altered bodies, and a simulated Build turn that searches by a content word and reopens only the matching paragraph. The signed-in first question and the four retrieval qualification arms remain independent proof.

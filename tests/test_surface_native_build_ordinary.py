@@ -1364,7 +1364,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 payload={'context_type': 'recap_passage', 'planned': False})]
             spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
-                          and direct_source not in {"lexical-then-page-and-passage", "covered-batch"}
+                          and direct_source not in {"lexical-then-page-and-passage", "covered-batch", "lexical-world"}
                           else 'dungeonbuddy.source:worldbuilding')
         native_origin = None
         if failure in {"native_offer", "native_competing"}:
@@ -1528,7 +1528,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if failure == "deferred_graph_citation":
                 objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
                 selected = objects | selected if direct_source == 'mixed' else objects
-            if direct_source == 'lexical-sections':
+            if direct_source in {'lexical-sections', 'lexical-world'}:
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
@@ -3419,6 +3419,23 @@ def test_ordinary_build_writer_receives_native_body_and_reopens_cited_support(la
         opened=case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
         assert opened.status_code==200,opened.text
         assert opened.json()['content']
+
+
+def test_unheaded_world_source_opens_only_matched_passage(lane, tmp_path, monkeypatch):
+    paragraph = "The source describes a source-local episode. 🌿 Rookery.\n\n"
+    body = "Harbor inventory.\n\n" + paragraph + "Signatures follow."
+    case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
+        native_body="direct_support", direct_source="lexical-world", native_source_text=body,
+        requested_work="discuss", message="Quote the rookery.", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:300]
+    offered = [row for call in case.decisions.calls for row in json.loads(call.content)["state"].get("candidates", [])
+               if row["kind"] == "Exact source section"]
+    assert any("matched terms: rookery" in row["label"] for row in offered)
+    citation, = case.turn.completion.native_body_citations
+    assert citation.selector_policy == "markdown_sections_v5"
+    opened = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0")
+    assert opened.status_code == 200, opened.text[:300]
+    assert opened.json()["content"] == paragraph
 
 
 def test_mixed_graph_opening_offers_graph_before_optional_source_scout(lane, tmp_path, monkeypatch):
