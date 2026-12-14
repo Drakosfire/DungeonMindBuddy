@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serial
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
 from .dialogue_projection import DialogueProposal
+from .revision_objective import RevisionResponse
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
 from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPageRead, RelatedPageClaim, RelatedPageInclusion
@@ -2652,6 +2653,7 @@ class RetainedConversationTurnV1(StrictModel):
     base_approved: bool = Field(strict=True)
     # Historical admissions bind the original flattened presentation to the writer proof.
     proposal_context: tuple[str, ...] = ()
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     proposed_work: DialogueProposal | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
@@ -5008,6 +5010,7 @@ class BuildJevActionSelectionV1(GraphExecutionEventBaseV1):
 
 class BuildOpeningIntentSelectedV1(GraphExecutionEventBaseV1):
     kind: Literal["build_opening_intent_selected_v1"]
+    revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     controller_attempt_id: UUID
     controller_envelope_sha256: Digest
     controller_response_sha256: Digest

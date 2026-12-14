@@ -302,11 +302,16 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         raise ValueError('Shared output requires its actual supported work frame')
     if format_version == 12:
         from .revision_offer import RevisionOffer, enabled
-        if not enabled(work_frame, rules, frame, execution):
-            raise ValueError("Revision offers require ordinary World discussion")
+        if not enabled(work_frame, rules, frame, execution, history=build_local):
+            raise ValueError("Revision offers require ordinary discussion")
         variants.append(RevisionOffer.model_json_schema())
     schema=_answer_schema(variants,ASSERTION_POLICY,rules,prose,
         proposal_labels=("invented_idea", "image_prompt") if format_version == 1 else ("invented_idea",))
+    if format_version == 12 and build_local and not has_native_citable_evidence(frame):
+        from .build_intentional_response import is_anchored_discussion
+        if any(is_anchored_discussion(event) for event in execution.events):
+            schema["properties"]["answer_segments"]["items"] = {"anyOf": [
+                _object({"kind": _literal("discussion"), "text": prose}), RevisionOffer.model_json_schema()]}
     if format_version == 7:
         if work_frame.get("schema") != BUILD_WORK_SCHEMA or not build_local or rules.lookups:
             raise ValueError("Discussion-only format requires Build discussion without Rules lookups")

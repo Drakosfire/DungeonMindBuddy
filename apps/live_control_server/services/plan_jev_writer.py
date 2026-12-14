@@ -507,8 +507,8 @@ class PlanJevWriter:
             from application_state.agent_conversation.native_play_work import SCHEMA as PLAY_WORK_SCHEMA
             variant_format = False
             format_version = 2
+            from application_state.agent_conversation.revision_offer import enabled as offers_enabled
             if receipt.work_context.surface_id == "world":
-                from application_state.agent_conversation.revision_offer import enabled as offers_enabled
                 if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
                     format_version = 12
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
@@ -527,6 +527,9 @@ class PlanJevWriter:
                 variant_format = bool(not rule_frame.lookups and variant_sources(self.work_frame))
                 if variant_format:
                     format_version = variant_output_version(self.work_frame)
+                elif offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution,
+                                    history=bool(getattr(receipt.assembled_input, "included_history", ()))):
+                    format_version = 12
                 elif not rule_frame.lookups and not has_native_citable_evidence(self.frame) and any(
                     is_anchored_discussion(event) for event in turn.graph_context_execution.events
                 ):
@@ -618,7 +621,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.revision_objective import response_guidance
             prompt = compose_response_prompt(
                 revision_reply=response_guidance(turn.graph_context_execution)
-                    if receipt.work_context.surface_id == "world" else None,
+                    if receipt.work_context.surface_id == "world" or task == "build_discussion" else None,
                 world_discussion=receipt.work_context.surface_id == "world",
                 revision_offers=format_version == 12,
                 task=task, current_draft=self.provider_work.get("current_draft"),

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 
 from .dialogue_projection import prior_base, semantic_collaboration
+from .revision_objective import recorded_response
 from .rules_authority_types import canonical_bytes, canonical_sha256
 
 
@@ -65,7 +66,7 @@ def capture(current, turns, *, event_id, work_event_id, pointer_revision, author
             user_text=envelope.user_text,
             assistant_text=(stored.assistant_text or "") if envelope.status == "completed" else None,
             base_approved=approved,
-            proposed_work=card))
+            proposed_work=card, revision_response=recorded_response(getattr(prior, "graph_context_execution", None))))
         if not approved or prior.graph_context_execution is None:
             continue
         execution = prior.graph_context_execution
@@ -129,6 +130,9 @@ def dialogue_messages(execution):
                 content["proposed_work"] = semantic_collaboration(row.proposed_work.model_dump(mode="json"))
             elif role == "assistant" and row.proposal_context:
                 content["proposed_review_context"] = list(row.proposal_context)
+            if role == "user" and row.revision_response is not None:
+                content["revision_reply"] = row.revision_response.relation
+                content["responding_to"] = row.revision_response.objective.proposal.text
             messages.append(dict(role=role, content=canonical_bytes(content).decode()))
     return messages
 

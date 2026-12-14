@@ -166,7 +166,8 @@ def freeze_interaction(adapter):
         trace = getattr(adapter, "trace", None)
         measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         with measure_storage("turn_opening_build_dialogue"):
-            dialogue = adapter.service.list_build_dialogue(adapter.world_id, conversation_id)
+            dialogue, adapter.revision_objective = adapter.service.list_build_dialogue(
+                adapter.world_id, conversation_id, with_objective=True)
     history = project_dialogue(dialogue)
     from application_state.agent_conversation.authored_graph_references import provider_references
     related=(adapter.budget.get("buildJevActions") or {}).get("related_page_catalog")
@@ -565,21 +566,27 @@ class BuildJevDriver:
             and (shared_explicit or has_explicit_build_graph_reference(a.request.build_authored_references))
         )
         split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
-        self.split_opening = fresh and (pending or split_reference or split_image)
+        focus = getattr(a, "revision_objective", None) if fresh else None
+        self.split_opening = fresh and (pending or split_reference or split_image or focus is not None)
         contextual_followup = False
         if fresh:
             from application_state.agent_conversation.build_intentional_response import contextual_opening_state, semantic_routing_state
             from .build_contextual_reasoning import contextual_opening_eligible
 
+            if focus is not None:
+                self._interaction["pending_revision"] = focus.proposal.text
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability, include_paragraph_catalog=not self.split_opening,
                 include_surface=True, include_related_catalog=not self.split_opening)
-            contextual_followup = (pending
+            contextual_followup = (pending and focus is None
                 and getattr(getattr(a, "native_principal", None), "role", None) == "gm"
                 and contextual_opening_eligible(a.request, self._interaction["history"]))
             if contextual_followup and contextual_opening_state(state):
                 work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=True)
         questions = (DecisionQuestion(name='requested_work',kind='choice',question=work_question["instructions"],options=tuple(work_question["criteria"])),)
+        if fresh and focus is not None:
+            from application_state.agent_conversation.revision_objective import OPTIONS, QUESTION
+            questions += (DecisionQuestion(name="revision_reply", kind="choice", question=QUESTION, options=OPTIONS),)
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
             from .agent_turn_service import AgentTurnServiceError
@@ -603,7 +610,7 @@ class BuildJevDriver:
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
         mounted_draft_scope = shared_explicit and a.request.build_draft_context is not None
-        opening_discussion_scope = ((split_reference and shared_explicit) or (pending and not contextual_followup
+        opening_discussion_scope = ((self.split_opening and shared_explicit) or (pending and not contextual_followup
             and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (
@@ -1365,7 +1372,7 @@ class BuildJevDriver:
                 )
 
                 expected_answers = {question.name for question in self._selection_intent.questions
-                                    if question.name in {"requested_work", "source_need", GRAPH_REFERENCE_OPENING.name}
+                                    if question.name in {"requested_work", "source_need", "revision_reply", GRAPH_REFERENCE_OPENING.name}
                                     or question.name.startswith(OPENING_QUESTION_PREFIX)}
                 if self.image_move is not None and split_proof is None:
                     expected_answers.update(q.name for q in self.image_move.questions())

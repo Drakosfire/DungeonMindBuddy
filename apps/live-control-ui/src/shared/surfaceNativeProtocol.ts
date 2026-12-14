@@ -173,7 +173,8 @@ export function isSurfaceNativeCompletion(
         ||!text(s.assertion_id)||typeof s.evidence_ref_id!=='string'||!/^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(s.evidence_ref_id))return false;
       pdf=true;
     }
-    else if(work.surface_id==='world' && s.kind==='revision_offer') {
+    else if((work.surface_id==='world'||work.surface_id==='build') && s.kind==='revision_offer') {
+      if (v.collaboration != null) return false;
       if (!exact(s,['kind','text','author_quote','basis_quote']) || [...s.text].length > 2000
         || ![s.author_quote,s.basis_quote].every(q => text(q) && [...q].length <= 500)
         || v.answer_segments.slice(i+1).some(row => row?.kind !== 'limitation')) return false;

@@ -448,6 +448,11 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         raise ValueError("Contextual opening requires an eligible transcript-only follow-up")
     expected = opening_work_question(menu_digest, contextual=contextual)
     questions = {"requested_work": expected}
+    if "pending_revision" in state["interaction"]:
+        from .revision_objective import OPTIONS, QUESTION
+        if contextual:
+            raise ValueError("A pending revision already identifies the contextual follow-up")
+        questions["revision_reply"] = dict(type="choice", instructions=QUESTION, criteria=dict.fromkeys(OPTIONS))
     if not contextual and "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
         questions["source_need"] = opening_discussion_source_question(saved_page_scope=saved_page_scope)
@@ -461,11 +466,16 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     ):
         raise ValueError("Build opening request differs from its admitted ballot")
 
-    validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
+    answers = validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
+    if "revision_reply" in answers and answers["revision_reply"] not in OPTIONS:
+        raise ValueError("Unknown response to a saved revision")
     choice = _selected_choice(
         opening_response["answers"]["requested_work"], expected["criteria"],
         top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,
     )
+    # A reply to the previous source never grants an edit of the open page.
+    if answers.get("revision_reply") in {"accept", "explain", "preview", "cancel", "unclear"}:
+        return "discuss"
     return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
 
 
@@ -1276,6 +1286,10 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
                 != split.controller_response_sha256):
             raise ValueError("Build resolution differs from its saved opening proof")
         label = verify_build_intent_opening(request, raw_response, menu_digest=menu)
+        from .revision_objective import build_response
+        objective = split.revision_response.objective if split.revision_response else None
+        if build_response(objective, request, raw_response) != split.revision_response:
+            raise ValueError("Build follow-up changed the saved revision response")
         if label != split.requested_work:
             raise ValueError("Build resolution differs from its saved opening action")
         if followup:
@@ -1972,6 +1986,8 @@ def semantic_routing_state(question, interaction, references, *, write_capabilit
         "current_page_title": interaction["current_page"]["title"],
         "history": history, "page_target": interaction["page_target"],
         "working_draft_available": interaction["working_draft"] is not None}
+    if "pending_revision" in interaction:
+        context["pending_revision"] = interaction["pending_revision"]
     if include_surface:
         context["surface"] = "build"
     if references is not None:

@@ -47,6 +47,15 @@ def support_summary(evidence):
 def cited_claims(turn):
     """Only previously validated citation bindings count. Ignore unclaimed reads."""
     completion = turn.completion
+    for cite in getattr(completion, "saved_source_citations", ()):
+        segment = completion.answer_segments[cite.segment_index]
+        if segment.kind != "saved_source_claim" or segment.text not in (turn.assistant_text or ""):
+            continue
+        basis = turn.graph_context_receipt.work_context.source_basis
+        if segment.content_sha256 != basis.content_sha256 or basis.world_id != turn.world_id:
+            raise ValueError("Saved claim differs from its page revision")
+        yield segment.text, AccountCitation(turn.turn_id, turn.attempt, cite.segment_index,
+            f"page:{basis.document_id}", f"{basis.registry_revision}:{basis.content_sha256}")
     groups = ("native_body_citations", "native_clause_citations", "native_assertion_citations")
     for group in groups:
         for cite in getattr(completion, group, ()):

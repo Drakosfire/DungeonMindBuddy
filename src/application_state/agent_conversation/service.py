@@ -1795,13 +1795,13 @@ class AgentConversationService:
         )
         return turns
 
-    def list_build_dialogue(self, world_id: str, conversation_id: UUID) -> list[dict[str, Any]]:
+    def list_build_dialogue(self, world_id: str, conversation_id: UUID, *, with_objective=False):
         """Six recent slots plus cited answers for visible offers."""
         world_id = _world_id(world_id)
         with self._transaction(_ready_dsn()) as conn:
             if repo.get_conversation(conn, world_id, conversation_id) is None:
                 raise ApplicationStateNotFoundError("conversation not found in verified World")
-            return repo.list_build_dialogue(conn, world_id, conversation_id)
+            return repo.list_build_dialogue(conn, world_id, conversation_id, with_objective=with_objective)
 
     def list_turn_page(
         self,
@@ -4499,6 +4499,12 @@ class AgentConversationService:
                 wire, response = strict_json(request_json), strict_json(response_json)
                 work = verify_build_intent_opening(wire, response, menu_digest=menu)
                 scope = opening_discussion_scope(turn.graph_context_execution, wire, response, work)
+                from .revision_objective import verify_focus_locked, build_response
+                objective = decision.revision_response.objective if decision.revision_response else None
+                if objective is not None:
+                    verify_focus_locked(conn, turn, objective)
+                if build_response(objective, wire, response) != decision.revision_response:
+                    raise ValueError("Build revision differs from the actual vote")
                 if (work, scope) != (decision.requested_work, decision.discussion_scope):
                     raise ValueError('Build opening intent differs from the actual vote')
                 row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',

@@ -975,7 +975,7 @@ class BuildJevHarness:
             adapter.context_capture.controller_decision_response(
                 raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
             )
-        if (projection.host_phase != "select" or set(projection.questions()) not in (
+        if (projection.host_phase != "select" or set(projection.questions()) - {"revision_reply"} not in (
                 {"requested_work"}, {"requested_work", "source_need"})
                 or not getattr(getattr(adapter, "_build_jev_driver", None), "split_opening", False)
                 or type(adapter._broker_receipt()) not in (BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1)):
@@ -989,7 +989,9 @@ class BuildJevHarness:
         wire = json.loads(request)
         choice = verify_build_intent_opening(wire, response,
             menu_digest=execution.policy.action.requested_work_menu_sha256)
+        from application_state.agent_conversation.revision_objective import build_response
         event = BuildOpeningIntentSelectedV1(
+            revision_response=build_response(getattr(adapter, "revision_objective", None), wire, response),
             kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=len(execution.events),
             controller_attempt_id=UUID(prepared.attempt_id), controller_envelope_sha256=prepared.body_sha256,
             controller_response_sha256=sha256(raw.encode()).hexdigest(), requested_work=choice,

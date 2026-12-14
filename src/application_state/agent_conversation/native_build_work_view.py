@@ -220,6 +220,10 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
     references = model_reference_choices(execution)
     if references is not None:
         work['selected_references'] = references
+    from .revision_objective import recorded_response
+    response = recorded_response(execution)
+    if response and response.relation != "new_topic":
+        work["revision_dialogue"] = response.objective.dialogue_pair()
     return {'build_work': work}
 
 

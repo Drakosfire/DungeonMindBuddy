@@ -1538,10 +1538,17 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     assert any(row["kind"] == "Saved statblock: acquired exact mechanics in this turn"
                                and row["label"] == "Meat Mind" for row in examined), examined
             current_work = requested_work(writer.adapter.request.message) if callable(requested_work) else requested_work
+            if getattr(writer, "revision_relation", None) == "accept":
+                current_work = "write_current_page"  # Conflicting work must not redirect a source acceptance.
             for name, question in body['questions'].items():
                 if self.deny_routing and name=='requested_work':
                     raise AssertionError('The reviewed operation must not be reselected by a model')
                 choices = question['criteria']
+                if name == "revision_reply":
+                    chosen = writer.revision_relation
+                    answers[name] = dict(type="choice", choice=chosen, confidence=1,
+                        probabilities={key: float(key == chosen) for key in choices})
+                    continue
                 if cite_optional_page and name.startswith("related_page_"):
                     chosen = "read" if "Optional lore" in question["instructions"] else "skip"
                     answers[name] = dict(type="choice", choice=chosen, confidence=1,
@@ -1846,15 +1853,18 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
                     text='The saved source contains the relevant note.', read_id=related['selection'],
                     supporting_quotes=[related['markdown']]) for related in work['related_pages']]
+            if getattr(self, "saved_offer", None):
+                candidate["answer_segments"].append(self.saved_offer)
             if current_work == "clarify_request":
                 candidate.update(answer_segments=[], collaboration={
                     "kind": "questions", "questions": [{"text": "What should I change?",
                         "options": ["Origin", "Return"] if failure == "options_only" else None}],
                 })
-            if failure == "anchored_discussion":
+            if failure == "anchored_discussion" and not (handles and getattr(self, "revision_relation", None)):
                 assert not candidate["answer_segments"]
                 assert not frame["native_body_evidence"]["excerpts"]
-                candidate["answer_segments"] = [dict(kind="discussion", text="We could develop the premise in this draft.")]
+                candidate["answer_segments"] = [getattr(self, "discussion_segment",
+                    dict(kind="discussion", text="We could develop the premise in this draft."))]
             if placement_question:
                 assert "preserve any anchor, section, or before/after direction" in body["instructions"]
                 question = {
@@ -1983,6 +1993,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 **({'incomplete_details':{'reason':'max_output_tokens' if failure=='writer_incomplete_limit' else 'content_filter'}}
                     if failure in {'writer_incomplete_limit','writer_incomplete_filter'} else {})))
     decisions, writer = Decisions(), Writer()
+    if failure == "saved_offer":
+        writer.saved_offer = dict(kind="revision_offer", text="Replace the conversation with a duel?",
+            author_quote="a duel", basis_quote="proposes a conversation")
     if proposal and failure in {'native_work','rules_frame'}:
         from apps.live_control_server.services import build_document_proposal as proposal_owner,build_image_writer
         selected_owner=build_image_writer if proposal=='image' else proposal_owner

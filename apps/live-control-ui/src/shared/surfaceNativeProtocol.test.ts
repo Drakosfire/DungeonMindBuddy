@@ -573,3 +573,17 @@ it.each(['bound', 'equivalent-draft', 'foreign-page', 'malformed-draft', 'differ
     expect(isBuildPendingContext(input, buildWork, () => true)).toBe(mode === 'bound' || mode === 'equivalent-draft');
   },
 );
+
+it('preserves a final saved Build revision offer on delivery and reload without a second proposal', () => {
+  const c=authoredContext();
+  const receipt=c.receipt as SurfaceNativeContextReceiptV1;
+  const offer={kind:'revision_offer',text:'Change the fare?',author_quote:'a memory',basis_quote:'coins'};
+  const answer={...c.completion,answer_context_status:'discussion',answer_segments:[offer],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  expect(isSurfaceNativeCompletion(answer,receipt)).toBe(true);
+  expect(isSurfaceNativeCompletion(structuredClone(answer),receipt)).toBe(true);
+  for (const invalid of [{answer_segments:[offer,offer]}, {answer_segments:[{...offer,basis_quote:''}]},
+      {collaboration:{kind:'questions',questions:[{text:'Where?',options:null}]}}]) {
+    expect(isSurfaceNativeCompletion({...answer,...invalid},receipt)).toBe(false);
+  }
+});
