@@ -932,9 +932,9 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                         events[ballot.sequence] = ballot.model_copy(update={"named_document_id": pin})
                         events[settled.sequence] = settled.model_copy(update={"destination": other})
                         with pytest.raises(ValueError, match="matching lead"):
-                            validate_selection_history(NS(events=events))
+                            validate_selection_history(execution.model_copy(update={"events": events}))
                     events[settled.sequence] = settled.model_copy(update={"destination": "competing"})
-                    validate_selection_history(NS(events=events))
+                    validate_selection_history(execution.model_copy(update={"events": events}))
                 else:
                     assert settled.destination == (leads[0] if originals == 1 else "competing")
                     if originals == 2:
