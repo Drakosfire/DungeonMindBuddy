@@ -135,10 +135,26 @@ Mounted sample `p3b-f2265f16` on `97dde94d99a`, manifest `f979c7b4c1f8372ae36f3b
 | Correction | Revision offer, limitation, no new citation | 12,228 ms | 4 | 16,907 / 3,264 |
 | Explanation after reload | Discussion | 4,236 ms | 2 | 2,052 / 134 |
 
-All three completed on attempt one. Prices unavailable. The correction still spent four calls despite the account already being visible. Keep dialogue-only cost and limitations in P4. Only the first answer carried the citation. The offer alone cannot identify an editable original. Test chat P3b Veiled Star 0251 is staged for cleanup.
+All three completed on attempt one. Prices unavailable. The correction still spent four calls despite the account already being visible. Keep dialogue-only cost and limitations in P4. Only the first answer carried the citation. The offer alone cannot identify an editable original. After confirmation the browser reported one deletion, zero skipped and zero failed. A read-only check found zero conversations and zero turns for the P3b test ID.
 
 ## P3c · Cited accounts
 
 The signed-in correction above referred to an earlier cited sentence. The host now matches that literal quotation against visible cited claims through the offer, keeping the producing turn, attempt, segment, source artifact and revision together. Repeated references to the same revision count once. Competing revisions remain distinct. Interrupted turns, unclaimed reads and later answers cannot supply support. Pi, retrieval and the writer see only whether the quote matches no cited account, one source revision or several.
 
 Scope is the governed opening history already read for World, Prep and Run. No extra acquisition. A match does not prove which source is editable. It cannot authorize a write. The six-slot saved Build opening, longer retained history, objective transitions and destination verification still need explicit coverage.
+
+P3c passed 70 focused tests. Mounted `p3c-d1befd29` at `8335d83c101`, manifest `ccd1e5405ceed0cba3deea023418b9216248f60c44366ff8b1bcb53f36f84788`. PAGE-EDIT-3 passed both variants. CLARIFY-1 unproven, CLARIFY-2 and PLAN-CARDS-1 failed, 92 unobserved. Median 2,951 ms against 2,830 pre-Pi. Prep 5,878 ms. Jev 11 calls (13,073 / 1,635) and writer 5 (10,163 / 782). Owned seed and reader removed. Prices unavailable.
+
+[Publish](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49202606733) and [activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49202869254/attempts/3) matched the merged image and passed readiness and signed-out authentication. Two earlier attempts timed out before SSH connected. Each predecessor check showed a healthy P3b.
+
+Signed-in blank Build proposed an unnamed revision after the author moved observation to bronze mirrors on hilltops and reserved the libraries for records. After reload the explanation preserved the original account and both changes. The unchanged source reopened at revision 2. Each turn completed once. The cited answer took 9,410 ms (4 calls, 16,361 / 3,015 tokens), the correction 9,039 ms (4 calls, 17,048 / 3,269), and the explanation 4,232 ms (2 calls, 2,016 / 219). Pricing unavailable. The trace did not expose the full prompt. Reconstructing the two saved turns through the deployed owner linked the offer to claim zero of the first answer, one source revision. Retain the owned P3c thread for the next cross-release check and clean up after verification.
+
+## P3d · History windows
+
+An offer can stay visible after a supporting claim leaves recent history. Only when the original World window extends before the current opening and a visible offer needs it, retrieve matching earlier cited answers in the same World and thread. Bind against approved segments from the original 50 slots through the offer itself. Keep earlier dialogue and private identifiers out of model input and navigation. Normal transcript pagination and questions without offers retain the existing read path.
+
+Check two conflicting revisions across the six and 50 slot boundaries. Exclude foreign, interrupted, uncited and unrelated rows. Support is descriptive only. The lifecycle of an offer after it leaves the visible window and the full retained objective remain separate work.
+
+72 focused checks passed. Nine overlapping checks exercised the actual stored offer in both Build and World projections. Four authorization controls passed, including a substituted single-source summary rejected before provider dispatch and the unchanged multiple-source control.
+
+Mounted `p3d-0ab704a9` at `3b1059a6dbf`, manifest `f88b660b146e4eb3637064eb9e36de10500cd88da12060719114fabc36daa480`. PAGE-EDIT-3 passed both variants. Both CLARIFY cases and PLAN-CARDS-1 failed, 92 unobserved. CLARIFY-1 returned to the pre-Pi failure after an unproven P3c sample. Median 2,693 ms against 2,830 pre-Pi. Prep 5,865 ms. Jev 11 calls (13,073 / 1,635), writer 5 (10,163 / 842). No prices available. Owned seed and reader removed.

@@ -1787,15 +1787,16 @@ class AgentConversationService:
         *,
         limit: int = 50,
         before_sequence: int | None = None,
+        opening: bool = False,
     ) -> list[TurnReadModel]:
         turns, _ = self.list_turn_page(
             world_id, conversation_id, limit=limit, before_sequence=before_sequence,
-            lookahead=False,
+            lookahead=False, opening=opening,
         )
         return turns
 
     def list_build_dialogue(self, world_id: str, conversation_id: UUID) -> list[dict[str, Any]]:
-        """Exact dialogue from the newest six owned turn slots."""
+        """Six recent slots plus cited answers for visible offers."""
         world_id = _world_id(world_id)
         with self._transaction(_ready_dsn()) as conn:
             if repo.get_conversation(conn, world_id, conversation_id) is None:
@@ -1810,6 +1811,7 @@ class AgentConversationService:
         limit: int,
         before_sequence: int | None,
         lookahead: bool = True,
+        opening: bool = False,
         connection=None,
     ) -> tuple[list[TurnReadModel], bool]:
         world_id = _world_id(world_id)
@@ -1818,7 +1820,7 @@ class AgentConversationService:
             with self._transaction(_ready_dsn()) as conn:
                 return self.list_turn_page(
                     world_id, conversation_id, limit=limit,
-                    before_sequence=before_sequence, lookahead=lookahead,
+                    before_sequence=before_sequence, lookahead=lookahead, opening=opening,
                     connection=conn,
                 )
         conn = connection
@@ -1830,7 +1832,7 @@ class AgentConversationService:
             conversation_id,
             limit=limit,
             before_sequence=before_sequence,
-            lookahead=lookahead,
+            lookahead=lookahead, opening=opening,
         )
 
     def retained_graph_navigation(self, *, world_id, conversation_id, authority, previous_turns):
@@ -5005,14 +5007,21 @@ class AgentConversationService:
                             or any(user.role != "user" or answer.role != "assistant"
                                 or user.turn_id != answer.turn_id for user, answer in pairs)):
                         raise ValueError("Contextual dialogue differs from the frozen opening history")
-                    stored = {key: (user, card) for key, user, card in conn.execute(
-                        "SELECT turn_id, user_text, COALESCE(jsonb_path_query_first(completion, "
-                        "'$.answer_segments[*] ? (@.kind == \"revision_offer\")'), completion->'collaboration') "
-                        "FROM agent.turn "
-                        "WHERE world_id=%s AND conversation_id=%s AND status='completed' "
-                        "AND sequence<%s AND turn_id=ANY(%s)",
-                        (turn.world_id, turn.conversation_id, turn.sequence, [user.turn_id for user, _ in pairs]),
-                    ).fetchall()}
+                    from .revision_offer import RevisionOffer
+                    if any(isinstance(answer.proposed_work, RevisionOffer) for _, answer in pairs):
+                        # Rebind the support summary to the original opening under the owner lock.
+                        frozen = repo.list_build_dialogue(conn, turn.world_id, turn.conversation_id,
+                                                          before_sequence=turn.sequence)
+                        stored = {UUID(row["turn_id"]): (row["user"], row.get("collaboration")) for row in frozen}
+                    else:
+                        stored = {key: (user, card) for key, user, card in conn.execute(
+                            "SELECT turn_id, user_text, COALESCE(jsonb_path_query_first(completion, "
+                            "'$.answer_segments[*] ? (@.kind == \"revision_offer\")'), completion->'collaboration') "
+                            "FROM agent.turn "
+                            "WHERE world_id=%s AND conversation_id=%s AND status='completed' "
+                            "AND sequence<%s AND turn_id=ANY(%s)",
+                            (turn.world_id, turn.conversation_id, turn.sequence, [user.turn_id for user, _ in pairs]),
+                        ).fetchall()}
                     for user, answer in pairs:
                         if user.turn_id not in stored or stored[user.turn_id][0] != user.text:
                             raise ValueError("Contextual dialogue changed earlier user messages")

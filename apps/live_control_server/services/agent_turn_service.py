@@ -9093,12 +9093,14 @@ def execute_agent_turn(
                     else policy_conversation_id)
                 with trace.measure_app_storage("turn_opening_conversation_history"):
                     previous_turns = conversation_service.list_turns(
-                        canonical_world_id, conversation_id,
+                        canonical_world_id, conversation_id, opening=True,
                         **({"before_sequence": durable_turn.sequence} if durable_turn is not None else {}),
                     )
                 from application_state.agent_conversation.dialogue_projection import completed_dialogue
+                from application_state.agent_conversation.offer_lineage import WORLD_HISTORY_LIMIT
                 history = completed_dialogue(previous_turns, world_id=canonical_world_id,
                                              conversation_id=conversation_id)
+                previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
             if (previous_turns and adapter.bootstrap is not None and not adapter.bootstrap.navigation_candidates
                     and not adapter.bootstrap.retrieval_session.referents):
                 authority = _app_state_graph_execution_types().PlanWorldGraphAuthorityV1(

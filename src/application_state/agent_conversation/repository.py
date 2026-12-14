@@ -1484,10 +1484,11 @@ def list_turn_page(
     limit: int,
     before_sequence: int | None,
     lookahead: bool,
+    opening: bool = False,
 ) -> tuple[list[TurnReadModel], bool]:
     rows, references, proposals, more = _turn_page_inputs(
         conn, world_id, conversation_id, limit=limit,
-        before_sequence=before_sequence, lookahead=lookahead,
+        before_sequence=before_sequence, lookahead=lookahead, opening=opening,
     )
     return [
         _turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
@@ -1495,7 +1496,45 @@ def list_turn_page(
     ], more
 
 
-def _turn_page_inputs(conn, world_id, conversation_id, *, limit, before_sequence, lookahead):
+def _offer_quote(row):
+    if row["status"] != "completed" or not isinstance(row["completion"], dict):
+        return None
+    return next((item["basis_quote"] for item in row["completion"].get("answer_segments") or ()
+                 if isinstance(item, dict) and item.get("kind") == "revision_offer"), None)
+
+
+def _include_offer_accounts(conn, world_id, conversation_id, page):
+    """Reopen only clipped, cited answers for offers in this descending opening page."""
+    from .offer_lineage import WORLD_HISTORY_LIMIT
+
+    oldest = page[-1]["sequence"]
+    quotes = {}
+    for row in page:
+        quote = _offer_quote(row)
+        start = max(1, row["sequence"] - WORLD_HISTORY_LIMIT)
+        if quote and start < oldest:
+            quotes[quote] = min(start, quotes.get(quote, oldest))
+    if not quotes:
+        return page
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""SELECT {_TURN_READ_COLS} FROM agent.turn
+                WHERE world_id=%s AND conversation_id=%s AND status='completed'
+                  AND sequence >= %s AND sequence < %s
+                  AND EXISTS (
+                    SELECT 1 FROM jsonb_each_text(%s::jsonb) q
+                    WHERE sequence >= q.value::bigint AND strpos(assistant_text, q.key) > 0
+                  )
+                  AND (completion @? '$.native_body_citations[0]'
+                       OR completion @? '$.native_assertion_citations[0]'
+                       OR completion @? '$.native_clause_citations[0]')
+                ORDER BY sequence DESC""",
+            (world_id, conversation_id, min(quotes.values()), oldest, Jsonb(quotes)),
+        )
+        return [*page, *cur.fetchall()]
+
+
+def _turn_page_inputs(conn, world_id, conversation_id, *, limit, before_sequence, lookahead, opening=False):
     clauses = ["world_id = %s", "conversation_id = %s"]
     params: list[Any] = [world_id, conversation_id]
     if before_sequence is not None:
@@ -1512,6 +1551,8 @@ def _turn_page_inputs(conn, world_id, conversation_id, *, limit, before_sequence
         )
         rows = cur.fetchall()
     page = rows[:limit]
+    if opening and page and page[-1]["sequence"] > 1:
+        page = _include_offer_accounts(conn, world_id, conversation_id, page)
     references = _turn_reference_page(conn, page)
     action_ids = set()
     for row in page:
@@ -1585,10 +1626,18 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
     return item
 
 
-def list_build_dialogue(conn, world_id: str, conversation_id: UUID) -> list[dict[str, Any]]:
+def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None) -> list[dict[str, Any]]:
+    from .dialogue_projection import project_opening
+    from .offer_lineage import BUILD_HISTORY_LIMIT
     rows, references, proposals, _ = _turn_page_inputs(
-        conn, world_id, conversation_id, limit=6, before_sequence=None, lookahead=False,
+        conn, world_id, conversation_id, limit=BUILD_HISTORY_LIMIT, before_sequence=before_sequence,
+        lookahead=False, opening=True,
     )
+    if any(_offer_quote(row) for row in rows):
+        turns = [_turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
+                 for row in rows]
+        return project_opening(turns, world_id=world_id, conversation_id=conversation_id,
+                               limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item)
     return [item for row in rows if (item := _cached_build_dialogue_item(
         conn, row, references[row["turn_id"]], proposals,
     )) is not None]

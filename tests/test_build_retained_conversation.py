@@ -597,8 +597,8 @@ def test_flat_retained_question_is_reopened_from_original_turn(application_state
     assert reopened.history[0].proposed_work.questions[0].options == ("Here", "There")
 
 
-@pytest.mark.parametrize("reverse", [False, True])
-def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monkeypatch, reverse):
+@pytest.mark.parametrize("offer,reverse", [(False, False), (False, True), (True, False), (True, True)])
+def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane, tmp_path, monkeypatch, offer, reverse):
     import httpx
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation import contextual_followup
@@ -613,13 +613,28 @@ def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monke
         dispatch=send, capture_pending=True)
     assert case.response.status_code == 200, case.response.text
     assert case.turn.assistant_text == ""
+    if offer:
+        from application_state.agent_conversation import repository
+        from application_state.agent_conversation.native_statement_input import digest
+        load = repository.list_build_dialogue
+        def with_offer(*args, **kwargs):
+            rows = load(*args, **kwargs)
+            card = dict(kind="revision_offer", text="Change the fare?", author_quote=first,
+                        basis_quote="the bridge", account_support="multiple cited source revisions")
+            rows[0].update(collaboration=card, collaboration_sha256=digest(card))
+            return rows
+        monkeypatch.setattr(repository, "list_build_dialogue", with_offer)
     original = contextual_followup.build_followup_input
     captures = []
     def capture(**kwargs):
         if reverse:
             from copy import deepcopy
             kwargs["history"] = deepcopy(kwargs["history"])
-            kwargs["history"][0]["collaboration"]["questions"][0]["options"].reverse()
+            card = kwargs["history"][0]["collaboration"]
+            if offer:
+                card["account_support"] = "one cited source revision"
+            else:
+                card["questions"][0]["options"].reverse()
         captured = original(**kwargs)
         captures.append(captured)
         return captured
@@ -645,7 +660,10 @@ def test_short_turn_authorizes_only_the_saved_option_order(lane, tmp_path, monke
     else:
         assert response.status_code == 200, response.text
         assert dispatched[0][1]["text"] == ""
-        assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
+        if offer:
+            assert dispatched[0][1]["proposed_work"]["account_support"] == "multiple cited source revisions"
+        else:
+            assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
 
 
 def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaimed_support():
@@ -687,3 +705,60 @@ def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaim
         offered_revisions(turns, **(scope | {"conversation_id": uuid4()}))
     turns[2].status = "interrupted"
     assert not offered_revisions(turns, **scope)[turns[3].turn_id].evidence
+
+
+@pytest.mark.parametrize("window", [6, 50])
+def test_offer_keeps_competing_sources_when_first_claim_leaves_window(application_state_dsn, window):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.dialogue_projection import project_opening, semantic_pairs
+    from application_state.agent_conversation.revision_offer import RevisionOffer
+
+    current, turns = fixture_closure(window + 1)
+    scope = dict(world_id=current.world_id, conversation_id=current.conversation_id)
+    quote = "The bridge toll was paid in coins."
+    for position in (0, 1):
+        turn = turns[position]
+        turn.assistant_text = quote
+        turn.completion = NS(answer_segments=[NS(kind="source_passage_claim", text=quote)],
+            native_body_citations=[NS(segment_index=0, source_artifact_id=str(position),
+                                      native_source_revision_id="edition")])
+    offer = RevisionOffer(kind="revision_offer", text="Replace coins with memories?",
+                          author_quote="a memory", basis_quote="paid in coins")
+    turns[-1].assistant_text = offer.text
+    turns[-1].completion = NS(revision_offer=offer)
+    def dbrow(turn, completion):
+        return dict(sequence=turn.sequence, status=turn.status, assistant_text=turn.assistant_text,
+                    world_id=turn.world_id, conversation_id=str(turn.conversation_id), completion=completion)
+    page = [dbrow(turn, None) for turn in reversed(turns[1:])]
+    page[0]["completion"] = dict(answer_segments=[offer.model_dump()])
+    clipped = dbrow(turns[0], dict(native_body_citations=[{}]))
+    with psycopg.connect(application_state_dsn) as conn:
+        class Cursor:
+            def __init__(self, **kwargs):
+                self.cur = conn.cursor(**kwargs)
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.cur.close()
+            def execute(self, sql, params):
+                fixture = """WITH candidates AS (
+                    SELECT * FROM jsonb_to_recordset(%s::jsonb)
+                    AS c(sequence int, status text, assistant_text text, world_id text, conversation_id uuid, completion jsonb)
+                ) """
+                data = [clipped, clipped | {"world_id": "other"}, clipped | {"conversation_id": str(uuid4())},
+                        clipped | {"status": "interrupted"}, clipped | {"completion": {}},
+                        clipped | {"assistant_text": "An unrelated claim."}, clipped | {"sequence": 2}]
+                self.cur.execute(fixture + sql.replace(f"SELECT {repository._TURN_READ_COLS} FROM agent.turn",
+                                                       "SELECT * FROM candidates"),
+                                 (Jsonb(data), *params))
+            def fetchall(self):
+                return self.cur.fetchall()
+        rows = repository._include_offer_accounts(NS(cursor=Cursor), current.world_id, current.conversation_id, page)
+    assert [row["sequence"] for row in reversed(rows)] == list(range(1, window + 2))
+    opened = project_opening(turns, **scope, limit=window, project=repository._build_dialogue_item)
+    assert len(opened) == window
+    assert opened[0]["turn_id"] == str(turns[1].turn_id)
+    assert semantic_pairs(opened)[-1]["proposed_work"]["account_support"] == "multiple cited source revisions"
+    assert repository._include_offer_accounts(None, current.world_id, current.conversation_id, page[1:]) == page[1:]

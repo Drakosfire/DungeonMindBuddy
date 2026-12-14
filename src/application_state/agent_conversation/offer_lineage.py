@@ -1,9 +1,19 @@
 """Link a quoted account to its original cited segments, never to a write target."""
 
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
 from .revision_offer import RevisionOffer
+
+# The World opening admits at most this many prior turn slots.
+WORLD_HISTORY_LIMIT = 50
+BUILD_HISTORY_LIMIT = 6
+
+
+class HistoricalOffer(RevisionOffer):
+    """Conversation-only summary. Never accepted as a writer output."""
+    account_support: Literal["conversation only", "one cited source revision", "multiple cited source revisions"]
 
 
 @dataclass(frozen=True)
@@ -63,11 +73,12 @@ def offered_revisions(turns, *, world_id, conversation_id):
         sequence = envelope.sequence
         if prior is None:
             continue
-        claims.extend(cited_claims(prior))
+        claims.extend((sequence, text, ref) for text, ref in cited_claims(prior))
         if isinstance(card, RevisionOffer):
             if card.author_quote not in envelope.user_text:
                 raise ValueError("Offer changed the original correction")
-            matches = dict.fromkeys(ref for text, ref in claims if card.basis_quote in text)
+            matches = dict.fromkeys(ref for position, text, ref in claims
+                                    if position >= sequence - WORLD_HISTORY_LIMIT and card.basis_quote in text)
             revisions[envelope.turn_id] = OfferedRevision(
                 envelope.turn_id, envelope.user_text, card, tuple(matches))
     return revisions
