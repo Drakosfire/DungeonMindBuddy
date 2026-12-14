@@ -111,7 +111,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P4c1](https://github.com/Drakosfire/DungeonMindBuddy/pull/7053) shipped in [8d5efbce2a1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49226869594). [Long recall and a new cited lookup](../Reports/REPORT-pi-conversation.md#p4c1-release-and-signed-in-contrast) survived reload. Correct the paraphrased question presented as a quote.
 - [P4c2](https://github.com/Drakosfire/DungeonMindBuddy/pull/7054) shipped in [198f275dab7](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49229659936). [Plain East selected the right saved paragraph](../Reports/REPORT-pi-conversation.md#p4c2-signed-in-placement) despite the West caret. The identical local draft stopped at acknowledgment. Require a working edit on the draft in P5–P7.
 - [P4c3](https://github.com/Drakosfire/DungeonMindBuddy/pull/7055) shipped in [ba3da74009d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49233728432). [Signed-in Build](../Reports/REPORT-pi-conversation.md#p4c3-live-source-continuity) used the original request and “Quote it” once, cited the right saved page and left the open page unchanged.
-- **P4c4 in progress.** Prove Stafl passage selection and reopening on the small and original corpus. Keep ordinary typed follow-up contrasts and the exact quote check open.
+- [P4c4](https://github.com/Drakosfire/DungeonMindBuddy/pull/7056) shipped in [4ac0e4c5e95](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49237814600). [Elderwyld readback](../Reports/REPORT-pi-conversation.md#p4c4-live-recap-readback) opened the cited Session 3 paragraph before and after reload. Both placement variants passed on 46 recaps with simulated providers.
+- **P4d in progress.** Keep exact quotations distinct from explanations of earlier questions. Verify across a topic change without adding a history or source read.
 
 ### Release evidence
 

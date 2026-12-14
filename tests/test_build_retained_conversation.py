@@ -451,7 +451,7 @@ def test_actual_approved_mixed_http_reply_retains_visible_questions(lane, tmp_pa
         basis=dict(**{key: getattr(snapshot, key) for key in ('world_id', 'document_id',
             'registry_revision', 'content_sha256', 'visibility', 'draft_sha256', 'editor_sha256',
             'draft_generation')}, caret=1, selection_generation=0))
-    case.writer.review = {'kind': 'questions', 'questions': [{'text': 'Where should the lamp stand?'}]}
+    case.writer.review = {'kind': 'questions', 'questions': [{'text': 'Where should the lamp stand?', 'options': None}]}
     response = case.client.post('/api/live/agent/turn', json=case.request | {
         'client_thread_id': dispatch['client_thread_id'], 'turn_id': dispatch['client_turn_id'],
         'message': dispatch['message'], 'reviewed_step': continued['reviewed_step'],
@@ -468,9 +468,10 @@ def test_actual_approved_mixed_http_reply_retains_visible_questions(lane, tmp_pa
         turn_id=uuid4(), sequence=envelope.sequence + 1, attempt=1, graph_context_execution=NS(events=()))
     value = capture(current, (completed,))
     assert value.history[0].assistant_text == completed.assistant_text
-    assert value.history[0].proposed_work.model_dump(mode='json') == case.writer.review
+    visible = {'kind': 'questions', 'questions': [{'text': 'Where should the lamp stand?'}]}
+    assert value.history[0].proposed_work.model_dump(mode='json') == visible
     from application_state.agent_conversation.repository import _build_dialogue_item
-    assert _build_dialogue_item(completed)['collaboration'] == case.writer.review
+    assert _build_dialogue_item(completed)['collaboration'] == visible
     wire = json.dumps(retained.dialogue_messages(NS(events=(value,))))
     assert str(envelope.turn_id) not in wire
     assert str(completed.accepted_binding_sha256) not in wire

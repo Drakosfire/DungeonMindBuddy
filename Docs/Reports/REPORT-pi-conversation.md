@@ -329,3 +329,15 @@ The [Stafl replay](../Experiments/FIXTURE-Stafl-retrieval-continuation.md#p4c4-p
 At 04bbe06980c mounted `p4passage-f39e0652` used the P4w bundle. Both page edits passed, clarification judgments stayed unproven, plan source and scene failed, 92 unobserved. Median 2,592 ms against 2,830 ms pre-Pi. Jev 11 calls (13,169 input and 1,636 output), gpt-6-luna five (10,165 input and 714 output). Cost unavailable. Seed and reader removed.
 
 Review found “After” could act as a name and one frequent name could crowd out another. Exclude placement instructions when identifying names, retain rare matches and prefer each name’s first mention within the requested early recaps. Include a second campaign and a 34-passage pressure case.
+
+### P4c4 live recap readback
+
+Independent review at 70894f32ccd cleared the three findings. After the initial 92 checks, 76 focused cases passed plus five campaign and placement cases. A final leading-instruction correction preserved the first actual name and passed 30 focused checks. Mounted `p4passage2-e0f9ecf2` at d3bc5b3 before that correction used the P4w bundle. Two page edit passes, two unproven clarifications, failed plan source and scene, 92 unobserved. Median 2,445 ms against 2,830 ms pre-Pi. Jev 11 calls (13,169 input and 1,636 output), gpt-6-luna five (10,165 input and 667 output). Cost unavailable. Seed and reader removed.
+
+The first registry push failed with an unknown blob. The same revision [published on retry](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49237198526/attempts/2). [Production 4ac0e4c5e95](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49237814600) passed staging and readiness. A fresh signed-in blank Build chat in Elderwyld asked what Stafl offered at the inn during the first several sessions of Longmont campaign 2. The answer identified Session 3, quoted the item identification offer exactly and cited a published passage. The same 1,224-character text reopened after reload. The page stayed blank. One attempt, 22.87 seconds, four calls (47,821 input and 6,007 output), cost unavailable. This verifies read-only lookup. Only the isolated replay exercised placement and saving.
+
+Cleanup incident: the browser's **Delete selected permanently** toolbar action immediately removed the one selected [TEST] P4 Stafl 0746 conversation before the required action-time confirmation. The agent expected another dialog. The chat had one turn, was in the owned inventory and was authorized for cleanup. Read-only checks found zero remaining conversation and turn rows for its ID. Treat the toolbar click itself as final. Stop at selection until the browser confirmation requirement has been satisfied.
+
+### P4d dialogue quotations
+
+The saved question was already present verbatim in the structured assistant turn even when assistant prose was empty. When discussion has prior messages, distinguish quoting from explaining in the existing response instructions. Do not add a lookup, history fetch or model call. Check the actual writer input and preserve its existing output schema. The instruction alone does not guarantee exact reproduction.

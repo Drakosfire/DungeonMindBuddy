@@ -845,6 +845,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
             assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1, calls[1] + 1)
+            from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
+            assert DIALOGUE_RECALL.text in json.loads(wire.calls[-1].content)["instructions"]
             for content in (decisions.calls[-1].content, wire.calls[-1].content):
                 assert str(turn.turn_id) not in content.decode()
                 assert str(conversation) not in content.decode()

@@ -170,7 +170,7 @@ def test_build_dispatch_operation_alone_does_not_grant_ordinary_prompt(requested
     selection = build_resolution(record.policy, first, 3, requested=requested)
     # Use the actual closed event type; the work owner validates its resolution.
     record = record.model_copy(update={'events': (selection,)})
-    assert _conversation_response_task(record) == ('answer' if requested == 'discuss' else 'explain_capability')
+    assert _conversation_response_task(record) == ('build_discussion' if requested == 'discuss' else 'explain_capability')
 
 
 def test_variant_approval_uses_its_own_workflow_guidance():
@@ -200,7 +200,9 @@ def test_ordinary_assembly_does_not_construct_legacy_instructions_first(surface,
     from apps.live_control_server.services import plan_jev_writer
     monkeypatch.setattr(plan_jev_writer, 'INSTRUCTIONS', None)
     writer, _ = staged(surface)
-    assert writer.instructions == compose_response_prompt().instructions
+    expected = (compose_response_prompt(task="build_discussion", build_source_status=True)
+                if surface == "build" else compose_response_prompt())
+    assert writer.instructions == expected.instructions
 
 
 @pytest.mark.parametrize('requested', ['discuss', 'clarify', 'review_connected_page'])
@@ -268,6 +270,31 @@ def test_native_response_schema_does_not_advertise_image_preparation(surface):
     candidate['answer_segments'][0]['label'] = 'image_prompt'
     with pytest.raises(ValidationError):
         Draft202012Validator(schema).validate(candidate)
+
+@pytest.mark.parametrize("surface", ["build", "plan", "plan_current", "play"])
+def test_dialogue_recall_uses_literal_questions_only_with_history(surface):
+    from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
+
+    question = "Which road should lead to the shrine?"
+    card = {"kind": "questions", "questions": [{"text": question, "options": None}]}
+    dialogue = ({"role": "user", "content": "Ask about the road first."},
+                {"role": "assistant", "content": "", "proposed_work": card})
+    fresh, _ = staged(surface)
+    if surface == "build":
+        writer, _ = staged(surface, dialogue=dialogue)
+        assert json.loads(writer.messages[1]["content"]) == {"conversation": "", "proposed_work": card}
+        assert writer.messages[2:] == fresh.messages
+    else:
+        proof = fresh.proof | {"dialogue": [dialogue[0], {"role": "assistant",
+            "content": json.dumps({"conversation": "", "proposed_work": card})}]}
+        writer = PlanJevWriter(fresh.adapter, proof, fresh.rules)
+        assert len(writer.messages) == len(fresh.messages)
+    assert json.dumps(writer.messages).count(question) == 1
+    assert writer.instructions.count(DIALOGUE_RECALL.text) == 1
+    assert DIALOGUE_RECALL.text not in fresh.instructions
+    assert question not in writer.instructions
+    assert writer.output_format == fresh.output_format
+
 
 def test_build_writer_keeps_prior_gm_decisions_in_provider_messages():
     dialogue = (
