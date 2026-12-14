@@ -325,3 +325,7 @@ On ba3da74009d the historical fixture offered whole recap spans. After using pub
 Within the existing transfer budget, prefer a rare named hit when competing passages from one source cannot fit together. For a truncated opening-session search, give the first named mention in each verified early recap priority over repeated mentions. Preserve explicit routes and temporal cutoffs. Keep source navigation reversible. No change to access, passage publication or citation validation.
 
 The [Stafl replay](../Experiments/FIXTURE-Stafl-retrieval-continuation.md#p4c4-published-passage-replay) covers both answer variants, exact citation opening and the original Longmont corpus. Event controls use the published paragraph boundary. The scripted controller stops after relevant reads instead of adding an unrelated source in the explicit finish arm.
+
+At 04bbe06980c mounted `p4passage-f39e0652` used the P4w bundle. Both page edits passed, clarification judgments stayed unproven, plan source and scene failed, 92 unobserved. Median 2,592 ms against 2,830 ms pre-Pi. Jev 11 calls (13,169 input and 1,636 output), gpt-6-luna five (10,165 input and 714 output). Cost unavailable. Seed and reader removed.
+
+Review found “After” could act as a name and one frequent name could crowd out another. Exclude placement instructions when identifying names, retain rare matches and prefer each name’s first mention within the requested early recaps. Include a second campaign and a 34-passage pressure case.

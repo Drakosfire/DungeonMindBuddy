@@ -1133,10 +1133,9 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         priority = ()
     else:
         if not priority and over_limit:
+            priority = rare_named_section_handles(user_text, hits)
             if not explicit_route and recap_session_cutoff is None:
-                priority = opening_named_passages(scope_text, eligible, hits, addresses, displays)
-            priority = priority or rare_named_section_handles(user_text, hits)
-            if not explicit_route and recap_session_cutoff is None:
+                priority |= opening_named_passages(scope_text, eligible, hits, addresses, displays)
                 # Count a literal once per source revision so finer publication
                 # does not make that source's terms seem more common.
                 weights = {term: 1 / count for term, count in _source_match_counts(hits, addresses).items()}

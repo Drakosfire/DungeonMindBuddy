@@ -106,6 +106,12 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     return frozenset(kept) if matched else None
 
 
+_PLACEMENT = re.compile(
+    r"\b(?:(?:(?:insert|add|put|place)\s+)?(?:before|after)\s+(?:the\s+)?"
+    r"(?:paragraph|heading|bullet|table)|fill the page)\b", re.I,
+)
+
+
 def opening_session_end(question):
     """Recognize a bounded request for the opening sessions of a campaign."""
     match = re.search(
@@ -115,9 +121,7 @@ def opening_session_end(question):
     if match is None:
         return None
     # A placement reply can specify a side without changing the session range.
-    temporal_text = re.sub(
-        r"\b(?:before|after)\s+(?:the\s+)?(?:paragraph|heading|bullet|table)\b", "", question, flags=re.I,
-    )
+    temporal_text = _PLACEMENT.sub(" ", question)
     if re.search(
         r"\b(?:later|afterward|afterwards|beyond|onward|except|excluding|"
         r"compare|contrast|instead|without|not|never|before|after|all sessions|now|today|current|recent|latest)\b",
@@ -240,26 +244,29 @@ def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs
 
 
 def _written_names(question):
-    words = re.findall(r"\b[^\W\d_]+\b", question)
+    words = re.findall(r"\b[^\W\d_]+\b", _PLACEMENT.sub(" ", question))
     return {word.casefold() for word in words[1:] if len(word) >= 4 and word.istitle()}
 
 
 def opening_named_passages(question, matches, hits, addresses, displays):
-    """Give each requested early recap one first mention before repeat mentions."""
+    """Prefer the first mention of each name in each requested early recap."""
     end = opening_session_end(question)
     if end is None:
         return set()
     names = _written_names(question)
+    preferred = preferred_source_pairs(question, displays)
     first = {}
     for match in matches:
         pin = match.pin
         ref = pin.evidence_ref_id
         pair = addresses[ref]
         session = verified_recap_session(displays.get(pair, {}))
-        if session is None or session > end or names.isdisjoint(hits[ref]):
+        if session is None or session > end or (preferred is not None and pair not in preferred):
             continue
-        if pair not in first or pin.start_byte < first[pair].start_byte:
-            first[pair] = pin
+        for name in names.intersection(hits[ref]):
+            key = pair, name
+            if key not in first or pin.start_byte < first[key].start_byte:
+                first[key] = pin
     return {pin.evidence_ref_id for pin in first.values()}
 
 

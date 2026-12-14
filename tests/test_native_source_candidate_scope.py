@@ -13,6 +13,7 @@ def display(campaign='longmont-c1', session='session-8', **changes):
 @pytest.mark.parametrize("reply, expected", [
     ("After the heading.", {"a", "b"}),
     ("Before the paragraph about the gate.", {"a", "b"}),
+    ("Campaign 1, after the heading.", {"a"}),
     ("Before the paragraph, but compare with later sessions.", set()),
     ("After the siege.", set()),
 ])
@@ -21,12 +22,12 @@ def test_opening_named_passages_use_verified_sessions_and_first_mentions(reply, 
     from apps.live_control_server.services.native_source_candidate_scope import opening_named_passages
 
     question = "Trace Aster through the first two sessions.\n" + reply
-    displays = {1: display(session="session-1"), 2: display(session="session-2"),
+    displays = {1: display(session="session-1"), 2: display("longmont-c2", session="session-2"),
                 3: display(session="session-3"), 4: dict(display(session="session-1"), status="unavailable")}
     addresses = {"repeat": 1, "heading": 1, "b": 2, "a": 1, "late": 3, "unknown": 4}
     matches = [Record(pin=Record(evidence_ref_id=ref, start_byte=start))
                for ref, start in zip(addresses, (100, 0, 20, 30, 20, 20), strict=True)]
-    hits = {ref: {"sessions"} if ref == "heading" else {"aster"} for ref in addresses}
+    hits = {ref: {"after", "before", "heading"} if ref == "heading" else {"aster"} for ref in addresses}
     assert opening_named_passages(question, matches, hits, addresses, displays) == expected
 
 
