@@ -1,12 +1,34 @@
 # Automatic conversation recovery
 
-**Closed · 2026-12-13 · D1–D9 verified** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
+**Reopened · 2026-12-14 · D10–D12 open · D1–D9 evidence retained** · [Roadmap index](README.md) · [Earlier recovery acceptance](ROADMAP-conversation-experience.md#cross-surface-recovery-acceptance) · [World-first authoring](ROADMAP-world-first-authoring.md)
 
 A GM refreshes while Buddy is researching. The original question is visible when they return. An active reply resumes showing progress, a saved answer appears once, and an interrupted question is available to continue. The GM can keep drafting throughout. Nobody has to click **Check reply**, clear browser storage or guess whether a change committed.
 
 ## Goal
 
 Ship one recovery path for World questions, draft and saved Build, Adventure Prep and Run. During a deployment, finish the original turn once or recover it automatically from verified progress. After abrupt worker loss, resume only work proven safe. Never repeat an uncertain provider call or a committed edit. Show what happened, preserve the draft and keep the conversation usable.
+
+## Recovery goal
+
+Once Buddy knows the current conversation, an older unresolved request must never disable **New conversation**, the composer, or a valid answer to a newer question. One deliberate click starts one conversation. A choice or custom answer reaches its exact question once. Preserve drafts and uncertain requests across reloads, switches and deployments. Resolve them automatically without replaying uncertain work, changing the selected conversation or requiring manual cleanup. Prove both actions independently in signed-in Buddy before closing.
+
+### Elderwyld incident · December 14
+
+Turn 3 (“Do it”) expired with no confirmed writer result. Turns 4 and 5 completed on the same Build document at revision 6. The server recorded a new conversation at pointer revision 1019, deletion at 1020 and reopening of the original at 1021. The screenshot and tooltip do not identify the browser command ID. Do not assume it matches any particular receipt or replay it.
+
+- **Plus disabled, reproduced.** [Build and Adventure](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L8499) treat any parsed pending New Conversation command for the World as a veto. [The click handler](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L4608) independently refuses it. The tooltip identifies this branch. Reload restores the command. [Status verification](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L4389) depends on a manual action. The [existing test](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx#L5395) expects the veto.
+- **Checking notice, reproduced.** A [retained request](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L3931) can restart observation on mount. [History settlement](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L2391) excludes unconfirmed turns. [Recovery](../../apps/live-control-ui/src/agentInteraction/useConversationRecovery.ts#L153) checks only the newest row for that state. A later answer leaves the earlier copy in the checking list. The notice does not determine the plus tooltip.
+- **Reply lock, reported and still open.** A temporary mounted Build test on c5da277f23e used five synthetic turns, an unconfirmed third turn, and a structured fifth question. With only the retained turn, the notice appeared and the plus worked. Adding a saved New Conversation command based on revision 1018 with current revision 1021 reproduced the exact disabled tooltip. A custom answer still dispatched once to turn 5 at revision 1021 through a mock. This does not prove live delivery. Capture the actual disabled reason or rejected submission, current document and question binding, and pending operation identities without recording user text. Test the choice buttons and typed reply separately.
+
+### Serial delivery from main
+
+| Slice | Change | Required evidence |
+| --- | --- | --- |
+| D10 · Open | Remove the World-wide command veto from rendering and dispatch. Reuse [receipt lookup and atomic resolution](../../src/application_state/agent_conversation/service.py#L1029). Correlate account, World, command ID, fingerprint and original pointer. Reconcile committed, retired, stale and never-received commands without sending them again. Isolate malformed or conflicting records. | Drop acknowledgements before and after commit. Reopen a different chat, reload and click plus once. Verify exactly one new receipt and one pointer advance for that click. A late original, duplicate click, second tab or stale resolution cannot move the pointer again or clear a different record. |
+| D11 · Open | After D10, separate historical observation from current work. Keep only the current eligible request resumable. Preserve older copies for inspection and stop polling settled or superseded items. Remove global busy checks for old work in both UI and handlers. Keep authorization, active sends, question identity and revision checks. | Reproduce and explain the reported reply failure. Mount the five turns with each pending record alone and both together. Hold history reads open, fail them and deliver them out of order. On separate runs answer turn 5 by choice and free text, then send ordinary prose. Verify exact bindings, one durable result per action, intact drafts and zero turn 3 retries. Reject superseded questions and foreign targets. |
+| D12 · Open | After D11, prove recovery on World chat, blank and saved Build, Adventure Prep and GM Run. Remove obsolete mandatory recovery controls and update the action catalog, tests and release evidence as each slice lands. | In disposable signed-in chats demonstrate both actions from the same starting state on independent runs, including hard refresh, surface changes, reconnect and deployment. Check saved history after reload, command and effect counts, no duplicate provider work, no unexpected navigation and no recurring checking banner. Retain D1–D9 safety gates, verify fixture cleanup and record any unresolved failures. |
+
+An offline client may retain a draft and report unavailable service. Never infer success from missing evidence. Historical uncertainty alone cannot require a status click, storage reset, or waiting out a timer. Do not mutate the original Elderwyld conversation to prove recovery.
 
 ## Why we reopened
 
