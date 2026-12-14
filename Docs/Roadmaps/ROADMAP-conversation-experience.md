@@ -99,7 +99,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P3f](https://github.com/Drakosfire/DungeonMindBuddy/pull/7045) shipped in [69c1e881877](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49211163038). It carries the [same offer and response](../Reports/REPORT-pi-conversation.md#p3f--saved-build-revision-decisions) through the saved Build opening and retained history. Keep an accepted change away from an unrelated editor. P4 handles choices and custom replies. P5–P7 verify the target and save.
 
 - [#7046](https://github.com/Drakosfire/DungeonMindBuddy/pull/7046) restored anchored chat drafts on saved pages. Signed-in Build reopened the editable draft after reload with the saved page still at revision 2.
-- **P3g verification remains open.** [Separate saved evidence from working text and corrections from edit instructions](../Reports/REPORT-pi-conversation.md#p3g-saved-evidence-and-corrections). Verify a saved citation and an actual offer across reload, explanation and cancellation without editing the page.
+- [P3g](https://github.com/Drakosfire/DungeonMindBuddy/pull/7047) shipped in [5eede1eabd8](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49214585379). Saved Build cited the right sentence and preserved the offer after reload. The [stored explanation was misclassified as acceptance](../Reports/REPORT-pi-conversation.md#p3g-live-verification-and-p3h-reply-decisions).
+- **P3h open.** Prove a fresh citation without earlier evidence, then verify the stored explanation and cancellation against the same offer. Preserve revision 2. Keep writes disabled for this flow.
 
 ### Release evidence
 

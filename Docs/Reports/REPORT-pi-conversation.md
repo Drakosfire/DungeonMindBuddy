@@ -200,3 +200,19 @@ After [#7046](https://github.com/Drakosfire/DungeonMindBuddy/pull/7046) shipped,
 The ordinary opening treated the active page as supplied evidence without distinguishing a draft from the saved text. The work choice also allowed detailed corrections to look like instructions to write. Keep the same two decisions in one call. Ask for lookup when the author requests a saved citation and keep supplied corrections in discussion until directed to write. Preserve the captured work and evidence questions as a pair for prior receipts.
 
 Synthetic Jev 1.14.0 opening probes used the same Veiled Star title and available draft. The initial question had no history. Follow-ups had one prior exchange. Two saved citations, a correction, an offer request, an explicit current-page edit, a chat draft, a draft-only question and another correction scored 4/8 then 8/8 on both decisions together. Median provider latency went from 245.5 to 273.5 ms. Input/output tokens went from 10,746/1,454 to 10,938/1,452. A second set exposed an unnecessary search when limited to earlier reads. After clarifying this instruction it scored 8/8 (279 ms, 10,870/1,452). These are development checks, including retests. Across all iterations there were 56 calls and 76,206/10,166 tokens. Cost unavailable. They establish neither retrieval quality nor a successful edit.
+
+### P3g live verification and P3h reply decisions
+
+[Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49214585379) staged and activated 5eede1eabd8. Mounted sample p3g-fcd13e1f median 2,761 ms against 2,830 ms pre-Pi. Both PAGE-EDIT-3 cases passed, CLARIFY-1 unproven, CLARIFY-2 and PLAN-CARDS-1 failed, 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,635 output), GPT-6 Luna five (10,163 input, 593 output). Seed and reader cleanup verified.
+
+Signed-in Build opened the correct saved sentence under a full-document citation despite a different conversation draft. The scope vote was anchored (0.56) and earlier evidence was available. This does not prove a fresh saved-page read. A correction produced a durable revision offer. After reload, “Which change?” explained it accurately but the stored response was accept (0.75). “No, leave it” then had no objective to cancel. All four turns completed on attempt one. The page remained clean at revision 2 after both reloads. The earlier editable draft also included an inappropriate partial-retrieval notice. Keep that with P4.
+
+| Live request | Trace seconds | Calls | Input / output tokens |
+| --- | ---: | ---: | ---: |
+| Chat draft on #7046 | 6.61 | 3 | 5,777 / 349 |
+| Saved citation | 12.47 | 2 | 3,766 / 663 |
+| Correction | 5.99 | 2 | 3,988 / 769 |
+| Explain | 5.22 | 2 | 4,636 / 656 |
+| Cancel | 3.37 | 2 | 3,084 / 211 |
+
+P3h directs the existing shared question to the precise current author field and treats the offer and earlier dialogue as context. Development probes used five prior exchanges and the [reply contrasts](../../evals/right-action-short-followup.md#revision-replies). Simplified paired decisions produced four false acceptances across 32 votes before the change and zero after. Median provider latency 253 then 253.5 ms. A second set of 32 votes had no false acceptance but disagreed on explanation versus new topic for reported speech. Two further passes using the World decision builder and saved Build questions returned the expected 32/32 each. Across these five synthetic passes Jev 1.14.0 used 160 calls, 260,166 input and 29,756 output tokens. Pricing was unavailable for all runs. These are development decisions only. Require actual stored relations in a new signed-in exchange before claiming continuity. A classifier vote alone must never dispatch a write.
