@@ -129,7 +129,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5f](https://github.com/Drakosfire/DungeonMindBuddy/pull/7068) shipped at c082605a875. [Blank Build](../Reports/REPORT-pi-conversation.md#p5f-world-and-empty-build) accepted the offer but bound the only cited retelling. No pages changed.
 - [P5g](https://github.com/Drakosfire/DungeonMindBuddy/pull/7069) shipped at 230f606de6a. [Live replay](../Reports/REPORT-pi-conversation.md#p5g-recap-only-evidence) rejected the same lone session recap.
 - [P5h](https://github.com/Drakosfire/DungeonMindBuddy/pull/7070) shipped at 1fe0c7ce75c. [Signed-in readback](../Reports/REPORT-pi-conversation.md#p5h-signed-in-candidate-readback) found the uncited original and a tower mention from earlier searches.
-- [P5i](../Reports/REPORT-pi-conversation.md#p5i-compare-the-original-and-incidental-mentions) compares those passages on acceptance. Verify live selection and correction fidelity. Discovery without retained hits, first-answer coverage, explicit redirection and competing-target clarification remain open.
+- [P5i](https://github.com/Drakosfire/DungeonMindBuddy/pull/7071) shipped at e808e25c62c. [Signed-in acceptance](../Reports/REPORT-pi-conversation.md#p5i-signed-in-original-selection) chose the exact chronicle paragraph and preserved the author's correction without saving.
+- [P5j](../Reports/REPORT-pi-conversation.md#p5j-keep-narrow-search-hits-on-unheaded-sources) keeps narrow passage choices available on the first question. Verify live answer coverage, exact source reopening and offer naming. Discovery without retained hits, explicit redirection and competing-target clarification remain open.
 
 ### Release evidence
 
