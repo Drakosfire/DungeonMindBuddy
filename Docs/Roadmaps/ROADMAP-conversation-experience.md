@@ -98,7 +98,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P3e](https://github.com/Drakosfire/DungeonMindBuddy/pull/7044) shipped in [744383a168e](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49208114246). It binds the [World response](../Reports/REPORT-pi-conversation.md#p3e--world-revision-decisions) to a specific revision in the existing opening decision. Preserve the proposal through explanations. Declining, redirecting or starting new work closes it. Acceptance alone cannot perform a write.
 - [P3f](https://github.com/Drakosfire/DungeonMindBuddy/pull/7045) shipped in [69c1e881877](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49211163038). It carries the [same offer and response](../Reports/REPORT-pi-conversation.md#p3f--saved-build-revision-decisions) through the saved Build opening and retained history. Keep an accepted change away from an unrelated editor. P4 handles choices and custom replies. P5–P7 verify the target and save.
 
-- **P3 verification remains open.** [Saved Build verification](../Reports/REPORT-pi-conversation.md#saved-build-verification) exposed a saved citation gap and two follow-up failures. Repair chat drafts that need no source lookup, then route saved evidence requests and corrections to their intended work. Prove the actual offer survives reload and remains attached through explanation and cancellation.
+- [#7046](https://github.com/Drakosfire/DungeonMindBuddy/pull/7046) restored anchored chat drafts on saved pages. Signed-in Build reopened the editable draft after reload with the saved page still at revision 2.
+- **P3g verification remains open.** [Separate saved evidence from working text and corrections from edit instructions](../Reports/REPORT-pi-conversation.md#p3g-saved-evidence-and-corrections). Verify a saved citation and an actual offer across reload, explanation and cancellation without editing the page.
 
 ### Release evidence
 

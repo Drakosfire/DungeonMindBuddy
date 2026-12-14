@@ -263,8 +263,20 @@ def source_need_question(*, contextual=False):
     return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
-def opening_discussion_source_question(*, saved_page_scope=False):
+def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
     question = source_need_question()
+    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST):
+        question["instructions"] = (
+            "Choose anchored when the author supplies a correction or asks for an offer "
+            "based on it, unless they also ask you to research it. A correction supplies "
+            "new facts and does not itself request verification. Stay anchored for discussion "
+            "of the working draft, conversation or carried evidence, and for no-new-search "
+            "requests even if evidence is missing. Choose source_lookup for requests to "
+            "research World facts, resolve competing accounts from records, or cite or verify "
+            "a saved page including the active page. A draft cannot establish what is saved. "
+            "An explicit limit to earlier reads or supplied material always takes priority: "
+            "choose anchored even for factual questions."
+        )
     if saved_page_scope:
         question["criteria"] = dict.fromkeys(DISCUSSION_SOURCE_NEED_OPTIONS)
         question["instructions"] = (
@@ -333,7 +345,8 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     if question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
         options = clarification_choices = DISCUSSION_SOURCE_NEED_OPTIONS
     elif question in (source_need_question(contextual="original_followup" in request.get("state", {})),
-                    opening_discussion_source_question()):
+                    opening_discussion_source_question(),
+                    opening_discussion_source_question(menu_digest=_RESEARCH_MENU_DIGEST)):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
         _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
@@ -455,7 +468,8 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         questions["revision_reply"] = dict(type="choice", instructions=QUESTION, criteria=dict.fromkeys(OPTIONS))
     if not contextual and "source_need" in offered:
         saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
-        questions["source_need"] = opening_discussion_source_question(saved_page_scope=saved_page_scope)
+        questions["source_need"] = opening_discussion_source_question(
+            saved_page_scope=saved_page_scope, menu_digest=menu_digest)
     if (
         set(opening_wire) != {"model", "state", "questions"}
         or opening_wire["model"] != MODEL
@@ -483,7 +497,9 @@ def opening_discussion_scope(execution, request, response, requested_work):
     """Apply a scope vote only to the ordinary discussion that offered it."""
     question = request["questions"].get("source_need")
     saved_page_scope = question == opening_discussion_source_question(saved_page_scope=True)
-    if requested_work != "discuss" or question != opening_discussion_source_question(saved_page_scope=saved_page_scope):
+    if requested_work != "discuss" or question != opening_discussion_source_question(
+        saved_page_scope=saved_page_scope, menu_digest=execution.policy.action.requested_work_menu_sha256
+    ):
         return None
     from .build_contextual_execution import BuildReasoningAuthorizedV1
     from .native_execution import uses_build_source_observation
@@ -946,14 +962,22 @@ Choose place_generated_image when the author explicitly asks to insert or place 
 just-generated image from this conversation on this page. A request for a new image
 remains prepare_image. A request to move an image already on the page remains page editing.
 """
-_SCOPED_BUILD_GUIDANCE = _IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE + """
+_RESEARCH_SCOPED_BUILD_GUIDANCE = _IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE + """
 Researching the World corpus, verifying what was recorded, or resolving competing
 accounts from evidence is discussion unless the author also requests an edit.
 """
+_SCOPED_BUILD_GUIDANCE = _RESEARCH_SCOPED_BUILD_GUIDANCE + """
+Choose discuss for a correction to the account, a statement of what should change,
+or a request to offer a revision for the author to decide. Even detailed replacement
+facts are discussion until the author asks for writing. Choose write_current_page
+only for a direction to write on the active page. Its presence alone never selects it.
+"""
+_RESEARCH_MENU_DIGEST = digest(question(guidance=_RESEARCH_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
 _MENU_CONTRACTS = MappingProxyType({
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
+    _RESEARCH_MENU_DIGEST: (_RESEARCH_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     digest(question(guidance=_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK)):
         (_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
@@ -1535,8 +1559,8 @@ def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     instructions = decision_instructions(menu_digest)
     criteria = dict.fromkeys(_menu_work(menu_digest))
     if contextual:
-        if menu_digest != SCOPED_BUILD_MENU_DIGEST:
-            raise ValueError("Contextual opening requires the current scoped Build menu")
+        if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _RESEARCH_MENU_DIGEST):
+            raise ValueError("Contextual opening requires a scoped Build menu with contextual support")
         instructions += _CONTEXTUAL_OPENING_GUIDANCE
         criteria[RESOLVE_FROM_DIALOGUE] = None
     return {"type": "choice", "instructions": instructions, "criteria": criteria}
