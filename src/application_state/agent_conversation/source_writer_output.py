@@ -182,9 +182,9 @@ def project_surface_limitations(codes, raw_gaps, *, user_question,
         gap_messages(SimpleNamespace(requested_detail_gaps=gaps), {'user_question': user_question})
     except UnboundRequestedDetailGap:
         # A title answer isn't another request for the information Buddy asked for.
-        # Only discard absent phrases. Bound, duplicate and overlapping selections
-        # still need the ordinary checks, as do malformed or unsafe entries above.
-        if resolved_title and all(gap.question_phrase not in user_question for gap in gaps):
+        # A single absent phrase cannot describe the current title answer.
+        # Keep the ordinary checks for repeated, mixed and malformed details.
+        if resolved_title and len(gaps) == 1 and gaps[0].question_phrase not in user_question:
             codes = [code for code in codes if code != "missing_requested_details"]
             gaps = []
         elif not allow_generic_gap:

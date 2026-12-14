@@ -111,6 +111,10 @@ def test_resolved_title_does_not_repeat_an_absent_question_as_missing():
         project("exact title", resolved=False)
     with pytest.raises(ValueError, match="exactly once"):
         project("exact title", "West")
+    with pytest.raises(ValueError, match="exactly once"):
+        project("exact title", "exact title")
+    with pytest.raises(ValueError, match="exactly once"):
+        project("exact title", "another detail")
     with pytest.raises(ValueError, match="nonoverlapping"):
         project("West Pier", "Pier")
     with pytest.raises(ValueError, match="bounded displayable"):
