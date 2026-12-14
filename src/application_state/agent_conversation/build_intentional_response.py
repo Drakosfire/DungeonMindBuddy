@@ -486,8 +486,9 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         raise ValueError("Build opening request differs from its admitted ballot")
 
     answers = validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
-    if "revision_reply" in answers and answers["revision_reply"] not in OPTIONS:
-        raise ValueError("Unknown response to a saved revision")
+    if "revision_reply" in answers:
+        answers["revision_reply"] = _selected_choice(
+            opening_response["answers"]["revision_reply"], OPTIONS, top_tie_fallback="unclear")
     choice = _selected_choice(
         opening_response["answers"]["requested_work"], expected["criteria"],
         top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,

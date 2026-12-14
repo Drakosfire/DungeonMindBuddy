@@ -1602,6 +1602,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if name in {"revision_reply", "revision_source"}:
                     chosen = writer.revision_relation if name == "revision_reply" else getattr(
                         writer, "revision_source", "other_or_unclear")
+                    if name == "revision_reply" and getattr(writer, "tie_reply", False):
+                        answers[name] = dict(type="choice", choice="accept", confidence=0.5,
+                            probabilities={key: 0.5 if key in {"accept", "cancel"} else 0.0 for key in choices})
+                        continue
                     if chosen == "tie":
                         answers[name] = dict(type="choice", choice="original_account", confidence=0.5,
                                              probabilities={key: 0.5 for key in choices})

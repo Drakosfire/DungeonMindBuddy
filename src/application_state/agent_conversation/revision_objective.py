@@ -139,9 +139,10 @@ def build_response(objective, wire, response):
         return None
     if pending != objective.build_prompt():
         raise ValueError("Build revision changed the pending offer")
-    relation = DecisionResult.model_validate(response).answers["revision_reply"].selected
+    from .build_intentional_response import _selected_choice
+    DecisionResult.model_validate(response)
+    relation = _selected_choice(response["answers"]["revision_reply"], OPTIONS, top_tie_fallback="unclear")
     if objective.multiple_sources:
-        from .build_intentional_response import _selected_choice
         source = _selected_choice(response["answers"]["revision_source"], SOURCE_OPTIONS,
                                   top_tie_fallback="other_or_unclear")
         if relation == "accept" and source == "original_account":

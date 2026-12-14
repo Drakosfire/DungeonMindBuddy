@@ -611,7 +611,7 @@ def verify_native_corpus_member_access(*, authority, member, principal, prepared
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during access verification")
         _guest_access(principal, authority.managed_world_id)
-        return entry.origin
+        return entry
 
 
 def cited_workspace_origin(world_id, principal, catalog):
@@ -622,9 +622,9 @@ def cited_workspace_origin(world_id, principal, catalog):
         return None
     prepared = prepare_native_source_context(managed_world_id=world_id, principal=principal,
         revision_id=authority.revision_id, repository=turn_source_repository(read_only=True))
-    origin = verify_native_corpus_member_access(authority=authority, member=member, principal=principal,
-                                               prepared=prepared)
-    return workspace_page_basis(origin, member.artifact, member.revision)
+    entry = verify_native_corpus_member_access(authority=authority, member=member, principal=principal,
+                                              prepared=prepared)
+    return workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
 
 
 def workspace_page_basis(origin, artifact, revision):
@@ -633,6 +633,8 @@ def workspace_page_basis(origin, artifact, revision):
     from application_state.agent_conversation.revision_destination import NativePageBasis
     from application_state.ingest.document_support_work import document_origin_is_current
 
+    if is_recap_artifact(artifact):
+        return "recap"
     if artifact.source_classification != SOURCE_CLASSIFICATION or artifact.authority != "primary":
         return None
     if (origin is None or origin.namespace != ORIGIN_NAMESPACE or not origin.revision_id

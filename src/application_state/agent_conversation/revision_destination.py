@@ -91,6 +91,7 @@ def _native_body_claim(prior, ref, native_origin, origins):
     if not selected or native_origin is None or any(c.prior_reference is not None for c in selected):
         return "discovery_required"
     spans = []
+    basis = None
     for citation in selected:
         catalog, section, _ = resolve_retained_body_citation(prior.graph_context_execution, citation)
         key = catalog.catalog_sha256
@@ -99,11 +100,16 @@ def _native_body_claim(prior, ref, native_origin, origins):
                 origins[key] = native_origin(prior.world_id, catalog)
             except ValueError:
                 return "unavailable"
-        basis = origins[key]
-        if basis is None or basis.content_sha256 != citation.content_sha256:
+        current = origins[key]
+        if current is None or (basis is not None and current != basis):
+            return "unavailable"
+        basis = current
+        if basis == "recap":
+            continue
+        if basis.content_sha256 != citation.content_sha256:
             return "unavailable"
         spans.append((section.byte_start, section.byte_end))
-    return basis, spans
+    return "recap" if basis == "recap" else (basis, spans)
 
 
 def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, graph_claim=None, original_account=False):
@@ -159,6 +165,10 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
             if not any(c.segment_index == ref.segment_index for c in prior.completion.native_body_citations):
                 continue
         claim = _native_body_claim(prior, ref, native_origin, origins)
+        if claim == "recap":
+            if original_account:
+                continue
+            return "unsupported"
         if isinstance(claim, str):
             return claim
         claims.append(claim)

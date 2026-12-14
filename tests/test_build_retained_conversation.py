@@ -1283,7 +1283,26 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     assert resolve(GM) == "unavailable"
 
 
-@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "original_account"])
+def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
+    from application_state.agent_conversation.revision_destination import _native_body_claim
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False, native_body="direct_support")
+    citation = case.turn.completion.native_body_citations[0]
+    ref = NS(segment_index=citation.segment_index, artifact=citation.source_artifact_id,
+             revision=citation.native_source_revision_id)
+    def resolve():
+        return _native_body_claim(case.turn, ref,
+            lambda world, catalog: native.cited_workspace_origin(world, GM, catalog), {})
+    assert resolve() == "recap"
+    lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=ref.artifact,
+                                     source_revision_id=ref.revision)
+    assert resolve() == "unavailable"
+
+
+@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account"])
 def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch, role):
     from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     from application_state.agent_conversation import AgentConversationService
@@ -1329,12 +1348,17 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     case.writer.saved_offer = None
     case.writer.revision_relation = "accept"
     if role:
-        case.writer.revision_source = role
+        case.writer.tie_reply = role == "reply_tie"
+        case.writer.revision_source = "original_account" if case.writer.tie_reply else role
     turn = send("Do it.")
     opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
     target = opening.revision_destination
     if role:
         assert opening.revision_response.objective.proposal.account_support == "multiple cited source revisions"
+        if role == "reply_tie":
+            assert opening.revision_response.relation == "unclear"
+            assert opening.revision_response.original_account is None and target is None
+            return
         if role in {"other_or_unclear", "tie"}:
             assert opening.revision_response.original_account is None
             assert target == "competing"

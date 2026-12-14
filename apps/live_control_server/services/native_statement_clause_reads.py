@@ -187,10 +187,9 @@ def graph_workspace_claim(turn, citations, principal):
                 entry.source_revision.content_sha256) for c in citations
         ):
             return "unavailable"
-        from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
-        if is_recap_artifact(entry.source_artifact):
-            return "recap"
         basis = workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
+        if basis == "recap":
+            return basis
         if basis is None:
             return "unsupported"
         # Only editable workspace evidence warrants opening the retained grant.
