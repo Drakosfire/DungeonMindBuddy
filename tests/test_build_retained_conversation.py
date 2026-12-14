@@ -1209,17 +1209,45 @@ def test_cited_paragraph_respects_document_reference_definitions():
     assert paragraph_span(source, [(start, len(source))]) == "unsupported"
 
 
-@pytest.mark.parametrize("competing", [False, True])
-def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing):
+def test_cited_paragraph_separates_only_standalone_context():
+    from application_state.agent_conversation.revision_destination import paragraph_span
+    tag = "[Île](#dmb-ref:graph-node:ent:island)"
+    prose = "Cross the bay."
+    for before, after in [("", "Relevant: " + tag), (tag + "\r\n\r\n", tag)]:
+        source = (before + prose + "\r\n\r\n" + after).encode()
+        start = len(before.encode())
+        assert paragraph_span(source.decode(), [(0, len(source))]) == (
+            start, start + len(prose), sha256(prose.encode()).hexdigest())
+        for ranges in [
+            [(0, len(source) - 1)],
+            [(0, len(source)), (0, len(source) - 1)],
+            [(0, len(source)), (len(source)-len(tag.encode()), len(source))],
+        ]:
+            assert paragraph_span(source.decode(), ranges) == "unsupported"
+    cited = prose + "\n\n[Isle][ref]"
+    linked = cited + "\n\n[ref]: #dmb-ref:graph-node:ent:isle\n"
+    assert paragraph_span(linked, [(0, len(cited))]) == "unsupported"
+    for other in [
+        prose, "<dmb-node:ent:isle>", "Captain: " + tag, tag + " speaks.", "[Other](https://example.org)", "# Heading",
+        tag.replace("]", r"\]"), tag.replace("Île", "**Île**"), tag.replace("Île", " "),
+    ]:
+        source = (prose + "\n\n" + other).encode()
+        assert paragraph_span(source.decode(), [(0, len(source))]) == "unsupported"
+
+
+@pytest.mark.parametrize("competing,tagged", [(False, False), (True, False), (False, True)])
+def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged):
+    from apps.live_control_server.services import plan_source_turn
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
     from application_state.agent_conversation import AgentConversationService
     from application_state.content import pages
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
+    monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     episode = "The source describes a source-local episode. 🌿\n"
     case = _fresh_case(lane, tmp_path, monkeypatch, "native_competing" if competing else "native_offer", False, False, False,
-        native_body="direct_support", authored_source="full_document", native_source_text=episode,
+        native_body="direct_support", authored_source="full_document", native_source_text=episode + ("\nRelevant: [Isle](#dmb-ref:graph-node:ent:isle)\n" if tagged else ""),
         message="Check the source-local episode. It should be a flood. Offer to correct the account.",
         requested_work="discuss", source_need="source_lookup", capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
