@@ -927,6 +927,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                         assert "exact title" in response_guidance(turn.graph_context_execution)
                 request = json.loads(case.decisions.calls[-1].content)["state"]
                 assert {p["text"] for p in request["passages"].values()} == {"The truce was sealed by an oath."}
+                if clarified:
+                    assert [p["title"] for p in request["passages"].values()] == ["Treaty 1"]
             else:
                 assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
             assert opening.revision_response.objective.offer_turn_id == offered

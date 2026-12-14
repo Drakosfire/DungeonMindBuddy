@@ -213,18 +213,44 @@ def test_oversize_stops_before_comparison_without_dropping_competitors(discover,
 
 @pytest.mark.parametrize("answer,second,expected", [
     ("Use A.", "B", True), ("Use a.", "B", True), ("Use A and B.", "B", False),
-    ("Use A.", "A", False), ("Use B.", "B", False), ("Use AB.", "B", False),
+    ("Use A.", "A", False), ("Use B.", "B", "passage2"), ("Use AB.", "B", False),
     ("Do it.", "B", False), ("", "B", False),
 ])
-def test_title_reply_requires_one_named_original_and_matching_vote(discover, answer, second, expected):
-    from application_state.agent_conversation.revision_selection import clarified_destination
+def test_title_reply_scopes_comparison_before_dispatch(discover, answer, second, expected):
+    from application_state.agent_conversation.revision_selection import current_passages, named_passages
     discover.add("The courier sailed away.", title="A")
     discover.add("The courier arrived.", title=second)
     leads = discover.resolve()
-    state = dict(destination_answer=answer, passages={"passage1": dict(title="A"), "passage2": dict(title=second)})
-    first = leads.passages[0]
-    assert clarified_destination(first, leads, state) == (first if expected else "competing")
-    assert clarified_destination("discovery_required", leads, state) == "competing"
+    passages = current_passages(None, "river", leads)
+    scoped = named_passages(leads, passages, answer)
+    assert list(scoped) == (["passage1" if expected is True else expected] if expected else [])
+
+
+def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
+    from application_state.agent_conversation.revision_selection import ballot_document, current_passages, decide, named_passages
+    from generationengine.types import ChoiceDecisionAnswer
+    from tests.test_jev_retrieval_contract import result
+    discover.add("The courier sailed away.", title="A")
+    discover.add("The courier arrived.\n\nThe courier was late.", title="B")
+    leads = discover.resolve()
+    passages = current_passages(None, "river", leads)
+    scoped = named_passages(leads, passages, "Use B.")
+    assert list(scoped) == ["passage2", "passage3"]
+    opening = NS(revision_destination=leads, revision_response=NS(objective=NS(awaiting_source="a"*64)))
+    document = ballot_document(opening, NS(state=dict(passages=scoped)))
+    assert document == leads.passages[1].document_id
+    with pytest.raises(ValueError, match="every lead"):
+        ballot_document(opening, NS(state=dict(passages={"passage2": scoped["passage2"]})))
+    def vote(label):
+        return ChoiceDecisionAnswer(selected=label, probabilities={
+            key: float(key == label) for key in ("original", "mention", "unclear")})
+    original = vote("original")
+    votes = dict(passage2=original, passage3=original)
+    assert decide(result(answers=votes), leads, named_document_id=document) == "competing"
+    votes["passage2"] = vote("mention")
+    assert decide(result(answers=votes), leads, named_document_id=document) == leads.passages[2]
+    with pytest.raises(ValueError, match="unexpected decision answers"):
+        decide(result(answers=votes | {"passage1": original}), leads, named_document_id=document)
 
 
 def test_competition_pin_tracks_actual_revisions_not_order_or_unrelated_saves(discover):
