@@ -13,6 +13,26 @@ import {markdownToTiptapDoc} from '../../tiptap/markdown/markdownToTiptap';
 import {SceneCard} from '../../shared/SceneCard';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
+it.each([[1,1,'Line 1'],[3,4,'Lines 3–4']] as const)(
+  'shows only the cited extent of a broad read (%i–%i)',async(start,end,label)=>{
+    const {preview,answer,body,citation}=await savedCitationPreviewFixture('build');
+    const turnId='00000000-0000-4000-8000-000000000001';
+    citation.line_start=start;
+    citation.line_end=end;
+    const content=start===end ? body+'\n' : body+'\n\n';
+    const documentText=(start===1 ? '' : 'Opening.\n\n')+content+'Another paragraph.';
+    citation.excerpt_sha256=createHash('sha256').update(content).digest('hex');
+    citation.content_sha256=createHash('sha256').update(documentText).digest('hex');
+    vi.spyOn(api,'getAgentNativeBodyExcerpt').mockResolvedValue({
+      schema:'dmb_agent_native_body_excerpt_read_v2',world_id:'world',turn_id:turnId,
+      citation_index:0,citation,content,display_label:'Bridge recap'});
+    render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>);
+    fireEvent.click(screen.getByRole('button',{name:`Read source · ${label}`}));
+    await screen.findByText(body);
+    expect(screen.getAllByText(`Bridge recap · ${label}`).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Full document/)).not.toBeInTheDocument();
+  });
+
 it('copies a verified text citation and reopens the exact saved excerpt from a World card',async()=>{
   const {preview,answer,body,citation}=await savedCitationPreviewFixture();
   const turnId='00000000-0000-4000-8000-000000000001';

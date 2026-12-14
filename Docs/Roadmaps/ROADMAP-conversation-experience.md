@@ -131,7 +131,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5h](https://github.com/Drakosfire/DungeonMindBuddy/pull/7070) shipped at 1fe0c7ce75c. [Signed-in readback](../Reports/REPORT-pi-conversation.md#p5h-signed-in-candidate-readback) found the uncited original and a tower mention from earlier searches.
 - [P5i](https://github.com/Drakosfire/DungeonMindBuddy/pull/7071) shipped at e808e25c62c. [Signed-in acceptance](../Reports/REPORT-pi-conversation.md#p5i-signed-in-original-selection) chose the exact chronicle paragraph and preserved the author's correction without saving.
 - [P5j](../Reports/REPORT-pi-conversation.md#p5j-signed-in-passage-readback) shipped in [d3a89712d36](https://github.com/Drakosfire/DungeonMindBuddy/pull/7072). The first answer found the original account and reopened the right paragraph after reload. The correction failed validation despite a verbatim source quote.
-- [P5k](../Reports/REPORT-pi-conversation.md#p5k-direct-quotes-in-revision-offers) checks direct quotations against the actual writer evidence and retains their citations. Verify offer naming and acceptance live. Discovery without retained hits, explicit redirection and competing-target clarification remain open.
+- [P5k](../Reports/REPORT-pi-conversation.md#p5k-signed-in-correction-and-acceptance) shipped in [da00b1d603b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7073). The correction and acceptance retained the exact original paragraph across reload. The unsaved suggestion weakened membership to alignment. Require fidelity before P6–P7 saves. Discovery without retained hits, explicit redirection, competing-target clarification and specific offer naming remain open.
+- [P5l](../Reports/REPORT-pi-conversation.md#p5l-label-the-cited-extent) distinguishes a narrow citation inside a broader read from a whole document. Verify by reopening the P5k correction.
 
 ### Release evidence
 

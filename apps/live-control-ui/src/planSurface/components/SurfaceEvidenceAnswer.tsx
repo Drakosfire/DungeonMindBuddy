@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {sessionSummaryMarkdown} from "../../shared/sessionEvidenceCitation";
 import {SourceCitationEvidence} from './SourceCitationEvidence';
-import {passageChoices,nativeChoices,nativeSavedChoices,nativeRecapChoices} from './sourceCitationReads';
+import {bodyCitationTitle,passageChoices,nativeChoices,nativeSavedChoices,nativeRecapChoices} from './sourceCitationReads';
 import {canonical} from '../../shared/sourcePassageProtocol';
 import type {SurfaceEvidenceCompletion,SurfaceNativeCompletionV1} from "../../api/types";
 import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./WorldPlanAgentAnswer";
@@ -49,7 +49,7 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
         {'native_source_citations' in completion ? completion.native_source_citations.filter(c=>c.segment_index===index)
           .map((c,i)=><cite key={`native-${i}`}>{c.source_name} · {c.section_title}</cite>):null}
         {'native_body_citations' in completion ? completion.native_body_citations.filter(c=>c.segment_index===index)
-          .map((c,i)=><cite key={`body-${i}`}>{c.source_name} · {c.section_title}</cite>):null}</>:null}
+          .map((c,i)=><cite key={`body-${i}`}>{c.source_name} · {bodyCitationTitle(c)}</cite>):null}</>:null}
     </section>;
   };
   const chars=composition ? Array.from(composition.text) : [];
