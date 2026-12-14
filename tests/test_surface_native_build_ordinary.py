@@ -1922,7 +1922,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         handle = offered[0]
                         candidate["statblock_variant"]["passage_review"][handle] = "retain"
                         new_rule["authored_passages"] = [handle]
-            if (native_body or authored_source) and not using_prior_citations and not placement_question:
+            if native_body and current_work == "clarify_request":
+                from application_state.agent_conversation import native_corpus as corpus
+                assert not corpus.acquired_body_reads(self.adapter._broker_execution())
+            elif (native_body or authored_source) and not using_prior_citations and not placement_question:
                 from application_state.agent_conversation import native_corpus as corpus
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired

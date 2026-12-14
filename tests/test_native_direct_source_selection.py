@@ -350,7 +350,8 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
         catalog=next_catalog, principal=GM) == next_excerpt.text
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
+@pytest.mark.parametrize('route', ['named-legacy', 'clarified-name', 'clarified-placement',
+    'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
     from datetime import timedelta
@@ -362,7 +363,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     from apps.live_control_server.services import native_source_display
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 
-    published = route != 'named-legacy'
+    published = route != 'named-legacy' and not route.startswith('clarified-')
     event_offers = route.startswith('event-')
     body = (('---\ntitle: Fixture recap\n---\n\n' if published else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n')
@@ -438,7 +439,18 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     question = ('Where did the caravan disappear?' if route == 'event-only'
                 else 'What happened to the bridge?' if published
                 else 'What happened to the bridge in Session 9 recap?')
-    if route == 'contextual-published':
+    if route.startswith('clarified-'):
+        from types import SimpleNamespace as Record
+        from application_state.agent_conversation.native_corpus import contextual_source_request
+
+        inputs = ('What happened to the bridge?', 'Session 9 recap')
+        if route == 'clarified-placement':
+            inputs += ('After the first paragraph.',)
+        action = Record(clarification_inputs=inputs, intent=Record(message=inputs[-1]))
+        request = contextual_source_request(Record(policy=Record(action=action), events=()), inputs[-1])
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text=request.lexical_query, source_scope_text=request.query)
+    elif route == 'contextual-published':
         capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
             user_text='Éphanna repaired',
             source_scope_text='Verify the exact wording about what Éphanna repaired in the played records. Return one passage.')
@@ -1182,7 +1194,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
     publication_lane, tmp_path, monkeypatch, renew_during_capture,
 ):
     from hashlib import sha256
-    from application_state.agent_conversation.native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1
+    from application_state.agent_conversation.native_corpus import NativeInitialSourceSearchAuthorizedV1, NativeBodySearchObservedV1
     from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
@@ -1192,7 +1204,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
 
     def record_grant(fence, method, **fields):
         result = commit(fence, method, **fields)
-        if method == 'authorize_native_body_search':
+        if method == 'authorize_initial_native_source_search':
             exposed, fresh = result
             private, _ = fence._checkpoint_handoff.committed
             assert fresh and exposed == private and exposed is not private
@@ -1206,7 +1218,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
             active = fence.turn
             durable = fence.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
             grant = durable.graph_context_execution.events[-1]
-            assert type(grant) is NativeBodySearchAuthorizedV1
+            assert type(grant) is NativeInitialSourceSearchAuthorizedV1
             assert grant.query_sha256 == sha256(fields['user_text'].encode()).hexdigest()
             assert not any(type(e) is NativeBodySearchObservedV1 for e in durable.graph_context_execution.events)
             grant_ids.append(grant.event_id)
@@ -1229,7 +1241,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
     )
     assert len(grant_ids) == 1
     grant, = (row for trace in traces for row in trace.get('app_storage', ())
-              if row['operation'] == 'authorize_native_body_search')
+              if row['operation'] == 'authorize_initial_native_source_search')
     observation, = (row for trace in traces for row in trace.get('app_storage', ())
                     if row['operation'] == 'observe_native_body_search')
     assert ('turn_decode_validation' in observation['metrics']) is renew_during_capture

@@ -625,6 +625,9 @@ def validate_predecessor(conn, submission, capability=None):
         raise RetryUnavailableError(
             "The failed attempt changed. Refresh its history before retrying."
         )
+    from .build_clarification_choice import retained_inputs
+    if retained_inputs(parent) != retained_inputs(submission):
+        raise RetryUnavailableError("Retry requires the original clarification context")
     old, new = parent.provenance, submission.provenance
     if (
         old.surface_id != "build"

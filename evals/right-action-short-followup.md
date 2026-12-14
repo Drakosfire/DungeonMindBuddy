@@ -174,3 +174,5 @@ Keep the original short benchmark intact. On the mounted route compare a short r
 ### Clarified placement
 
 Use two identical paragraphs under different headings. Ask to add a line after the duplicated text. Answer the saved question with the heading alone. Require the right paragraph and side, unchanged original text through review, and no English wrapper in the user turn. A missing heading, stale answer, new topic or quoted old wrapper cannot grant placement. Repeat with a request that needs recap evidence. Require the original subject to survive a placement-only answer, with a supported passage that reopens before and after saving.
+
+For a bound option or written answer that needs a lookup, compare the granted query to the actual saved request and replies. Repeat after a second clarification and an explicit Retry. Require the original topic and each literal answer exactly once, without generated question text, numbering or host metadata. Apply the earliest session cutoff even when the first answer was skipped. A discussion requiring no source must not acquire one. Reject a mismatched original request before dispatch.
