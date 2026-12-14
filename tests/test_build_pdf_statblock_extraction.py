@@ -502,7 +502,7 @@ def test_request_page_renderer_reuses_only_exact_pdf_page(monkeypatch):
     from apps.live_control_server.services import build_pdf_region_render as renderer
 
     encoded = BytesIO()
-    Image.new("RGB", (10, 10), "white").save(encoded, format="PNG")
+    Image.new("RGB", (10, 10), "white").save(encoded, format="PPM")
     calls = []
 
     def rasterize(pdf, page, *, reader):
