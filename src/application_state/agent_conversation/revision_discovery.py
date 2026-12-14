@@ -164,7 +164,9 @@ def cited_passage_leads(document_id, saved, witnesses, claim):
     if start or end != len(raw):
         from application_state.content.markdown_source_blocks import source_block_spans
         for left, right in source_block_spans(saved.markdown):
-            if left < end and right > start and (raw[left:start].strip() or raw[end:right].strip()):
+            # Preserve indentation and trailing spaces, which belong to the saved
+            # paragraph. A clipped competitor must not disappear from comparison.
+            if left < end and right > start and (raw[left:start].strip(b"\r\n") or raw[end:right].strip(b"\r\n")):
                 return "unsupported"
     leads = _leads([(document_id, saved, [(start, end, words)])])
     # Empty results must not trigger a broader World search.

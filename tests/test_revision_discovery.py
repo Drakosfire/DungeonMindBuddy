@@ -381,3 +381,16 @@ def test_cited_paraphrase_refuses_overflow_instead_of_truncating(discover):
     body = "\n\n".join(f"Courier {i} arrived." for i in range(MAX_REVISION_LEADS + 1))
     key = discover.add(body)
     assert cited_passage_leads(key, discover.saved[key], [(0, len(body))], "The courier visited yesterday.") == "discovery_limit"
+
+
+@pytest.mark.parametrize("body,clip", [
+    ("  Courier left.\n\nCourier returned.", (1, 0)),
+    ("Courier left.\r\n\r\nCourier returned.  ", (0, 1)),
+])
+def test_cited_read_cannot_hide_competitor_by_clipping_spaces(discover, body, clip):
+    from application_state.agent_conversation.revision_discovery import cited_passage_leads
+    key = discover.add(body + "\r\n\r\n")
+    def compare(start, end):
+        return cited_passage_leads(key, discover.saved[key], [(start, end)], "The courier returned later.")
+    assert len(compare(0, len(body)).passages) == 2
+    assert compare(clip[0], len(body) - clip[1]) == "unsupported"
