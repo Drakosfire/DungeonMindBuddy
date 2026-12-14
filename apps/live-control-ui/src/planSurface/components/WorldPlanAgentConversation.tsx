@@ -3398,11 +3398,9 @@ export function WorldPlanAgentConversation({
         if (!page || page.world_id !== verifiedWorldId || page.conversation_id !== history.conversation_id) return false;
         const instance = page.messages.find(row => row.provenance.primary_work.resolution === "absent"
           && row.provenance.surface_instance_id === turn);
-        // A truncated transcript cannot establish ownership for an absent
-        // request. Keep it isolated, without granting continuation authority.
-        return instance ? instance.sequence < (latestMessage?.sequence ?? 0)
-          : page.next_before_sequence !== null && !!latestMessage;
+        return !!instance && instance.sequence < (latestMessage?.sequence ?? 0);
       },
+      truncated: messagePage?.next_before_sequence != null,
       hasInstance:(turn:string) => {
         const page = messagesRef.current?.source;
         return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
@@ -4096,10 +4094,16 @@ export function WorldPlanAgentConversation({
           if (id) older.add(id);
           if (correlations.has(row.turn_id)) older.add(row.turn_id);
         }
+        // Only parked copies are eligible for off-page isolation. Never
+        // release a live submission just because it is not visible yet.
         if (metadata.next_before_sequence !== null) {
           const newest = newestMessage(metadata.turns);
-          for (const [id, key] of correlations) {
-            if (newest && newest.turn_id !== id && newest.idempotency_key !== key) older.add(id);
+          const parked = [...worldReadOnlyRecoveries.map(item => item.stored.request.turn_id),
+            ...pendingAtRead.flatMap(item => item.envelope ? [item.envelope.request.turn_id] : [])];
+          for (const id of parked) {
+            if (id === pendingPlayTurn?.request.turn_id || id === sharedConversation?.pendingTurn?.turnId
+              || id === submittedMessage?.id) continue;
+            if (newest && newest.turn_id !== id && newest.idempotency_key !== correlations.get(id)) older.add(id);
           }
         }
         setHistorical(previous => !older.size && !previous.size ? previous : older);
@@ -6030,7 +6034,7 @@ export function WorldPlanAgentConversation({
       setSubmittedMessage(row => row?.id === turn ? {...row,idempotencyKey:timing.idempotencyKey} : row);
       recovery.clearInterruption();
       const result = await deliverWorldQuestion(account, {
-        hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded,
+        hasInstance:questionScope?.hasInstance, superseded:questionScope?.superseded, truncated:questionScope?.truncated,
         ...(workingText && {working_text: workingText}),
         schema:"dmb_agent_turn_request_v1", client_thread_id:turn, turn_id:turn,
         conversation_baseline:{expected_active_conversation_id:conversation,expected_pointer_revision:pointer.pointer_revision},

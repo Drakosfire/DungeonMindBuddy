@@ -1,3 +1,4 @@
+import {createTestLocks} from '../combat/testLocks';
 import {act, renderHook} from '@testing-library/react';
 import {useConversationRecovery} from './useConversationRecovery';
 import sharedPlan from '../test/surface-native-http.json';
@@ -506,5 +507,22 @@ it('keeps a superseded World request without blocking a newer send or leaking ho
   expect(postWorldQuestion).toHaveBeenCalledTimes(2);
   expect(vi.mocked(postWorldQuestion).mock.calls[1][0]).not.toHaveProperty('superseded');
   expect(storedQuestion('gm',world)).toEqual(prior);
+  expect(localStorage.length).toBe(2);
+});
+
+it('keeps a live sender fenced on a truncated transcript until its lock releases', async () => {
+  vi.stubGlobal('navigator',{locks:createTestLocks()});
+  let reject!: (reason:Error)=>void;
+  vi.mocked(postWorldQuestion).mockImplementationOnce(()=>new Promise((_,fail)=>{reject=fail;}))
+    .mockRejectedValueOnce(new Error('second lost'));
+  const first = deliverWorldQuestion('gm',request,vi.fn());
+  await vi.waitFor(()=>expect(postWorldQuestion).toHaveBeenCalledOnce());
+  const next = {...request,turn_id:'next',truncated:true,hasInstance:()=>false};
+  await expect(deliverWorldQuestion('gm',next,vi.fn())).rejects.toThrow('previous');
+  expect(postWorldQuestion).toHaveBeenCalledOnce();
+  reject(new Error('first lost'));
+  await expect(first).rejects.toThrow('first lost');
+  await expect(deliverWorldQuestion('gm',next,vi.fn())).rejects.toThrow('second lost');
+  expect(postWorldQuestion).toHaveBeenCalledTimes(2);
   expect(localStorage.length).toBe(2);
 });
