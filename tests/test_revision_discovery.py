@@ -199,7 +199,7 @@ def test_page_search_requires_gm_in_this_world(principal):
 @pytest.mark.parametrize("relation", ["preview", "explain", "cancel", "amend", "unclear", "redirect", "new_topic"])
 def test_page_discovery_never_runs_on_other_replies(relation):
     from application_state.agent_conversation.revision_destination import bind_destination
-    event = NS(revision_response=NS(relation=relation))
+    event = NS(revision_response=NS(relation=relation, objective=NS(awaiting_source=None)))
     assert bind_destination(None, None, event, readers=None) is event
 
 
@@ -224,6 +224,8 @@ def test_title_reply_scopes_comparison_before_dispatch(discover, answer, second,
     passages = current_passages(None, "river", leads)
     scoped = named_passages(leads, passages, answer)
     assert list(scoped) == (["passage1" if expected is True else expected] if expected else [])
+    assert not named_passages(leads, passages, answer, exact=True)
+    assert list(named_passages(leads, passages, "  a ", exact=True)) == ([] if second == "A" else ["passage1"])
 
 
 def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):

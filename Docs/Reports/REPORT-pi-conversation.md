@@ -654,3 +654,13 @@ On [26cecdd82d0](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/493
 Only a pending original-page question offers page_title in place of accept. Host checks still decide whether the page and passage match. An uncertain reply must leave the choice open.
 
 With Jev 1.14.0, synthetic World and Build opening decisions each recognized three answers (a directive, the bare title and an unseen title). All seven contrasts per surface avoided selection, including cancellation, ambiguity, preview, amendment and topic change. Ten calls per surface used 11,086 input and 1,165 output tokens in World and 18,466 input and 2,586 output in Build. Cache split and price unavailable. These probes measure classification only.
+
+### P5r Signed-in bare title
+
+[PR 7080](https://github.com/Drakosfire/DungeonMindBuddy/pull/7080) shipped in [a5e87cee5eb](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49319886537). The new World and Build dispatch tests passed among 117 focused checks. Mounted Right Action still passed both PAGE-EDIT-3 variants, left two clarification cases unproven and failed PLAN-CARDS-1 on source isolation and playable scene. Median 3,633 ms versus 2,830 baseline. See the PR for call counts and usage.
+
+In a new signed-in blank Build conversation, the bridge correction produced an offer. “Do it.” compared three passages (957 input and 117 output tokens) and asked for a title. After reload the bare revised ledger title received an unclear vote. Buddy repeated the question. All four turns completed once and reopened, neither ledger changed from revision 2 and the editor stayed blank. The synthetic classification result did not generalize to this actual history.
+
+### P5s Exact title after an uncertain vote
+
+After a prior acceptance and an outstanding source question, keep the uncertain decision in the record. Compare only if the entire answer matches one revalidated candidate title, ignoring case and surrounding whitespace. Require the existing passage comparison and current authority. The control reopens the saved Build conversation, injects an unclear vote, checks the exact selected document and verifies the next question has no pending offer. Partial mentions and duplicate titles must not reach comparison.

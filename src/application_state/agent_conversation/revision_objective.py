@@ -112,8 +112,11 @@ class RevisionResponse(Closed):
 
 
 def requires_destination(response):
-    """Approval and a subsequent source choice require the same current access checks."""
-    return response is not None and response.relation in ("accept", "page_title")
+    """An uncertain answer can only be checked against an already requested title."""
+    return response is not None and (
+        response.relation in ("accept", "page_title")
+        or (response.relation == "unclear" and bool(response.objective.awaiting_source))
+    )
 
 
 def recorded_response(execution):
@@ -166,14 +169,18 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if response is None:
         return None
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
-    if requires_destination(response) and settled_destination(execution) == "competing":
+    if not requires_destination(response):
+        return response.pending
+    destination = settled_destination(execution)
+    if destination == "competing":
         from .revision_selection import accepted
         opening = accepted(execution.events)
         # Cited identities are already pinned on the offer. Search results need their own pin.
         pin = ("cited" if not opening or response.objective.awaiting_source == "cited"
                else opening.revision_destination.candidate_digest())
         return response.objective.model_copy(update={"awaiting_source": pin})
-    return response.pending
+    # Older unclear replies with no attempted resolution still await a source.
+    return response.pending if destination is None else None
 
 
 def verify_focus_locked(conn, turn, objective):
@@ -223,9 +230,6 @@ def response_guidance(execution):
     decision = recorded_response(execution)
     if decision is None:
         return None
-    if decision.relation == "unclear" and decision.objective.awaiting_source:
-        return ("The destination is still unresolved. Ask which page to use without claiming a "
-                "selection or suggesting the change was applied.")
     if requires_destination(decision):
         destination = settled_destination(execution)
         if resolved_title(execution):
@@ -239,7 +243,7 @@ def response_guidance(execution):
             return ("The intended source is ambiguous. Ask one short question for the exact title "
                     "of the original page to revise. Do not guess titles, draft the revision, "
                     "ask for confirmation again or imply a save.")
-        if decision.relation == "page_title":
+        if decision.objective.awaiting_source:
             return ("Explain that the passage could not be verified. Nothing was saved. "
                     "Do not ask for the same title again or claim selection.")
     return {
