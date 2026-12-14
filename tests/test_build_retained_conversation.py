@@ -1207,3 +1207,49 @@ def test_cited_paragraph_respects_document_reference_definitions():
     end = start + len(prose)
     assert paragraph_span(source, [(start, end + 2)]) == (start, end, sha256(prose.encode()).hexdigest())
     assert paragraph_span(source, [(start, len(source))]) == "unsupported"
+
+
+@pytest.mark.parametrize("competing", [False, True])
+def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.content import pages
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
+    episode = "The source describes a source-local episode. 🌿\n"
+    case = _fresh_case(lane, tmp_path, monkeypatch, "native_competing" if competing else "native_offer", False, False, False,
+        native_body="direct_support", authored_source="full_document", native_source_text=episode,
+        message="Check the source-local episode. It should be a flood. Offer to correct the account.",
+        requested_work="discuss", source_need="source_lookup", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:300]
+    assert case.turn.completion.native_body_citations
+    original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Episode original"]
+    case.writer.revision_relation = "accept"
+    request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    result = case.client.post("/api/live/agent/turn", json=request)
+    assert result.status_code == 200, result.text[:300]
+    turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
+    target = opening.revision_destination
+    if competing:
+        assert len(opening.revision_response.objective.citations) > 1
+        assert target == "competing"
+        return
+    assert not isinstance(target, str), target
+    assert target.document_id == original.work_object_id
+    assert target.paragraph_sha256 == sha256(episode.strip().encode()).hexdigest()
+
+    from application_state.agent_conversation.revision_destination import resolve_cited_page
+    from tests.test_native_plan_assertions import GM
+    objective = opening.revision_response.objective
+    citation, = case.turn.completion.native_body_citations
+    def resolve(principal):
+        with pages.page_read_snapshot() as conn:
+            return resolve_cited_page(conn, turn, objective, [case.turn],
+                native_origin=lambda world, catalog: native.cited_workspace_origin(world, principal, catalog))
+    assert resolve(GM) == target
+    assert resolve(NS(role="player")) == "unavailable"
+    lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citation.source_artifact_id,
+        source_revision_id=citation.native_source_revision_id)
+    assert resolve(GM) == "unavailable"

@@ -1493,3 +1493,32 @@ def test_coalesced_tail_open_and_donor_fallback_preserve_order(monkeypatch, mode
         assert 'alternative' in opened and 'tail' not in opened
     else:
         assert 'tail' not in opened and 'donor' in opened
+
+
+def test_native_cited_destination_keeps_second_utf8_occurrence(lane):
+    from application_state.agent_conversation.native_corpus import (
+        NativeDirectSourceObservedV1, NativeBodySupport, body_citation,
+        build_native_body_catalog, select_native_full_document,
+    )
+    from application_state.agent_conversation.revision_destination import (
+        NativePageBasis, _native_body_claim, paragraph_span,
+    )
+
+    prose = "The lilies bloom."
+    prefix = f"# West\n\n{prose}\n\n# Île de l’Est\n\n"
+    body = prefix + prose + "\n"
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalog = build_native_body_catalog(captured.authority, captured.members[0], body)
+    read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
+        excerpt=select_native_full_document(catalog, body), catalog=catalog, failure_code=None)
+    citation = body_citation(NativeBodySupport("p0", read, catalog, selected_lines=(7, 7)),
+        index=0, text="Lilies.", producer=uuid4(), envelope_sha256="a" * 64)
+    prior = SimpleNamespace(world_id="managed", graph_context_execution=SimpleNamespace(events=(read,)),
+        completion=SimpleNamespace(native_body_citations=[citation]))
+    ref = SimpleNamespace(segment_index=0, artifact=citation.source_artifact_id,
+                          revision=citation.native_source_revision_id)
+    basis = NativePageBasis(str(uuid4()), 2, citation.content_sha256)
+    _, spans = _native_body_claim(prior, ref, lambda world, source: basis, {})
+    assert paragraph_span(body, spans) == (
+        len(prefix.encode()), len((prefix + prose).encode()), sha256(prose.encode()).hexdigest())

@@ -611,6 +611,31 @@ def verify_native_corpus_member_access(*, authority, member, principal, prepared
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during access verification")
         _guest_access(principal, authority.managed_world_id)
+        return entry.origin
+
+
+def cited_workspace_origin(world_id, principal, catalog):
+    """Check a previously admitted member and its origin at the same current access epoch."""
+    from .native_world_source_admission import ORIGIN_NAMESPACE, SOURCE_CLASSIFICATION
+    from application_state.agent_conversation.revision_destination import NativePageBasis
+    from application_state.ingest.document_support_work import document_origin_is_current
+
+    authority = catalog.authority
+    member = catalog.source
+    if (authority.managed_world_id != world_id or member.artifact.source_classification != SOURCE_CLASSIFICATION
+            or member.artifact.authority != "primary"):
+        return None
+    prepared = prepare_native_source_context(managed_world_id=world_id, principal=principal,
+        revision_id=authority.revision_id, repository=turn_source_repository(read_only=True))
+    origin = verify_native_corpus_member_access(authority=authority, member=member, principal=principal,
+                                               prepared=prepared)
+    if (origin is None or origin.namespace != ORIGIN_NAMESPACE or not origin.revision_id
+            or not document_origin_is_current(origin.revision_id, 1)):
+        return None
+    revision = int(origin.revision_id.removeprefix("registry-revision:"))
+    if origin.revision_id != f"registry-revision:{revision}":
+        return None
+    return NativePageBasis(origin.object_id, revision, member.revision.content_sha256)
 
 
 def read_native_corpus_member(*, authority, member, principal, prepared):
