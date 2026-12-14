@@ -34,7 +34,15 @@ class CitedParagraph(Closed):
         return self
 
 
-Destination = CitedParagraph | Literal["discovery_required", "competing", "unavailable", "stale",
+MAX_REVISION_LEADS = 12
+
+
+class RevisionLeads(Closed):
+    """Private locations for adjudication. Even a single lead is not a destination."""
+    passages: tuple[CitedParagraph, ...] = Field(min_length=1, max_length=MAX_REVISION_LEADS)
+
+
+Destination = CitedParagraph | RevisionLeads | Literal["discovery_required", "competing", "unavailable", "stale",
                                       "dirty", "unsupported", "passage_required"]
 
 
@@ -153,15 +161,19 @@ def bind_destination(conn, turn, decision, *, native_origin, graph_claim, histor
     response = decision.revision_response
     if response is None or response.relation != "accept":
         return decision
-    # World verified the objective before dispatch and checked that same parent
-    # digest on return. Reopen only cited rows. Build can reuse its locked rows.
-    destination = resolve_cited_page(conn, turn, response.objective, history, native_origin=native_origin,
+    # Reuse loaded rows for discovery, including claims beyond the opening history.
+    from .dialogue_projection import prior_base
+    rows = {prior_base(row)[0].turn_id: row for row in history}
+    destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=native_origin,
                                      graph_claim=graph_claim, original_account=response.original_account is True)
+    if destination == "discovery_required" and native_origin is not None:
+        from .revision_discovery import prior_search_leads
+        destination = prior_search_leads(conn, turn, response.objective, rows, native_origin)
     return decision.model_copy(update={"revision_destination": destination})
 
 
-def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, graph_claim=None, original_account=False):
-    """Called after the opening vote, current access check and offer verification."""
+def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph_claim=None, original_account=False):
+    """Populate this decision's row cache with the exact cited turns."""
     from .build_related_pages import RelatedPageClaim, validate_claims
     from . import repository
     from .dialogue_projection import prior_base
@@ -174,7 +186,6 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
         return "competing"
     # Reuse the rows checked under the turn lock. After a preview or explanation
     # the earlier cited answer may no longer be in the opening page.
-    rows = {prior_base(row)[0].turn_id: row for row in history}
     claims = []
     verified = {}
     origins = {}
@@ -290,6 +301,10 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None):
     if isinstance(span, str):
         return span
     start, end, digest = span
+    return paragraph_identity(document_id, saved, start, end, digest)
+
+
+def paragraph_identity(document_id, saved, start, end, digest):
     return CitedParagraph(document_id=document_id, object_revision=saved.object_revision,
         work_revision_id=saved.work_revision_id, working_copy_revision=saved.working_copy_revision,
         content_sha256=saved.content_sha256, start_byte=start, end_byte=end, paragraph_sha256=digest)

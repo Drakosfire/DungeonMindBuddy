@@ -1,0 +1,93 @@
+"""Host discovery may nominate plain prose but cannot authorize an edit."""
+from hashlib import sha256
+from types import SimpleNamespace as NS
+from uuid import uuid4
+
+import pytest
+
+from application_state.agent_conversation.revision_destination import NativePageBasis, RevisionLeads
+from application_state.agent_conversation.revision_discovery import _passages
+from application_state.content import pages
+
+
+@pytest.fixture
+def discover(monkeypatch):
+    saved, searches, reads = {}, {}, []
+
+    def add(body, *, document=None, revision=2, bounds=None, **changes):
+        key = document or uuid4()
+        digest = sha256(body.encode()).hexdigest()
+        basis = NativePageBasis(str(key), revision, digest)
+        saved[key] = NS(**(dict(object_revision=revision, work_revision_id=uuid4(), working_copy_revision=2,
+            markdown=body, content_sha256=digest, recap_session=None, dirty=False) | changes))
+        start, end = bounds or (0, len(body.encode()))
+        section = NS(section_id="section", byte_start=start, byte_end=end)
+        catalog = NS(source=NS(revision=NS(content_sha256=digest)), sections=[section], basis=basis)
+        searches[uuid4()] = (catalog, {"section": {"courier"}})
+        return key
+
+    def read(conn, key, *, world_id):
+        assert world_id == "river"
+        reads.append(key)
+        return saved.get(key)
+
+    monkeypatch.setattr(pages, "saved_prose_snapshot", read)
+
+    def resolve(origin=lambda world, catalog: catalog.basis):
+        return _passages(None, "river", searches, origin)
+
+    return NS(add=add, resolve=resolve, reads=reads, saved=saved)
+
+
+def test_keep_competitors_and_deduplicate_repeated_hits(discover):
+    paragraph = "The courier sailed away."
+    body = "🌿\r\n\r\n" + paragraph + "\r\n\r\n" + paragraph + "\r\n"
+    first = discover.add(body)
+    discover.add(body, document=first)
+    second = discover.add(paragraph)
+    discover.add(paragraph, recap_session=7)
+    result = discover.resolve()
+    assert isinstance(result, RevisionLeads)
+    assert [p.document_id for p in result.passages] == [first, first, second]
+    assert len(set(result.passages)) == 3
+    assert discover.reads.count(first) == 1
+    for p in result.passages:
+        assert discover.saved[p.document_id].markdown.encode()[p.start_byte:p.end_byte] == paragraph.encode()
+    assert paragraph not in result.model_dump_json()
+
+
+@pytest.mark.parametrize("body", ["# Courier", "> The courier", ":::note\nThe courier\n:::", "The **courier**",
+                                  "A reader.\n\nThe couriers.", "~~~\nThe courier.\n~~~"])
+def test_ineligible_hits_cannot_supply_prose(discover, body):
+    discover.add(body)
+    assert discover.resolve() == "discovery_required"
+
+
+def test_section_must_cover_the_matching_paragraph(discover):
+    discover.add("The courier.\n\nElsewhere.", bounds=(2, 11))
+    assert discover.resolve() == "discovery_required"
+
+
+def test_do_not_drop_a_changed_competitor(discover):
+    discover.add("The courier lives.")
+    key = discover.add("The courier died.", dirty=True)
+    assert discover.resolve() == "dirty"
+    discover.saved[key].dirty = False
+    discover.saved[key].object_revision += 1
+    assert discover.resolve() == "stale"
+    del discover.saved[key]
+    assert discover.resolve() == "unavailable"
+
+
+def test_revoked_or_unbound_origin_never_opens_a_page(discover):
+    discover.add("The courier lives.")
+    def withdrawn(*args):
+        raise ValueError("withdrawn")
+    assert discover.resolve(withdrawn) == "unavailable"
+    assert discover.resolve(lambda *_: None) == "discovery_required"
+    assert not discover.reads
+
+
+def test_overflow_never_truncates_to_a_winner(discover):
+    discover.add("Courier.\n\n" * 13)
+    assert discover.resolve() == "competing"
