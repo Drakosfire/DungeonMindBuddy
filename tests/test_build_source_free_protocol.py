@@ -2072,14 +2072,14 @@ def pending_transport_case(monkeypatch):
     kwargs = pending_runtime_freeze_case()
     receipt, execution, _ = freeze_build(**kwargs)
     intent = kwargs['submitted_intent']
-    sub = t.TurnSubmission(world_id=intent.world_id, conversation_id=receipt.conversation_observation.conversation_id,
+    sub = t.TurnSubmission(world_id=intent.world_id, conversation_id=receipt.native_query.conversation_observation.conversation_id,
         idempotency_key=uuid4(), expected_conversation_revision=1, user_text=intent.message,
         provenance=kwargs['provenance'], submitted_intent_v2=intent,
         graph_context_receipt=receipt, graph_context_execution=execution)
     state.turn = retained(sub, turn_id=BUILD_TURN_ID, status='running', revision=2, attempt=1,
         claim_expires_at=state.now + timedelta(minutes=2))
     state.pointer = t.WorldPointer(world_id=intent.world_id, active_conversation_id=sub.conversation_id,
-        revision=receipt.conversation_observation.pointer_revision)
+        revision=receipt.native_query.conversation_observation.pointer_revision)
     state.trace = TurnContextTraceV1(trace_id=uuid4(), world_id=intent.world_id, conversation_id=sub.conversation_id,
         turn_id=BUILD_TURN_ID, attempt=1, started_at=datetime.now(UTC), execution_start_sequence=0, observations=[])
     raw = kwargs['view']['payloadJson'].encode()
@@ -2109,7 +2109,8 @@ def pending_transport_case(monkeypatch):
         return prompt_reference_rows(sql, args, BUILD_TURN_ID,
             state.trace.model_dump(mode='json', by_alias=True)['observations'])
     state.conn.execute = query
-    def prompt_store(payload, *, digest, size):
+    def prompt_store(payload, *, digest, size, owner):
+        assert owner == (intent.world_id, sub.conversation_id)
         assert payload == raw.decode() and digest == sha256(raw).hexdigest() and size == len(raw)
         return uuid4()
     monkeypatch.setattr(agent_prompt_evidence, 'store_prompt', prompt_store)
@@ -2123,8 +2124,8 @@ def pending_transport_case(monkeypatch):
     request.primary_work, request.graph_request = intent.primary_work, intent.graph_request
     adapter = _PolicyExecutionAdapter(service=state.service, request=request, world_id=intent.world_id,
         work=kwargs['work'], bootstrap=None, playable_target=None, submitted_intent=intent,
-        existing_turn=state.turn, budget=kwargs['budget'], pending_build_source_observation=receipt.source_observation,
-        pending_build_conversation_observation=receipt.conversation_observation, pending_build_access=state.authorize)
+        existing_turn=state.turn, budget=kwargs['budget'], pending_build_source_observation=receipt.source_authority,
+        pending_build_conversation_observation=receipt.native_query.conversation_observation, pending_build_access=state.authorize)
     fence = _ClaimFence(state.service, state.turn, pending_build_access=state.authorize)
     adapter.fence = fence
     adapter.context_capture = ContextTraceCollector(fence, initial_trace=state.trace)
@@ -2155,6 +2156,18 @@ def test_pending_transport_refuses_changed_prepared_bytes_before_sdk_entry(monke
             body=adapter._prepared_build_decision.body + b' ')
         assert not adapter.record_lifecycle({'transition': 'sdk_entered'})
         assert state.persisted == 1 and adapter.failure is not None
+
+
+def test_pending_transport_rechecks_revoked_build_access_before_sdk_entry(monkeypatch):
+    with pending_transport_case(monkeypatch) as (state, adapter, view, first):
+        adapter.context_capture.authorize_build_opening(view, first)
+        before = state.access_calls
+        state.denied = True
+        assert not adapter.record_lifecycle({'transition': 'sdk_entered'})
+        assert state.access_calls > before
+        assert state.persisted == 1 and adapter.failure is not None
+        assert not any(isinstance(row, t.ProviderOutcomeEventV1)
+                       for row in state.turn.graph_context_execution.events)
 
 
 def test_pending_transport_never_grants_sdk_entry_twice(monkeypatch):
