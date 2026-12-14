@@ -149,7 +149,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 ### P7 delivery record
 
 - [P7a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7084) [shipped](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49335961677). The [writer input](../Reports/REPORT-pi-conversation.md#p7a-writer-input) contains the exact accepted correction, offer and original paragraph.
-- [P7b](../Reports/REPORT-pi-conversation.md#p7b-one-writer-and-one-commit) connects World and Build to the verified writer. The final completion binding owns the receipt. Commit the edit, ingestion job and completed turn together. Remove the standalone save command. Next, expose the title and passage link from that receipt, verify repeat acceptance and prove signed-in recovery and fresh readback.
+- [P7b](../Reports/REPORT-pi-conversation.md#p7b-one-writer-and-one-commit) connects World and Build to the verified writer. The final completion binding owns the receipt. Commit the edit, ingestion job and completed turn together. Remove the standalone save command. [Shipped #7085](https://github.com/Drakosfire/DungeonMindBuddy/pull/7085). [Signed-in evidence](../Reports/REPORT-pi-conversation.md#p7b-signed-in-save-and-readback) confirms one saved edit from unrelated Build and eventual fresh-chat readback. The first fresh lookup missed the revision.
+- P7c starts with an owner-only lookup of the saved passage by turn. Next wire the title and link into chat and verify the highlighted passage after reload. Repeat acceptance, recovery and the full DO-IT matrix remain open.
 
 ### Release evidence
 

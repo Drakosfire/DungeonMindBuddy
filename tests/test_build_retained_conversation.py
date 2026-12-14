@@ -999,12 +999,25 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
             if clarified or relation == "redirect":
                 from application_state.agent_conversation.revision_commit import receipt
+                url = f"/api/live/agent/worlds/{case.world}/conversation/turns"
+                path = f"{url}/{turn.turn_id}/saved-passage"
+                location = case.client.get(path)
+                assert location.status_code == 200, location.text
+                assert location.json() == {
+                    "turn_id": str(turn.turn_id), "document_id": str(documents[1]),
+                    "content_sha256": receipt(turn).after.content_sha256,
+                    "start_line": 3, "end_line": 3,
+                }
+                assert case.client.get(f"{url}/{offered}/saved-passage").status_code == 404
+                assert case.client.get(path + "?start_line=1").status_code == 422
                 assert receipt(turn).before == settled.destination
                 assert case.writer.revision_input["original_paragraph"] == originals_text[1]
                 assert pages.snapshot_page(documents[1], world_id=case.world).markdown == (
                     f"Unrelated. 🌿\n\n{case.writer.replacement}\n\nFin.")
                 assert pages.snapshot_page(documents[0], world_id=case.world).markdown == (
                     f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
+                save_page(tmp_path, documents[1], "Another revision.")
+                assert case.client.get(path).status_code == 409
             assert opening.revision_response.objective.offer_turn_id == offered
             if not data["build_authored_references"]:
                 assert "partial retrieval" not in turn.assistant_text

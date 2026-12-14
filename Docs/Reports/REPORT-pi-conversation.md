@@ -712,3 +712,15 @@ The Build harness now uses the ordinary provider path with deterministic replace
 150 focused cases passed at e87777de833. Mounted p7b-b4f38d2e used five gpt-6-luna calls (10,165 input, 703 output) and 11 Jev 1.14.0 calls (13,169 input, 1,635 output), price unavailable. Median 3,362 ms versus 2,830 baseline across five variants. Both PAGE-EDIT-3 controls passed. CLARIFY-1 and CLARIFY-2 remain unproven. PLAN-CARDS-1 failed source isolation and playable scene. 92 cases unobserved. Disposable seed and reader cleanup verified.
 
 Ten follow-up checks passed after review. Deny guest access to the shared revision authority at preparation and completion, even for guest GMs with current-page proposals enabled. Validate that removing the receipt invalidates an otherwise intact saved turn. Ordinary variant validation still works without revision evidence.
+
+### P7b signed-in save and readback
+
+[Production d170033e05b](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49341709986) served the disposable founding scenario. From *Maelthor’s return* r2, the first question cited *Harbor chronicle* passage 2 and distinguished the secondhand account. The correction produced a specific offer with awkward reversed agency (“Would you revise…”). One “Do it.” saved the unnamed chronicle from r2 to r3. Opening the page after reload showed the original harbor bell and city seal paragraphs around the replacement. The tower stayed r2 and *Quayside session* stayed r3. All three turns completed on attempt one (10.77, 7.34 and 8.88 s). The accepting turn carried one receipt for the chronicle and its new revision had one ingestion job.
+
+Fresh chat 29 s after save missed the revised passage. It read the tower passage, used the recap and failed to open the named chronicle on follow-up (16.59 and 12.60 s). Neither execution included the revised digest. At inspection, only seven of 151 unfinished records qualified for the current automatic reader. The chronicle had published four nodes and two edges, rejected one edge and deferred three ambiguous identities and eight dependent edges. An unfinished job does not imply an unread page or zero publication.
+
+At 17:08 UTC a new conversation received the identical question about the founders, their purpose and airship frequency. All three answers were correct (10.28 s). Opening the citation displayed the exact revised passage and the persisted execution contained the new digest. This proves eventual readback. The earlier miss remains a timing contrast, with no proof that delay alone caused it. No live passage link or repeated acceptance was tested in P7b.
+
+### P7c saved passage lookup
+
+A read takes only the World and accepting turn. Authenticate the owner, validate the receipt, then resolve its exact revision against committed prose. Return document identity, digest and line range without copying the page into history. Stale or unavailable pages cannot silently select another paragraph. This lookup has no model or write path.

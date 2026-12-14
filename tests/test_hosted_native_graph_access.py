@@ -302,6 +302,10 @@ def hosted(monkeypatch, request):
         agent_routes.get_world_turn_native_body_excerpt, methods=["GET"],
     )
     app.add_api_route(
+        "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage",
+        agent_routes.get_saved_passage, methods=["GET"],
+    )
+    app.add_api_route(
         "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin",
         agent_routes.get_world_turn_connected_page_origin, methods=["GET"],
     )
@@ -618,6 +622,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/related-pages/{read_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-sections/{segment_index}/{section_event_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace"): access.resolve_hosted_conversation_world,
+            ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/saved-passage"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/connected-page-origin"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/source-passages/{source_read_event_id}"): access.resolve_hosted_conversation_world,
             ("GET", "/api/live/agent/worlds/{world_id}/conversation/turns/{turn_id}/context-trace/{trace_id}/identities"): access.resolve_hosted_conversation_world,
@@ -6709,6 +6714,28 @@ def test_hosted_historical_recap_projection_retirement_preserves_owner_and_valid
     assert response.json()["detail"]["code"] == "exact_run_graph_retired"
     hosted.records["managed"] = hosted.records["managed"].model_copy(update={"owner_subject": OTHER_OWNER})
     assert hosted.client.request("GET", path + "?managed_world_id=managed").status_code == 403
+
+
+def test_hosted_saved_passage_requires_owner(hosted, monkeypatch):
+    from unittest.mock import Mock
+
+    from application_state.agent_conversation import revision_commit
+    from apps.live_control_server.routes import agent
+
+    service = Mock()
+    read = Mock(return_value={"start_line": 3})
+    monkeypatch.setattr(agent, "_verified_world_id", lambda world: world)
+    monkeypatch.setattr(agent, "_conversation_service", lambda request: service)
+    monkeypatch.setattr(revision_commit, "passage_location", read)
+    turn = uuid4()
+    path = f"/api/live/agent/worlds/managed/conversation/turns/{turn}/saved-passage"
+    assert hosted.client.request("GET", path, session="other-session").status_code == 403
+    assert hosted.client.request("GET", path + "?world_id=foreign").status_code == 403
+    read.assert_not_called()
+    response = hosted.client.request("GET", path)
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    read.assert_called_once_with(service, "managed", turn)
 
 
 def test_hosted_connected_page_origin_reads_exact_saved_turn(hosted, monkeypatch):

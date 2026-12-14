@@ -154,3 +154,35 @@ def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_wr
         document_title=state.page.title, before=target,
         after=after,
         receipt_sha256=_fingerprint(response, turn.turn_id, target, after, state.page.title))
+
+
+def passage_location(service, world_id: str, turn_id: UUID):
+    """Resolve a saved turn against current committed prose. Never redirect to nearby text."""
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateNotFoundError
+    from .types import Turn
+
+    turn = service.inspect_turn(world_id=world_id, turn_id=turn_id)
+    if not isinstance(turn, Turn) or turn.world_id != world_id or turn.turn_id != turn_id:
+        raise ValueError("Saved passage belongs to another turn")
+    saved = receipt(turn)
+    if saved is None:
+        raise ApplicationStateNotFoundError("No saved passage for this turn")
+    target = saved.after
+    with pages.page_read_snapshot() as conn:
+        snapshot = pages.saved_prose_snapshot(conn, target.document_id, world_id=world_id)
+    if snapshot is None:
+        raise ApplicationStateNotFoundError("Saved page unavailable")
+    if (snapshot.work_revision_id != target.work_revision_id
+            or snapshot.content_sha256 != target.content_sha256):
+        raise ApplicationStateConflictError("Page changed since this edit")
+    body = snapshot.markdown.encode()
+    passage = body[target.start_byte:target.end_byte]
+    if sha256(passage).hexdigest() != target.paragraph_sha256:
+        raise ValueError("Saved paragraph differs from the receipt")
+    start = 1 + body.count(b"\n", 0, target.start_byte)
+    return {
+        "turn_id": str(turn_id), "document_id": str(target.document_id),
+        "content_sha256": target.content_sha256,
+        "start_line": start, "end_line": start + passage.count(b"\n"),
+    }
