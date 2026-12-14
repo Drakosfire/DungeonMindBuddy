@@ -4537,13 +4537,13 @@ def test_reset_receipt_status_auth_precedes_world_and_receipt_lookup(monkeypatch
     assert error.value.status_code == 403
 
 
-def _selected_consumer_context(tmp_path, monkeypatch, *, unavailable=False, legacy=False, claims=True, neighbor=False, flip_binding_after_index=False, head_updates=None, store_calls=None, corpus_present=True, relocated_hint=False, hint_change_during=None, binding_change_during_search=False, initial_binding="active", registered=True):
+def _selected_consumer_context(tmp_path, monkeypatch, *, unavailable=False, legacy=False, claims=True, neighbor=False, flip_binding_after_index=False, head_updates=None, store_calls=None, corpus_present=True, relocated_hint=False, hint_change_during=None, binding_change_during_search=False, initial_binding="active", registered=True, span_id=None):
     from tests.test_world_graph_retrieval_contract import _selected_native_fixture
     from apps.live_control_server.routes import agent as route
     from apps.live_control_server.integrations.dungeonmind import world_graph_reads as direct
     from apps.live_control_server.services import world_container_registry as registry
     from apps.live_control_server.services.agent_turn_service import _freeze_policy_receipt, _plan_message
-    services, request, revision = _selected_native_fixture(unrelated=0 if legacy else 513, unavailable=unavailable, claims=claims, neighbor=neighbor)
+    services, request, revision = _selected_native_fixture(unrelated=0 if legacy else 513, unavailable=unavailable, claims=claims, neighbor=neighbor, span_id=span_id)
     managed = registry.create_world_container(name="Selected consumer fixture")
     (tmp_path / managed.source_root_relpath).mkdir(parents=True, exist_ok=True)
     binding = registry.NativeGraphBindingRecord(native_world_id=request.world_id, binding_version=1,

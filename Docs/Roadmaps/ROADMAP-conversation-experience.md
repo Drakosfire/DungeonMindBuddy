@@ -188,6 +188,12 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P10c.2](../Reports/REPORT-pi-conversation.md#p10c2-historical-fixture-recovery) verifies the restored chain and exact historical graph before evaluation. Source coverage and Agent answerability remain open.
 - P10c.3 moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
 
+### P11 delivery record
+
+- [P11a](../Reports/REPORT-pi-conversation.md#p11a-saved-clarification-identity) resolves the exact saved clarification and rechecks it before dispatch. This is independent of P10c.3.
+- P11b routes replies to saved selection questions through the ordinary Pi Plan turn. Preserve the previous instruction, question, selection, review and one durable successor across interruption and replay. Verify the rendered reply and review controls, including older history.
+- P11c removes the displaced consultation writer and its clients. Keep historical proposal, citation and diagnostic reads. P12 still depends on P10 and P11.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.

@@ -1629,7 +1629,7 @@ def test_mounted_sourced_clarification_links_fresh_reply_to_inert_proposal(
     from tests.test_agent_turn_route import _selected_consumer_context
 
     _, work, _, _, _, _ = _selected_consumer_context(
-        tmp_path, monkeypatch, claims=True, legacy=False,
+        tmp_path, monkeypatch, claims=True, legacy=False, span_id="span:tavern",
     )
     monkeypatch.setattr(service, "get_world_container", registry.get_world_container)
     client = _client(monkeypatch, tmp_path)

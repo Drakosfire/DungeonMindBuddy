@@ -809,6 +809,41 @@ def test_pg_linked_clarification_preserves_intent_and_revalidates_current_graph(
                                     fence=other.fence, receipt=other_receipt, policy=policy)
 
 
+def test_pg_reply_reads_exact_clarification_outside_history_and_rechecks_on_freeze(application_state_dsn):
+    from application_state.plan_action_dialogue import repository
+
+    service = PlanActionDialogueService()
+    basis = reservation().basis.model_copy(update={"document_id": "plan-pane"})
+    anchor = selection_anchor()
+    request = reservation(basis=basis, selection_anchor=anchor)
+    first, _ = service.reserve(request)
+    saved, _ = complete_action(service, first)
+    with psycopg.connect(application_state_dsn) as conn:
+        for _ in range(50):
+            repository.reserve(conn, reservation(basis=basis))
+    assert first.action_id not in {a.action_id for a in service.list_status(basis).actions}
+
+    pointer = request.expected_world_pointer
+    reply, _ = service.reserve(reservation(basis=basis, selection_anchor=anchor, instruction="Yes"))
+    link, message = service.read_clarification(reply, first.action_id, pointer)
+    assert message == saved.consultation.result.message
+    assert link.previous_instruction == request.instruction
+    assert link.clarification_id == saved.consultation.result.result_id
+    assert link.previous_result_sha256 == consultation_result_digest(saved.consultation.result)
+    with pytest.raises(ApplicationStateConflictError):
+        service.read_clarification(reply, first.action_id, pointer.model_copy(update={"revision": 2}))
+    for invalid in (None, selection_anchor(anchor=20, head=10)):
+        with pytest.raises(ApplicationStateConflictError):
+            service.read_clarification(reply.model_copy(update={"selection_anchor": invalid}), first.action_id, pointer)
+
+    winner, _ = service.reserve(reservation(basis=basis, selection_anchor=anchor, instruction="No"))
+    frozen_action(service, winner, continuation=link)
+    with pytest.raises(ApplicationStateConflictError, match="superseded"):
+        service.read_clarification(reply, first.action_id, pointer)
+    with pytest.raises(ApplicationStateConflictError, match="superseded"):
+        frozen_action(service, reply, continuation=link)
+
+
 def test_pg_locked_clarification_requires_exact_selection_anchor_equality(application_state_dsn):
     service = PlanActionDialogueService()
     exact_anchor = selection_anchor(anchor=20, head=10)

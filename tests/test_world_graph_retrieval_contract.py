@@ -225,7 +225,7 @@ def test_managed_world_retrieval_session_retains_blank_campaign_and_revision() -
     assert packet["snapshot"]["campaign_id"] == ""
 
 
-def _selected_native_fixture(*, unrelated=513, own=1, unavailable=False, claims=False, neighbor=False):
+def _selected_native_fixture(*, unrelated=513, own=1, unavailable=False, claims=False, neighbor=False, span_id=None):
     import copy
     from dungeonmind.contracts.graph import PublishRevisionCommand
     from dungeonmind.infrastructure.memory import InMemoryWorldGraphRepository
@@ -235,6 +235,7 @@ def _selected_native_fixture(*, unrelated=513, own=1, unavailable=False, claims=
     target = copy.deepcopy(next(obj for obj in payload["objects"] if obj["object_id"] == "obj:tavern"))
     evidence = copy.deepcopy(next(row for row in payload["evidence_refs"] if row["evidence_ref_id"] == "ev:tavern"))
     evidence["locator"] = "heading:The Prancing Tavern"
+    evidence["source_span_ref_id"] = span_id
     if unavailable:
         evidence["can_open_source"] = False
     objects, refs = [target], []

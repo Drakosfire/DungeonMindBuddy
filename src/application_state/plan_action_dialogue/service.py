@@ -30,6 +30,7 @@ from application_state.plan_action_dialogue.types import (
     decode_consultation,
     public_consultation,
     PlanActionBasis,
+    PlanActionContinuation,
     PlanActionConsultation,
     PlanActionConversationProjectionPage,
     PlanActionConsultationReceipt,
@@ -210,6 +211,18 @@ class PlanActionDialogueService:
                 data["latest_durable_outcome"] = None if latest is None else latest.outcome
             payload["terminal_diagnostic"] = data
             return repo.write_consultation(conn, current, decode_consultation(payload)), True
+
+    def read_clarification(
+        self, current: PlanActionRecord, predecessor_id: UUID, pointer: WorldPointer,
+    ) -> tuple[PlanActionContinuation, str]:
+        """Load only matching dialogue without locking or reconciling unrelated actions."""
+        if current.selection_anchor is None:
+            raise ApplicationStateConflictError("A clarification requires the saved selection")
+        with unit_of_work(self._dsn()) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            return repo.resolve_predecessor(
+                conn, current, predecessor_id, pointer, current.basis.document_id, lock=False,
+            )
 
     def read_prompt_action(self, *, world_id: str, action_id: UUID) -> PlanActionRecord:
         """Historical reads require durable ownership, not a pending dispatch lease."""
