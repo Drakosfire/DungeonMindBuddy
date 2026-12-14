@@ -3454,6 +3454,7 @@ export function WorldPlanAgentConversation({
   const [pendingPlayLoadedWorldId, setPendingPlayLoadedWorldId] = useState<string | null>(null);
   const [pendingCommandLoadError, setPendingCommandLoadError] = useState<string | null>(null);
   const [newConversationSending, setNewConversationSending] = useState(false);
+  const [uncertainStart, setUncertainStart] = useState<string | null>(null);
   const [newConversationError, setNewConversationError] = useState<string | null>(null);
   const [referenceTriggerHost, setReferenceTriggerHost] = useState<HTMLSpanElement | null>(null);
   const [conversationNotice, setConversationNotice] = useState<string | null>(null);
@@ -4429,9 +4430,22 @@ export function WorldPlanAgentConversation({
             || !(saved.request.expected_current_active_conversation_id === null || typeof saved.request.expected_current_active_conversation_id === "string")) {
             throw new Error("The saved resolution identity is invalid or differs from this envelope. It was retained.");
           }
-          const response = lookup ? await getWorldCommandResolution(saved.request) : await postWorldCommandResolution(saved.request);
-          const record = await verifiedCommandResolution(response, saved.request);
-          if (!record || record.outcome === "submitted_binding_blocked") return;
+          const previous = lookup ? await getWorldCommandResolution(saved.request) : null;
+          const missing = previous?.schema === "dmb_agent_new_conversation_resolution_response_v1"
+            && previous.status === "absent" && previous.record === null;
+          if (missing && (!envelope.account || !navigator.locks
+            || saved.request.expected_current_pointer_revision !== pointer.pointer_revision
+            || saved.request.expected_current_active_conversation_id !== pointer.active_conversation_id)) {
+            const status = await getWorldAgentNewConversationStatus(envelope.worldId, envelope.request);
+            if (!await confirmedNewConversationStatus(status, envelope.worldId, envelope.request)) return;
+          } else {
+            if (scope !== commandScope.current || localStorage.getItem(stored.storageKey) !== originalBytes
+              || localStorage.getItem(resolutionKey) !== resolutionBytes) return;
+            // Only retry the idempotent resolution, never the original start.
+            const response = !lookup || missing ? await postWorldCommandResolution(saved.request) : previous;
+            const record = await verifiedCommandResolution(response, saved.request);
+            if (!record || record.outcome === "submitted_binding_blocked") return;
+          }
         }
         if (scope !== commandScope.current || localStorage.getItem(stored.storageKey) !== originalBytes
           || localStorage.getItem(resolutionKey) !== resolutionBytes) return;
@@ -4451,18 +4465,26 @@ export function WorldPlanAgentConversation({
     const envelope = stored.envelope;
     if (!envelope || verifiedWorldId !== envelope.worldId
       || newConversationRef.current !== null) return;
+    const scope = commandScope.current;
+    let dispatched = false;
     const token = Symbol("world-agent-new-conversation");
     newConversationRef.current = token;
     setNewConversationSending(true);
+    setUncertainStart(null);
     setNewConversationError(null);
     setConversationNotice(null);
     const stillCurrent = () => latestRef.current.mounted
       && latestRef.current.verifiedWorldId === envelope.worldId
-      && newConversationRef.current === token;
+      && scope === commandScope.current && newConversationRef.current === token;
     try {
       const dispatch = () => {
-        if (!stillCurrent() || localStorage.getItem(stored.storageKey) !== JSON.stringify(envelope)
+        if (!stillCurrent() || localStorage.getItem(stored.storageKey) !== null
           || localStorage.getItem(commandResolutionKey(envelope)) !== null) throw new Error("Conversation request changed.");
+        const serialized = JSON.stringify(envelope);
+        localStorage.setItem(stored.storageKey, serialized);
+        if (localStorage.getItem(stored.storageKey) !== serialized) throw new Error("The conversation command could not be retained.");
+        refreshPendingCommandList();
+        dispatched = true;
         return postWorldAgentNewConversation(envelope.worldId, envelope.request);
       };
       const response = await (navigator.locks ? navigator.locks.request(stored.storageKey, dispatch) : dispatch());
@@ -4514,11 +4536,16 @@ export function WorldPlanAgentConversation({
       return response;
     } catch (reason) {
       if (!stillCurrent()) return;
-      if (reason instanceof LiveApiError && reason.status === 409) {
+      const authError = localOperatorCredentialFailure(reason, "start a new conversation");
+      if (!dispatched) {
+        setNewConversationError("The command was not sent because its recovery envelope could not be saved.");
+      } else if (authError) {
+        setNewConversationError(authError);
+      } else if (reason instanceof LiveApiError && reason.status === 409) {
         setNewConversationError("The World conversation pointer changed. Current server history is being refreshed; review it, then deliberately start a new conversation if you still want one.");
         setHistoryRefreshNonce((current) => current + 1);
       } else {
-        setNewConversationError("The command outcome is uncertain. Buddy will check the saved request automatically.");
+        setUncertainStart(stored.storageKey);
         setHistoryRefreshNonce(current => current + 1);
       }
     } finally {
@@ -4534,14 +4561,16 @@ export function WorldPlanAgentConversation({
     if (!verifiedWorldId || !pointer || newConversationRef.current !== null
       || historyLoading || sending || composing || newConversationSending || requestRef.current !== null
       || pendingPlayLoadError) return;
+    const scope = commandScope.current;
     const world = verifiedWorldId, preparation = Symbol("new-conversation-preparation");
     newConversationRef.current = preparation;
     setNewConversationSending(true);
+    setUncertainStart(null);
     try {
       // Preserve each unresolved request before releasing its active slot. The
       // old request is never retried or cancelled by starting a conversation.
       if (pendingPlayTurn || pendingTurnEntries(window.localStorage, world).length) await withPendingTurnSlot(world, () => {
-        if (!latestRef.current.mounted || latestRef.current.verifiedWorldId !== world)
+        if (scope !== commandScope.current || !latestRef.current.mounted || latestRef.current.verifiedWorldId !== world)
           throw new Error("The World changed. Saved requests were kept.");
         if (requestRef.current !== null || surfacePreparationRef.current)
           throw new Error("A request is running. Try again when it finishes.");
@@ -4564,7 +4593,7 @@ export function WorldPlanAgentConversation({
       });
       if (latestRef.current.mounted && latestRef.current.verifiedWorldId === world) refreshKeptTurns(world);
       if (!latestRef.current.mounted || latestRef.current.verifiedWorldId !== world
-        || !historySnapshotRef.current || !sameHistoryPointer(historySnapshotRef.current, pointer)) throw new Error("The conversation changed. Refresh and try again.");
+        || scope !== commandScope.current || !historySnapshotRef.current || !sameHistoryPointer(historySnapshotRef.current, pointer)) throw new Error("The conversation changed. Refresh and try again.");
     } catch (reason) {
       if (latestRef.current.mounted && latestRef.current.verifiedWorldId === world)
         setNewConversationError(reason instanceof Error ? reason.message : "Saved requests could not be kept.");
@@ -4588,21 +4617,8 @@ export function WorldPlanAgentConversation({
       request,
     };
     const storageKey = pendingNewConversationStorageKey(verifiedWorldId, request.command_id);
-    const serialized = JSON.stringify(envelope);
-    try {
-      window.localStorage.setItem(storageKey, serialized);
-      if (window.localStorage.getItem(storageKey) !== serialized) {
-        throw new Error("Browser storage did not preserve the exact command envelope.");
-      }
-      refreshPendingCommandList();
-      setError(null);
-      setNewConversationError(null);
-      void sendNewConversationCommand({ storageKey, envelope, error: null });
-    } catch (reason) {
-      setNewConversationError(reason instanceof Error
-        ? `The command was not sent because its recovery envelope could not be saved. ${reason.message}`
-        : "The command was not sent because browser storage is unavailable.");
-    }
+    setError(null);
+    void sendNewConversationCommand({ storageKey, envelope, error: null });
   }
 
   function openConnectionSettings() {
@@ -4890,10 +4906,7 @@ export function WorldPlanAgentConversation({
         const request:WorldAgentNewConversationRequestV1={schema:'dmb_agent_new_conversation_v1',command_id:crypto.randomUUID(),
           expected_pointer_revision:pointerSnapshot.pointer_revision,expected_active_conversation_id:pointerSnapshot.active_conversation_id};
         const envelope:WorldPlanPendingNewConversation={schema:'dmb_world_pending_new_conversation_v1',account:account??undefined,worldId,documentId,request};
-        const storageKey=pendingNewConversationStorageKey(worldId,request.command_id),serialized=JSON.stringify(envelope);
-        localStorage.setItem(storageKey,serialized);
-        if(localStorage.getItem(storageKey)!==serialized)throw new Error('The conversation command could not be retained. Nothing was sent.');
-        refreshPendingCommandList();
+        const storageKey=pendingNewConversationStorageKey(worldId,request.command_id);
         const created=await sendNewConversationCommand({storageKey,envelope,error:null}, true);
         if(!created)throw new Error('The conversation could not be confirmed. Your message is retained; Buddy will check the saved request automatically.');
         // Start both reads together. Handle rejection even if history invalidates this Send.
@@ -8893,6 +8906,9 @@ export function WorldPlanAgentConversation({
   const messages = (
     <PlanCitationTargetContext.Provider value={citationTarget}>
     <div className="world-plan-agent-conversation__body">
+      {pendingCommands.some(item => item.storageKey === uncertainStart) && (
+        <p role="status">The command outcome is uncertain. Buddy will check the saved request automatically.</p>
+      )}
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
       {pendingPlayLoadError ? <p role="alert">{pendingPlayLoadError}</p> : null}
       {presentationHosts && !presentationHosts.composer && targetWarnings}

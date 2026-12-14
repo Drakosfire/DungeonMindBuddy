@@ -6229,6 +6229,55 @@ describe("World Plan conversation consumer", () => {
     expect(JSON.parse(raw!).request.expected_current_pointer_revision).toBe(10);
   });
 
+  it.each([10, 11])("recovers an absent resolution at pointer %i without replaying the start", async revision => {
+    const active = "00000000-0000-0000-0000-000000000002";
+    const api = setupApi(history(active, 10, []));
+    const saved = seedTerminalCommand();
+    const post = vi.spyOn(liveApi, "postWorldCommandResolution").mockRejectedValueOnce(new Error("offline"))
+      .mockImplementation(async request => await terminalResponse(request) as any);
+    const reset = vi.spyOn(liveApi, "postWorldAgentNewConversation");
+    const first = render(conversationElement());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    first.unmount();
+    api.setCurrent(history(active, revision, []));
+    vi.spyOn(liveApi, "getWorldCommandResolution").mockResolvedValue({
+      schema:"dmb_agent_new_conversation_resolution_response_v1", status:"absent", record:null,
+    });
+    const status = vi.spyOn(liveApi, "getWorldAgentNewConversationStatus").mockRejectedValue(new Error("unavailable"));
+    render(conversationElement());
+    if (revision === 10) {
+      await waitFor(() => expect(localStorage.getItem(saved.key)).toBeNull());
+      expect(post.mock.calls[1]).toEqual(post.mock.calls[0]);
+    } else {
+      await waitFor(() => expect(status).toHaveBeenCalledTimes(1));
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem(saved.key)).toBe(saved.raw);
+    }
+    expect(reset).not.toHaveBeenCalled();
+  });
+
+  it("does not publish or dispatch a start queued across an account change", async () => {
+    setupApi(history("conversation-a", 10, []));
+    const reset = vi.spyOn(liveApi, "postWorldAgentNewConversation");
+    const view = render(conversationElement());
+    await waitForConversationReady();
+    const gate = deferred<void>();
+    const lock = vi.spyOn(navigator.locks, "request").mockImplementationOnce(async (_name, callback) => {
+      await gate.promise;
+      return (callback as LockGrantedCallback<unknown>)(null);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    expect(lock).toHaveBeenCalled();
+    expect(pendingCommandKeys()).toHaveLength(0);
+    vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+      status:"authenticated", subject:"other", displayName:null,
+    });
+    view.rerender(conversationElement());
+    await act(async () => { gate.resolve(); await gate.promise; });
+    expect(reset).not.toHaveBeenCalled();
+    expect(pendingCommandKeys()).toHaveLength(0);
+  });
+
   it("ignores commands owned by another account", async () => {
     setupApi(history("00000000-0000-0000-0000-000000000002", 10, []));
     const saved = seedTerminalCommand();
