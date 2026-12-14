@@ -1347,6 +1347,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                                 "schema": "dmb_clarification_observation_v1",
                                 "fixture_sha256": sha256(clarification_fixture).hexdigest(),
                                 "case_id": case["id"], "turn_id": durable_id, "mounted": mounted,
+                                "client_turn_id": browser_request["turn_id"],
                                 "starting_evidence": clarification_start_pin,
                                 "conversation_id": after["body"]["conversation_id"],
                                 "turn_posts": turn_posts, "lifecycle_status": lifecycle,

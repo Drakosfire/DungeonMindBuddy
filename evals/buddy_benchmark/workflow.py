@@ -1942,6 +1942,15 @@ def action_report(manifest_path, *, expected_sha256=None):
     for case in cases:
         observation = json.loads(read_pin(case["observation"], path.parent))
         kind = case.get("kind", "conversation_only")
+        if "turn_inventory" in case:
+            inventory = json.loads(read_pin(case["turn_inventory"], path.parent))
+            client_id = (json.loads(read_pin(observation["request"], path.parent))["turn_id"]
+                         if kind == "plan_cards" else observation.get("client_turn_id"))
+            if (kind not in {"plan_cards", "clarification"} or not client_id
+                    or inventory.get("schema") != "dmb_python_turn_inventory_v1"
+                    or inventory.get("client_turn_id") != client_id
+                    or not inventory.get("entries")):
+                raise ValueError("Python turn inventory differs from the mounted request")
         fixture_binding = None
         if kind == "clarification":
             if "starting_evidence" in observation:
