@@ -110,7 +110,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P4b2 written answers](https://github.com/Drakosfire/DungeonMindBuddy/pull/7052) shipped in [03bed95a0fb](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49224202485). [Both saved answers](../Reports/REPORT-pi-conversation.md#p4b2-written-answers) produced one shop scene. The unrelated composer note survived reload.
 - [P4c1](https://github.com/Drakosfire/DungeonMindBuddy/pull/7053) shipped in [8d5efbce2a1](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49226869594). [Long recall and a new cited lookup](../Reports/REPORT-pi-conversation.md#p4c1-release-and-signed-in-contrast) survived reload. Correct the paraphrased question presented as a quote.
 - [P4c2](https://github.com/Drakosfire/DungeonMindBuddy/pull/7054) shipped in [198f275dab7](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49229659936). [Plain East selected the right saved paragraph](../Reports/REPORT-pi-conversation.md#p4c2-signed-in-placement) despite the West caret. The identical local draft stopped at acknowledgment. Require a working edit on the draft in P5–P7.
-- **P4c3 in progress.** Preserve the original subject for corpus search after a bound answer. Then prove Stafl citations on the small and original corpus. Keep ordinary typed follow-up contrasts and the exact quote check open.
+- [P4c3](https://github.com/Drakosfire/DungeonMindBuddy/pull/7055) shipped in [ba3da74009d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49233728432). [Signed-in Build](../Reports/REPORT-pi-conversation.md#p4c3-live-source-continuity) used the original request and “Quote it” once, cited the right saved page and left the open page unchanged.
+- **P4c4 in progress.** Prove Stafl passage selection and reopening on the small and original corpus. Keep ordinary typed follow-up contrasts and the exact quote check open.
 
 ### Release evidence
 

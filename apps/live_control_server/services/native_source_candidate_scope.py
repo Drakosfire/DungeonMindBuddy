@@ -114,10 +114,14 @@ def opening_session_end(question):
     )
     if match is None:
         return None
+    # A placement reply can specify a side without changing the session range.
+    temporal_text = re.sub(
+        r"\b(?:before|after)\s+(?:the\s+)?(?:paragraph|heading|bullet|table)\b", "", question, flags=re.I,
+    )
     if re.search(
         r"\b(?:later|afterward|afterwards|beyond|onward|except|excluding|"
         r"compare|contrast|instead|without|not|never|before|after|all sessions|now|today|current|recent|latest)\b",
-        question, re.I,
+        temporal_text, re.I,
     ):
         return None
     number = match[1].casefold()
@@ -235,10 +239,33 @@ def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs
     return window
 
 
+def _written_names(question):
+    words = re.findall(r"\b[^\W\d_]+\b", question)
+    return {word.casefold() for word in words[1:] if len(word) >= 4 and word.istitle()}
+
+
+def opening_named_passages(question, matches, hits, addresses, displays):
+    """Give each requested early recap one first mention before repeat mentions."""
+    end = opening_session_end(question)
+    if end is None:
+        return set()
+    names = _written_names(question)
+    first = {}
+    for match in matches:
+        pin = match.pin
+        ref = pin.evidence_ref_id
+        pair = addresses[ref]
+        session = verified_recap_session(displays.get(pair, {}))
+        if session is None or session > end or names.isdisjoint(hits[ref]):
+            continue
+        if pair not in first or pin.start_byte < first[pair].start_byte:
+            first[pair] = pin
+    return {pin.evidence_ref_id for pin in first.values()}
+
+
 def rare_named_section_handles(question, hits):
     """Preserve a bounded set of exact mentions of an explicit written name."""
-    words = re.findall(r"\b[^\W\d_]+\b", question)
-    names = {word.casefold() for word in words[1:] if len(word) >= 4 and word.istitle()}
+    names = _written_names(question)
     sections = {
         name: {handle for handle, matched in hits.items() if name in matched}
         for name in names
