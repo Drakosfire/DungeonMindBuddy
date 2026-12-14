@@ -1628,8 +1628,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 choices = question['criteria']
                 if name.startswith("passage") and "author_correction" in body["state"]:
                     assert set(body["state"]["passages"][name]) == {"title", "text"}
-                    answers[name] = dict(type="choice", choice="original", confidence=1,
-                        probabilities={key: float(key == "original") for key in choices})
+                    answer = body["state"].get("destination_answer")
+                    choice = "original" if not answer or body["state"]["passages"][name]["title"] in answer else "mention"
+                    answers[name] = dict(type="choice", choice=choice, confidence=1,
+                        probabilities={key: float(key == choice) for key in choices})
                     continue
                 if name in {"revision_reply", "revision_source"}:
                     chosen = writer.revision_relation if name == "revision_reply" else getattr(

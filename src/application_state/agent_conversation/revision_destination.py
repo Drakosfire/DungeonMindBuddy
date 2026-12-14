@@ -44,6 +44,11 @@ class RevisionLeads(Closed):
                                             exclude_if=lambda value: value is None)
     passages: tuple[CitedParagraph, ...] = Field(min_length=1, max_length=MAX_REVISION_LEADS)
 
+    def candidate_digest(self):
+        """Compare actual candidates across turns. The catalog guards only in-flight reads."""
+        from .types import canonical_sha256
+        return canonical_sha256(sorted(canonical_sha256(ref) for ref in self.passages))
+
 
 Destination = CitedParagraph | RevisionLeads | Literal["discovery_required", "discovery_limit", "competing", "unavailable", "stale",
                                       "dirty", "unsupported", "passage_required"]
@@ -178,6 +183,11 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
     rows = {prior_base(row)[0].turn_id: row for row in history}
     destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=readers.native_origin,
                                      graph_claim=readers.graph_claim, original_account=response.original_account is True)
+    if response.objective.awaiting_source == "cited":
+        # A title reply cannot widen the original citations into a fresh search.
+        if destination == "discovery_required":
+            destination = "competing"
+        return decision.model_copy(update={"revision_destination": destination})
     if destination == "discovery_required":
         from .revision_discovery import prior_search_leads, saved_page_leads
         destination = prior_search_leads(conn, turn, response.objective, rows, readers.native_origin)
@@ -187,6 +197,11 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
             else:
                 destination = saved_page_leads(conn, turn.world_id, response.objective.proposal,
                     retained=decision.revision_destination if recheck else None)
+    if response.objective.awaiting_source:
+        if destination not in ("dirty", "unavailable", "stale") and (
+                not isinstance(destination, RevisionLeads)
+                or destination.candidate_digest() != response.objective.awaiting_source):
+            destination = "stale"
     return decision.model_copy(update={"revision_destination": destination})
 
 
@@ -200,7 +215,7 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
     objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
     if not objective.citations:
         return "discovery_required"
-    if not original_account and len({(ref.artifact, ref.revision) for ref in objective.citations}) > 1:
+    if objective.awaiting_source != "cited" and not original_account and len({(ref.artifact, ref.revision) for ref in objective.citations}) > 1:
         return "competing"
     # Reuse the rows checked under the turn lock. After a preview or explanation
     # the earlier cited answer may no longer be in the opening page.
@@ -257,10 +272,11 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
             return claim
         claims.append(claim)
     return _current_paragraph(conn, turn.world_id, claims, original_account=original_account,
+                              answer=turn.user_text if objective.awaiting_source == "cited" else None,
                               claim=next(iter(statements)) if len(statements) == 1 else None)
 
 
-def _current_paragraph(conn, world_id, claims, *, original_account, claim=None):
+def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None):
     from application_state.content import pages
 
     candidates = {}
@@ -286,6 +302,11 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None):
         witnesses.append(reads)
     # A retelling can be the only cited evidence. It never identifies the
     # underlying account, even when the Graph origin is a workspace page.
+    if answer is not None:
+        from .revision_selection import names_title
+        candidates = {key: pair for key, pair in candidates.items() if names_title(answer, pair[0].title)}
+        if len(candidates) != 1:
+            return "competing"
     if len(candidates) > 1 and not original_account:
         return "competing"
     candidates = {key: pair for key, pair in candidates.items() if pair[0].recap_session is None}
@@ -319,7 +340,14 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None):
     if isinstance(span, str):
         return span
     start, end, digest = span
-    return paragraph_identity(document_id, saved, start, end, digest)
+    identity = paragraph_identity(document_id, saved, start, end, digest)
+    if answer is not None:
+        import json
+        from .revision_discovery import MAX_COMPARISON_PROSE_BYTES
+        if len(json.dumps([saved.title, source[start:end].decode()]).encode()) > MAX_COMPARISON_PROSE_BYTES:
+            return "discovery_limit"
+        return RevisionLeads(passages=(identity,))
+    return identity
 
 
 def paragraph_identity(document_id, saved, start, end, digest):

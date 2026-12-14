@@ -38,6 +38,8 @@ class RevisionObjective(Closed):
     correction: str
     proposal: HistoricalOffer
     citations: tuple[AccountCitation, ...]
+    awaiting_source: str | None = Field(default=None, pattern=r"^(cited|[a-f0-9]{64})$",
+                                        exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def witnesses(self):
@@ -57,6 +59,11 @@ class RevisionObjective(Closed):
         return self.proposal.account_support == "multiple cited source revisions"
 
     def pending_prompt(self):
+        if self.awaiting_source:
+            offer = (f"Correction: {self.correction}\nOffer: {self.proposal.text}\n"
+                     "Awaiting the original page title. Naming the intended original to proceed "
+                     "answers the outstanding destination question for this offer.")
+            return {"correction": self.correction, "offer": offer} if self.multiple_sources else offer
         if self.multiple_sources:
             return {"correction": self.correction, "offer": self.proposal.text}
         return self.proposal.text
@@ -90,6 +97,17 @@ def recorded_response(execution):
     return decisions[0] if decisions else None
 
 
+def settled_destination(execution):
+    """A comparison or invalidation supersedes its opening leads on both surfaces."""
+    from .revision_selection import RevisionInvalidated, RevisionSelection
+    for event in reversed(execution.events):
+        if type(event) in (RevisionInvalidated, RevisionSelection):
+            return event.destination
+        if getattr(event, "revision_response", None) is not None:
+            return getattr(event, "revision_destination", None)
+    return None
+
+
 def active_objective(turns, *, world_id, conversation_id, revisions):
     """Only the last completed owner may carry a proposal. Never search back past a new topic."""
     from .dialogue_projection import prior_base
@@ -108,10 +126,18 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
             offer_turn_id=revision.turn_id, offer_sequence=envelope.sequence, correction=revision.correction,
             proposal=HistoricalOffer(**revision.offer.model_dump(), account_support=revision.account_support),
             citations=revision.evidence)
-    response = recorded_response(getattr(prior, "graph_context_execution", None))
+    execution = getattr(prior, "graph_context_execution", None)
+    response = recorded_response(execution)
     if response is None:
         return None
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
+    if response.relation == "accept" and settled_destination(execution) == "competing":
+        from .revision_selection import accepted
+        opening = accepted(execution.events)
+        # Cited identities are already pinned on the offer. Search results need their own pin.
+        pin = ("cited" if not opening or response.objective.awaiting_source == "cited"
+               else opening.revision_destination.candidate_digest())
+        return response.objective.model_copy(update={"awaiting_source": pin})
     return response.pending
 
 
@@ -163,12 +189,14 @@ def response_guidance(execution):
     if decision is None:
         return None
     if decision.relation == "accept":
-        from .revision_selection import RevisionInvalidated, RevisionSelection
-        for event in execution.events:
-            if type(event) in (RevisionInvalidated, RevisionSelection) and event.destination in (
-                    "stale", "dirty", "unavailable"):
-                return ("The original changed or is no longer available. Nothing was saved. "
-                        "Explain that the source must be checked again before editing.")
+        destination = settled_destination(execution)
+        if destination == "competing":
+            return ("The intended source is ambiguous. Ask one short question for the exact title "
+                    "of the original page to revise. Do not guess titles, draft the revision, "
+                    "ask for confirmation again or imply a save.")
+        if destination in ("stale", "dirty", "unavailable"):
+            return ("The original changed or is no longer available. Nothing was saved. "
+                    "Explain that the source must be checked again before editing.")
     return {
         "explain": "Explain the proposed change from dialogue. Preserve all qualifications.",
         "preview": "Show only a preview of the proposed wording. Leave the decision open.",

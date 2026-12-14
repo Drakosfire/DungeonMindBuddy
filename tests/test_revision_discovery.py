@@ -209,3 +209,31 @@ def test_oversize_stops_before_comparison_without_dropping_competitors(discover,
     for _ in range(count):
         discover.add("Courier " + "x" * (MAX_COMPARISON_PROSE_BYTES // count))
     assert discover.resolve() == "discovery_limit"
+
+
+@pytest.mark.parametrize("answer,second,expected", [
+    ("Use A.", "B", True), ("Use a.", "B", True), ("Use A and B.", "B", False),
+    ("Use A.", "A", False), ("Use B.", "B", False), ("Use AB.", "B", False),
+    ("Do it.", "B", False), ("", "B", False),
+])
+def test_title_reply_requires_one_named_original_and_matching_vote(discover, answer, second, expected):
+    from application_state.agent_conversation.revision_selection import clarified_destination
+    discover.add("The courier sailed away.", title="A")
+    discover.add("The courier arrived.", title=second)
+    leads = discover.resolve()
+    state = dict(destination_answer=answer, passages={"passage1": dict(title="A"), "passage2": dict(title=second)})
+    first = leads.passages[0]
+    assert clarified_destination(first, leads, state) == (first if expected else "competing")
+    assert clarified_destination("discovery_required", leads, state) == "competing"
+
+
+def test_competition_pin_tracks_actual_revisions_not_order_or_unrelated_saves(discover):
+    discover.add("The courier sailed away.")
+    discover.add("The courier arrived.")
+    leads = discover.resolve()
+    first, second = leads.passages
+    pin = leads.candidate_digest()
+    assert RevisionLeads(passages=(second, first), page_catalog_sha256="1"*64).candidate_digest() == pin
+    changed = first.model_copy(update={"work_revision_id": uuid4()})
+    assert RevisionLeads(passages=(changed, second)).candidate_digest() != pin
+    assert RevisionLeads(passages=(first,)).candidate_digest() != pin
