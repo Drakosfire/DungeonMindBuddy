@@ -803,10 +803,10 @@ def post_live_query(body: LiveQueryRequest, request: Request) -> Any:
             },
         )
     # A retired request must never fall through to a session mutation.
-    if body.query_backend != "live":
-        raise HTTPException(status_code=410, detail="Graph-attached live queries are retired.")
     if body.surface_context is not None:
         return JSONResponse(status_code=422, content={"code": "surface_context_unsupported"})
+    if body.query_backend != "live":
+        raise HTTPException(status_code=410, detail="Graph-attached live queries are retired.")
     if body.conversation_history is not None and body.conversation_history != []:
         return JSONResponse(status_code=422, content={"code": "conversation_history_not_supported"})
     if body.campaign_id not in {"longmont-c1", "longmont-c2"}:
