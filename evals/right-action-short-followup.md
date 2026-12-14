@@ -157,5 +157,6 @@ Keep these additional contrasts separate from the frozen baseline. In saved Buil
 | I meant dawn instead of dusk. | amend |
 | Use the chapter on the western gate instead. | redirect |
 | What do the towers defend? | new_topic |
+| I am not sure yet. | unclear |
 
 For a sequence, reload the correction, ask which change and then decline. Explanation must preserve the same offer. Declining must close it. Check for zero writes and no extra retrieval on dialogue alone. A convincing explanation with a stored acceptance fails.
