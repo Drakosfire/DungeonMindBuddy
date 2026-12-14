@@ -1120,7 +1120,8 @@ def commit_verified_paragraph(conn, *, world_id, target, replacement, authorize_
         raise ApplicationStateValidationError("Expected a changed plain paragraph")
     content = (raw[:start] + replacement.encode() + raw[end:]).decode()
     stop = start + len(replacement.encode())
-    if (cited_prose_span(content, [(start, stop)]) != (start, stop)
+    if (markdown_lossy_diagnostics(replacement)
+            or cited_prose_span(content, [(start, stop)]) != (start, stop)
             or presentation.leading_yaml(content) != presentation.leading_yaml(original)):
         raise ApplicationStateValidationError("Replacement changes protected Markdown")
     layout = presentation.rebind_paragraph(saved.presentation, content, start, end, stop - end)

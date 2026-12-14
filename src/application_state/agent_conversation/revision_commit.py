@@ -18,12 +18,13 @@ class RevisionCommitted(t.GraphExecutionEventBaseV1):
     document_title: str
     before: CitedParagraph
     after: CitedParagraph
-    request_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-def _fingerprint(response, turn_id, target, replacement_sha256):
+def _fingerprint(response, turn_id, before, after, title):
     return t.canonical_sha256(dict(response=response.model_dump(mode="json"),
-        accepting_turn_id=str(turn_id), target=target.model_dump(mode="json"), replacement=replacement_sha256))
+        accepting_turn_id=str(turn_id), before=before.model_dump(mode="json"),
+        after=after.model_dump(mode="json"), document_title=title))
 
 
 def receipt(execution):
@@ -44,7 +45,7 @@ def receipt(execution):
             or new.content_sha256 == old.content_sha256 or new.paragraph_sha256 == old.paragraph_sha256
             or new.object_revision != old.object_revision + 1
             or new.working_copy_revision != (old.working_copy_revision or 0) + 1
-            or saved.request_sha256 != _fingerprint(response, saved.accepting_turn_id, old, new.paragraph_sha256)):
+            or saved.receipt_sha256 != _fingerprint(response, saved.accepting_turn_id, old, new, saved.document_title)):
         raise ValueError("Receipt differs from the selected passage or accepted revision")
     return saved
 
@@ -77,8 +78,9 @@ def commit(conn, turn, *, replacement, readers, authorize_write, write_paragraph
             or saved.markdown.encode()[target.start_byte:end] != replacement.encode()):
         raise ApplicationStateConflictError("Committed passage differs from requested replacement")
     digest = sha256(replacement.encode()).hexdigest()
+    after = paragraph_identity(target.document_id, saved, target.start_byte, end, digest)
     return RevisionCommitted(sequence=len(execution.events), event_id=uuid4(),
         offer_turn_id=response.objective.offer_turn_id, accepting_turn_id=turn.turn_id,
         document_title=state.page.title, before=target,
-        after=paragraph_identity(target.document_id, saved, target.start_byte, end, digest),
-        request_sha256=_fingerprint(response, turn.turn_id, target, digest))
+        after=after,
+        receipt_sha256=_fingerprint(response, turn.turn_id, target, after, state.page.title))

@@ -1771,8 +1771,10 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     saved = AgentConversationService().inspect_turn(world_id=case.world, turn_id=receipt.accepting_turn_id)
     execution = saved.graph_context_execution
     assert revision_commit.receipt(execution) == receipt
-    for change in (dict(offer_turn_id=uuid4()), dict(request_sha256="a" * 64),
-                   dict(after=receipt.after.model_copy(update={"document_id": uuid4()}))):
+    alterations = (dict(document_id=uuid4()), dict(work_revision_id=uuid4()),
+                   dict(end_byte=receipt.after.end_byte + 1), dict(content_sha256="f" * 64))
+    for change in (dict(offer_turn_id=uuid4()), dict(receipt_sha256="a" * 64), dict(document_title="Other"),
+                   *(dict(after=receipt.after.model_copy(update=fields)) for fields in alterations)):
         forged = list(execution.events)
         forged[receipt.sequence] = receipt.model_copy(update=change)
         with pytest.raises(ValueError, match="Receipt differs"):

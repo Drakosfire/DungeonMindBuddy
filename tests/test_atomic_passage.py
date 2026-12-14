@@ -56,7 +56,7 @@ def test_paragraph_save_retains_adjacent_blocks_and_schedules_once(tmp_path, pag
 def test_paragraph_rejects_unverified_or_structural_edits_and_drafts(tmp_path, page):
     save(tmp_path, page, TEXT)
     ref = target_for(page)
-    for text in ("", ORIGINAL, "A.\n\nB.", "# heading", "> quote", "<script>bad</script>", "[link](page)", "::: note"):
+    for text in ("", ORIGINAL, "A.\n\nB.", "# heading", "> quote", "<script>bad</script>", "[link](page)", "::: note", "| crew | dusk |"):
         with pytest.raises(ApplicationStateValidationError):
             replace(page, ref, text)
     for bad in (target_for(page, "crew"), target_for(page, "# Éphanna 🌿"),
