@@ -360,6 +360,26 @@ def test_plan_exact_replacement_survives_unresolved_later_relation():
         observation, [], [], captured_selection_version="v1", **arguments)
     assert missing_anchor["requested_work"] == "clarify"
 
+    from uuid import uuid4
+    linked = PlanAuthoringCaptureV1.model_validate(payload | {"saved_reply": {
+        "action_id": uuid4(), "clarification_id": uuid4(),
+        "selection_anchor": dict(schema_version="dmb_plan_selection_anchor_v1",
+            editor_format="world-plan-tiptap-json-v1", editor_json_sha256=capture.editor_sha256,
+            anchor=1, head=8, section=None, **{"from": 1, "to": 8})}})
+    linked_catalog = catalog.model_copy(update={"original_capture_sha256": linked.sha256,
+        "entries": (option.model_copy(update={"target_capture_sha256": linked.sha256}),)})
+    def decide(*, version="v2", relation="unresolved", anchors=(anchor,), refused=False, intent="page_edit"):
+        return resolve(linked, linked_catalog, "write_current_page", "captured",
+            observation.model_copy(update={"relation":relation}), list(anchors), [], document_title=None,
+            captured_selection_version=version, page_edit_intent=intent, scope_refused=refused)["requested_work"]
+    assert decide() == "write_current_page"
+    assert decide(version="v1") == decide(anchors=()) == decide(refused=True) == "clarify"
+    assert decide(relation="after_paragraph") == decide(intent="unresolved") == "clarify"
+    assert decide(intent="discussion") == "discuss"
+    assert resolve(capture, catalog, "write_current_page", "captured",
+        observation.model_copy(update={"relation":"unresolved"}), [anchor], [],
+        captured_selection_version="v2", **arguments)["requested_work"] == "clarify"
+
 
 def test_named_source_guidance_is_versioned_without_changing_the_offers():
     historical = opening_input()

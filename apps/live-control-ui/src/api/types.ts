@@ -1764,6 +1764,7 @@ export interface SavedPassageLink {
 }
 
 export interface WorldAgentConversationHistoryTurnV1 {
+  saved_plan_reply?: true;
   saved_passage?: SavedPassageLink;
   graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
@@ -2022,6 +2023,7 @@ export interface WorldPlanPlayableTargetReceiptV1 {
 }
 
 export interface WorldPlanActionProjection {
+  reply_consumed?: true;
   action_id: string;
   action_type: "compose" | "revise";
   status: "pending" | "completed" | "failed" | "indeterminate";

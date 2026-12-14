@@ -1554,12 +1554,17 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
         source_names = source_names_for_turns(turns)
     from apps.live_control_server.services.agent_turn_service import project_plan_authoring_proposal
     from application_state.agent_conversation.authored_graph_references import reference_input
-    def plan_operation_for_turn(turn):
+    def plan_fields_for_turn(turn):
         from application_state.agent_conversation.native_execution import NativePlanActionV1
         actual = getattr(turn.base_projection, 'turn', None) if isinstance(turn, MixedCompletedTurnV1) else turn
         execution = getattr(actual, 'graph_context_execution', None)
         action = getattr(getattr(execution, 'policy', None), 'action', None)
-        return action.intent.plan_requested_operation if isinstance(action, NativePlanActionV1) and hasattr(action.intent, 'plan_requested_operation') else None
+        if not isinstance(action, NativePlanActionV1):
+            return {}
+        fields = {"plan_requested_operation": getattr(action.intent, "plan_requested_operation", None)}
+        if getattr(action.authoring_capture, "saved_reply", None):
+            fields["saved_plan_reply"] = True
+        return fields
 
     completed_build_turn_ids = [
         turn.turn_id for turn in turns
@@ -1594,13 +1599,13 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
                 plan_proposal=project_plan_authoring_proposal(turn, service=service),
                 rules_context=project_rules_answer_context(turn, delivery_replay=True, source_names=source_names),
                 authored_references=reference_input(turn),
-                plan_requested_operation=plan_operation_for_turn(turn),
+                **plan_fields_for_turn(turn),
                 **({"play_source_context":project_play_source_context(turn,delivery_replay=True)} if source_only_play(turn) else {})))
             continue
         values = {
             "authored_references": reference_input(turn),
             "lore_save_review": turn.completion if isinstance(turn.completion, LoreSaveReviewReference) else None,
-            "plan_requested_operation": plan_operation_for_turn(turn),
+            **plan_fields_for_turn(turn),
             "plan_proposal": project_plan_authoring_proposal(turn, service=service),
             "turn_id": turn.turn_id,
             "sequence": turn.sequence,

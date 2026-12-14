@@ -289,8 +289,9 @@ class PlanActionDialogueService:
         )
 
     @staticmethod
-    def _projection(item: PlanActionRecord) -> PlanActionProjection:
+    def _projection(item: PlanActionRecord, *, consumed: bool = False) -> PlanActionProjection:
         return PlanActionProjection(
+            reply_consumed=True if consumed else None,
             action_id=item.action_id,
             action_type=item.action_type,
             status=item.status,
@@ -318,9 +319,10 @@ class PlanActionDialogueService:
                 conn, world_id, conversation_id, limit=limit,
                 before_action_sequence=before_action_sequence,
             )
+            consumed = repo.consumed_questions(conn, world_id, records)
         return PlanActionConversationProjectionPage(
             world_id=world_id, conversation_id=conversation_id,
-            actions=[self._projection(item) for item in records],
+            actions=[self._projection(item, consumed=str(item.action_id) in consumed) for item in records],
             next_before_action_sequence=next_cursor,
         )
 

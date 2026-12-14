@@ -606,7 +606,15 @@ def resolve_author_scope_targets(capture, catalog, intent, relation, observation
             and not passage_ids and locator_passages is None)
         return evidence | resolve_anchor_targets(capture, catalog, intent,
             'captured' if compatible else 'unresolved', captures if compatible else ())
-    if (captured_selection_version == "v1" and intent == "write_current_page"
+    # A linked answer supplies content for the previously selected span. The
+    # independent source decision must still choose that span and no other.
+    if (captured_selection_version == "v2" and capture.saved_reply is not None
+            and intent == "write_current_page" and page_edit_intent == "page_edit"
+            and author_relation == "unresolved" and isinstance(scope, UnscopedLocation)
+            and relation == "captured" and len(direct_rows) == 1 and len(catalog.entries) == 1
+            and catalog.entries[0].kind == "captured_target" and not passage_ids and locator_passages is None):
+        author_relation = "replace_explicit_selection"
+    if (captured_selection_version in {"v1", "v2"} and intent == "write_current_page"
             and page_edit_intent == "page_edit" and relation == "unresolved"
             and author_relation == "replace_explicit_selection" and capture.target_kind == "replace_selection"
             and isinstance(scope, UnscopedLocation) and not passage_ids and locator_passages is None):

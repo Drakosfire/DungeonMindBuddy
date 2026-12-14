@@ -415,7 +415,7 @@ class NativePlanOpeningSelectedV2(NativePlanOpeningSelectedV1):
     author_scope_binding: NativePlanOpeningScopeBindingV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
     scope_document_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    captured_selection_version: Literal["v1"] | None = Field(
+    captured_selection_version: Literal["v1", "v2"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     source_placement_relation: str | None = Field(default=None, exclude_if=lambda value: value is None)
     scope_description_matches: dict[int, tuple[str, ...]] | None = Field(

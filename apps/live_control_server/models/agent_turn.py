@@ -1183,6 +1183,7 @@ class AgentNativeStatementTurnResponseV1(AgentTurnResponse):
 
 
 class AgentConversationHistoryTurn(BaseModel):
+    saved_plan_reply: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_passage: SavedPassageLink | None = Field(default=None, exclude_if=lambda value: value is None)
     model_config = ConfigDict(extra="forbid")
     graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)

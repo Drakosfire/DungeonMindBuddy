@@ -1643,6 +1643,8 @@ def _reject_legacy_successor(action, capture, pointer):
 
     service = PlanActionDialogueService()
     assert action.authoring_origin.continuation_of_action_id == capture.saved_reply.action_id
+    page = PlanActionDialogueService().list_conversation_status(capture.world_id, capture.conversation_id)
+    assert next(row for row in page.actions if row.action_id == capture.saved_reply.action_id).reply_consumed
     reply, _ = service.reserve(PlanActionReservation(
         idempotency_key=uuid4(), request_fingerprint="c"*64, action_type="revise", basis=action.basis,
         expected_world_pointer=pointer, draft_matches_basis=action.draft_matches_basis,
@@ -1854,7 +1856,8 @@ def _shared_plan_authoring_case(
                         or semantic_intent == 'write_current_page'):
                     relation = 'insert_at_explicit_caret' if entry.kind == 'captured_target' else entry.kind
                     if capture.saved_reply:
-                        relation = 'replace_explicit_selection'
+                        # The short reply names the replacement, not the location.
+                        relation = 'unresolved' if failure is None else 'replace_explicit_selection'
                     if ordinary_caret:
                         assert relation == 'insert_at_explicit_caret'
                         relation = 'unstated_insertion_location'
@@ -2238,6 +2241,11 @@ def _shared_plan_authoring_case(
             execute_agent_turn(plan_adapter.request, **kwargs)
         assert calls == (len(decisions.calls), len(writer.calls))
         if capture.saved_reply and failure == "writer_timeout":
+            from apps.live_control_server.routes.agent import _read_conversation_history_snapshot, _project_conversation_history
+            service = kwargs["conversation_service"]
+            ptr, chat, rows, delivery = _read_conversation_history_snapshot(service, capture.world_id, 10, None)
+            history = _project_conversation_history(service, capture.world_id, ptr, chat, rows, 10, True, delivery)
+            assert history.turns[-1].saved_plan_reply is True
             with pytest.raises(AgentTurnServiceError) as refused:
                 execute_agent_turn(_competing_reply(plan_adapter.request), **kwargs)
             _reject_legacy_successor(action, capture, plan_adapter.service.get_world_pointer(capture.world_id))
