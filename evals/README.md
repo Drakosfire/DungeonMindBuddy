@@ -769,7 +769,9 @@ Run `python -m evals.buddy_benchmark.right_action_lab --recipe lab.json --output
 inside the [isolated local lab](../scripts/run_local_lab.sh). Optional
 `--case`, `--tier`, and `--surface` select members. The runner seeds the
 current registered Build and Plan fixtures in an owned clone and invokes
-the ordinary cohort runner, including its authenticated Build smoke.
+the ordinary cohort runner, including its authenticated Build smoke. Clarification and scene card runs
+pin a [Python call inventory](plan-authoring-benchmark.md#mounted-clarification-cases)
+for offline review. Treat elapsed times for these instrumented cases separately.
 
 The recipe uses schema `dmb_right_action_lab_v1`. Supply these entries:
 

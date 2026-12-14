@@ -931,3 +931,70 @@ def test_local_right_action_retains_executed_recipe_and_cleanup_on_failure(tmp_p
     assert json.loads((output / "recipe-pin.json").read_bytes())["sha256"] == sha256(original).hexdigest()
     cleanup = json.loads((output / "seed-cleanup.json").read_bytes())
     assert cleanup == {"app": dict(app, database="benchmark_run_owned", oid="11"), "status": "removed"}
+
+
+def test_turn_inventory_includes_workers_and_releases_hooks_on_error(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import json
+    import sys
+
+    import pytest
+
+    from evals.buddy_benchmark.turn_inventory import capture_turn_inventory
+
+    def worker(secret):
+        return secret.upper()
+
+    with pytest.raises(RuntimeError, match="aborted"):
+        with capture_turn_inventory(tmp_path, "first"):
+            raise RuntimeError("aborted")
+    assert not (tmp_path / "turn-inventory.json").exists()
+    assert sys.monitoring.get_tool(3) is None
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with capture_turn_inventory(tmp_path, "next"):
+            assert pool.submit(worker, "private text").result() == "PRIVATE TEXT"
+    assert sys.monitoring.get_tool(3) is None
+    raw = (tmp_path / "turn-inventory.json").read_text()
+    data = json.loads(raw)
+    assert data["client_turn_id"] == "next"
+    assert [__name__, worker.__qualname__, worker.__code__.co_firstlineno] in data["entries"]
+    assert "private text" not in raw.lower()
+
+
+def test_action_report_checks_inventory_digest_and_client_turn(tmp_path):
+    from hashlib import sha256
+    import json
+    from pathlib import Path
+
+    import pytest
+
+    from evals.buddy_benchmark import workflow
+
+    def pin(name, data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data))
+        return {"path": name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    fixture = Path(workflow.__file__).with_name("fixtures") / "clarification.json"
+    observation = pin("observed", {
+        "schema": "dmb_clarification_observation_v1", "case_id": "CLARIFY-1",
+        "fixture_sha256": sha256(fixture.read_bytes()).hexdigest(),
+        "mounted": None, "acquisition": [], "page_unchanged": True,
+        "turn_posts": 1, "lifecycle_status": "completed", "client_turn_id": "current",
+    })
+
+    def report(turn):
+        inventory = pin("inventory", {"schema": "dmb_python_turn_inventory_v1",
+                                     "client_turn_id": turn, "entries": [["app", "run", 3]]})
+        pin("assessment", {"schema": "dmb_aw_assessment_v1", "cases": [{
+            "id": "CLARIFY-1", "kind": "clarification", "observation": observation,
+            "turn_inventory": inventory,
+        }]})
+        return workflow.action_report(tmp_path / "assessment")
+
+    with pytest.raises(ValueError, match="inventory differs"):
+        report("other")
+    assert report("current")["cases"][0]["status"] == "unproven"
+    (tmp_path / "inventory").write_text("{}")
+    with pytest.raises(ValueError):
+        workflow.action_report(tmp_path / "assessment")

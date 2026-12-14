@@ -194,7 +194,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
   [#7116](https://github.com/Drakosfire/DungeonMindBuddy/pull/7116) deployed and passed signed-in Prep access.
 - [P11b.1](../Reports/REPORT-pi-conversation.md#p11b1-plan-turn-handoff) admits the saved question on the ordinary Pi Plan turn. Revalidate before reserving a single proposal.
 - [P11b.2](../Reports/REPORT-pi-conversation.md#p11b2-editor-handoff) routes local replies through the Plan composer and retains historical evidence. [#7118](https://github.com/Drakosfire/DungeonMindBuddy/pull/7118) passed local selection, suggestion, save and reload and signed-in hosted Prep access.
-- [P11c](../Reports/REPORT-pi-conversation.md#p11c-retire-world-plan-submission) removes the displaced World Plan endpoint, Hermes writer and client. Keep historical proposal, citation and diagnostic reads. P12 still depends on P10 and P11.
+- [P11c](../Reports/REPORT-pi-conversation.md#p11c-retire-world-plan-submission) shipped in #7119 at `20fca6cf340` and removes the displaced World Plan endpoint, Hermes writer and client. Keep historical proposal, citation and diagnostic reads. P12 still depends on P10 and P11.
 
 ### Release evidence
 
