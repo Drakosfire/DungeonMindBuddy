@@ -456,8 +456,27 @@ def test_archived_recap_catalog_omits_metadata_and_splits_played_and_planned_byt
     assert rebuilt == (legacy,)
 
 
-@pytest.mark.parametrize("separator", ["\r\n", "\r\n\r\n"])
-@pytest.mark.parametrize("recap", [False, True], ids=["ordinary", "recap"])
+@pytest.mark.parametrize("separator", ["\n", "\r\n"])
+def test_soft_wrapped_source_keeps_whole_revision_lead(lane, separator):
+    from application_state.agent_conversation.corpus_source_search import terms
+    from application_state.agent_conversation.native_reads import score_native_body_search
+    from application_state.content.markdown_source_blocks import matching_prose_spans
+
+    paragraph = f"A courier left at dawn.{separator}She found the agreement."
+    body = paragraph + separator * 2
+    admit(lane, body=body)
+    captured = capture(lane)
+    catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
+    catalog, = catalogs
+    section, = catalog.sections
+    match, = matches
+    assert section.section_id == match.section_id
+    spans = [(section.byte_start, section.byte_end, match.matched_terms)]
+    assert list(matching_prose_spans(body, spans, terms)) == [(0, len(paragraph.encode()))]
+
+
+@pytest.mark.parametrize(("separator", "recap"), [
+    ("\r\n", True), ("\r\n\r\n", True), ("\r\n\r\n", False), ("\n \n", False)])
 def test_search_reconstructs_a_heading_free_citation(lane, separator, recap):
     from application_state.agent_conversation.native_corpus import (
         NativeBodyReadObservedV1, NativeBodySearchObservedV1, NativeBodySupport,
