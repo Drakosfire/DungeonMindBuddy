@@ -862,7 +862,7 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
     from application_state.agent_conversation.types import BuildClarificationChoiceV1
 
     saved = Record(turn_id=uuid4(), user_text="Develop the site.")
-    action = Record(clarification_request="Different request" if change == "altered_request" else saved.user_text)
+    action = Record()
     choice = BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, option_index=1)
     submission = Record(
         world_id="world", conversation_id=uuid4(),
@@ -870,6 +870,7 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
         user_text="Outline its history from the recap." if contextual else "Outline its history",
         graph_context_execution=Record(policy=Record(action=action)),
     )
+    action.clarification_inputs = ("Different request" if change == "altered_request" else saved.user_text, submission.user_text)
     latest = Record(turn_id=uuid4()) if change == "later_turn" else saved
     if change == "mixed":
         latest = Record(envelope=saved)
@@ -940,7 +941,7 @@ def test_bound_written_answers(monkeypatch, answers, message, valid):
         "kind": "questions", "source": {"surface_id": "build", "document_id": "page"},
         "questions": [{"text": "Tone?"}, {"text": "Conflict?"}]})
     submission = Record(world_id="world", conversation_id=uuid4(), user_text=message,
-                        graph_context_execution=Record(policy=Record(action=Record(clarification_request=saved.user_text))),
+                        graph_context_execution=Record(policy=Record(action=Record(clarification_inputs=(saved.user_text, *filter(None, answers))))),
                         provenance=Record(primary_work=Record(object_id="page")))
     choice = t.BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, answers=answers)
     args = (None, submission, Record(revision=3), Record(clarification_choice=choice))
@@ -949,6 +950,30 @@ def test_bound_written_answers(monkeypatch, answers, message, valid):
     else:
         with pytest.raises(choices.BuildClarificationChoiceUnavailable):
             choices.validate_choice(*args)
+
+
+@pytest.mark.parametrize("answers, expected", [
+    ((None, "As of session 4, at the harbor."), 4),
+    (("As of session 3, on the bridge.", "By the end of session 4, at the harbor."), 3),
+    (("First light", "As of session 9, at the harbor."), 7),
+])
+def test_search_keeps_each_clarification_bound_without_position_tokens(answers, expected):
+    from types import SimpleNamespace as Record
+    from application_state.agent_conversation.native_corpus import lexical_query_text, lexical_session_cutoff
+    from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
+
+    choice = t.BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=3, answers=answers)
+    message = "\n".join(f"{i}. {a}" for i, a in enumerate(answers, 1) if a is not None)
+    original = "As of session 7, who watched the tidekeepers?"
+    intent = Record(clarification_choice=choice, message=message)
+    from application_state.agent_conversation.build_clarification_choice import answer_inputs
+    action = Record(clarification_inputs=answer_inputs(Record(user_text=original), choice, message), intent=intent)
+    execution = Record(policy=Record(action=action), events=())
+    turn = Record(user_text=message, graph_context_execution=execution)
+    assert lexical_session_cutoff(execution, message) == expected
+    assert lexical_query_text(execution, message) == original + "\n" + "\n".join(filter(None, answers))
+    keywords = set(keyword_catalog_for_turn(turn, "scope").values())
+    assert {"harbor", "tidekeepers"} <= keywords and keywords.isdisjoint({"1", "2"})
 
 
 @pytest.mark.parametrize("reply", [{}, {"answers": []}, {"answers": [None]}, {"answers": ["  "]},

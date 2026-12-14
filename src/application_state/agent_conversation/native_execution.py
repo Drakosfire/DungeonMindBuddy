@@ -70,7 +70,12 @@ class NativeBuildActionV1(Strict):
     contextual_source_search: ContextualBuildSearchV1 | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )
-    clarification_request: str | None = Field(default=None, min_length=1, exclude_if=lambda v: v is None)
+    clarification_inputs: tuple[str, ...] | None = Field(default=None, min_length=2, exclude_if=lambda v: v is None)
+
+    @field_validator("clarification_inputs", mode="before")
+    @classmethod
+    def immutable_inputs(cls, value):
+        return tuple(value) if isinstance(value, list) else value
 
     @field_validator("capabilities", mode="before")
     @classmethod
@@ -92,7 +97,8 @@ class NativeBuildActionV1(Strict):
     @model_validator(mode="after")
     def captured_work(self):
         search = self.contextual_source_search
-        if self.clarification_request is not None and (self.intent.clarification_choice is None or search is not None):
+        if self.clarification_inputs is not None and (
+                (self.intent.clarification_choice is None and self.intent.retry_of is None) or search is not None):
             raise ValueError("A clarified request requires a bound answer without a second search owner")
         if search is not None:
             search.require_request(world_id=self.intent.world_id, original_message=self.intent.message)

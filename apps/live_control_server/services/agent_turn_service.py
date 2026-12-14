@@ -2526,6 +2526,10 @@ class _PolicyExecutionAdapter:
                             managed_world_id=self.world_id, binding_version=self.bootstrap.binding_version)}
                        if self.bootstrap is not None and (self._is_build_turn() or self.request.surface.surface_id == "play") else {}),
                 )
+                clarification_inputs = None
+                if isinstance(self.submitted_intent, BuildGraphIntentV1):
+                    from application_state.agent_conversation.build_clarification_choice import capture_inputs
+                    clarification_inputs = capture_inputs(self.service, self.world_id, self.submitted_intent)
                 if self.request.world_question:
                     from .plan_source_turn import freeze_world
                     receipt, execution, membership = freeze_world(self.request, view, self.budget,
@@ -2539,14 +2543,15 @@ class _PolicyExecutionAdapter:
                         included_history=getattr(self, 'build_history_for_inclusion', ()),
                         source_observation=self.pending_build_source_observation,
                         conversation_observation=self.pending_build_conversation_observation,
-                        contextual_proposal=getattr(self, 'bound_build_contextual_proposal', None))
+                        contextual_proposal=getattr(self, 'bound_build_contextual_proposal', None),
+                        clarification_inputs=clarification_inputs)
                 elif self.native_source_authority is not None and self._is_build_turn():
                     from .plan_source_turn import freeze_build
                     receipt, execution, membership = freeze_build(self.request,self.work,view,self.budget,
                         authority=self.native_source_authority,native_query=self.native_query,provenance=provenance,
                         submitted_intent=self.submitted_intent,projection=getattr(self,'_active_build_driver_projection',None),
                         accounting=self._build_jev_accounting,included_history=getattr(self,'build_history_for_inclusion',()),
-                        reviewed_admission=reviewed_admission)
+                        reviewed_admission=reviewed_admission, clarification_inputs=clarification_inputs)
                 elif self.native_source_authority is not None and self.request.surface.surface_id=='play':
                     from .plan_source_turn import freeze_play
                     receipt,execution,membership=freeze_play(self.request,self.work,view,self.budget,

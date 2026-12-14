@@ -786,7 +786,11 @@ def native_corpus_search_handle(query_sha256):
 class _ClarificationSearch:
     """Keep the original scope distinct from the literal words used for navigation."""
     query: str
-    search_text: str
+    answers: tuple[str, ...]
+
+    @property
+    def search_text(self):
+        return "\n".join((self.query, *self.answers))
 
     @property
     def lexical_query(self):
@@ -799,11 +803,11 @@ def contextual_source_request(execution, original_message):
     from .build_contextual_execution import effective_contextual_search
 
     search = effective_contextual_search(execution)
-    clarified = getattr(action, "clarification_request", None)
+    clarified = getattr(action, "clarification_inputs", None)
     if clarified is not None:
         if search is not None or original_message != action.intent.message:
             raise ValueError("Conflicting search inputs for a bound clarification")
-        return _ClarificationSearch(clarified, clarified + "\n" + original_message)
+        return _ClarificationSearch(clarified[0], clarified[1:])
     if search is not None:
         search.require_request(world_id=action.intent.world_id, original_message=original_message)
     return search
@@ -818,8 +822,11 @@ def lexical_session_cutoff(execution, original_message):
     from .corpus_source_search import session_cutoff
 
     search = contextual_source_request(execution, original_message)
-    query = search.query if search is not None else original_message
-    matches = (session_cutoff(text) for text in {original_message, query})
+    if isinstance(search, _ClarificationSearch):
+        texts = (search.query, *search.answers)
+    else:
+        texts = (original_message, search.query) if search is not None else (original_message,)
+    matches = (session_cutoff(text) for text in texts)
     return min((int(match[1]) for match in matches if match is not None), default=None)
 
 

@@ -1004,3 +1004,68 @@ def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkey
     assert stale.json()["detail"]["code"] == "build_choice_unavailable"
     assert calls == (len(case.decisions.calls), len(case.writer.calls))
     assert len(service.list_turns(case.world, case.turn.conversation_id)) == 2
+
+
+def test_second_clarification_and_explicit_retry_retain_search(lane, tmp_path, monkeypatch):
+    import httpx
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.native_corpus import lexical_session_cutoff
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    original = "As of session 7, tell me about the tidekeepers."
+    district = "As of session 4, at the harbor."
+    route = "/api/live/agent/turn"
+    service = AgentConversationService()
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post(route, json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "options_only", True, False, False,
+        message=original, requested_work=lambda message: (
+            "clarify_request" if message in (original, district) else "discuss"),
+        dispatch=send, capture_pending=True, native_body="direct_support",
+        native_source_text="# Session 3\n\nThe tidekeepers patrol the east harbor.\n")
+    assert case.response.status_code == 200, case.response.text
+
+    def follow(message, parent, *, retry=False):
+        pointer = service.get_world_pointer(case.world)
+        data = case.request | dict(turn_id=str(uuid4()), message=message,
+            build_authored_references=None, build_draft_context=case.request["build_draft_context"] |
+            dict(expected_pointer_revision=pointer.revision))
+        if retry:
+            data["retry_of"] = dict(turn_id=str(parent.turn_id), revision=parent.revision,
+                                    question_only=True, answer_in_conversation=True)
+        else:
+            data["clarification_choice"] = dict(turn_id=str(parent.turn_id), pointer_revision=pointer.revision,
+                                                 answers=[message])
+        return data
+
+    second = case.client.post(route, json=follow(district, case.turn))
+    assert second.status_code == 200, second.text
+    question = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    assert question.completion.collaboration.kind == "questions"
+
+    async def fail_once(req):
+        return httpx.Response(400, request=req, json={"error": {"message": "Rejected test request"}})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(case.decisions, "handle_async_request", fail_once)
+        interrupted = case.client.post(route, json=follow("East", question))
+        assert interrupted.status_code == 503, interrupted.text
+    turns = service.list_turns(case.world, case.turn.conversation_id)
+    failed, = [turn for turn in turns if turn.status == "interrupted"]
+    retry = follow("East", failed, retry=True)
+    recovered = case.client.post(route, json=retry)
+    assert recovered.status_code == 200, recovered.text
+    successor = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    assert successor.turn_id != failed.turn_id and successor.user_text == "East"
+    execution = successor.graph_context_execution
+    assert lexical_session_cutoff(execution, "East") == 4
+    grants = [event for event in execution.events if event.kind in {
+        "native_body_search_authorized_v1", "native_initial_source_search_authorized_v1"}]
+    assert [grant.query_sha256 for grant in grants] == [sha256("\n".join((original, district, "East")).encode()).hexdigest()]
+    calls = len(case.decisions.calls), len(case.writer.calls)
+    assert case.client.post(route, json=retry).status_code == 200
+    assert calls == (len(case.decisions.calls), len(case.writer.calls))
+    assert len(service.list_turns(case.world, case.turn.conversation_id)) == 4

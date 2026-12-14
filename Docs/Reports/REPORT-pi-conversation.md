@@ -300,6 +300,10 @@ At parent 8d5efbce2a1, ambiguous placement and the three Stafl controls all stop
 
 ### P4c3 bound source search
 
-A saved Build answer bypasses contextual rewriting. Navigation therefore hashed just the answer, losing the original subject. Capture the last user request from the existing frozen history on a bound choice. Check the exact text against the turn named by that choice while holding the same admission locks as option and answer validation. Only the existing source decision can trigger search. Keep the question card, identifiers and generated instructions out of the terms. Preserve the original scope and take the stricter of the two session cutoffs.
+A saved Build answer bypasses contextual rewriting. Navigation therefore hashed just the answer, losing the original subject. For an explicit choice or retry, read the named predecessor once before admission. Recheck the captured words against that predecessor under the existing admission locks. Ordinary requests skip this read. Only the existing source decision can trigger search.
+
+Review exposed three gaps. A second clarification discarded the root request, Retry lost its search context and numbered answer formatting masked a stricter cutoff. Retain the original request and each literal answer separately. Retry inherits them without appending the last answer twice. Evaluate each cutoff independently and apply the earliest. Exclude the generated question, numbering and identifiers.
+
+79 focused checks passed. A separate HTTP check passed with a second clarification, forced controller failure, explicit question-only Retry and delivery replay. It verifies the single search grant against all three inputs, session 4 over session 7, four durable turns and unchanged provider counts on replay.
 
 The HTTP test first returns a saved question without acquiring a source. For an option and a custom answer, inspect the durable search grant, exact keyword, stored answer, earlier cutoff, stale request refusal and replay counts. A forged original request must be rejected even if the answer itself is valid. This covers lexical search only. It does not demonstrate passage ranking, the Stafl quote, or a new Graph query policy.

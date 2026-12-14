@@ -9,6 +9,37 @@ class BuildClarificationChoiceUnavailable(ApplicationStateConflictError):
     """The question or selected option no longer matches the active conversation."""
 
 
+def retained_inputs(turn):
+    execution = getattr(turn, "graph_context_execution", None)
+    return getattr(getattr(getattr(execution, "policy", None), "action", None), "clarification_inputs", None)
+
+
+def answer_inputs(turn, choice, message):
+    """Only an explicit answer extends the prior request. Never parse numbered UI text."""
+    from .rules_authority_reads import MixedCompletedTurnV1
+    envelope = getattr(turn, "envelope", turn)
+    if isinstance(turn, MixedCompletedTurnV1):
+        base = turn.base_projection
+        turn = base.turn if base.kind == "approved" else None
+    previous = retained_inputs(turn) or (envelope.user_text,)
+    answers = (message,) if choice.answers is None else tuple(a for a in choice.answers if a is not None)
+    return previous + answers
+
+
+def capture_inputs(service, world_id, intent):
+    """Freeze one named predecessor. Admission checks the same inputs while locked."""
+    from application_state.errors import ApplicationStateNotFoundError
+    choice = intent.clarification_choice
+    reference = choice or intent.retry_of
+    if reference is None:
+        return None
+    try:
+        parent = service.inspect_turn(world_id=world_id, turn_id=reference.turn_id)
+    except ApplicationStateNotFoundError:
+        return None  # Admission owns the stale-choice and retry refusals.
+    return answer_inputs(parent, choice, intent.message) if choice else retained_inputs(parent)
+
+
 def validate_choice(conn, submission, pointer, intent):
     """Called while admission holds the World pointer and conversation locks."""
     choice = intent.clarification_choice
@@ -23,7 +54,7 @@ def validate_choice(conn, submission, pointer, intent):
     if envelope is None or envelope.turn_id != choice.turn_id:
         raise BuildClarificationChoiceUnavailable("This question is no longer the latest reply.")
     action = submission.graph_context_execution.policy.action
-    if action.clarification_request != envelope.user_text:
+    if action.clarification_inputs != answer_inputs(turn, choice, submission.user_text):
         raise BuildClarificationChoiceUnavailable("The original request differs from the saved question.")
     reply = _reply_object(turn, submission.world_id, submission.conversation_id)
     if (not reply or reply["kind"] != "questions"
