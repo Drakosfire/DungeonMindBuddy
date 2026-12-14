@@ -25,7 +25,7 @@ def workers(monkeypatch):
 
 def run(rounds, write, question="Who is there?"):
     dialogue = [{"role": "user", "content": "a\n🌎"}, {"role": "assistant", "content": "Réponse"}]
-    return asyncio.run(pi.run_world(dialogue=dialogue, question=question, rounds=rounds, write=write, trace=None))
+    return asyncio.run(pi.run_loop(dialogue=dialogue, question=question, rounds=rounds, write=write, trace=None))
 
 
 def test_reuse_and_writer_handoff(workers):

@@ -31,7 +31,7 @@ class _Worker:
     def __init__(self):
         node = shutil.which("node")
         if not node or not _BUNDLE.is_file():
-            raise PiUnavailable("World worker is not installed")
+            raise PiUnavailable("Pi worker is not installed")
         self.sequence = 0
         self.channel, child = socket.socketpair()
         try:
@@ -66,12 +66,12 @@ class _Worker:
         while len(received) < len(wanted):
             remaining = deadline - monotonic()
             if remaining <= 0:
-                raise PiUnavailable("World worker timed out")
+                raise PiUnavailable("Pi worker timed out")
             self.channel.settimeout(remaining)
             chunk = self.channel.recv(256)
             received += chunk
             if not chunk or not wanted.startswith(received):
-                raise PiUnavailable("World worker lost or returned an invalid event")
+                raise PiUnavailable("Pi worker lost or returned an invalid event")
 
     def reply(self, result, expected, digest=None):
         self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)
@@ -119,7 +119,26 @@ def _lease():
             worker.close()
 
 
-async def run_world(*, dialogue, question, rounds, write, trace):
+async def run_discussion(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None):
+    """Drive authorized retrieval or resume directly at the single writer handoff."""
+    rounds = None
+    if driver is not None:
+        rounds = driver.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round)
+
+    async def deliver():
+        if rounds is not None:
+            await rounds.close()
+        return await write(driver.measured_proof() if driver is not None else None)
+
+    try:
+        return await run_loop(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
+                              write=deliver, trace=getattr(adapter, "trace", None))
+    finally:
+        if rounds is not None:
+            await rounds.close()
+
+
+async def run_loop(*, dialogue, question, rounds, write, trace):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
     messages = [{"role": turn["role"], "content": turn["content"]} for turn in dialogue]
@@ -129,9 +148,9 @@ async def run_world(*, dialogue, question, rounds, write, trace):
     phase = "decide" if rounds is not None and rounds.current is not None else "write"
     start = _encode({"phase": phase, "messages": messages})
     if len(start) > 1024 * 1024:
-        raise PiUnavailable("World dialogue exceeds the worker frame limit")
+        raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     with _lease() as worker:
-        with measure("pi_world_start"):
+        with measure("pi_start"):
             worker.exchange(start, phase, digest)
         while phase == "decide":
             try:
@@ -139,7 +158,7 @@ async def run_world(*, dialogue, question, rounds, write, trace):
             except BaseException as exc:
                 _stop(worker, exc)
                 raise
-            with measure("pi_world_selection"):
+            with measure("pi_selection"):
                 worker.reply("selected", "apply")
             try:
                 rounds.apply()
@@ -147,7 +166,7 @@ async def run_world(*, dialogue, question, rounds, write, trace):
                 _stop(worker, exc)
                 raise
             phase = "decide" if rounds.current is not None else "write"
-            with measure("pi_world_next_turn"):
+            with measure("pi_next_turn"):
                 worker.reply(phase, phase, digest)
         try:
             completed = await write()
@@ -157,11 +176,11 @@ async def run_world(*, dialogue, question, rounds, write, trace):
         # deliver() already returned the authoritative saved record. Losing
         # Pi's terminal acknowledgement must never undo or repeat that write.
         try:
-            with measure("pi_world_terminal"):
+            with measure("pi_terminal"):
                 worker.reply("written", "complete")
         except (OSError, PiUnavailable):
             worker.close()
-            _LOG.warning("Pi acknowledgement lost after World reply commit")
+            _LOG.warning("Pi acknowledgement lost after reply commit")
         return completed
 
 

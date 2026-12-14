@@ -665,25 +665,35 @@ class BuildJevHarness:
                     rules.restore_committed_lookup()
             if needs_retrieval:
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
-                proof = asyncio.run(retrieval.run(transport=self.decision_transport,
-                    observe_round=self._observe_settled_retrieval_round if pending else None))
-            if work_driver.operation=='propose_build_insertion' and question is None:
-                return self._proposal(adapter,work_driver,native_rules=rules,native_proof=proof)
-            if work_driver.operation=='prepare_build_image':
+            observe = self._observe_settled_retrieval_round if pending else None
+            proposal = work_driver.operation == "propose_build_insertion" and question is None
+            if proposal or work_driver.operation == "prepare_build_image":
+                if retrieval is not None:
+                    proof = asyncio.run(retrieval.run(transport=self.decision_transport, observe_round=observe))
+                if proposal:
+                    return self._proposal(adapter, work_driver, native_rules=rules, native_proof=proof)
                 from .build_image_writer import prepare_image
-                return prepare_image(self,adapter,work_driver,native_rules=rules,native_proof=proof)
-            self.failure_stage = "writer_prepare"
-            writer = PlanJevWriter(adapter, proof, rules,
-                dialogue=dialogue_messages(adapter.build_frozen_history, writer=True))
-            if question is not None:
-                writer.instructions += (
-                    "\nPlacement is unresolved. Return only the inline questions review. "
-                    "Leave answer_segments empty. Ask one question in collaboration.questions about "
-                    "the missing placement detail. Use the current request to preserve any anchor, "
-                    "section, or before/after direction the author already supplied. "
-                    "Use this guidance only for details that still need clarification: " + question
-                )
-            return asyncio.run(writer.deliver(transport=self.writer_transport))
+                return prepare_image(self, adapter, work_driver, native_rules=rules, native_proof=proof)
+
+            from .pi_world_loop import run_discussion
+
+            async def write(acquired):
+                nonlocal writer
+                self.failure_stage = "writer_prepare"
+                writer = PlanJevWriter(adapter, proof if acquired is None else acquired, rules,
+                    dialogue=dialogue_messages(adapter.build_frozen_history, writer=True))
+                if question is not None:
+                    writer.instructions += (
+                        "\nPlacement is unresolved. Return only the inline questions review. "
+                        "Leave answer_segments empty. Ask one question in collaboration.questions about "
+                        "the missing placement detail. Use the current request to preserve any anchor, "
+                        "section, or before/after direction the author already supplied. "
+                        "Use this guidance only for details that still need clarification: " + question
+                    )
+                return await writer.deliver(transport=self.writer_transport)
+
+            return asyncio.run(run_discussion(retrieval, adapter=adapter, dialogue=dialogue, write=write,
+                                              transport=self.decision_transport, observe_round=observe))
         finally:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)
