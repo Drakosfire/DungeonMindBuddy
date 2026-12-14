@@ -1235,8 +1235,36 @@ def test_cited_paragraph_separates_only_standalone_context():
         assert paragraph_span(source.decode(), [(0, len(source))]) == "unsupported"
 
 
-@pytest.mark.parametrize("competing,tagged", [(False, False), (True, False), (False, True)])
-def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged):
+def test_broad_citation_requires_a_unique_complete_statement_in_plain_prose():
+    from application_state.agent_conversation.revision_destination import paragraph_span
+
+    statement = "The courier carries a blue ledger."
+    prefix = "# Île\r\n\r\nThe court is quiet.\r\n\r\n"
+    paragraph = "Aster arrives. The courier carries\r\na blue ledger. Nobody notices."
+    full = prefix + paragraph + "\r\n\r\nThe gate closes."
+    def locate(body, claim=statement, ranges=None):
+        return paragraph_span(body, ranges or [(0, len(body.encode()))], claim=claim)
+    start = len(prefix.encode())
+    end = start + len(paragraph.encode())
+    expected = start, end, sha256(paragraph.encode()).hexdigest()
+    assert locate(full) == expected
+    assert locate(full, ranges=[(0, len(full.encode())), (0, start-2)]) == "unsupported"
+    assert locate(full, ranges=[(0, end-1)]) == "unsupported"
+    tagged = full + "\n\nRelevant: [Gate](#dmb-ref:graph-node:ent:gate)"
+    assert locate(tagged, ranges=[(0, len(tagged.encode())-1)]) == "unsupported"
+    assert locate(tagged) == expected
+    assert locate(full + "\n\n" + statement) == "unsupported"
+    assert locate(full, "Aster arrives.") == "unsupported"
+    assert locate(full, "courier carries a blue ledger.") == "unsupported"
+    assert locate(full, "The courier carries a blue") == "unsupported"
+    assert locate(full, "The courier carries a red ledger.") == "unsupported"
+    for block in ("# {}", "> {}", "- {}", "```\n{}\n```", "::: note\n\n{}\n\n:::", "**{}**"):
+        assert locate(prefix + block.format(statement)) == "unsupported"
+
+
+@pytest.mark.parametrize("competing,tagged,broad", [
+    (False, False, False), (True, False, False), (False, True, False), (False, False, True)])
+def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged, broad):
     from apps.live_control_server.services import plan_source_turn
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
     from application_state.agent_conversation import AgentConversationService
@@ -1246,8 +1274,9 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     episode = "The source describes a source-local episode. 🌿\n"
+    body = "A different account.\n\n" + episode + "\nThe party sleeps." if broad else episode
     case = _fresh_case(lane, tmp_path, monkeypatch, "native_competing" if competing else "native_offer", False, False, False,
-        native_body="direct_support", authored_source="full_document", native_source_text=episode + ("\nRelevant: [Isle](#dmb-ref:graph-node:ent:isle)\n" if tagged else ""),
+        native_body="direct_support", authored_source="full_document", native_source_text=body + ("\nRelevant: [Isle](#dmb-ref:graph-node:ent:isle)\n" if tagged else ""),
         message="Check the source-local episode. It should be a flood. Offer to correct the account.",
         requested_work="discuss", source_need="source_lookup", capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
@@ -1272,6 +1301,12 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     from tests.test_native_plan_assertions import GM
     objective = opening.revision_response.objective
     citation, = case.turn.completion.native_body_citations
+    if broad:
+        from application_state.agent_conversation.native_corpus import resolve_retained_body_citation
+        _, section, text = resolve_retained_body_citation(case.turn.graph_context_execution, citation)
+        assert text == body and (section.byte_start, section.byte_end) == (0, len(body.encode()))
+        assert target.start_byte == body.encode().index(episode.encode())
+        assert target.end_byte == target.start_byte + len(episode.strip().encode())
     def resolve(principal):
         with pages.page_read_snapshot() as conn:
             return resolve_cited_page(conn, turn, objective, [case.turn],
