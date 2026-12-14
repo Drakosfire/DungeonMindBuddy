@@ -71,7 +71,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - **Before final cutover and closure:** Run the full inventory on the integrated candidate under each suite's prescribed conditions. Publish per-suite and per-route baseline, candidate, threshold, counts, verdict and evidence links. Include benchmarks added since P1. A pre-existing failure, unavailable fixture, skipped case, provider error or unverified result keeps the gate open. Do not lower thresholds, omit cases or count a successful runner exit as proof.
 - **Known gap:** [Shared retrieval](../Reports/REPORT-shared-retrieval-qualification.md) measured 71/72 on each of four routes. Require 15/15 questions and 72/72 evidence items on **each** route, including Q06 escape with Ephanna. Retain precision, exact reopening, scope and latency gates. Matching the prior miss fails.
 
-**Current status:** Pending P1 inventory and execution. No Pi qualification claimed.
+**Current status** — [P1a runtime port and matched sample](../Reports/REPORT-pi-conversation.md) covers four mounted cases. P1 stays open for the full inventory, pre-Pi evidence and outstanding controls before P2. No Pi qualification claimed.
 
 ### Release evidence
 

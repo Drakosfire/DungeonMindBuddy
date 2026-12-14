@@ -13,6 +13,8 @@ assessment local.
 
 [Saved Prep scope and destination](right-action-intent.md#saved-prep-evidence-and-destination) share an opening ballot. A request to read another page can end in chat. A request to edit that page must keep its distinct destination. Verify that discussion of the current draft uses the supplied text, creates no reservation or proposal, and replays without dispatch. For a conflicting later write vote, request evidence in the first decision so a second decision actually runs. A conversation-only answer goes straight to the writer.
 
+[Governed runtime controls](../Docs/Reports/REPORT-pi-conversation.md#route-controls) exercise the World Graph route through an alternate runtime on both surfaces. Preserve authorization, evidence and a single committed answer when replacing the loop.
+
 [World discussion without work](../tests/test_plan_jev_harness.py) covers
 streaming and HTTP replay from Build and Adventure. Drop delivery after
 commit and recover the same cited turn by key. Reject a wrong conversation
