@@ -833,10 +833,13 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
             "proposal": objective.proposal.model_dump() | {"account_support": "one cited source revision"}})
 
 
-@pytest.mark.parametrize("closing,relation_at_close,attach,originals", [
-    ("No, leave it.", "cancel", False, 1), ("Do it", "accept", False, 0),
-    ("Do it", "accept", True, 0), ("Do it", "accept", False, 1), ("Do it", "accept", False, 2)])
-def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close, attach, originals):
+@pytest.mark.parametrize("closing,relation_at_close,attach,originals,title_answer", [
+    ("No, leave it.", "cancel", False, 1, None), ("Do it", "accept", False, 0, None),
+    ("Do it", "accept", True, 0, None), ("Do it", "accept", False, 1, None),
+    ("Do it", "accept", False, 2, ("Use Treaty 1.", "page_title")),
+    ("Do it", "accept", False, 2, ("Treaty 1", "unclear"))])
+def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, relation_at_close, attach, originals,
+                                        title_answer):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.service import AgentConversationService
     from application_state.agent_conversation.revision_selection import RevisionSelection
@@ -873,7 +876,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         author_quote="broken oath", basis_quote=case.turn.assistant_text)
     for message, relation in (("Actually use a broken oath and keep the ending.", None),
                               ("Which change?", "explain"), (closing, relation_at_close),
-                              *([("Use Treaty 1.", "page_title")] if originals == 2 else []),
+                              *([title_answer] if title_answer else []),
                               ("What did we just decide?", None)):
         case.writer.revision_relation = relation
         case.writer.limitations = (["partial_retrieval", "unresolved_conflict"]
@@ -881,7 +884,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         data = case.request | {"turn_id": str(uuid4()), "message": message}
         calls = len(case.decisions.calls), len(case.writer.calls)
         case.writer.detail_gaps = []
-        if message == "Use Treaty 1.":
+        clarified = (message, relation) == title_answer
+        if clarified:
             case.writer.detail_gaps = [{"question_phrase": "exact title"}]
             case.writer.limitations = ["missing_requested_details", "unresolved_conflict"]
         if attach and message == "Which change?":
@@ -889,7 +893,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         result = send(case.client, case.world, data, case.decisions)
         assert result.status_code == 200, (message, result.text[:300])
         after = len(case.decisions.calls), len(case.writer.calls)
-        if relation not in ("accept", "page_title") and message != "What did we just decide?":
+        if relation != "accept" and not clarified and message != "What did we just decide?":
             assert not searches
         acquired = len(searches)
         assert send(case.client, case.world, data, case.decisions).status_code == 200
@@ -897,9 +901,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         assert (len(case.decisions.calls), len(case.writer.calls)) == after
         assert after[1] == calls[1] + 1
         if not data["build_authored_references"]:
-            assert after[0] == calls[0] + 1 + int(relation in ("accept", "page_title") and bool(originals))
+            assert after[0] == calls[0] + 1 + int((relation == "accept" or clarified) and bool(originals))
         wire = json.loads(case.decisions.calls[calls[0]].content)
-        clarified = message == "Use Treaty 1."
         pending = wire["state"]["interaction"].get("pending_revision")
         if clarified:
             assert pending == dict(offer=proposal, correction="Actually use a broken oath and keep the ending.",
@@ -917,7 +920,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         if relation:
             assert opening.requested_work == "discuss"
             assert opening.revision_response.relation == relation
-            if relation in ("accept", "page_title") and originals:
+            if (relation == "accept" or clarified) and originals:
                 leads = opening.revision_destination.passages
                 assert sorted(str(p.document_id) for p in leads) == sorted(documents)
                 assert searches == [case.world] * (2 if clarified else 1)
@@ -972,7 +975,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     messages = retained.dialogue_messages(NS(events=[closure]))
     replies = [json.loads(row["content"]) for row in messages if row["role"] == "user"]
     assert [(row["revision_reply"], row["responding_to"]) for row in replies if "revision_reply" in row] == [
-        ("explain", proposal), (relation_at_close, proposal)] + [("page_title", proposal)] * int(originals == 2)
+        ("explain", proposal), (relation_at_close, proposal)] + ([(title_answer[1], proposal)] if title_answer else [])
     assert str(offered) not in json.dumps(messages)
 
 

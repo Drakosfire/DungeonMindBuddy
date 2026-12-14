@@ -103,7 +103,8 @@ def request_for(opening, passages, *, clarification=None):
 
     goal = opening.revision_response.objective
     if clarification is not None:
-        passages = named_passages(opening.revision_destination, passages, clarification)
+        passages = named_passages(opening.revision_destination, passages, clarification,
+                                  exact=opening.revision_response.relation == "unclear")
         if not passages:
             return "competing"
     return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
@@ -138,11 +139,20 @@ def ballot_document(opening, request):
     return document
 
 
-def named_passages(leads, passages, answer):
+def named_passages(leads, passages, answer, *, exact=False):
     """Preserve the original aliases and every matching paragraph on the chosen page."""
     from .revision_destination import named_original
     refs = passage_map(leads)
-    chosen = named_original(answer, {ref.document_id: passages[key]["title"] for key, ref in refs.items()})
+    titles = {ref.document_id: passages[key]["title"] for key, ref in refs.items()}
+    if exact:
+        # Never treat an incidental mention in an uncertain reply as a choice.
+        matches = [doc for doc, title in titles.items()
+                   if title and title.strip() and title.strip().casefold() == answer.strip().casefold()]
+        if len(matches) != 1:
+            return {}
+        chosen = matches[0]
+    else:
+        chosen = named_original(answer, titles)
     return {key: passages[key] for key, ref in refs.items() if ref.document_id == chosen}
 
 
