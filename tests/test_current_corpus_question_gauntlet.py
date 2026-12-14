@@ -902,16 +902,63 @@ def test_longmont_authority_must_be_an_explicit_local_restore(monkeypatch, url):
         fixture.connection_options()
 
 
-def test_longmont_authority_uses_same_isolated_port_and_redacts_credentials(monkeypatch):
+def test_longmont_authority_uses_same_isolated_port_and_redacts_credentials(monkeypatch, tmp_path):
     from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
 
     monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL",
                        "postgresql://test:private@127.0.0.1:34567/dmb_current_corpus_acceptance_v1")
     monkeypatch.setattr(runner.fixture, "inspect_fixture", lambda ledger: {"sessions": len(ledger)})
     monkeypatch.setattr(runner, "resolve_agent_runtime_identity", lambda: {})
+    path = tmp_path / "ledger.json"
+    row = {"campaign_id": CAMPAIGN_ID, "session_id": "session-10", "receipt_child_revision": FIXTURE_REVISION}
+    path.write_text(json.dumps({"sessions": [row]}))
+    monkeypatch.setattr(runner, "SESSION_LEDGER_PATH", path)
     record = runner.build_authority_record(
-        benchmark_revision=FIXTURE_REVISION, ledger_row=resolve_benchmark_revision(), run_id="test",
+        benchmark_revision=FIXTURE_REVISION, ledger_row=resolve_benchmark_revision(path), run_id="test",
     )
     assert record["acceptance_database"]["host_port"] == "127.0.0.1:34567"
     assert "private" not in json.dumps(record)
-    assert record["historical_snapshot"]["sessions"] == 44
+    assert record["historical_snapshot"]["sessions"] == 1
+
+def test_recomputed_revision_rejects_updated_digest_on_stale_id(monkeypatch):
+    from types import SimpleNamespace
+    from dungeonmind.domain.canonical import canonical_sha256
+    from dungeonmind.domain.revision_ids import compute_revision_id
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    payload = {"objects": []}
+    fields = dict(world_id=WORLD_ID, parent_revision_id="prior", operation_ids=["one"],
+                  graph_schema="dm_union_graph_v6", graph_payload_sha256=canonical_sha256(payload))
+    pin = compute_revision_id(**fields)
+    monkeypatch.setattr(fixture, "SESSION_TEN", pin)
+    revision = SimpleNamespace(**fields, revision_id=pin)
+    fixture.verify_revision(revision, payload, "prior")
+    with pytest.raises(ValueError, match="identity"):
+        fixture.verify_revision(revision, payload, "different")
+    payload["objects"].append({"label": "changed"})
+    revision.graph_payload_sha256 = canonical_sha256(payload)
+    with pytest.raises(ValueError, match="identity"):
+        fixture.verify_revision(revision, payload, "prior")
+
+
+def test_source_pairs_are_scoped_to_the_acceptance_world():
+    import sqlite3
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    class LocalConnection:
+        def execute(self, sql, values):
+            return db.execute(sql.replace("%s", "?"), values)
+
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript("""
+            ATTACH DATABASE ':memory:' AS dungeonmind;
+            CREATE TABLE dungeonmind.source_artifacts (source_artifact_id, world_id);
+            CREATE TABLE dungeonmind.source_revisions (source_artifact_id, source_revision_id);
+            INSERT INTO dungeonmind.source_revisions VALUES ('recap', 'exact'), ('registry', 'first');
+            INSERT INTO dungeonmind.source_artifacts VALUES ('recap', 'another');
+        """)
+        db.execute("INSERT INTO dungeonmind.source_artifacts VALUES ('registry', ?)", (WORLD_ID,))
+        assert fixture.recorded_sources(LocalConnection()) == {("registry", "first")}
+    finally:
+        db.close()

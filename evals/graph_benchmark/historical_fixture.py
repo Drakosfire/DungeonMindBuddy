@@ -63,6 +63,31 @@ def verify_chain(parents, ledger):
         raise ValueError("Longmont acceptance pins changed")
 
 
+def verify_revision(revision, payload, expected_parent):
+    from dungeonmind.domain.canonical import canonical_sha256
+    from dungeonmind.domain.revision_ids import compute_revision_id
+
+    digest = canonical_sha256(payload)
+    calculated = compute_revision_id(
+        world_id=revision.world_id, parent_revision_id=revision.parent_revision_id,
+        operation_ids=revision.operation_ids, graph_schema=revision.graph_schema,
+        graph_payload_sha256=digest,
+    )
+    if (revision.world_id != WORLD_ID or revision.revision_id != SESSION_TEN
+            or revision.parent_revision_id != expected_parent
+            or revision.graph_payload_sha256 != digest or calculated != SESSION_TEN):
+        raise ValueError("Stored Longmont revision identity mismatch")
+
+
+def recorded_sources(conn):
+    return set(conn.execute("""
+        SELECT r.source_artifact_id, r.source_revision_id
+        FROM dungeonmind.source_revisions r
+        JOIN dungeonmind.source_artifacts a ON a.source_artifact_id = r.source_artifact_id
+        WHERE a.world_id = %s
+    """, (WORLD_ID,)))
+
+
 def inspect_fixture(ledger):
     from dungeonmind.application.compatibility import (
         decode_legacy_graph_revision, verify_historical_semantic_parity,
@@ -83,12 +108,9 @@ def inspect_fixture(ledger):
             "SELECT revision_payload, graph_payload FROM dungeonmind.graph_revisions "
             "WHERE world_id = %s AND revision_id = %s", (WORLD_ID, SESSION_TEN),
         ).fetchone()
-        sources = set(conn.execute(
-            "SELECT source_artifact_id, source_revision_id FROM dungeonmind.source_revisions"
-        ))
+        sources = recorded_sources(conn)
     revision = WorldGraphRevision.model_validate(raw)
-    if revision.world_id != WORLD_ID or revision.revision_id != SESSION_TEN:
-        raise ValueError("Stored Longmont revision identity mismatch")
+    verify_revision(revision, payload, parents[SESSION_TEN])
     profiles = StaticSemanticProfileRegistry([load_builtin_v3_descriptor()])
     parsed = decode_legacy_graph_revision(
         revision=revision, graph_payload=payload, profile_registry=profiles,
