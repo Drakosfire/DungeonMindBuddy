@@ -3297,13 +3297,14 @@ class AgentConversationService:
             event=selection, duplicate_key='event_id', plan_jev_selection_proof=producer_proof)
 
     def record_plan_author_scope_observation(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, observation, producer_proof):
+            expected_revision, expected_attempt, observation, producer_proof, revision_access=None, revision_readers=None):
         from .native_plan_opening import NativePlanAuthorScopeObservedV1
         if type(observation) is not NativePlanAuthorScopeObservedV1:
             raise ApplicationStateValidationError('Typed Plan author-scope observation required')
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=observation, duplicate_key='event_id', plan_jev_selection_proof=producer_proof)
+            event=observation, duplicate_key='event_id', plan_jev_selection_proof=producer_proof,
+            revision_access=revision_access, revision_readers=revision_readers)
 
     def record_build_jev_action_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection):
@@ -4127,7 +4128,7 @@ class AgentConversationService:
 
     def _pending_source_turn_locked(self, conn, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, replay_event_id=None, replay_event_type=None,
-                                    allow_native_build_intent=False, guarded_prefix=None, allow_world_revision=False, allow_plan_replay=False):
+                                    allow_native_build_intent=False, guarded_prefix=None, allow_revision=False):
         """Use reset's lock order and the actual moving claim, not a source grant."""
         from .native_context import SurfaceNativeContextReceiptV1
         from .native_execution import (NativeBuildActionV1, NativeWorldActionV1, NativePlanActionV2, NativePlanActionV3,
@@ -4149,12 +4150,12 @@ class AgentConversationService:
                 validate_pending_conversation_pointer(turn.graph_context_receipt, pointer)
             except ValueError as exc:
                 raise ApplicationStateConflictError(str(exc)) from exc
-        elif ((allow_native_build_intent or allow_world_revision or allow_plan_replay)
+        elif ((allow_native_build_intent or allow_revision)
                 and type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
                 and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                 and (allow_native_build_intent and type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
-                     or allow_world_revision and type(turn.graph_context_execution.policy.action) is NativeWorldActionV1
-                     or allow_plan_replay and type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))):
+                     or allow_revision and type(turn.graph_context_execution.policy.action) in (
+                         NativeWorldActionV1, NativePlanActionV2, NativePlanActionV3))):
             if pointer is None or pointer.active_conversation_id != conversation_id:
                 raise ApplicationStateConflictError('Native intent lost its active conversation')
         else:
@@ -4181,7 +4182,7 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                allow_native_build_intent=True, allow_world_revision=True)
+                allow_native_build_intent=True, allow_revision=True)
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError("Revision lost World access")
             return turn, True, revision_commit.writer_input(conn, turn, readers)
@@ -4194,7 +4195,7 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                allow_native_build_intent=True, allow_world_revision=True)
+                allow_native_build_intent=True, allow_revision=True)
             prior = turn.graph_context_execution
             opening = selection.accepted(prior.events)
             if not opening or authorize_current_access(conn, turn, None) is not True:
@@ -5149,7 +5150,7 @@ class AgentConversationService:
         with self._transaction(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                allow_native_build_intent=True, allow_world_revision=True, allow_plan_replay=True)
+                allow_native_build_intent=True, allow_revision=True)
             if not callable(authorize_current_access) or authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError("Current access does not authorize saved reply")
             try:

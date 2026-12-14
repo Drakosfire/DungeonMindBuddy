@@ -120,11 +120,13 @@ class PlanJevHarness(GovernedConversationRuntime):
 
         async def write(proof):
             nonlocal writer
-            if driver is not None:
-                if detailed:
-                    completed_at = monotonic()
-                    observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
-                writer = PlanJevWriter(adapter, proof, rules)
+            if driver is not None and detailed:
+                completed_at = monotonic()
+                observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
+            if driver is None:
+                from .plan_source_turn import native_writer_work_proof
+                proof = native_writer_work_proof(adapter, dialogue)
+            writer = PlanJevWriter(adapter, proof, rules)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 
         def run(opening=None):
@@ -138,7 +140,9 @@ class PlanJevHarness(GovernedConversationRuntime):
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
 
             if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
-                writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
+                # Pi can still need a passage comparison before the writer packet is known.
+                adapter._claim_initial(None, resume_writer_handoff=True)
+                rules.restore_committed_lookup()
                 return run()
             from application_state.agent_conversation import types as t
             from application_state.agent_conversation.native_context import NativeProviderInputV1
@@ -159,15 +163,8 @@ class PlanJevHarness(GovernedConversationRuntime):
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch
                     from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
-                    from application_state.agent_conversation.revision_replay import recalled
-                    if recalled(intent):
-                        adapter.turn = adapter.fence.turn
-                        return run()
                     if prepare_retrieval_start(adapter) is not None:
-                        proof = dict(plan_markdown=adapter.work.plan_markdown,
-                            session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),
-                            dialogue=list(dialogue))
-                        writer = PlanJevWriter(adapter, proof, rules)
+                        adapter.turn = adapter.fence.turn
                         return run()
 
                     def decide_graph_need():
@@ -243,7 +240,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                     code='plan_authoring_target_changed', status_code=409) from exc
             raise
         finally:
-            self.calls = author_scope_calls + ([semantic.call] if semantic is not None and semantic.call is not None else []) + (driver.calls if driver is not None else []) + ([writer.call] if writer is not None and writer.call is not None else [])
+            self.calls = author_scope_calls + ([semantic.call] if semantic is not None and semantic.call is not None else []) + (driver.calls if driver is not None else []) + list(getattr(adapter, "revision_calls", ())) + ([writer.call] if writer is not None and writer.call is not None else [])
             self.output_limit_exceeded = writer.output_limit_exceeded if writer is not None else False
             if adapter.fence is not None:
                 try:

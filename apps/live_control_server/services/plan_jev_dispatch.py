@@ -353,7 +353,7 @@ class PlanJevDispatch:
         dispatch = cls(adapter, (), dialogue=dialogue)
         editor_focus = author_editor_focus(turn.graph_context_execution.policy.action)
         objective = getattr(adapter, "revision_objective", None)
-        if not (intent_opening and objective and objective.completed and adapter.request.plan_requested_operation is None
+        if not (intent_opening and objective and adapter.request.plan_requested_operation is None
                 and not getattr(adapter.request.authored_references, "references", ())
                 and callable(getattr(adapter, "revision_access", None))
                 and type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1):
@@ -693,15 +693,9 @@ class PlanJevDispatch:
                     'record_pending_native_selection', 'selection', event, producer_proof=self.proof,
                     authorize_current_access=a.pending_build_access))
             else:
-                from application_state.agent_conversation.revision_objective import requires_destination
-                readers = {}
-                if requires_destination(getattr(event, "revision_response", None)):
-                    from .native_statement_clause_reads import revision_readers
-                    readers["revision_readers"] = revision_readers(a.native_principal)
-                    readers["revision_access"] = getattr(a, "revision_access", None)
                 a.turn = _require_fresh_execution_append(a.fence.append(
                     'record_plan_requested_work_selection' if semantic else 'record_plan_jev_retrieval_selection',
-                    'selection', event, producer_proof=self.proof, **readers))
+                    'selection', event, producer_proof=self.proof, **_revision_access(a, event)))
             with measure_interval("controller_selection_post_append"):
                 if not semantic and getattr(event, "exclusion_replay", None) is not None:
                     from .build_construction_stream import observe_retrieval_exclusions
@@ -740,7 +734,7 @@ class PlanJevDispatch:
                 'request_json': self.prepared.body.decode(), 'response_json': raw}
         adapter.turn = _require_fresh_execution_append(adapter.fence.append(
             'record_plan_author_scope_observation', 'observation', event,
-            producer_proof=proof))
+            producer_proof=proof, **_revision_access(adapter, event)))
         self.selection_event, self.selection = event, observation
         return observation
 
@@ -827,3 +821,13 @@ class PlanJevDispatch:
                     if owns_client:
                         with measure_interval("controller_owned_client_close"):
                             await client.aclose()
+
+
+def _revision_access(adapter, event):
+    from application_state.agent_conversation.revision_objective import requires_destination
+    from .native_statement_clause_reads import revision_readers
+
+    if not requires_destination(getattr(event, "revision_response", None)):
+        return {}
+    return dict(revision_readers=revision_readers(adapter.native_principal),
+                revision_access=getattr(adapter, "revision_access", None))

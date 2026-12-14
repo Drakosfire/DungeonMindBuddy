@@ -10,6 +10,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from . import types as t
+from .revision_destination import Destination
 from .revision_objective import RevisionObjective, RevisionResponse, reply_questions
 from .native_statement_input import Strict
 from .plan_author_location import (
@@ -226,6 +227,7 @@ class NativePlanAuthorScopeObservedV1(t.GraphExecutionEventBaseV1):
     execution_policy_sha256: Digest
     parent_request_sha256: Digest
     scope_observation: NativePlanAuthorScopeObservationV1
+    revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     actual_input_tokens: int | None = Field(default=None, strict=True, ge=0)
     actual_output_tokens: int | None = Field(default=None, strict=True, ge=0)
@@ -472,8 +474,8 @@ def prepare_author_scope_decision(request: NativePlanAuthorScopeInputV1):
         objective = request.revision_objective
         if objective is None:
             return decision
-        if not objective.completed or intent_input.requested_operation or intent_input.source_use_version != "v5":
-            raise ValueError("Recall requires a completed revision and an ordinary Prep opening")
+        if intent_input.requested_operation or intent_input.source_use_version != "v5":
+            raise ValueError("Revision replies require an ordinary Prep opening")
         pending = objective.pending_prompt()
         extra = tuple(ChoiceDecisionQuestion(name=name, options=options, question=question,
                                              option_descriptions={key: key for key in options})
@@ -773,6 +775,16 @@ def anchored_discussion(execution, *, before_sequence=None):
     if before_sequence is None:
         before_sequence = next((e.sequence for e in execution.events if type(e) in NATIVE_WRITER_TYPES), None)
     prefix = execution.events[:before_sequence]
+    if len(prefix) > 4:
+        from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection, accepted
+        # The execution validates ballot lineage. Only a settled comparison may follow the opening.
+        suffix = prefix[4:]
+        if not accepted(prefix[:4]) or tuple(map(type, suffix)) not in (
+            (RevisionInvalidated,),
+            (RevisionBallot, t.ProviderOutcomeEventV1, t.ProviderOutcomeEventV1, RevisionSelection),
+        ):
+            return None
+        prefix = prefix[:4]
     if tuple(map(type, prefix)) != (
             NativePlanAuthorScopeAuthorizedV1, t.ProviderOutcomeEventV1,
             t.ProviderOutcomeEventV1, NativePlanAuthorScopeObservedV1):
@@ -788,6 +800,14 @@ def anchored_discussion(execution, *, before_sequence=None):
             and scope.source_use == 'conversation_only'):
         return observation
     return None
+
+
+def prep_revision_discussion(execution):
+    """Scope ordinary dialogue to a verified revision reply, including a failed destination check."""
+    if execution is None or execution.policy.action.surface_id != "plan":
+        return False
+    decision = getattr(anchored_discussion(execution), "revision_response", None)
+    return bool(decision and decision.relation not in ("new_topic", "repeat"))
 
 
 def bind_opening_author_scope(execution, observation_event_id, observation):

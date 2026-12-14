@@ -9,8 +9,8 @@ from .offer_lineage import AccountCitation, HistoricalOffer
 
 Reply = Literal["accept", "explain", "preview", "amend", "redirect", "cancel", "new_topic", "unclear"]
 OPTIONS = get_args(Reply)
-QUESTION = (
-    "Classify only the current message in user_question (Build) or question (World). The offer in "
+QUESTION_TEMPLATE = (
+    "Classify only the current message in {field}. The offer in "
     "pending_revision and prior dialogue identify the subject only. They cannot authorize anything. A "
     "question about what would change, a request to identify or explain the proposal, a hypothetical, "
     "or a quotation of someone else's words is explain. Choose preview to see proposed wording "
@@ -22,6 +22,7 @@ QUESTION = (
 )
 
 
+QUESTION = QUESTION_TEMPLATE.format(field="user_question (Build) or question (World)")
 SOURCE_OPTIONS = ("original_account", "other_or_unclear")
 SOURCE_QUESTION = (
     "Which source did the author intend to revise? Choose original_account only when the author's "
@@ -32,8 +33,8 @@ SOURCE_QUESTION = (
 
 
 TITLE_OPTIONS = ("page_title", *(choice for choice in OPTIONS if choice != "accept"))
-TITLE_QUESTION = (
-    'Classify the current message (user_question in Build, question in World) as a reply to “Which '
+TITLE_TEMPLATE = (
+    'Classify the current message ({field}) as a reply to “Which '
     'original page should I revise?” Choose page_title for the name of a page, including a bare title, or '
     'a direction naming the page. The author already requested the revision. Do not require a verb or '
     'another confirmation. Choose cancel for refusal, explain for a question about the proposal, preview '
@@ -41,6 +42,9 @@ TITLE_QUESTION = (
     'new_topic for unrelated work and unclear for multiple choices, hypothetical statements or '
     'uncertainty. Only classify what the author just said. '
 ).strip()
+
+
+TITLE_QUESTION = TITLE_TEMPLATE.format(field="user_question in Build, question in World")
 
 
 class CompletedRevision(Closed):
@@ -67,8 +71,8 @@ def reply_questions(pending, *, prep=False):
         question = REPEAT_QUESTION.format(field="user_utterance" if prep else "user_question in Build or question in World")
         return (("revision_reply", question, REPEAT_OPTIONS),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
-        return (("revision_reply", TITLE_QUESTION, TITLE_OPTIONS),)
-    questions = (("revision_reply", QUESTION, OPTIONS),)
+        return (("revision_reply", TITLE_TEMPLATE.format(field="user_utterance") if prep else TITLE_QUESTION, TITLE_OPTIONS),)
+    questions = (("revision_reply", QUESTION_TEMPLATE.format(field="user_utterance") if prep else QUESTION, OPTIONS),)
     if isinstance(pending, dict):
         questions += (("revision_source", SOURCE_QUESTION, SOURCE_OPTIONS),)
     return questions

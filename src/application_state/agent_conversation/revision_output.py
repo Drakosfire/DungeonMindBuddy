@@ -33,7 +33,7 @@ def output_format():
 
 def eligible(execution):
     return (requires_destination(recorded_response(execution))
-            and execution.policy.action.surface_id in {"world", "build"}
+            and execution.policy.action.surface_id in {"world", "build", "plan"}
             and type(settled_destination(execution)) is CitedParagraph)
 
 
