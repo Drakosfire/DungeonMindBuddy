@@ -5953,7 +5953,8 @@ describe("World Plan conversation consumer", () => {
     fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
     await waitFor(() => expect(pendingCommandKeys()).toHaveLength(0));
     await waitForConversationReady();
-    fireEvent.click(screen.getByRole("button",{name:"Refresh World history"}));
+    expect(screen.queryByRole("button",{name:"Refresh World history"})).toBeNull();
+    expect(screen.queryByText(/needs a history check/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry saved Ask" })).not.toBeInTheDocument();
     expect(postAsk).toHaveBeenCalledTimes(1);
     expect(pendingAskKeys()).toHaveLength(1);
@@ -7050,4 +7051,16 @@ it("reports a shared stale scene once and keeps independent edit warnings", asyn
   expect(within(composer).getAllByRole("alert")).toHaveLength(2);
   view.rerender(conversationElement({ ...docked, playableTargetStale: false }));
   expect(within(composer).queryByRole("alert")).toBeNull();
+});
+
+it('keeps a newer draft and Send available if optional paging fails', async()=>{
+  const api=setupApi(history('conversation-a',4,[makeTurn(52,'latest','Recent question','Recent answer')],52),false);
+  render(conversationElement());await waitForConversationReady(false);
+  api.getMessages.mockRejectedValueOnce(new TypeError('connection lost'));
+  fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'New draft'}});
+  fireEvent.click(screen.getByRole('button',{name:'Load earlier messages'}));
+  expect(await screen.findByText(/Earlier messages could not load/)).toBeVisible();
+  expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('New draft');
+  expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled();
+  expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled();
 });

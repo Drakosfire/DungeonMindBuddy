@@ -4560,6 +4560,30 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldQuestion).not.toHaveBeenCalled();
   });
 
+  it("isolates a paged-out World question without waiting for its outcome", async()=>{
+    const request={schema:"dmb_agent_turn_request_v1",client_thread_id:"first",turn_id:"first",
+      conversation_baseline:{expected_active_conversation_id:history().conversation_id,expected_pointer_revision:0},
+      surface:{surface_id:"plan",instance_id:"first"},owner_scope:{kind:"world",world_id:WORLD},
+      primary_work:null,client_work_state:"new_unsaved",graph_request:{mode:"world",world_id:WORLD,
+        campaign_id:null,revision_pin:null,focus:{kind:"none",session_id:null,campaign_id:null}},
+      graph_selection:null,message:"Create a person named Witness."};
+    localStorage.setItem("dmb:world-question:v2:local:"+WORLD+":first",JSON.stringify(request));
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+      ...history([turn('plan',52,'Newest answer')]),next_before_sequence:52,
+    });
+    vi.mocked(getWorldTurnOutcome).mockImplementation(()=>new Promise(()=>{}));
+    render(<Harness blank />);
+    fireEvent.click(await screen.findByRole("button",{name:"Open"}));
+    await screen.findByText("Newest answer");
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:"New question"}});
+    const send = screen.getByRole("button",{name:"Send message"});
+    await waitFor(()=>expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(()=>expect(postWorldQuestion).toHaveBeenCalledOnce());
+    expect(getWorldTurnOutcome).not.toHaveBeenCalled();
+    expect(localStorage.getItem("dmb:world-question:v2:local:"+WORLD+":first")).toBe(JSON.stringify(request));
+  });
+
   it("finds a first Graph command after reload using only the assigned conversation messages",async()=>{
     const prior=turn("plan",2,"first");
     const root="22222222-2222-4222-8222-222222222222";

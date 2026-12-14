@@ -3376,6 +3376,7 @@ export function WorldPlanAgentConversation({
   const [buildRetryAvailability, setBuildRetryAvailability] = useState<Record<string, "unavailable" | "retry-only">>({});
   const [openedTraceTurns, setOpenedTraceTurns] = useState<Record<string, boolean>>({});
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [olderError, setOlderError] = useState<string | null>(null);
   const [olderLoading, setOlderLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [sourcePassage, setSourcePassage] = useState<{
@@ -3388,22 +3389,26 @@ export function WorldPlanAgentConversation({
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const refreshWorldHistory = useCallback(() => setHistoryRefreshNonce(nonce => nonce + 1), []);
   const authoringWorkspace = !guestBuildActive() && (isBuild || !isReadOnly);
-  const latestMessage = messagePage && newestMessage(messagePage.messages);
+  const latestMessage = useMemo(() => messagePage && newestMessage(messagePage.messages), [messagePage]);
   const questionScope = useMemo(() => history && history.world_id === verifiedWorldId
     && history.active_conversation_id === history.conversation_id ? {
       conversation:history.conversation_id, revision:history.pointer_revision,
       superseded:(turn:string) => {
         const page = messagesRef.current?.source;
-        return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
-          && page.messages.some(row => row.sequence < (latestMessage?.sequence ?? 0)
-            && row.provenance.primary_work.resolution === "absent" && row.provenance.surface_instance_id === turn);
+        if (!page || page.world_id !== verifiedWorldId || page.conversation_id !== history.conversation_id) return false;
+        const instance = page.messages.find(row => row.provenance.primary_work.resolution === "absent"
+          && row.provenance.surface_instance_id === turn);
+        // A truncated transcript cannot establish ownership for an absent
+        // request. Keep it isolated, without granting continuation authority.
+        return instance ? instance.sequence < (latestMessage?.sequence ?? 0)
+          : page.next_before_sequence !== null && !!latestMessage;
       },
       hasInstance:(turn:string) => {
         const page = messagesRef.current?.source;
         return page?.world_id === verifiedWorldId && page.conversation_id === history.conversation_id
           && page.messages.some(row => row.provenance.surface_instance_id === turn);
       },
-    } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId,latestMessage?.turn_id,latestMessage?.sequence]);
+    } : null, [history?.conversation_id,history?.active_conversation_id,history?.pointer_revision,history?.world_id,verifiedWorldId,latestMessage?.turn_id,latestMessage?.sequence,messagePage?.next_before_sequence]);
   const [proposalOrderRevision, setProposalOrderRevision] = useState(0);
   const [pendingAsks, setPendingAsks] = useState<StoredPendingAsk[]>([]);
   useEffect(() => {
@@ -3959,8 +3964,12 @@ export function WorldPlanAgentConversation({
   }, [verifiedWorldId, account, sharedConversation?.setPendingTurn]);
 
   const [stoppedAsk, setStoppedAsk] = useState<string | null>(null);
+  function observingAsk(envelope: WorldPlanPendingAskEnvelope) {
+    return (!envelope.origin.conversationId || envelope.origin.conversationId === history?.conversation_id)
+      && !historical.has(envelope.request.turn_id);
+  }
   const unresolvedPlanAskKey = pendingAsks.filter((item) => item.envelope
-    && !historical.has(item.envelope.request.turn_id) && item.envelope.request.turn_id !== stoppedAsk
+    && observingAsk(item.envelope) && item.envelope.request.turn_id !== stoppedAsk
     && !isPendingAskFailureConfirmed(item)).map(item => item.envelope!.request.turn_id).join("\u001f");
   const historyRequested = Boolean(isBuild && buildMode?.savedSource) || agent.paneState.isOpen || sending || newConversationSending
     || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn)
@@ -3988,6 +3997,7 @@ export function WorldPlanAgentConversation({
       setHistoryError(null);
     }
     setOlderLoading(false);
+    setOlderError(null);
     const reconcilingPendingPlay = sharedConversation?.pendingTurn?.surface === "play" || sharedConversation?.pendingTurn?.surface === "build";
     if (((!worldOnly && !isReadOnly && (!scopeMatches || !documentId)) && !reconcilingPendingPlay)
       || verifiedWorldId !== worldId || (!visible && !reconcilingPendingPlay) || !historyRequested) {
@@ -4085,6 +4095,12 @@ export function WorldPlanAgentConversation({
           const id = byKey.get(row.idempotency_key);
           if (id) older.add(id);
           if (correlations.has(row.turn_id)) older.add(row.turn_id);
+        }
+        if (metadata.next_before_sequence !== null) {
+          const newest = newestMessage(metadata.turns);
+          for (const [id, key] of correlations) {
+            if (newest && newest.turn_id !== id && newest.idempotency_key !== key) older.add(id);
+          }
         }
         setHistorical(previous => !older.size && !previous.size ? previous : older);
         if (older.size) {
@@ -4355,6 +4371,7 @@ export function WorldPlanAgentConversation({
     historyGenerationRef.current += 1;
     historySnapshotRef.current = null;
     setOlderLoading(false);
+    setOlderError(null);
     if (legacyHistoryRef.current?.scopeKey !== scopeKey) legacyHistoryRef.current = null;
     setNewConversationSending(false);
     setTraceVisible(false);
@@ -6266,7 +6283,7 @@ export function WorldPlanAgentConversation({
     const cursor = current.next_before_sequence;
     const generation = historyGenerationRef.current;
     setOlderLoading(true);
-    setHistoryError(null);
+    setOlderError(null);
     try {
       const light = await readActiveConversationMessages(current.world_id, cursor, controller.signal);
       const page = messagePresentation(light);
@@ -6310,8 +6327,9 @@ export function WorldPlanAgentConversation({
       setHistory(merged);
     } catch (reason) {
       if (!controller.signal.aborted && generation === historyGenerationRef.current) {
-        setHistoryError(localOperatorCredentialFailure(reason, "refresh World history")
-          ?? (reason instanceof Error ? reason.message : "Could not load older World turns."));
+        if (reason instanceof LiveApiError && (reason.status === 401 || reason.status === 403)) {
+          setHistoryError(localOperatorCredentialFailure(reason, "refresh World history") ?? reason.message);
+        } else setOlderError("Earlier messages could not load. Try loading them again.");
       }
     } finally {
       if (olderHistoryReadRef.current === controller) olderHistoryReadRef.current = null;
@@ -7673,7 +7691,7 @@ export function WorldPlanAgentConversation({
   const pendingSavedAsk = pendingAsks.some((item) => item.envelope !== null);
   const savedAskRecords = pendingAsks.filter((item): item is StoredPendingAsk & { envelope: WorldPlanPendingAskEnvelope } =>
     item.envelope !== null);
-  const pendingAskRecords = savedAskRecords.filter(item => !historical.has(item.envelope.request.turn_id));
+  const pendingAskRecords = savedAskRecords.filter(item => observingAsk(item.envelope));
   const confirmedFailureCount = pendingAskRecords.filter((item) => isPendingAskFailureConfirmed(item)).length;
   const unconfirmedAskCount = pendingAskRecords.length - confirmedFailureCount;
   const detectedComposerIntent = continuationOfActionId ? "propose" : composerIntentCorrection?.message === composerMessage
@@ -8784,10 +8802,10 @@ export function WorldPlanAgentConversation({
         >
           <h3>{confirmedFailureCount > 0
             ? `Ask recovery · ${unconfirmedAskCount} outcome${unconfirmedAskCount === 1 ? "" : "s"} unconfirmed · ${confirmedFailureCount} recorded failure${confirmedFailureCount === 1 ? "" : "s"} · ${savedAskRecords.length} saved`
-            : `Pending recovery · ${savedAskRecords.length}`}</h3>
+            : `Saved requests · ${savedAskRecords.length}`}</h3>
       {pendingAsks.some((item) => item.envelope !== null) ? (
             <p>{confirmedFailureCount > 0
-              ? `${unconfirmedAskCount} Ask outcome${unconfirmedAskCount === 1 ? " remains" : "s remain"} unconfirmed in saved World history; ${confirmedFailureCount} failed turn${confirmedFailureCount === 1 ? " is" : "s are"} already recorded. All ${pendingAskRecords.length} Ask records remain saved. Refresh never reposts them.`
+              ? `${unconfirmedAskCount} Ask outcome${unconfirmedAskCount === 1 ? " remains" : "s remain"} unconfirmed in saved World history; ${confirmedFailureCount} failed turn${confirmedFailureCount === 1 ? " is" : "s are"} already recorded. All ${savedAskRecords.length} Ask records remain saved. Refresh never reposts them.`
               : "Saved Asks stay in browser storage. Saved World history may confirm completion or record a failure; Refresh never reposts them."}</p>
           ) : null}
           {pendingAsks.filter((item): item is StoredPendingAsk & { envelope: WorldPlanPendingAskEnvelope } => item.envelope !== null)
@@ -8976,6 +8994,7 @@ export function WorldPlanAgentConversation({
             <button type="button" onClick={refreshWorldHistory} disabled={historyLoading}>Refresh World history</button>
           </div>
         ) : null}
+        {olderError && <p role="status">{olderError}</p>}
         {history?.next_before_sequence !== null && history?.next_before_sequence !== undefined ? (
           <button type="button" className="world-plan-agent-conversation__older-page" onClick={() => { void loadOlderTurns(); }} disabled={olderLoading || historyLoading}>
             {olderLoading ? "Loading earlier messages…" : "Load earlier messages"}
