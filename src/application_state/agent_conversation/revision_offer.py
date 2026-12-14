@@ -46,10 +46,14 @@ def enabled(work, rules, evidence, execution=None, *, history=False):
     from .plan_writer_output_schema import has_native_citable_evidence
 
     from .build_primary_context import NATIVE_WORK_SCHEMA
+    from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
+    from .native_execution import NativePlanActionV2, NativePlanActionV3
+    plan = (work.get("schema") == PLAN_WORK_SCHEMA and work.get("requested_work") == "discuss"
+            and execution is not None and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))
     contract = work.get("response_contract", {})
     build = (work.get("schema") == NATIVE_WORK_SCHEMA and contract.get("purpose") == "fulfill"
              and contract.get("requested_work") == "discuss" and contract.get("operation") == "answer_from_sources")
-    return ((build or work.get("schema") == "dmb_world_discussion_v1") and not rules.lookups
+    return ((build or plan or work.get("schema") == "dmb_world_discussion_v1") and not rules.lookups
             and not (work.get("current_draft") or {}).get("requested_change")
             and not any(e.revision_response.relation not in {"amend", "new_topic"}
                         for e in getattr(execution, "events", ()) if getattr(e, "revision_response", None))

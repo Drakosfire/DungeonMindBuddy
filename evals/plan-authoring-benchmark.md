@@ -51,6 +51,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Prep worker checks](../tests/test_native_plan_assertions.py) observe Pi on an open Plan. Require one completed writer handoff, zero extra retrieval rounds for anchored discussion and exact request bytes on recovery. Missing Pi must stop before the writer. Loss of the terminal acknowledgement must leave one answer.
 
+[Offers from saved Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b3-offer-a-revision-in-prep) must retain a literal correction and supported account across a surface change. Verify the offer writes nothing. Accept from Build, reopen the passage, and verify the unrelated Plan and Build page are unchanged.
+
 [Pending revision acceptance in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b2-accept-an-offer-in-prep) uses the prior correction and source even with an unrelated open Plan. Require one paragraph commit on acceptance. Require zero writes on explanation, revocation, changed target or unfinished comparison. Preserve dirty edits and original conversation identity. Reload and send a follow-up from the same Prep conversation. A visible link alone cannot prove that history is usable.
 
 [Saved revision recall in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b1-saved-revision-recall) uses the same opening call. Repeat the accepted edit from an unrelated Plan. Verify the original passage link on reload, no second receipt, no writer and no Plan edit. Keep explicit operations and attached references out of this shortcut.

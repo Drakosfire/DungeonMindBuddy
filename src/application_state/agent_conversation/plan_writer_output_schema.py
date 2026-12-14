@@ -318,9 +318,10 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         if work_frame.get("schema") != BUILD_WORK_SCHEMA or not build_local or rules.lookups:
             raise ValueError("Discussion-only format requires Build discussion without Rules lookups")
     if format_version == 7 or revision_discussion:
-        schema["properties"]["answer_segments"]["items"] = _object({
-            "kind": _literal("discussion"), "text": prose,
-        })
+        discussion = _object({"kind": _literal("discussion"), "text": prose})
+        schema["properties"]["answer_segments"]["items"] = (
+            {"anyOf": [discussion, RevisionOffer.model_json_schema()]} if format_version == 12 else discussion
+        )
     if work_frame.get('schema')==BUILD_WORK_SCHEMA:
         from .build_intentional_response import native_review_enabled, native_review_schema
         if native_review_enabled(work_frame):

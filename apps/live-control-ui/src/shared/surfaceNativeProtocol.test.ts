@@ -605,3 +605,26 @@ it('restores a Prep revision reply without granting Graph or editing authority',
   expect(valid({answer_context_status:'graph_grounded'})).toBe(false);
   expect(isSurfaceNativeContext({...c,completion},work,()=>true)).toBe(false);
 });
+
+it('binds a Prep offer to the correction and keeps the proposal separate from a save', () => {
+  const c=structuredClone(openingWire.context);
+  const receipt={...c.receipt,
+    source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id},
+    native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:'Correction: they heard three bells.'}};
+  const offer={kind:'revision_offer',text:'Revise the account?',author_quote:'they heard three bells',basis_quote:'the guard'};
+  const completion={...c.completion,answer_context_status:'discussion',answer_segments:[offer],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  const valid=(segments:object[])=>isSurfaceNativeContext({...c,receipt,completion:{...completion,answer_segments:segments}},work,()=>true,true);
+  expect(valid([offer])).toBe(true);
+  expect(valid([{...offer,author_quote:'four bells'}])).toBe(false);
+  expect(valid([{...offer,basis_quote:''}])).toBe(false);
+  expect(valid([{...offer,document_id:'unknown'}])).toBe(false);
+  expect(valid([offer,offer])).toBe(false);
+  expect(valid([{kind:'discussion',text:'I understand the correction.'},offer])).toBe(true);
+  const unavailable={...c,completion,receipt:{...c.receipt,native_query:{
+    schema:'dmb_native_plan_query_unavailable_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id,
+    reason:'native_graph_head_unavailable'}}};
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true,receipt.native_query.question)).toBe(true);
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true,'A different request')).toBe(false);
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true)).toBe(false);
+});

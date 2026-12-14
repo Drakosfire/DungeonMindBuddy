@@ -176,7 +176,7 @@ def _pending_graph_identity(receipt, execution):
 def _validate_citations(completion, receipt, execution, auth, evidence):
     if completion.revision_offer is not None:
         action = execution.policy.action
-        if (action.surface_id not in {"world", "build"} or getattr(getattr(action.intent, "working_text", None), "requested_change", None)
+        if (action.surface_id not in {"world", "build", "plan"} or getattr(getattr(action.intent, "working_text", None), "requested_change", None)
                 or completion.revision_offer.author_quote not in action.intent.message):
             raise ValueError("Offered revision does not belong to this World correction")
     if execution.policy.action.surface_id == "world":
@@ -544,7 +544,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         if offer is not None:
             raise ValueError("A revision offer must end the visible answer")
         if row.get("kind") == "revision_offer":
-            if execution.policy.action.surface_id not in {"world", "build"} or not evidence.revision_offers:
+            if execution.policy.action.surface_id not in {"world", "build", "plan"} or not evidence.revision_offers:
                 raise ValueError("This writer cannot propose a source revision")
             offer = RevisionOffer.model_validate(row)
             cited = {c.segment_index for c in (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}
@@ -651,7 +651,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                             or any(isinstance(s, StatblockPdfClaim) for s in segments))
     from .revision_objective import resolved_title
     title_reply = bool(candidate['requested_detail_gaps'] and segments and collaboration is None
-        and action.surface_id in {"build", "world"}
+        and action.surface_id in {"build", "world", "plan"}
         and all(isinstance(s, DraftDiscussionV1) for s in segments) and resolved_title(execution))
     limitations = project_surface_limitations(candidate['limitations'], candidate['requested_detail_gaps'],
         user_question=execution.policy.action.intent.message, derive_missing=True,
