@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from graph_memory.retrieval.models import RETRIEVAL_RESULT_SCHEMA, RETRIEVAL_SOURCE_ANCHOR_READ_SCHEMA
+
 from evals.graph_benchmark.run_current_corpus_question_gauntlet import (
     AGENT_FORBIDDEN_KEYS,
     AGENT_STOPPED,
@@ -737,3 +739,118 @@ def test_extract_agent_runtime_from_trace() -> None:
     assert observed["api_mode"] == "chat_completions"
     assert observed["model_call_status_code"] == 400
     assert observed["model_call_error_type"] == "BadRequestError"
+
+
+def _sealed_packet(operation="search"):
+    return {
+        "schema": RETRIEVAL_RESULT_SCHEMA, "operation": operation, "outcome": "enough",
+        "snapshot": {
+            "worldId": WORLD_ID, "campaignId": CAMPAIGN_ID, "scopeMode": "campaign",
+            "admissibility": "gm", "focus": {"kind": "none"},
+            "revisionId": FIXTURE_REVISION, "headRevisionId": TERMINAL_HEAD, "isHead": False,
+        },
+    }
+
+
+@pytest.mark.parametrize("change", [
+    {"worldId": "another"}, {"campaignId": "longmont-c2"}, {"scopeMode": "world"},
+    {"revisionId": TERMINAL_HEAD}, {"revisionId": None}, {"isHead": True},
+    {"headRevisionId": "rev:other"}, {"admissibility": "player"}, {"focus": {"kind": "session"}},
+])
+def test_wrong_snapshot_stops_before_provider(monkeypatch, change):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    body = _sealed_packet()
+    body["snapshot"].update(change)
+    body["requestSummary"] = {"revisionPin": FIXTURE_REVISION}
+
+    def search(client, path, request):
+        assert path.endswith("/retrieval/search")
+        return 200, body
+
+    monkeypatch.setattr(runner, "_post_json", search)
+    readiness = runner.run_readiness(None, benchmark_revision=FIXTURE_REVISION)
+    assert not readiness["harness_ready"]
+    assert readiness["agent_smoke"]["skipped"]
+
+
+def test_oracle_never_grades_search_terms_or_diagnostics(monkeypatch):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    def search(client, path, request):
+        return 200, {
+            **_sealed_packet(), "requestSummary": {"query_text": request["queryText"]},
+            "diagnostics": [{"code": "note", "message": "extraplanar"}], "matchReasons": {"node": ["extraplanar"]},
+        }
+
+    monkeypatch.setattr(runner, "_post_json", search)
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert not result["oracle_answerable"]
+    assert result["coverage_vs_must_include"]["match_ratio"] == 0
+
+
+@pytest.mark.parametrize("fault", [None, "foreign_revision", "anchorId", "sourceArtifactId",
+                                   "evidenceRefId", "http_error", "foreign_snapshot"])
+def test_oracle_follows_only_verified_anchor_chain(monkeypatch, fault):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    identity = {"anchorId": "a", "sourceArtifactId": "s", "evidenceRefId": "e"}
+
+    def read(client, path, request):
+        assert request["revisionPin"] == FIXTURE_REVISION
+        if path.endswith("/read"):
+            assert fault != "foreign_revision"
+            result = {"schema": RETRIEVAL_SOURCE_ANCHOR_READ_SCHEMA, **identity, "outcome": "enough", "content": "extraplanar", "snapshot": None}
+            if fault in identity:
+                result[fault] = "foreign"
+            if fault == "foreign_snapshot":
+                result["snapshot"] = {"revisionId": TERMINAL_HEAD}
+            return (500 if fault == "http_error" else 200), result
+        operation = path.rsplit("/", 1)[1]
+        packet = _sealed_packet(operation)
+        if operation == "object":
+            revision = TERMINAL_HEAD if fault == "foreign_revision" else FIXTURE_REVISION
+            packet["sourceAnchors"] = [{**identity, "revisionId": revision, "sourceDomain": "recap",
+                                        "readable": True, "locatorKind": "source_span"}]
+        else:
+            packet["nodes"] = [{"nodeId": "n", "label": "Guardhouse", "kind": "location", "role": "seed"}]
+        return 200, packet
+
+    monkeypatch.setattr(runner, "_post_json", read)
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert result["oracle_answerable"] is (fault is None)
+    if fault:
+        assert result["stop_reason"] == "invalid_retrieval_response"
+        assert "coverage_vs_must_include" not in result
+    else:
+        assert result["opened_source_anchors"] == [{"anchor_id": "a", "status_code": 200}]
+
+@pytest.mark.parametrize("invalid", [
+    {"schema": "unknown"}, {"nodes": [{"label": "extraplanar"}]},
+    {"sourceAnchors": [None]},
+    {"diagnostics": [{"severity": "error", "code": "failure", "message": "extraplanar"}]},
+])
+def test_invalid_oracle_packet_preserved_without_scoring(monkeypatch, invalid):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    body = {**_sealed_packet(), **invalid}
+    monkeypatch.setattr(runner, "_post_json", lambda *_: (200, body))
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert result["stop_reason"] == "invalid_retrieval_response"
+    assert [op["response"] for op in result["operations"]] == [body]
+
+
+def test_node_kind_counts_but_unnamed_fallback_identifier_does_not():
+    from evals.graph_benchmark.run_current_corpus_question_gauntlet import flatten_retrieval_text
+
+    text = flatten_retrieval_text({"nodes": [
+        {"nodeId": "node:extraplanar", "label": "node:extraplanar", "kind": "object"},
+    ]})
+    assert "object" in text
+    assert "extraplanar" not in text
