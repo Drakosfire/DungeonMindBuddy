@@ -346,9 +346,12 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
     objective = getattr(parent, "revision_objective", None)
     if objective is not None:
         objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
-        if (execution.policy.action.surface_id != "world" or type(receipt.native_query) is not NativePlayWorldPendingV1
+        from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
+        surface = execution.policy.action.surface_id
+        if (surface not in {"world", "play"} or type(receipt.native_query) is not NativePlayWorldPendingV1
+                or surface == "play" and type(parent) is not NativePlayIntentDecisionInputV1
                 or any(isinstance(e, t.ProviderAttemptAuthorizedEventV1) for e in execution.events[:auth.sequence])):
-            raise ValueError("Only the first World decision can respond to a revision")
+            raise ValueError("Only the initial World or Run decision can respond to a revision")
     if (execution.policy.action.surface_id == "world" and type(receipt.native_query) is NativePlayWorldPendingV1
             and not any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
                         for event in execution.events[:auth.sequence])):
@@ -510,7 +513,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
 
     if (type(event) is NativePlayIntentSelectedV1) != (type(parent) is NativePlayIntentDecisionInputV1):
         raise ValueError("Play intent requires its exact versioned producer")
-    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result):
+    if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result, parent.revision_objective):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
     if event.revision_response != revision_response(parent, result):

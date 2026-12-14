@@ -840,3 +840,11 @@ Mounted p9a-e4330862 median 2,969 ms versus 2,830 ms pre-Pi. Prep 5,665 ms versu
 ### P9a.2 Run work bounds
 
 Both P1 failures reproduced. During provider dispatch, reading the execution to check for pending Build work forced a full snapshot of a checkpointed Run. Only Build needs that check. Keep the existing checkpoint and permission checks. All nine [shared preparation and anchored writer checks](../../tests/test_shared_anchored_turn.py) passed after the change, including the original zero-copy assertions.
+
+[Production 0f7a5af7cb7](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49377878098) continued the Moon Bridge Run conversation after deployment. The scene-only quote took 5.48 s with one Jev 1.14.0 call (592 input, 60 output) and one gpt-6-luna call (1,259 input, 77 output). Cost unavailable. Both replies survived reload with one completion each. The Run, progress and edition checks matched the previous deployment. These different questions do not establish a latency improvement.
+
+### P9b.1 Accept a correction in Run
+
+Use the first Run decision to interpret a reply to a pending source correction. Prep and Run share the reply menu. The normal Run action remains available for a new topic. Guest access, explicit references and missing document authority do not enable the vote. A GM accepting the correction enters the existing source comparison and single-paragraph commit. Finish the Run opening session before binding an editable destination under current access.
+
+[HTTP cases](../../tests/test_plan_jev_harness.py) exercise direct and competing sources, expiry before comparison, revoked access and changed text. Compare the Run snapshot, including progress and the saved session edition, before and after acceptance. Repeating the instruction must preserve the original link in both saved messages, without another writer or revision. The [browser protocol](../../apps/live-control-ui/src/shared/surfaceNativeProtocol.test.ts) admits discussion on the matching pending Run receipt without accepting edits or invented claims.

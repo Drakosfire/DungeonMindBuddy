@@ -476,14 +476,8 @@ def prepare_author_scope_decision(request: NativePlanAuthorScopeInputV1):
             return decision
         if intent_input.requested_operation or intent_input.source_use_version != "v5":
             raise ValueError("Revision replies require an ordinary Prep opening")
-        pending = objective.pending_prompt()
-        extra = tuple(ChoiceDecisionQuestion(name=name, options=options, question=question,
-                                             option_descriptions={key: key for key in options})
-                      for name, question, options in reply_questions(pending, prep=True))
-        return decision.model_copy(update={
-            "state": dict(decision.state, pending_revision=pending),
-            "questions": (*decision.questions, *extra),
-        })
+        from .revision_objective import with_revision_questions
+        return with_revision_questions(decision, objective)
     relation_options = _author_relation_options(request)
     hypotheses = _author_scope_offers(request)
     state = author_scope_offer_view(request.question, request.dialogue, hypotheses,
@@ -800,14 +794,6 @@ def anchored_discussion(execution, *, before_sequence=None):
             and scope.source_use == 'conversation_only'):
         return observation
     return None
-
-
-def prep_revision_discussion(execution):
-    """Scope ordinary dialogue to a verified revision reply, including a failed destination check."""
-    if execution is None or execution.policy.action.surface_id != "plan":
-        return False
-    decision = getattr(anchored_discussion(execution), "revision_response", None)
-    return bool(decision and decision.relation not in ("new_topic", "repeat"))
 
 
 def bind_opening_author_scope(execution, observation_event_id, observation):

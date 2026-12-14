@@ -65,17 +65,32 @@ REPEAT_QUESTION = (
 )
 
 
-def reply_questions(pending, *, prep=False):
+def reply_questions(pending, *, adventure=False):
     """Use the same choices for live decisions and verification across surfaces."""
     if isinstance(pending, dict) and pending.get("status") == "saved":
-        question = REPEAT_QUESTION.format(field="user_utterance" if prep else "user_question in Build or question in World")
+        question = REPEAT_QUESTION.format(field="user_utterance" if adventure else "user_question in Build or question in World")
         return (("revision_reply", question, REPEAT_OPTIONS),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
-        return (("revision_reply", TITLE_TEMPLATE.format(field="user_utterance") if prep else TITLE_QUESTION, TITLE_OPTIONS),)
-    questions = (("revision_reply", QUESTION_TEMPLATE.format(field="user_utterance") if prep else QUESTION, OPTIONS),)
+        return (("revision_reply", TITLE_TEMPLATE.format(field="user_utterance") if adventure else TITLE_QUESTION, TITLE_OPTIONS),)
+    questions = (("revision_reply", QUESTION_TEMPLATE.format(field="user_utterance") if adventure else QUESTION, OPTIONS),)
     if isinstance(pending, dict):
         questions += (("revision_source", SOURCE_QUESTION, SOURCE_OPTIONS),)
     return questions
+
+
+def with_revision_questions(decision, objective):
+    """Prep and Run identify the reply in the same opening vote."""
+    from generationengine.types import ChoiceDecisionQuestion
+    if objective is None:
+        return decision
+    pending = objective.pending_prompt()
+    extra = tuple(ChoiceDecisionQuestion(name=name, options=options, question=question,
+                                         option_descriptions={key: key for key in options})
+                  for name, question, options in reply_questions(pending, adventure=True))
+    return decision.model_copy(update={
+        "state": dict(decision.state, pending_revision=pending),
+        "questions": (*decision.questions, *extra),
+    })
 
 
 class RevisionObjective(Closed):
@@ -153,6 +168,25 @@ def requires_destination(response):
         response.relation in ("accept", "page_title", "redirect")
         or (response.relation == "unclear" and bool(response.objective.awaiting_source))
     )
+
+
+def adventure_revision_discussion(execution):
+    """Only a verified response to a pending correction permits plain Adventure discussion."""
+    from .native_plan_opening import anchored_discussion
+    from .native_retrieval import NativePlayIntentSelectedV1
+
+    if execution is None:
+        return False
+    if execution.policy.action.surface_id == "plan":
+        opening = anchored_discussion(execution)
+    elif execution.policy.action.surface_id == "play":
+        opening = next((e for e in execution.events if type(e) is NativePlayIntentSelectedV1), None)
+        if not opening or opening.requested_work != "discuss":
+            return False
+    else:
+        return False
+    decision = getattr(opening, "revision_response", None)
+    return bool(decision and decision.relation not in ("new_topic", "repeat"))
 
 
 def recorded_response(execution):

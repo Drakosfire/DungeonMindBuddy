@@ -55,6 +55,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Run discussion](../Docs/Reports/REPORT-pi-conversation.md#p9a-run-discussion) starts Pi with the admitted Run question. Interrupt before writing, refuse a changed principal, then resume at the writer with the original source events and no new acquisition. The [work bounds](../tests/test_shared_anchored_turn.py) require zero turn copies for Run preparation and anchored answers.
 
+[Accept from GM Run](../Docs/Reports/REPORT-pi-conversation.md#p9b1-accept-a-correction-in-run) uses the first Run decision to resolve a pending correction. Preserve the original playable edition, scene, notes and outcomes. A repeat returns the original passage. Explicit references, guests and lost access must never grant a source edit.
+
 [Pending revision acceptance in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b2-accept-an-offer-in-prep) uses the prior correction and source even with an unrelated open Plan. Require one paragraph commit on acceptance. Require zero writes on explanation, revocation, changed target or unfinished comparison. Preserve dirty edits and original conversation identity. Reload and send a follow-up from the same Prep conversation. A visible link alone cannot prove that history is usable.
 
 [Saved revision recall in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b1-saved-revision-recall) uses the same opening call. Repeat the accepted edit from an unrelated Plan. Verify the original passage link on reload, no second receipt, no writer and no Plan edit. Keep explicit operations and attached references out of this shortcut.

@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -251,15 +251,16 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
-    prep_stale = evidence == "prep_stale"
-    prep_accept = evidence in {"prep_accept", "prep_compare", "prep_stale", "prep_revoke"}
-    revoke = evidence in {"revoke_offer", "prep_revoke"}
+    run_accept = evidence in {"run_accept", "run_compare", "run_stale", "run_revoke"}
+    adventure_stale = evidence in {"prep_stale", "run_stale"}
+    adventure_accept = run_accept or evidence in {"prep_accept", "prep_compare", "prep_stale", "prep_revoke"}
+    revoke = evidence in {"revoke_offer", "prep_revoke", "run_revoke"}
     naming = evidence == "title_offer"
-    compare = evidence in {"discover_offer", "prep_compare"} or naming
+    compare = evidence in {"discover_offer", "prep_compare", "run_compare"} or naming
     quoted = evidence == "quoted_offer"
     prep_offer = evidence == "prep_offer"
     prep_repeat = evidence == "prep_repeat"
-    accepting = prep_offer or prep_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
+    accepting = prep_offer or adventure_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
     if compare:
         from application_state.agent_conversation import revision_destination as destinations
         from application_state.agent_conversation.revision_selection import RevisionSelection
@@ -347,7 +348,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
-            if (prep_offer or prep_accept or prep_repeat) and body["state"].get("surface") == "plan":
+            if (prep_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
                 self.calls.append(req)
                 if prep_offer:
                     choices = {"requested_work": "discuss", "source_use": "conversation_only"}
@@ -367,6 +368,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                                "revision_reply": "accept" if reply_relation == "accept" else "repeat"}
                     if reply_relation == "new_topic":
                         choices.update(requested_work="discuss", source_use="conversation_only", revision_reply="new_topic")
+                if run_accept:
+                    choices.pop("source_use")
+                    choices["requested_work"] = "different_destination"
                 answers = {name: dict(type="choice", choice=c, confidence=1,
                            probabilities={key: float(key == c) for key in body["questions"][name]["criteria"]})
                            for name, c in choices.items()}
@@ -441,7 +445,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                          basis_quote="Éphanna heard the guard.", text=f"Shall I revise the account to say {correction}?")],
                     limitations=[], requested_detail_gaps=[]))
                 return await super().handle_async_request(req)
-            if prep_stale and reply_relation == "accept":
+            if adventure_stale and reply_relation == "accept":
                 assert "Nothing was saved" in packet["instructions"]
                 assert packet["text"]["format"]["name"] != "revise_paragraph"
             if prep_repeat and reply_relation in ("unclear", "new_topic"):
@@ -584,11 +588,25 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     app.include_router(conversation_library.router)
     monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
 
-    def switch_to_prep(message):
+    def switch_to_adventure(message):
         from application_state.content.service import create_world_plan, commit_plan
         from apps.live_control_server.services import plan_jev_harness
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
         monkeypatch.setattr(agent, "_historical_work_resolver", resolve_plan[1])
+        if run_accept:
+            from tests.application_state.test_native_play_graph_postgres import make_submission
+            _, sub, _ = make_submission(edition=True, world=world, conversation=service.get_conversation(world, conversation))
+            intent = sub.submitted_intent_v2
+            runtime = play_jev_harness.PlayPiRuntime(decision_transport=decisions, writer_transport=wire,
+                decision_api_key="synthetic", writer_api_key="synthetic")
+            monkeypatch.setattr(play_jev_harness, "default_play_pi_runtime", lambda: runtime)
+            return AgentTurnRequest.model_validate_json(json.dumps(dict(
+                schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
+                surface=dict(surface_id="play", instance_id=intent.surface_instance_id), message=message,
+                owner_scope=dict(kind="world", world_id=world), client_work_state="saved_clean",
+                primary_work=intent.primary_work.model_dump(mode="json"), graph_selection=None,
+                graph_request=intent.graph_request.model_dump(mode="json"),
+                play_target=intent.play_target.model_dump(mode="json"))))
         runtime = plan_jev_harness.PlanJevHarness(decision_transport=decisions, writer_transport=wire,
             decision_api_key="synthetic", writer_api_key="synthetic")
         monkeypatch.setattr(plan_jev_harness, "default_plan_jev_runtime", lambda: runtime)
@@ -950,7 +968,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         from application_state.agent_conversation.dialogue_projection import opening_dialogue
         blank = request
         reply_relation = "offer"
-        request = switch_to_prep("Correction: Éphanna heard three bells. How would you revise that account?")
+        request = switch_to_adventure("Correction: Éphanna heard three bells. How would you revise that account?")
         baseline = capture_pointer()
         response = asyncio.run(post())
         assert response.status_code == 200, response.text[:400]
@@ -996,9 +1014,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
         for reply_relation, message in (("explain", "Which change?"), closing, *([("page_title", "Bells")] if naming else [])):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
-            if prep_accept and reply_relation == "accept":
-                request = switch_to_prep(message)
-                if prep_stale:
+            if adventure_accept and reply_relation == "accept":
+                request = switch_to_adventure(message)
+                if run_accept:
+                    from application_state.play.edition_service import read_context_snapshot
+                    def current_run():
+                        return read_context_snapshot(run_id=request.primary_work.object_id, world_id=world)
+                    run_before = current_run()
+                if adventure_stale:
                     changed = body.replace("Éphanna heard the guard.", "Éphanna heard thunder.")
                     save_page(tmp_path, str(before.page.work_object_id), changed)
             baseline = capture_pointer()
@@ -1028,7 +1051,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if revoke and reply_relation == "accept":
                 reader = Mock(wraps=native_corpus_source.cited_workspace_origin)
                 monkeypatch.setattr(native_corpus_source, "cited_workspace_origin", reader)
-            if prep_accept and compare and reply_relation == "accept" and surface == "build":
+            if adventure_accept and compare and reply_relation == "accept" and surface == "build":
                 # Lose the worker after the opening commits but before the comparison starts.
                 from apps.live_control_server.services import agent_turn_service
                 from application_state.agent_conversation import library
@@ -1054,6 +1077,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                                  revision=expired["revision"])
                 history.reset_mock()
             follow = asyncio.run(post(continuation=reference))
+            if run_accept and reply_relation == "accept":
+                assert current_run() == run_before
             if revoke and reply_relation == "accept":
                 assert revocations[:2] == ["after_vote", "denied"]
                 reader.assert_not_called()
@@ -1067,7 +1092,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
             comparing = compare and reply_relation == ("page_title" if naming else "accept")
             opening = json.loads(decisions.calls[-2 if comparing else -1].content)
-            if prep_accept and reply_relation == "accept":
+            if adventure_accept and reply_relation == "accept":
                 assert opening["state"]["user_utterance"] == message
                 assert "user_utterance" in opening["questions"]["revision_reply"]["instructions"]
             else:
@@ -1079,7 +1104,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1)
             from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
             writing = reply_relation == ("page_title" if naming else "accept")
-            if prep_stale and writing:
+            if adventure_stale and writing:
                 from application_state.agent_conversation.revision_commit import receipt
                 latest = service.list_turns(world, conversation)[-1]
                 assert receipt(latest) is None
@@ -1140,7 +1165,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 reply_relation = "repeat"
                 request = request.model_copy(update={"turn_id": str(uuid4()), "message": "Do it again."})
                 if prep_repeat:
-                    request = switch_to_prep("Go ahead.")
+                    request = switch_to_adventure("Go ahead.")
                 baseline = capture_pointer()
                 counts = len(decisions.calls), len(wire.calls)
                 reads = len(preparations), len(queries)
@@ -1152,7 +1177,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 assert repeated_turn.assistant_text.startswith("That revision was already saved.")
                 assert repeated_turn.graph_context_execution.events[-1].revision_replay == focus.completed
                 assert receipt(repeated_turn) is None
-                if prep_repeat:
+                if run_accept:
+                    assert current_run() == run_before
+                    assert pages.snapshot_page(str(target.document_id), world_id=world).page.object_revision == updated.page.object_revision
+                if prep_repeat or run_accept:
                     from application_state.agent_conversation.revision_commit import SavedPassageLink
                     retry = asyncio.run(post())
                     assert retry.status_code == 200, retry.text[:400]
@@ -1164,6 +1192,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert messages[-1]["saved_passage"] == messages[-2]["saved_passage"] == link
                     assert (len(decisions.calls), len(wire.calls)) == (counts[0]+1, counts[1])
                     assert len(service.list_turns(world, conversation)) == len(reopened) + 1
+                if prep_repeat:
                     for reply_relation, message in (("unclear", "That one?"), ("new_topic", "What does this Plan say about the tower?")):
                         request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
                         baseline = capture_pointer()
@@ -1331,3 +1360,18 @@ def test_revision_offer_can_only_quote_visible_prose_in_structured_dialogue():
     for hidden in ("at dawn", "at dusk", "proposed_work"):
         with pytest.raises(ValueError, match="earlier account"):
             bind(hidden)
+
+
+@pytest.mark.parametrize("blocked", ["guest", "player", "no_access", "explicit_reference", None])
+def test_run_revision_vote_requires_gm_and_document_access(blocked):
+    from types import SimpleNamespace
+    from apps.live_control_server.services.revision_selection import run_revision_objective
+    objective = object()
+    adapter = SimpleNamespace(
+        native_principal=SimpleNamespace(role="player" if blocked == "player" else "gm",
+                                         auth_method="hosted_guest" if blocked == "guest" else "hosted_owner"),
+        request=SimpleNamespace(authored_references=(object(),) if blocked == "explicit_reference" else ()),
+        revision_access=None if blocked == "no_access" else lambda *_: True,
+        revision_objective=objective,
+    )
+    assert run_revision_objective(adapter) is (None if blocked else objective)

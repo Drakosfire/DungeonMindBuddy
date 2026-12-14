@@ -222,6 +222,8 @@ class PlanJevDispatch:
             codec = NativePlayRetrievalDecisionInputV1
             if play_intent_opening:
                 codec = NativePlayIntentDecisionInputV1
+                from .revision_selection import run_revision_objective
+                fields["revision_objective"] = run_revision_objective(adapter)
             elif receipt is not None and play_read_batch_enabled(adapter.fence.turn.graph_context_execution):
                 codec = NativePlayBatchDecisionInputV1
             self.parent=codec(**fields,**pins,play_work=project_work(
@@ -662,7 +664,9 @@ class PlanJevDispatch:
                 from application_state.agent_conversation.native_play_opening import decode_play_opening
                 from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
-                selected_fields["requested_work"] = decode_play_opening(result)
+                from application_state.agent_conversation.native_retrieval import revision_response
+                selected_fields["requested_work"] = decode_play_opening(result, self.parent.revision_objective)
+                selected_fields["revision_response"] = revision_response(self.parent, result)
                 event_type, kind = NativePlayIntentSelectedV1, 'native_play_intent_selected_v1'
             elif planned:
                 event_type, kind = NativeRetrievalSelectedV2, 'native_retrieval_selected_v2'

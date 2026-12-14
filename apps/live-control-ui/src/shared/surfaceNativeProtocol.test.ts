@@ -628,3 +628,21 @@ it('binds a Prep offer to the correction and keeps the proposal separate from a 
   expect(isSurfaceNativeContext(unavailable,work,()=>true,true,'A different request')).toBe(false);
   expect(isSurfaceNativeContext(unavailable,work,()=>true,true)).toBe(false);
 });
+
+it('restores a source correction in Run without admitting scene edits or unsupported claims', () => {
+  const c=structuredClone(playWire.response.play_context);
+  const work=(v:unknown):v is SurfaceNativeWorkContextV1=>typeof v==='object'&&v!==null&&'surface_id' in v&&v.surface_id==='play';
+  const pending={schema:'dmb_native_play_world_pending_v1',question:'Do it.',
+    managed_world_id:c.receipt.work_context.play_basis.world_id};
+  const receipt={...c.receipt,source_authority:pending,native_query:pending};
+  const segment={kind:'discussion',text:'Saved the revised passage.'};
+  const completion={...c.completion,answer_context_status:'discussion',answer_segments:[segment],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  const valid=(changes:object={})=>isSurfaceNativeContext({...c,receipt,completion:{...completion,...changes}},work,()=>true);
+  expect(valid()).toBe(true);
+  expect(valid({answer_segments:[{...segment,document_id:'foreign'}]})).toBe(false);
+  expect(valid({answer_segments:[{...segment,kind:'source_passage_claim'}]})).toBe(false);
+  expect(valid({answer_context_status:'graph_grounded'})).toBe(false);
+  expect(valid({collaboration:{kind:'proposal'}})).toBe(false);
+  expect(isSurfaceNativeContext({...c,completion},work,()=>true)).toBe(false);
+});
