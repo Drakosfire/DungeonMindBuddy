@@ -1,5 +1,6 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
+import * as attempts from './conversationAttemptGroups';
 import {ConversationLibrary} from './ConversationLibrary';
 import {LiveApiError} from '../api/liveApi';
 import * as api from '../api/conversationLibraryApi';
@@ -407,4 +408,22 @@ it('deletes selected cross-page Trash targets and retries unconfirmed deletion w
  expect(change.mock.calls[2]).toEqual([
   expect.objectContaining({conversation_id:old,expected_pointer_revision:9,expected_active_conversation_id:null}),'delete',
  ]);
+});
+
+it('reuses the transcript during search and refreshes it on selection and detail changes',async()=>{
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ const group=vi.spyOn(attempts,'groupRetryLineage');
+ try {
+  fireEvent.click(screen.getByRole('button',{name:'Search conversations'}));
+  const search=screen.getByRole('searchbox',{name:'Search loaded conversations'});
+  for(const value of ['a','ar',' ArC ']) fireEvent.change(search,{target:{value}});
+  expect(screen.queryByRole('button',{name:/Current piece/})).toBeNull();
+  expect(screen.getByText('Current question')).toBeVisible();
+  expect(group).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:/Archived piece/}));
+  await screen.findByText('Archived question');
+  fireEvent.click(screen.getByRole('button',{name:'Load saved details'}));
+  await screen.findByText('Trace');
+ } finally { group.mockRestore(); }
 });
