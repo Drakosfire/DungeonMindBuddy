@@ -45,6 +45,9 @@ class GovernedConversationRuntime(ABC):
             _interrupt_policy_delivery,
         )
 
+        # A worker can fail before it emits its first provider observation.
+        self.calls = []
+        self.output_limit_exceeded = False
         span = trace.start_phase("runtime_dispatch")
         try:
             completed = self.execute(

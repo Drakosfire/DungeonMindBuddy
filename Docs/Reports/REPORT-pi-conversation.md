@@ -34,11 +34,11 @@ The comparator reports one unchanged pass, three matched cases with unproven che
 Provider attempts are deduplicated by attempt ID. Trace pricing was unavailable. A single pair cannot establish a speed change. Local evidence under the buddy-pi-p1 lab scratch directory uses these run names and SHA-256 values for `run/execution/coverage-manifest.json`.
 
 - `baseline-cb1c3242` — `30fa1e0386c866c5f9890de6854e851d25fd2334519ec3a09a58ec916d67d4fa`
-- `candidate1-64cebcf6` — `e4fc902556af679daedf3b7b2218e0f63a3914b8c841ded45e4c8dd4c9adfc4a`
+- `candidate1-64cebcf6` (before the early-failure guard, which does not change either mounted route’s initialized evidence) — `e4fc902556af679daedf3b7b2218e0f63a3914b8c841ded45e4c8dd4c9adfc4a`
 
 ### Route controls
 
-The World Graph test on both surfaces uses an alternate governed runtime outside the Prep inheritance tree. It delegates actual decisions and writing to the same transports. Other variants retain the production harness. The targeted World, shutdown and failure group passed 21 checks after repairing two stale opening fixtures. Six additional World interruption and authorization checks passed.
+The World Graph test on both surfaces uses an alternate governed runtime outside the Prep inheritance tree. It delegates actual decisions and writing to the same transports. Other variants retain the production harness. The targeted World, shutdown and failure group passed 22 checks after repairing two stale opening fixtures and testing failure before the first worker observation. Six additional World interruption and authorization checks passed.
 
 Two runtime import checks passed. Additional Prep controls have **34 matching failures** on the baseline and port. For the comparison, load the original agent_runtime, agent_turn_service and plan_jev_harness Python modules from the baseline revision with the same fixtures. Failure IDs and assertion locations matched exactly.
 

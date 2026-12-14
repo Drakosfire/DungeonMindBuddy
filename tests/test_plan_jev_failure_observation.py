@@ -46,6 +46,27 @@ def test_interruption_persistence_failure_is_logged_before_return(monkeypatch, s
     assert "PRIVATE_SETTLEMENT_FAILURE" not in str(logged)
 
 
+def test_runtime_failure_before_first_observation_preserves_original_error():
+    from apps.live_control_server.services.governed_conversation import GovernedConversationRuntime
+
+    error = AgentTurnServiceError("Worker unavailable", code="worker_unavailable", status_code=503)
+
+    class EarlyFailure(GovernedConversationRuntime):
+        def configured_budget(self, request):
+            return {}
+
+        def execute(self, adapter, **kwargs):
+            raise error
+
+    trace = Mock()
+    adapter = SimpleNamespace(context_capture=None, fence=None,
+        request=SimpleNamespace(surface=SimpleNamespace(surface_id="build")))
+    with pytest.raises(AgentTurnServiceError) as failed:
+        EarlyFailure().execute_response(adapter, owner={}, trace=trace)
+    assert failed.value is error
+    trace.finalize_and_log.assert_called_once_with(status="error", model_calls=[], observed_model_call_count=0)
+
+
 @pytest.mark.parametrize('code', ['plan_authoring_destination_unavailable', 'plan_authoring_target_unavailable'])
 def test_refusal_is_observed_before_terminal_settlement(monkeypatch, code):
     harness = module.PlanJevHarness()
