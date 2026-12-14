@@ -937,3 +937,19 @@ The server previously searched the latest 50 same-basis actions under update loc
 21 focused checks passed, including a question outside the latest 50, reversed selection, stale pointer, competing successors and a mounted synthetic clarification followed by an inert proposal. The mounted case exposed missing tracing and request assumptions at provider entry. It uses a worldbuilding span because a heading alone grants no read authority. No source permissions changed.
 
 Eight current Build controls passed for anchored discussion, entry refusal and interrupted citation recovery. Two older controls in test_agent_build_governed_graph.py fail before the changed lifecycle. The answer case lacks GM authority and the stale-source case expects a filesystem path on database content. Keep both visible as fixture gaps. This slice does not establish Pi consultation or live acceptance.
+
+[Production 299f38bc71b](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49412632485) passed both public checks. Signed-in Adventure opened Moon Bridge with an editable composer and enabled New conversation. No conversation was created. The separate local action route cannot be exercised through hosted Prep.
+
+Mounted p11ahead-6c61aa16 at 9bc7e9db5e5 measured 2,866 ms median against 2,830 ms pre-Pi and Prep 5,570 ms against 5,383 ms. Both PAGE-EDIT-3 variants passed. Both CLARIFY cases remain unproven. PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,636 output), gpt-6-luna five (10,165 input, 683 output). Cost unavailable. Verified seed and reader cleanup.
+
+### P11b.1 Plan turn handoff
+
+A local GM can submit a saved question through the existing Plan turn with an explicit current-page edit. The capture binds the prior action, question result ID and original directional anchor. Keep the ordinary World turn key for retry and browser history. Persist the predecessor on the reservation and terminal result. App reads the original instruction and question under the matching active pointer and adds their words to dialogue. Lock the predecessor and check again when reserving the proposal. Both consultation and Pi reservations participate in the same single-successor check. The writer receives the dialogue without host IDs. Unrelated captures keep their original serialized shape.
+
+32 focused checks passed. The [Pi turn cases](../../tests/test_plan_jev_authoring.py) use a real saved question, the current placement catalog and synthetic transports. Replaying the original turn reopens its inert proposal. After completion or an uncertain writer outcome, a competing turn cannot send another decision or writer request. A changed conversation blocks reservation. The editor switch and browser acceptance remain open.
+
+The browser checks the proposal key against the original turn on delivery and reload. The first server draft reused the clarification ID, which would break both checks. After correcting the key, verify competing answers with different valid World keys. Check hosted GM refusal before reading the question and legacy refusal after completed or indeterminate Pi attempts.
+
+Mounted p11b1head-83d58941 at 3f54bedcf9c measured 2,701 ms median against 2,830 ms pre-Pi and Prep 5,797 ms against 5,383 ms. Both PAGE-EDIT-3 variants passed. Both CLARIFY cases remain unproven. PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,636 output), gpt-6-luna five (10,165 input, 740 output). Cost unavailable. Verified seed and reader cleanup. The cohort does not exercise the local historical reply key. Targeted cases cover its correction.
+
+Four adjacent Rules cases expected another decision after the final public Rules selection. Verify the exact last offer, the durable exhausted stop and no additional calls on replay. The writer still has to produce the proposal from the Rules support.

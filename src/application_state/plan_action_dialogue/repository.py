@@ -348,31 +348,65 @@ def resolve_predecessor(
     conn: psycopg.Connection, current: PlanActionRecord, predecessor_id: UUID,
     pointer: WorldPointer, surface_instance_id: str, *, lock: bool,
 ) -> tuple[PlanActionContinuation, str]:
+    return _resolve_selection_reply(
+        conn, pointer=pointer, predecessor_id=predecessor_id, current_id=current.action_id,
+        basis=current.basis, draft_sha256=current.draft_sha256, draft_matches_basis=current.draft_matches_basis,
+        selected_text_sha256=current.selected_text_sha256, selection_anchor=current.selection_anchor,
+        surface_instance_id=surface_instance_id, lock=lock,
+    )
+
+
+def saved_reply_dialogue(conn, capture, basis: PlanActionBasis, pointer: WorldPointer, *, current_id=None, lock=False):
+    """The original action can have only one successor across both writers."""
+    from application_state.agent_conversation.plan_authoring import text_digest
+
+    if (pointer is None or pointer.active_conversation_id != capture.conversation_id
+            or pointer.revision != capture.expected_pointer_revision
+            or capture.target_kind != "replace_selection" or capture.saved_reply is None
+            or (capture.world_id, capture.document_id, capture.base_revision, capture.base_content_sha256)
+            != (basis.world_id, basis.document_id, basis.object_revision, basis.content_sha256)):
+        raise ApplicationStateConflictError("The Plan or conversation changed before replying")
+    link, question = _resolve_selection_reply(
+        conn, pointer=pointer, predecessor_id=capture.saved_reply.action_id, current_id=current_id,
+        basis=basis, draft_sha256=capture.draft_sha256, draft_matches_basis=capture.draft_sha256 == basis.content_sha256,
+        selected_text_sha256=text_digest(capture.selected_text), selection_anchor=capture.saved_reply.selection_anchor,
+        surface_instance_id=basis.document_id, lock=lock,
+    )
+    if link.clarification_id != capture.saved_reply.clarification_id:
+        raise ApplicationStateConflictError("The reply does not identify this saved question")
+    return [{"role": "user", "content": link.previous_instruction}, {"role": "assistant", "content": question}]
+
+
+def _resolve_selection_reply(
+    conn, *, pointer, predecessor_id, current_id, basis, draft_sha256, draft_matches_basis,
+    selected_text_sha256, selection_anchor, surface_instance_id, lock,
+):
     """Resolve the exact saved question. Recheck under lock before dispatch."""
     from application_state.plan_action_dialogue.graph_consultation import consultation_result_digest
 
-    if predecessor_id == current.action_id:
+    if predecessor_id == current_id:
         raise ApplicationStateConflictError("action cannot continue itself")
     predecessor = _get_by_id(conn, predecessor_id, lock=lock)
     previous = None if predecessor is None else predecessor.consultation
     if (predecessor is None or predecessor.status != "completed" or previous is None
             or previous.result is None or previous.result.kind != "clarification"
-            or predecessor.basis != current.basis
-            or predecessor.draft_matches_basis != current.draft_matches_basis
-            or predecessor.draft_sha256 != current.draft_sha256
-            or predecessor.target_kind != current.target_kind
-            or predecessor.selected_text_sha256 != current.selected_text_sha256
-            or predecessor.selection_anchor != current.selection_anchor
-            or pointer.world_id != current.basis.world_id
+            or predecessor.basis != basis
+            or predecessor.draft_matches_basis != draft_matches_basis
+            or predecessor.draft_sha256 != draft_sha256
+            or predecessor.target_kind != "replace_selection"
+            or predecessor.selected_text_sha256 != selected_text_sha256
+            or predecessor.selection_anchor != selection_anchor
+            or pointer.world_id != basis.world_id
             or previous.receipt.origin_conversation_id != pointer.active_conversation_id
             or previous.receipt.origin_pointer_revision != pointer.revision
             or previous.receipt.surface_instance_id != surface_instance_id):
         raise ApplicationStateConflictError("clarification predecessor differs from the current action basis")
     with conn.cursor() as cur:
         cur.execute(
-            "SELECT action_id FROM plan_action.action WHERE action_id <> %s AND "
-            "consultation->'receipt'->'continuation'->>'continuation_of_action_id' = %s LIMIT 1",
-            (current.action_id, str(predecessor_id)),
+            "SELECT action_id FROM plan_action.action WHERE action_id IS DISTINCT FROM %s AND ("
+            "consultation->'receipt'->'continuation'->>'continuation_of_action_id' = %s "
+            "OR authoring_origin->>'continuation_of_action_id' = %s) LIMIT 1",
+            (current_id, str(predecessor_id), str(predecessor_id)),
         )
         if cur.fetchone() is not None:
             raise ApplicationStateConflictError("clarification predecessor is already superseded")

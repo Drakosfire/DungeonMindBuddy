@@ -111,7 +111,7 @@ def model_action(request=None):
 
 def frozen_inputs(
     action, *, revision="graph-r1", continuation=None,
-    origin_conversation_id=None, origin_pointer_revision=1,
+    origin_conversation_id=None, origin_pointer_revision=1, surface_instance_id='plan-pane',
 ):
     authority = PlanWorldGraphAuthorityV1(
         managed_world_id=action.basis.world_id, native_world_id="native-synthetic",
@@ -138,7 +138,7 @@ def frozen_inputs(
         included_history=[], assembled_input_sha256="3" * 64,
     )
     receipt = build_consultation_receipt(
-        action=action, surface_instance_id="plan-pane", graph_authority=authority,
+        action=action, surface_instance_id=surface_instance_id, graph_authority=authority,
         graph_packet=packet, assembled_input=assembled, continuation=continuation,
         origin_conversation_id=origin_conversation_id or _owner_id(action.basis.world_id),
         origin_pointer_revision=origin_pointer_revision,

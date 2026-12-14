@@ -7,7 +7,7 @@ assessment local.
 
 ## Action catalog
 
-**Reply about a saved Adventure edit.** [Resolve the exact clarification](../tests/application_state/test_plan_action_consultation.py) even after 50 later actions. Require the same conversation, pointer, saved revision, draft, directional selection and original instruction. Race two answers and allow only one successor. Verify the [mounted proposal](../tests/test_world_plan_edit_proposal.py) stays inert until review.
+**Reply about a saved Adventure edit.** [Resolve the exact clarification](../tests/application_state/test_plan_action_consultation.py) even after 50 later actions. Require the same conversation, pointer, saved revision, draft, directional selection and original instruction. Race two answers and allow only one successor. Verify the [mounted proposal](../tests/test_world_plan_edit_proposal.py) stays inert until review. On the [ordinary Plan turn](../tests/test_plan_jev_authoring.py), inspect the decision and writer inputs for both prior messages and absence of host IDs. Retry after completion and after an uncertain writer outcome. Count one action and at most one writer.
 
 **Draft in chat.** For an explicitly requested chat draft using only supplied context, expect one editable conversation draft, unchanged page and no source navigation. Replay must reuse the same draft. A factual lookup still follows the evidence path. Merely correcting a fact or asking whether to revise it is discussion.
 

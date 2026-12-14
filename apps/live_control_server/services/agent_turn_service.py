@@ -9117,6 +9117,28 @@ def execute_agent_turn(
                     adapter.revision_access = _pending_build_app_access(
                         canonical_world_id, authorize_build_world, native_principal)
                 previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
+            capture = request.plan_authoring_capture
+            if capture is not None and capture.saved_reply is not None:
+                from application_state.plan_action_dialogue.service import PlanActionDialogueService
+                from application_state.plan_action_dialogue.types import PlanActionBasis
+                from . import hosted_auth
+                from .plan_source_turn import _plan_basis
+
+                if (hosted_auth.deployment_environment() not in hosted_auth.LOCAL_ENVIRONMENTS
+                        or native_principal is None or native_principal.role != "gm"):
+                    raise AgentTurnServiceError("Saved Plan replies require the local GM.",
+                        code="native_source_access_denied", status_code=403, provider_dispatched=False)
+                if (work is None or work.content_basis is None or capture.conversation_id != (
+                        durable_turn.conversation_id if durable_turn is not None else policy_conversation_id)):
+                    raise AgentTurnServiceError("The Plan conversation changed before replying.",
+                        code="plan_authoring_target_changed", status_code=409, provider_dispatched=False)
+                try:
+                    history.extend(PlanActionDialogueService().saved_reply_dialogue(
+                        capture, PlanActionBasis.model_validate(_plan_basis(work).model_dump()), turn=durable_turn,
+                    ))
+                except ApplicationStateConflictError as exc:
+                    raise AgentTurnServiceError("The saved question or selection changed. Start a fresh edit.",
+                        code="plan_authoring_target_changed", status_code=409, provider_dispatched=False) from exc
             if (previous_turns and adapter.bootstrap is not None and not adapter.bootstrap.navigation_candidates
                     and not adapter.bootstrap.retrieval_session.referents):
                 authority = _app_state_graph_execution_types().PlanWorldGraphAuthorityV1(

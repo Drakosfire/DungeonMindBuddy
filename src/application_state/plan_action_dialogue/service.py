@@ -212,6 +212,20 @@ class PlanActionDialogueService:
             payload["terminal_diagnostic"] = data
             return repo.write_consultation(conn, current, decode_consultation(payload)), True
 
+    def saved_reply_dialogue(self, capture, basis: PlanActionBasis, *, turn=None):
+        """Only a recovering attempt can reuse its own existing action."""
+        from application_state.agent_conversation.repository import get_world_state
+
+        with unit_of_work(self._dsn()) as conn:
+            conn.execute("SET TRANSACTION READ ONLY")
+            pointer = get_world_state(conn, basis.world_id)
+            own = None if turn is None else repo.get_authoring_for_turn(
+                conn, world_id=basis.world_id, turn_id=turn.turn_id, attempt=turn.attempt,
+            )
+            return repo.saved_reply_dialogue(
+                conn, capture, basis, pointer, current_id=own.action_id if own else None,
+            )
+
     def read_clarification(
         self, current: PlanActionRecord, predecessor_id: UUID, pointer: WorldPointer,
     ) -> tuple[PlanActionContinuation, str]:
