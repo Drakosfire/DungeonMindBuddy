@@ -42,6 +42,17 @@ class RevisionOffer(Closed):
         return dict(kind="native_body_claim", text=quote, excerpt_handles=handles)
 
 
+def run_discussion(execution):
+    from .native_execution import NativePlayActionV1
+    from .native_retrieval import NativePlayIntentSelectedV1
+
+    if execution is None or type(execution.policy.action) is not NativePlayActionV1:
+        return False
+    opening = next((e for e in execution.events if type(e) is NativePlayIntentSelectedV1), None)
+    return (execution.policy.action.intent.authored_references is None and opening is not None
+            and opening.requested_work in {"discuss", "read_source"})
+
+
 def enabled(work, rules, evidence, execution=None, *, history=False):
     from .plan_writer_output_schema import has_native_citable_evidence
 
@@ -50,16 +61,18 @@ def enabled(work, rules, evidence, execution=None, *, history=False):
     from .native_execution import NativePlanActionV2, NativePlanActionV3
     plan = (work.get("schema") == PLAN_WORK_SCHEMA and work.get("requested_work") == "discuss"
             and execution is not None and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3))
+    from .native_play_work import SCHEMA as PLAY_WORK_SCHEMA
+    play = work.get("schema") == PLAY_WORK_SCHEMA and run_discussion(execution)
     contract = work.get("response_contract", {})
     build = (work.get("schema") == NATIVE_WORK_SCHEMA and contract.get("purpose") == "fulfill"
              and contract.get("requested_work") == "discuss" and contract.get("operation") == "answer_from_sources")
-    return ((build or plan or work.get("schema") == "dmb_world_discussion_v1") and not rules.lookups
+    return ((build or plan or play or work.get("schema") == "dmb_world_discussion_v1") and not rules.lookups
             and not (work.get("current_draft") or {}).get("requested_change")
             and not any(e.revision_response.relation not in {"amend", "new_topic"}
                         for e in getattr(execution, "events", ()) if getattr(e, "revision_response", None))
             and ((build and (history or bool(work.get("artifact_under_edit", {}).get("sections"))
                               or bool(work.get("related_authored_pages", {}).get("pages"))))
-                 or bool(work.get("dialogue_reference")) or has_native_citable_evidence(evidence)))
+                 or (play and bool(work.get("dialogue"))) or bool(work.get("dialogue_reference")) or has_native_citable_evidence(evidence)))
 
 
 GUIDANCE = (

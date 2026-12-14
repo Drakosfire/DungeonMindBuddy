@@ -174,6 +174,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P9b.1](../Reports/REPORT-pi-conversation.md#p9b1-accept-a-correction-in-run) accepts a pending source correction from GM Run. Verify a single founding-page save, original passage link and unchanged session after reload. Starting a new offer from Run remains separate.
   [Live attempt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49381061750) recognized acceptance but could not locate a paraphrased passage within a full-page citation. No save.
 - [P9b.2](../Reports/REPORT-pi-conversation.md#p9b2-compare-a-paraphrased-source) reuses comparison inside a verified broad citation. Repeat the unnamed founding account test from unrelated Build into GM Run.
+  [Live proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/7103#issuecomment-7712994719) saved the intended paragraph once. Repeat returned its link and a fresh Run quoted revision 4. Ingestion completion remains open.
+- [P9b.3](../Reports/REPORT-pi-conversation.md#p9b3-offer-a-correction-from-gm-run) starts and amends corrections in GM Run. Verify acceptance from unrelated Build and an unchanged Run.
 
 ### Release evidence
 

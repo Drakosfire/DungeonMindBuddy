@@ -523,6 +523,10 @@ class PlanJevWriter:
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
             elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
                 from application_state.agent_conversation.native_play_work import semantic_frame as play_work_view
+                from .revision_selection import run_revision_author
+                if (run_revision_author(adapter.native_principal)
+                        and offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution)):
+                    format_version = 12
                 self.provider_work=play_work_view(self.work_frame)
             elif self.work_frame.get('schema') == PLAN_WORK_SCHEMA:
                 if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
@@ -635,6 +639,7 @@ class PlanJevWriter:
                 prior_dialogue=bool(history or self.provider_work.get("dialogue_reference")),
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
+                run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",
                 plan_discussion=ordered_plan_discussion, revision_offers=format_version == 12,
                 task=task, current_draft=self.provider_work.get("current_draft"),
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,

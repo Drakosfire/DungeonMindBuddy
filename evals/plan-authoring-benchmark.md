@@ -59,6 +59,8 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Paraphrased evidence](../Docs/Reports/REPORT-pi-conversation.md#p9b2-compare-a-paraphrased-source) inside one broad citation must pass the original-account comparison. Test a competing paragraph, a clipped read and overflow. No page-wide fallback beyond the witnessed bytes.
 
+[Offer from GM Run](../Docs/Reports/REPORT-pi-conversation.md#p9b3-offer-a-correction-from-gm-run) must preserve the original source through an amendment and surface switch. Require zero writes on offer, one on acceptance, none on retry and no change to the played edition. Exclude guest, scene-edit and explicit-reference requests.
+
 [Pending revision acceptance in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b2-accept-an-offer-in-prep) uses the prior correction and source even with an unrelated open Plan. Require one paragraph commit on acceptance. Require zero writes on explanation, revocation, changed target or unfinished comparison. Preserve dirty edits and original conversation identity. Reload and send a follow-up from the same Prep conversation. A visible link alone cannot prove that history is usable.
 
 [Saved revision recall in Prep](../Docs/Reports/REPORT-pi-conversation.md#p8b1-saved-revision-recall) uses the same opening call. Repeat the accepted edit from an unrelated Plan. Verify the original passage link on reload, no second receipt, no writer and no Plan edit. Keep explicit operations and attached references out of this shortcut.

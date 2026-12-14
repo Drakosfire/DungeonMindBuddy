@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "run_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -258,9 +258,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     naming = evidence == "title_offer"
     compare = evidence in {"discover_offer", "prep_compare", "run_compare"} or naming
     quoted = evidence == "quoted_offer"
-    prep_offer = evidence == "prep_offer"
+    adventure_offer = evidence in {"prep_offer", "run_offer"}
+    run = run_accept or evidence == "run_offer"
     prep_repeat = evidence == "prep_repeat"
-    accepting = prep_offer or adventure_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
+    accepting = adventure_offer or adventure_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
     if compare:
         from application_state.agent_conversation import revision_destination as destinations
         from application_state.agent_conversation.revision_selection import RevisionSelection
@@ -279,9 +280,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
         monkeypatch.setattr(destinations, "bind_destination", with_lead)
     revocations = []
-    if accepting and not prep_offer:
+    if accepting and not adventure_offer:
         evidence = "offer"
-    source = prep_offer or evidence in {"source", "note", "reordered", "offer"}
+    source = adventure_offer or evidence in {"source", "note", "reordered", "offer"}
     lane = request.getfixturevalue("published_lane") if published else None
     if source:
         from tests.test_native_corpus_source_access import admit, BODY
@@ -348,9 +349,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
-            if (prep_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
+            if (adventure_offer or adventure_accept or prep_repeat) and body["state"].get("surface") in ("plan", "play"):
                 self.calls.append(req)
-                if prep_offer:
+                if adventure_offer:
                     choices = {"requested_work": "discuss", "source_use": "conversation_only"}
                     if reply_relation == "amend":
                         assert body["state"]["pending_revision"].endswith("three bells?")
@@ -368,9 +369,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                                "revision_reply": "accept" if reply_relation == "accept" else "repeat"}
                     if reply_relation == "new_topic":
                         choices.update(requested_work="discuss", source_use="conversation_only", revision_reply="new_topic")
-                if run_accept:
+                if run:
                     choices.pop("source_use")
-                    choices["requested_work"] = "discuss" if reply_relation == "new_topic" else "different_destination"
+                    choices["requested_work"] = "discuss" if adventure_offer or reply_relation == "new_topic" else "different_destination"
                 answers = {name: dict(type="choice", choice=c, confidence=1,
                            probabilities={key: float(key == c) for key in body["questions"][name]["criteria"]})
                            for name, c in choices.items()}
@@ -405,7 +406,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 if reply_relation == "page_title":
                     assert pending["awaiting"] == "original_page_title"
                     pending = pending["offer"]
-                assert pending.endswith("four bells?" if prep_offer else "three bells?")
+                assert pending.endswith("four bells?" if adventure_offer else "three bells?")
                 if revoke and reply_relation == "accept":
                     revocations.append("after_vote")
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
@@ -437,7 +438,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class Answer(WriterWire):
         async def handle_async_request(self, req):
             packet = json.loads(req.content)
-            if prep_offer and reply_relation in ("offer", "amend"):
+            if adventure_offer and reply_relation in ("offer", "amend"):
                 assert "revision_offer" in packet["instructions"]
                 correction = "Éphanna heard four bells" if reply_relation == "amend" else "Éphanna heard three bells"
                 self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[
@@ -467,7 +468,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if packet["text"]["format"]["name"] == "revise_paragraph":
                 revision, rules = [json.loads(row["content"]) for row in packet["input"]]
                 assert revision["original_paragraph"] == "Éphanna heard the guard."
-                expected = "Éphanna heard four bells" if prep_offer else "Éphanna heard three bells"
+                expected = "Éphanna heard four bells" if adventure_offer else "Éphanna heard three bells"
                 assert expected in revision["author_correction"]
                 assert not rules["lookups"]
                 self.text = json.dumps(dict(replacement=expected + "."))
@@ -598,7 +599,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         from apps.live_control_server.services import plan_jev_harness
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
         monkeypatch.setattr(agent, "_historical_work_resolver", resolve_plan[1])
-        if run_accept:
+        if run:
             from tests.application_state.test_native_play_graph_postgres import make_submission
             _, sub, _ = make_submission(edition=True, world=world, conversation=service.get_conversation(world, conversation))
             intent = sub.submitted_intent_v2
@@ -969,11 +970,15 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert not accepts(graph_context_receipt="graph_context_receipt #- '{work_context,origin_surface_id}'")
         assert not accepts(graph_context_execution="graph_context_execution #- '{policy,action,intent,primary_work}'")
         assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")
-    if prep_offer:
+    if adventure_offer:
         from application_state.agent_conversation.dialogue_projection import opening_dialogue
         blank = request
         reply_relation = "offer"
         request = switch_to_adventure("Correction: Éphanna heard three bells. How would you revise that account?")
+        if run:
+            from application_state.play.edition_service import read_context_snapshot
+            run_id = request.primary_work.object_id
+            run_before = read_context_snapshot(run_id=run_id, world_id=world)
         baseline = capture_pointer()
         response = asyncio.run(post())
         assert response.status_code == 200, response.text[:400]
@@ -999,6 +1004,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         updated = pages.snapshot_page(str(before.page.work_object_id), world_id=world)
         assert updated.markdown == before.markdown.replace("Éphanna heard the guard.", "Éphanna heard four bells.")
         assert updated.page.object_revision == before.page.object_revision + 1
+        if run:
+            assert read_context_snapshot(run_id=run_id, world_id=world) == run_before
         return
     if evidence == "offer":
         from application_state.agent_conversation.dialogue_projection import opening_dialogue
@@ -1375,7 +1382,7 @@ def test_revision_offer_can_only_quote_visible_prose_in_structured_dialogue():
 @pytest.mark.parametrize("blocked", ["guest", "player", "no_access", "explicit_reference", None])
 def test_run_revision_vote_requires_gm_and_document_access(blocked):
     from types import SimpleNamespace
-    from apps.live_control_server.services.revision_selection import run_revision_objective
+    from apps.live_control_server.services.revision_selection import run_revision_author, run_revision_objective
     objective = object()
     adapter = SimpleNamespace(
         native_principal=SimpleNamespace(role="player" if blocked == "player" else "gm",
@@ -1384,4 +1391,27 @@ def test_run_revision_vote_requires_gm_and_document_access(blocked):
         revision_access=None if blocked == "no_access" else lambda *_: True,
         revision_objective=objective,
     )
+    assert run_revision_author(adapter.native_principal) is (blocked not in {"guest", "player"})
     assert run_revision_objective(adapter) is (None if blocked else objective)
+
+
+@pytest.mark.parametrize("work", ["discuss", "read_source", "play_edit", "different_destination", "clarify_request"])
+def test_run_offer_requires_grounded_discussion_without_explicit_reference(work):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.native_execution import NativePlayActionV1
+    from application_state.agent_conversation.native_play_work import SCHEMA
+    from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+    from application_state.agent_conversation.revision_offer import enabled
+
+    intent = SimpleNamespace(authored_references=None)
+    event = NativePlayIntentSelectedV1.model_construct(requested_work=work)
+    action = NativePlayActionV1.model_construct(intent=intent)
+    execution = SimpleNamespace(policy=SimpleNamespace(action=action), events=[event])
+    frame = {"native_assertions": None, "native_body_evidence": {"excerpts": []}, "native_statements": {"statements": []}}
+    rules = SimpleNamespace(lookups=[])
+    run = {"schema": SCHEMA, "dialogue": []}
+    assert not enabled(run, rules, frame, execution)
+    run["dialogue"].append({"role": "assistant", "content": "She arrived at dawn."})
+    assert enabled(run, rules, frame, execution) is (work in {"discuss", "read_source"})
+    intent.authored_references = object()
+    assert not enabled(run, rules, frame, execution)

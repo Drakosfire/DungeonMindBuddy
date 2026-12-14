@@ -136,10 +136,14 @@ def guest_principal(principal):
     return isinstance(principal, HostedGuestGraphPrincipal) or getattr(principal, "auth_method", None) == "hosted_guest"
 
 
+def run_revision_author(principal):
+    return getattr(principal, "role", None) == "gm" and not guest_principal(principal)
+
+
 def run_revision_objective(adapter):
     """A guest may discuss the Run. Only a GM with current document access can continue an edit."""
     principal = adapter.native_principal
-    if (getattr(principal, "role", None) != "gm" or guest_principal(principal)
+    if (not run_revision_author(principal)
             or not callable(getattr(adapter, "revision_access", None)) or adapter.request.authored_references):
         return None
     return getattr(adapter, "revision_objective", None)

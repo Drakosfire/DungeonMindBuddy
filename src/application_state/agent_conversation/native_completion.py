@@ -15,7 +15,7 @@ from . import types as t
 from .build_draft_answer import DraftDiscussionV1, normalize_native_segment
 from .revision_objective import adventure_revision_discussion
 from .relationship_review import RelationshipCollaborationV3
-from .revision_offer import RevisionOffer
+from .revision_offer import RevisionOffer, run_discussion
 from .lore_page_review import ProposedLorePage
 from . import native_corpus as bodies
 from . import native_plan_statements as statements
@@ -70,7 +70,7 @@ class SurfaceNativeCompletionV1(Strict):
         validate_authored_shape(self.answer_segments)
         offer = self.revision_offer
         if offer is not None:
-            if (self.collaboration is not None or self.surface_id == "play"
+            if (self.collaboration is not None
                     or any(s.kind != "limitation" for s in self.answer_segments[self.answer_segments.index(offer)+1:])):
                 raise ValueError("Expected one final revision offer")
         if self.contextual_choice_requests is not None:
@@ -177,7 +177,8 @@ def _pending_graph_identity(receipt, execution):
 def _validate_citations(completion, receipt, execution, auth, evidence):
     if completion.revision_offer is not None:
         action = execution.policy.action
-        if (action.surface_id not in {"world", "build", "plan"} or getattr(getattr(action.intent, "working_text", None), "requested_change", None)
+        if ((action.surface_id == "play" and not run_discussion(execution))
+                or getattr(getattr(action.intent, "working_text", None), "requested_change", None)
                 or completion.revision_offer.author_quote not in action.intent.message):
             raise ValueError("Offered revision does not belong to this World correction")
     if execution.policy.action.surface_id == "world":
@@ -545,12 +546,12 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
         if offer is not None:
             raise ValueError("A revision offer must end the visible answer")
         if row.get("kind") == "revision_offer":
-            if execution.policy.action.surface_id not in {"world", "build", "plan"} or not evidence.revision_offers:
+            if not evidence.revision_offers:
                 raise ValueError("This writer cannot propose a source revision")
             offer = RevisionOffer.model_validate(row)
             cited = {c.segment_index for c in (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}
             quote = offer.bind(instruction=execution.policy.action.intent.message,
-                dialogue=evidence.work_frame.get("dialogue_reference", evidence.offer_dialogue),
+                dialogue=evidence.output_work_frame.get("dialogue_reference", evidence.offer_dialogue),
                 supported=(s.text for i, s in enumerate(segments)
                            if i in cited or isinstance(s, t.RelatedPageClaim)),
                 excerpts=_offer_excerpts(evidence))
