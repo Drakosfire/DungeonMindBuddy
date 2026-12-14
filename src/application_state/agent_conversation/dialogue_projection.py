@@ -141,7 +141,28 @@ def dialogue_messages(rows, *, writer=False):
                 message["proposed_work"] = pair["proposed_work"]
             else:
                 message["content"] = _json({"conversation": pair["assistant"], "proposed_work": pair["proposed_work"]})
+        elif not writer and message["content"].startswith('{"conversation":'):
+            # Escape literal envelope-shaped prose exactly once.
+            message["content"] = _json({"conversation": pair["assistant"], "proposed_work": None})
         yield message
+
+
+def visible_assistant_text(message):
+    """Recover only the visible prose from the string-only dialogue projection."""
+    if message["role"] != "assistant":
+        return ""
+    content = message["content"]
+    if content.startswith('{"conversation":'):
+        try:
+            wrapped = json.loads(content)
+        except (ValueError, RecursionError):
+            return ""
+        if (isinstance(wrapped, dict) and set(wrapped) == {"conversation", "proposed_work"}
+                and isinstance(wrapped["conversation"], str)
+                and (wrapped["proposed_work"] is None or isinstance(wrapped["proposed_work"], dict))):
+            return wrapped["conversation"]
+        return ""
+    return content
 
 
 def completed_dialogue(turns, *, world_id, conversation_id):

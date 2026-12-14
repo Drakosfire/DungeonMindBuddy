@@ -823,3 +823,25 @@ def test_revision_offer_needs_literal_author_and_account_witnesses():
     assert not enabled(work, SimpleNamespace(lookups=["rule"]), frame)
     assert not enabled(work | {"current_draft":{"requested_change":"opening"}}, SimpleNamespace(lookups=[]), frame)
     assert not enabled({"schema":"dmb_native_play_work_v1"}, SimpleNamespace(lookups=[]), frame)
+
+
+def test_revision_offer_can_only_quote_visible_prose_in_structured_dialogue():
+    from application_state.agent_conversation.dialogue_projection import dialogue_messages
+    from application_state.agent_conversation.revision_offer import RevisionOffer
+
+    prior = RevisionOffer(kind="revision_offer", text='Replace "dawn"\nwith dusk?',
+        author_quote="at dusk", basis_quote="at dawn")
+    dialogue = list(dialogue_messages([{"user": "Arrived at dusk", "assistant": prior.text,
+                                        "collaboration": prior.model_dump()}]))
+    literal = dialogue[-1]["content"]
+    plain = list(dialogue_messages([{"user": "Show JSON", "assistant": literal}]))
+    from application_state.agent_conversation.dialogue_projection import visible_assistant_text
+    assert visible_assistant_text(plain[-1]) == literal
+
+    def bind(quote):
+        RevisionOffer(kind="revision_offer", text="Change to noon?", author_quote="noon",
+            basis_quote=quote).bind(instruction="Actually noon", supported=[], dialogue=dialogue)
+    bind('"dawn"\nwith dusk')
+    for hidden in ("at dawn", "at dusk", "proposed_work"):
+        with pytest.raises(ValueError, match="earlier account"):
+            bind(hidden)

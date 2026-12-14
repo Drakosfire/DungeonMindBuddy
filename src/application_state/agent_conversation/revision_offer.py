@@ -24,10 +24,12 @@ class RevisionOffer(Closed):
 
     def bind(self, *, instruction, dialogue, supported):
         """Check the two witnesses. Prior dialogue is only a lead for source resolution."""
+        from .dialogue_projection import visible_assistant_text
+
         if self.author_quote not in instruction:
             raise ValueError("Revision offer changed the author's correction")
         if not (any(self.basis_quote in text for text in supported)
-                or any(row["role"] == "assistant" and self.basis_quote in row["content"] for row in dialogue)):
+                or any(self.basis_quote in visible_assistant_text(row) for row in dialogue)):
             raise ValueError("Revision offer lacks the earlier account")
 
 
