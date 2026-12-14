@@ -1993,6 +1993,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 **({'incomplete_details':{'reason':'max_output_tokens' if failure=='writer_incomplete_limit' else 'content_filter'}}
                     if failure in {'writer_incomplete_limit','writer_incomplete_filter'} else {})))
     decisions, writer = Decisions(), Writer()
+    if failure == "saved_offer":
+        writer.saved_offer = dict(kind="revision_offer", text="Replace the conversation with a duel?",
+            author_quote="a duel", basis_quote="proposes a conversation")
     if proposal and failure in {'native_work','rules_frame'}:
         from apps.live_control_server.services import build_document_proposal as proposal_owner,build_image_writer
         selected_owner=build_image_writer if proposal=='image' else proposal_owner

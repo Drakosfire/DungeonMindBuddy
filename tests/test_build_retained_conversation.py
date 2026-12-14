@@ -910,3 +910,27 @@ def test_saved_build_offer_support_in_same_and_previous_answer(lane, tmp_path, m
     assert offer.evidence[0].revision == f"{basis.registry_revision}:{basis.content_sha256}"
     _, focus = owner.list_build_dialogue(**scope, with_objective=True)
     assert focus.citations == offer.evidence
+
+
+
+def test_first_saved_offer_support_without_history(lane, tmp_path, monkeypatch):
+    from tests.test_surface_native_build_ordinary import _fresh_case
+    from application_state.agent_conversation.offer_lineage import offered_revisions
+    from application_state.agent_conversation.revision_offer import enabled
+    from application_state.agent_conversation.build_primary_context import NATIVE_WORK_SCHEMA
+
+    frame = dict(native_body_evidence={"excerpts":[]}, native_statements={"statements":[]}, native_assertions=None)
+    work = dict(schema=NATIVE_WORK_SCHEMA, response_contract=dict(purpose="fulfill", requested_work="discuss",
+                operation="answer_from_sources"), artifact_under_edit={"sections":[]})
+    assert not enabled(work, NS(lookups=[]), frame)
+    work["artifact_under_edit"]["sections"].append({"text":"The saved page proposes a conversation."})
+    assert enabled(work, NS(lookups=[]), frame)
+    case = _fresh_case(lane, tmp_path, monkeypatch, "saved_offer", False, True, False,
+        message="It should be a duel. Check what the page currently says.", requested_work="discuss",
+        source_need="source_lookup", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:200]
+    turn = case.turn
+    assert not turn.graph_context_receipt.assembled_input.included_history
+    offer = offered_revisions([turn], world_id=turn.world_id, conversation_id=turn.conversation_id)[turn.turn_id]
+    assert len(offer.evidence) == 1 and offer.evidence[0].turn_id == turn.turn_id
+    assert offer.evidence[0].artifact.startswith("page:")
