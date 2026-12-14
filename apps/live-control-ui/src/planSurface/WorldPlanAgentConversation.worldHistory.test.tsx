@@ -2009,14 +2009,15 @@ describe("World Plan conversation consumer", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it("replays a confirmed reset after storage cleanup failure without retiring the fresh local thread twice", async () => {
-    const api = setupApi(history("conversation-a", 4, []));
+  it("reconciles a confirmed reset after storage cleanup failure without retiring the fresh local thread twice", async () => {
+    const api = setupApi(history("00000000-0000-0000-0000-000000000002", 4, []));
     harness.agent.activeThread = { ...harness.agent.activeThread, turns: [], worldPlanProposalHistory: "world_plan_proposals_v1" };
     vi.spyOn(liveApi, "postWorldAgentNewConversation").mockImplementation(async () => {
-      api.setCurrent(history("conversation-b", 5, []));
+      api.setCurrent(history("00000000-0000-0000-0000-000000000003", 5, []));
       return { schema: "dmb_agent_new_conversation_response_v1", world_id: worldId,
-        conversation_id: "conversation-b", active_conversation_id: "conversation-b", pointer_revision: 5 } as any;
+        conversation_id: "00000000-0000-0000-0000-000000000003", active_conversation_id: "00000000-0000-0000-0000-000000000003", pointer_revision: 5 } as any;
     });
+    vi.spyOn(liveApi, "postWorldCommandResolution").mockImplementation(async request => await terminalResponse(request, "confirmed") as any);
     const realRemove = Storage.prototype.removeItem;
     let failed = false;
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, key: string) {
@@ -2030,7 +2031,7 @@ describe("World Plan conversation consumer", () => {
     await waitFor(() => expect(harness.agent.updateThread).toHaveBeenCalledTimes(1));
     const freshThreadId = harness.agent.activeThread.threadId;
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Fresh unsent draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Retry saved New Conversation command" }));
+    expect(screen.queryByRole("button", { name: "Retry saved New Conversation command" })).toBeNull();
     await waitFor(() => expect(pendingCommandKeys()).toHaveLength(0));
     expect(harness.agent.updateThread).toHaveBeenCalledTimes(1);
     expect(harness.agent.activeThread.threadId).toBe(freshThreadId);
@@ -5856,13 +5857,14 @@ describe("World Plan conversation consumer", () => {
     expect(pendingAskKeys()).toHaveLength(1);
   });
 
-  it("retries New Conversation with the same CAS command and hydrates the confirmed server state", async () => {
+  it("starts exactly one fresh conversation while the old resolution is unavailable", async () => {
     const api = setupApi(history("conversation-a", 10, [
       makeTurn(1, "turn-a", "Earlier question", "Earlier answer"),
     ]));
+    vi.spyOn(liveApi, "postWorldCommandResolution").mockRejectedValue(new Error("offline"));
     const requests: any[] = [];
     const postNew = vi.spyOn(liveApi, "postWorldAgentNewConversation").mockImplementation(async (_world, request) => {
-      expect(pendingCommandKeys()).toHaveLength(1);
+      expect(pendingCommandKeys()).toHaveLength(requests.length + 1);
       requests.push(request);
       if (requests.length === 1) throw new Error("connection lost after command");
       api.setCurrent(history("conversation-b", 11, []));
@@ -5887,11 +5889,15 @@ describe("World Plan conversation consumer", () => {
       expected_active_conversation_id: "conversation-a",
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Retry saved New Conversation command" }));
+    expect(screen.queryByRole("button", { name: "Retry saved New Conversation command" })).toBeNull();
+    const plus = screen.getByRole("button", { name: "New conversation" });
+    await waitFor(() => expect(plus).toBeEnabled());
+    fireEvent.click(plus);
+    fireEvent.click(plus);
+    await waitFor(() => expect(postNew).toHaveBeenCalledTimes(2));
     await waitForConversationReady();
-    expect(requests[1]).toEqual(requests[0]);
-    expect(postNew).toHaveBeenCalledTimes(2);
-    expect(pendingCommandKeys()).toHaveLength(0);
+    expect(requests[1]).toEqual({...requests[0], command_id: expect.not.stringMatching(requests[0].command_id)});
+    expect(pendingCommandKeys()).toHaveLength(1);
     expect(harness.agent.updateThread).not.toHaveBeenCalled();
     expect(harness.agent.createThread).not.toHaveBeenCalled();
   });
@@ -6083,7 +6089,7 @@ describe("World Plan conversation consumer", () => {
     const mounted = render(conversationElement());
     await screen.findByText("Earlier question");
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Retain my active draft" } });
-    fireEvent.click(screen.getByRole("button", { name: "Check saved New Conversation status" }));
+    await waitFor(() => expect(liveApi.getWorldAgentNewConversationStatus).toHaveBeenCalledWith(worldId, request));
     const response = { schema: "dmb_agent_new_conversation_status_v1", world_id: worldId, command_id: commandId,
       command_kind: "new", expected_pointer_revision: 10, expected_active_conversation_id: "conversation-a",
       request_fingerprint: await newConversationRequestFingerprint(worldId, request), status: "confirmed",
@@ -6142,7 +6148,7 @@ describe("World Plan conversation consumer", () => {
   function seedTerminalCommand() {
     const id = "00000000-0000-0000-0000-000000000001";
     const key = `dmb:world-agent-new-conversation:v1:${encodeURIComponent(worldId)}:${id}`;
-    const raw = JSON.stringify({ schema: "dmb_world_pending_new_conversation_v1", worldId, documentId,
+    const raw = JSON.stringify({ schema: "dmb_world_pending_new_conversation_v1", worldId, documentId, account: "local",
       request: { schema: "dmb_agent_new_conversation_v1", command_id: id, expected_pointer_revision: 0, expected_active_conversation_id: null } });
     localStorage.setItem(key, raw);
     const resolutionKey = `dmb:world-command-resolution:v1:${encodeURIComponent(worldId)}:${encodeURIComponent(documentId)}:${id}`;
@@ -6150,7 +6156,7 @@ describe("World Plan conversation consumer", () => {
   }
 
   it.each(["retired", "confirmed", "submitted_binding_blocked", "absent", "unavailable", "op-conflict", "bad-digest",
-    "replaced-original", "replaced-resolution", "unmount", "scope-change", "storage-save-fail", "storage-clear-fail"])("settles only verified explicit terminal resolution: %s", async (mode) => {
+    "replaced-original", "replaced-resolution", "unmount", "scope-change", "storage-save-fail", "storage-clear-fail"])("settles only verified automatic terminal resolution: %s", async (mode) => {
     const active = "00000000-0000-0000-0000-000000000002";
     setupApi(history(active, 10, [makeTurn(1, "turn-1", "Retained question", "Retained answer")]));
     const saved = seedTerminalCommand();
@@ -6163,13 +6169,15 @@ describe("World Plan conversation consumer", () => {
     });
     const reset = vi.spyOn(liveApi, "postWorldAgentNewConversation");
     const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const setItem = Storage.prototype.setItem;
+    if (mode === "storage-save-fail") vi.spyOn(Storage.prototype, "setItem").mockImplementation(function(this: Storage, key, value) {
+      if (key === saved.resolutionKey) throw new Error("storage unavailable");
+      setItem.call(this, key, value);
+    });
     const mounted = render(conversationElement());
     await screen.findByText("Retained question");
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "My active composer draft" } });
-    if (mode === "storage-save-fail") vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage unavailable"); });
-    fireEvent.click(screen.getByRole("button", { name: "Resolve saved New Conversation request" }));
     if (mode === "storage-save-fail") {
-      await screen.findByText("storage unavailable");
       expect(post).not.toHaveBeenCalled(); expect(localStorage.getItem(saved.key)).toBe(saved.raw); return;
     }
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
@@ -6187,11 +6195,7 @@ describe("World Plan conversation consumer", () => {
       else result.resolve(mode === "absent" ? { schema: response.schema, status: "absent", record: null } : response);
       await result.promise.catch(() => {});
     });
-    if (mode === "submitted_binding_blocked") {
-      expect(localStorage.getItem(saved.key)).toBe(saved.raw);
-      fireEvent.click(await screen.findByRole("button", { name: "Acknowledge blocked submitted request" }));
-    }
-    if (["retired", "confirmed", "submitted_binding_blocked"].includes(mode)) {
+    if (["retired", "confirmed"].includes(mode)) {
       await waitFor(() => expect(localStorage.getItem(saved.key)).toBeNull());
       expect(localStorage.getItem(saved.resolutionKey)).toBe(identity);
     } else {
@@ -6214,31 +6218,27 @@ describe("World Plan conversation consumer", () => {
       request = body; throw new Error("lost resolution response");
     });
     const mounted = render(conversationElement()); await waitForConversationReady();
-    fireEvent.click(screen.getByRole("button", { name: "Resolve saved New Conversation request" }));
-    await screen.findByText("lost resolution response");
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     const raw = localStorage.getItem(saved.resolutionKey);
     mounted.unmount();
     api.setCurrent(history(active, 20, []));
     const lookup = vi.spyOn(liveApi, "getWorldCommandResolution").mockResolvedValue(await terminalResponse(request) as any);
     render(conversationElement()); await waitForConversationReady();
-    fireEvent.click(screen.getByRole("button", { name: "Check saved resolution record" }));
     await waitFor(() => expect(localStorage.getItem(saved.key)).toBeNull());
     expect(lookup).toHaveBeenCalledWith(request); expect(post).toHaveBeenCalledTimes(1);
     expect(JSON.parse(raw!).request.expected_current_pointer_revision).toBe(10);
   });
 
-  it("retains the saved operation ID on a use-original-record conflict and explicit retries", async () => {
+  it("ignores commands owned by another account", async () => {
     setupApi(history("00000000-0000-0000-0000-000000000002", 10, []));
     const saved = seedTerminalCommand();
-    const post = vi.spyOn(liveApi, "postWorldCommandResolution").mockRejectedValue(new Error("use_original_resolution_record"));
+    const other = JSON.stringify({...JSON.parse(saved.raw), account:"user:other"});
+    localStorage.setItem(saved.key, other);
+    const post = vi.spyOn(liveApi, "postWorldCommandResolution");
     render(conversationElement()); await waitForConversationReady();
-    fireEvent.click(screen.getByRole("button", { name: "Resolve saved New Conversation request" }));
-    await screen.findByText("use_original_resolution_record");
-    const identity = localStorage.getItem(saved.resolutionKey);
-    fireEvent.click(screen.getByRole("button", { name: "Resolve saved New Conversation request" }));
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
-    expect(post.mock.calls[0]![0]).toEqual(post.mock.calls[1]![0]);
-    expect(localStorage.getItem(saved.resolutionKey)).toBe(identity); expect(localStorage.getItem(saved.key)).toBe(saved.raw);
+    expect(screen.getByRole("button", {name:"New conversation"})).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
+    expect(localStorage.getItem(saved.key)).toBe(other);
   });
 
   it("refuses a blocked certificate whose alleged occupied fingerprint is the submitted binding", async () => {
