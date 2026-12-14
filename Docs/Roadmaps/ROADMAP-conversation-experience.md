@@ -168,7 +168,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### P9 delivery record
 
-- [P9a](../Reports/REPORT-pi-conversation.md#p9a-run-discussion) moves Run discussion and recovery to the shared Pi loop. Verify an answer and reload in signed-in Run. GM source edits and edition isolation remain to prove.
+- [P9a](../Reports/REPORT-pi-conversation.md#p9a-run-discussion) moves Run discussion and recovery to the shared Pi loop. [Verified](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49375773839) an answer and reload in signed-in Run. GM source edits and edition isolation remain to prove.
+- [P9a.2](../Reports/REPORT-pi-conversation.md#p9a2-run-work-bounds) removes a full turn copy from Run provider dispatch. Both P1 work bounds now pass locally.
 
 ### Release evidence
 

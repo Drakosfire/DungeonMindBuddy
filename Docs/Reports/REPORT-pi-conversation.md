@@ -832,3 +832,11 @@ Mounted p8e-da862c28 measured 2,988 ms median across five variants against 2,830
 World and Adventure Run now enter Pi through the same discussion runtime. Buddy still admits the actual Run and owns audience checks, source selection and the saved answer. An authorized writer recovery claims the handoff before Pi starts and rebuilds the proof only at the writer. This change grants no editing access.
 
 [Run controls](../../tests/test_play_authored_source_references.py) observe the real Pi worker accepting the initial decision and the resumed write. The interrupted handoff rejects a changed principal and reuses the original acquisition events. The pre-change Run and guest selection passed 22 checks. The direct driver loop remains a low-level test helper pending P12 removal.
+
+Mounted p9a-e4330862 median 2,969 ms versus 2,830 ms pre-Pi. Prep 5,665 ms versus 5,383 ms. Both PAGE-EDIT-3 variants passed, both CLARIFY cases unproven and PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,635 output), gpt-6-luna five (10,165 input, 753 output). Cost unavailable. Verified seed and reader cleanup.
+
+[Production 30d97e1a753](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49375773839) answered a signed-in question about the Moon Bridge toll decision in 5.30 s. Reload and reopening chat showed the same answer. One completion, one Jev 1.14.0 call (517 input and 60 output tokens) and one gpt-6-luna call (1,155 input and 52 output). Cost unavailable. Run revision 2, scene progress hash, playable revision 1 and content hash were unchanged. No edition revision, review or scene proposal was added.
+
+### P9a.2 Run work bounds
+
+Both P1 failures reproduced. During provider dispatch, reading the execution to check for pending Build work forced a full snapshot of a checkpointed Run. Only Build needs that check. Keep the existing checkpoint and permission checks. All nine [shared preparation and anchored writer checks](../../tests/test_shared_anchored_turn.py) passed after the change, including the original zero-copy assertions.
