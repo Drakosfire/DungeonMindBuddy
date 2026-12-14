@@ -244,7 +244,8 @@ def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs
 
 
 def _written_names(question):
-    words = re.findall(r"\b[^\W\d_]+\b", _PLACEMENT.sub(" ", question))
+    # Keep the first word position when a placement instruction leads the request.
+    words = re.findall(r"\b[^\W\d_]+\b", _PLACEMENT.sub(" placement ", question))
     return {word.casefold() for word in words[1:] if len(word) >= 4 and word.istitle()}
 
 

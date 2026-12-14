@@ -31,6 +31,13 @@ def test_opening_named_passages_use_verified_sessions_and_first_mentions(reply, 
     assert opening_named_passages(question, matches, hits, addresses, displays) == expected
 
 
+def test_leading_placement_keeps_first_name():
+    from apps.live_control_server.services.native_source_candidate_scope import rare_named_section_handles
+
+    question = "Fill the page: Aster and Corin through the first two sessions."
+    assert rare_named_section_handles(question, {"a": {"aster"}, "b": {"corin"}, "c": {"fill"}}) == {"a", "b"}
+
+
 @pytest.mark.parametrize('question, explicit', [
     ('What was Mara’s route from Ridge to Harbour Dock?', True),
     ('What did Mara do from Ridge to Harbour Dock, including the stop between?', False),
