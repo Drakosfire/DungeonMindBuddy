@@ -8010,14 +8010,15 @@ export function WorldPlanAgentConversation({
     const contextualChoiceRequests = completion?.schema === 'dmb_surface_native_completion_v1'
       ? completion.contextual_choice_requests ?? (descriptor?.kind === 'questions' ? descriptor.continuations : undefined)
       : descriptor?.kind === 'questions' ? descriptor.continuations : undefined;
-    const choiceWorkbook = questions?.questions.length === 1 && questions.questions[0].options?.length
+    const singleChoice = questions?.questions.length === 1 && !!questions.questions[0].options?.length;
+    const buildQuestion = turn.provenance.surface_id === 'build';
+    const questionWorkbook = questions && questions.questions.length > 0 && (buildQuestion || singleChoice)
       && verifiedWorldId && history?.conversation_id ? (
         <ConversationWorkbook
-          key={`choices:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
+          key={`questions:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
           source={turn.assistant_text ?? ''} worldId={verifiedWorldId} conversationId={history.conversation_id}
           turnId={turn.turn_id} collaboration={{kind:'questions',questions:questions.questions}}
-          disabled={composerBusy}
-          choiceDisabled={!isBuild || historicalAttempt || !visible
+          disabled={composerBusy || !isBuild || historicalAttempt || !visible
             || buildMode?.savedSource?.worldId !== verifiedWorldId
             || turn.provenance.world_id !== verifiedWorldId
             || turn.provenance.surface_id !== 'build'
@@ -8061,6 +8062,7 @@ export function WorldPlanAgentConversation({
             return true;
           }} />
       ) : null;
+    const hideChoiceIntro = singleChoice && questionWorkbook && contextualChoiceRequests;
     const referenceDigest = completion?.schema === 'dmb_build_graph_reference_completion_v1'
       ? completion.action_id === turn.turn_id ? completion.placement_sha256 : null
       : !completion && descriptor?.kind === 'build_graph_reference'
@@ -8170,12 +8172,12 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {graphWriteReply ?? (clarifyContextualQuery ? contextualQueryPrompt : choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : notice ? <p role="status">{notice}</p> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {graphWriteReply ?? (clarifyContextualQuery ? contextualQueryPrompt : hideChoiceIntro ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : notice ? <p role="status">{notice}</p> : selectPassage || questionWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>))}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
-          {choiceWorkbook}
+          {questionWorkbook}
           {!historicalAttempt && !clarifyContextualQuery && (isBuild || !isReadOnly) && !turn.assistant_text
             && ['failed','interrupted'].includes(turn.lifecycle_status)
             && (isBuild ? turn.provenance.surface_id === 'build'
@@ -8226,7 +8228,7 @@ export function WorldPlanAgentConversation({
       ? <SourceCitedAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} answer={turn.assistant_text} completion={citedCompletion} worldId={verifiedWorldId} turnId={turn.turn_id}
           saved={buildCitedContext ? {targets:buildCitedContext.saved_source_sections??[],basis:buildCitedContext.receipt.source_basis,sourceName:buildCitedContext.saved_source_name??null} : undefined}/> : null;
     const hasSurfaceEvidence = !pageProposalAcknowledgment&&(graphContextForTurn(turn)?.completion?.schema === 'dmb_surface_native_completion_v1' || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v1" || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v2" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v3" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v4" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v5" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v6"||graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v7")))));
-    const renderSurfaceEvidence = (citationsOnly = false) => <SurfaceEvidenceAnswer evidenceScope={evidenceScope} warmFirst={warmFirst && !citationsOnly} citationsOnly={citationsOnly} hasClarification={!!choiceWorkbook} completion={graphContextForTurn(turn)!.completion as import("../../api/types").SurfaceEvidenceCompletion|import("../../api/types").SurfaceNativeCompletionV1} buildSourceBasis={buildSource??undefined} nativeScope={(() => {
+    const renderSurfaceEvidence = (citationsOnly = false) => <SurfaceEvidenceAnswer evidenceScope={evidenceScope} warmFirst={warmFirst && !citationsOnly} citationsOnly={citationsOnly} hasClarification={!!questionWorkbook} completion={graphContextForTurn(turn)!.completion as import("../../api/types").SurfaceEvidenceCompletion|import("../../api/types").SurfaceNativeCompletionV1} buildSourceBasis={buildSource??undefined} nativeScope={(() => {
                   const receipt = graphContextForTurn(turn)?.receipt;
                   if (!receipt || !("native_query" in receipt) || !("authority" in receipt.native_query) || !receipt.native_query.authority) return undefined;
                   const {managed_world_id, native_world_id, binding_version, revision_id, scope_mode, campaign_id} = receipt.native_query.authority;
@@ -8279,7 +8281,7 @@ export function WorldPlanAgentConversation({
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
             {graphWriteReply ?? (
-            choiceWorkbook && contextualChoiceRequests ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
+            hideChoiceIntro ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()
               : citedAnswer ?? <WorldPlanAgentAnswer
@@ -8345,8 +8347,8 @@ export function WorldPlanAgentConversation({
               />}
             {draftEditor}
             {variantApproval}
-            {choiceWorkbook}
-            {verifiedWorldId && history?.conversation_id && !pageWorkPlan && !choiceWorkbook && <ConversationWorkbook
+            {questionWorkbook}
+            {verifiedWorldId && history?.conversation_id && !pageWorkPlan && !questionWorkbook && <ConversationWorkbook
               key={`workbook:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
               collaboration={collaboration?.kind === 'lore_page' ? undefined : collaboration}
               source={replyText} worldId={verifiedWorldId} conversationId={history.conversation_id}
@@ -8367,14 +8369,7 @@ export function WorldPlanAgentConversation({
               onAdd={text=>{
                 retireComposerReferenceSubmission();
                 composerEditGenerationRef.current+=1;
-                const answerOnOriginalPage = isBuild && !historicalAttempt
-                  && buildMode?.savedSource?.documentId === turn.provenance.primary_work.object_id
-                  && history.active_conversation_id === history.conversation_id
-                  && turn.provenance.surface_id === 'build' && collaboration?.kind === 'questions';
-                const message = answerOnOriginalPage
-                  ? `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\n${text}`
-                  : text;
-                setComposerMessage(current=>current.trim()?`${current}\n\n${message}`:message);
+                setComposerMessage(current=>current.trim()?`${current}\n\n${text}`:text);
               }} />}
             </>}
           </div>
