@@ -1856,7 +1856,8 @@ def _shared_plan_authoring_case(
                         or semantic_intent == 'write_current_page'):
                     relation = 'insert_at_explicit_caret' if entry.kind == 'captured_target' else entry.kind
                     if capture.saved_reply:
-                        relation = 'replace_explicit_selection'
+                        # The short reply names the replacement, not the location.
+                        relation = 'unresolved' if failure is None else 'replace_explicit_selection'
                     if ordinary_caret:
                         assert relation == 'insert_at_explicit_caret'
                         relation = 'unstated_insertion_location'
