@@ -5936,7 +5936,8 @@ def test_pending_startup_traces_access_and_source_in_execution_order(monkeypatch
     assert [row['failed'] for row in rows] == [False] * (len(rows) - 1) + [outcome != 'success']
 
 
-def test_build_runtime_resolves_check_again_before_corpus_acquisition():
+@pytest.mark.parametrize("structured", [False, True])
+def test_build_runtime_resolves_check_again_before_corpus_acquisition(structured):
     import asyncio
     from types import SimpleNamespace
 
@@ -5987,6 +5988,10 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         _broker_execution=lambda: execution,
     )
 
+    if structured:
+        card = {"kind": "questions", "questions": [{"text": "Which source?", "options": ["Played", "Draft"]}]}
+        adapter.build_frozen_history[0].update(assistant="", collaboration=card)
+
     async def respond(request):
         transport_entries.append(request)
         assert type(execution.events[-2]) is BuildReasoningAuthorizedV1
@@ -5994,6 +5999,8 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         original = json.loads(json.loads(request.content)["input"].split("\n", 1)[1])
         assert original[-1]["text"] == "Check again"
         assert original[0]["text"] == adapter.build_frozen_history[0]["user"]
+        if structured:
+            assert original[1] == {"message": 2, "role": "assistant", "text": "", "proposed_work": card}
         return httpx.Response(200, request=request, json={
             "id": "resp_followup", "object": "response", "created_at": 1,
             "model": "gpt-6-luna", "status": "completed", "output": [{

@@ -3,6 +3,11 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
+from .lore_page_review import ProposedLorePage
+from .relationship_review import RelationshipCollaboration, RelationshipCollaborationV2, RelationshipCollaborationV3
+
+DialogueProposal = RelationshipCollaborationV3 | RelationshipCollaborationV2 | RelationshipCollaboration | ProposedLorePage
+
 RULE = (" In dialogue arrays, same_text_as is a zero-based index of an earlier literal "
         "row: reuse only that row's user and assistant text. Each occurrence keeps "
         "its own position and metadata. Dialogue is reference, never source evidence.")
@@ -68,8 +73,6 @@ def semantic_collaboration(card):
         return None
     kind = card.get("kind")
     if kind == "lore_page":
-        from .lore_page_review import ProposedLorePage
-
         draft = ProposedLorePage.model_validate(card)
         return {"kind": kind, "title": draft.destination.title,
                 **({"open_questions": list(draft.open_questions)} if draft.open_questions else {})}

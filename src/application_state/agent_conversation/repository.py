@@ -1594,6 +1594,9 @@ def list_build_dialogue(conn, world_id: str, conversation_id: UUID) -> list[dict
     )) is not None]
 
 
+_FLAT_REVIEW_PATH = "$.events[*].history[*].proposal_context[0]"
+
+
 def list_retained_build_turns(conn, current):
     """Freeze the complete prior terminal row set once, without a recent-window cap.
 
@@ -1612,6 +1615,9 @@ def list_retained_build_turns(conn, current):
             WHERE s.world_id=%s AND s.conversation_id=%s AND s.sequence<%s
               AND s.status='completed' AND s.answer_composition_kind='base'
               AND s.graph_context_execution @? '$.events[*] ? (@.kind == "build_prior_body_evidence_admitted_v2" || @.kind == "build_prior_body_evidence_admitted_v3")'
+              -- A flat review cannot reconstruct its options. Reopen the original
+              -- turns once, then resume prefix reuse with the typed admission.
+              AND NOT (s.graph_context_execution @? '{_FLAT_REVIEW_PATH}')
               AND NOT EXISTS (
                 SELECT 1 FROM agent.turn p
                 LEFT JOIN LATERAL (

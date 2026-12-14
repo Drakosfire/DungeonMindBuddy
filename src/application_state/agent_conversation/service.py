@@ -5005,13 +5005,18 @@ class AgentConversationService:
                             or any(user.role != "user" or answer.role != "assistant"
                                 or user.turn_id != answer.turn_id for user, answer in pairs)):
                         raise ValueError("Contextual dialogue differs from the frozen opening history")
-                    user_texts = dict(conn.execute(
-                        "SELECT turn_id, user_text FROM agent.turn WHERE world_id=%s AND conversation_id=%s "
+                    stored = {key: (user, card) for key, user, card in conn.execute(
+                        "SELECT turn_id, user_text, completion->'collaboration' FROM agent.turn "
+                        "WHERE world_id=%s AND conversation_id=%s AND status='completed' "
                         "AND sequence<%s AND turn_id=ANY(%s)",
                         (turn.world_id, turn.conversation_id, turn.sequence, [user.turn_id for user, _ in pairs]),
-                    ).fetchall())
-                    if any(user_texts.get(user.turn_id) != user.text for user, _ in pairs):
-                        raise ValueError("Contextual dialogue changed earlier user messages")
+                    ).fetchall()}
+                    for user, answer in pairs:
+                        if user.turn_id not in stored or stored[user.turn_id][0] != user.text:
+                            raise ValueError("Contextual dialogue changed earlier user messages")
+                        card = answer.proposed_work
+                        if stored[user.turn_id][1] != (card.model_dump(mode="json") if card is not None else None):
+                            raise ValueError("Contextual dialogue changed earlier proposed work")
                     body = json.loads(prepared.body)
                     if (event.input_sha256 != canonical_sha256(captured)
                             or event.sdk_attempt_id != UUID(prepared.attempt_id)

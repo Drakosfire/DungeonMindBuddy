@@ -568,3 +568,30 @@ def test_retained_proposal_preserves_selection_and_never_exposes_a_read_handle()
         assert json.loads(writer[index]["content"])["proposed_work"] == json.loads(governed[index]["content"])["proposed_work"]
     plan = json.loads(writer[1]["content"])["proposed_work"]
     assert [s["selected"] for s in plan["steps"]] == [True, False]
+
+
+def test_flat_retained_question_is_reopened_from_original_turn(application_state_dsn):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.collaboration import ProposedQuestions
+
+    current, turns = fixture_closure(1)
+    turns[0].assistant_text = ""
+    turns[0].completion = NS(collaboration=ProposedQuestions.model_validate({
+        "kind": "questions", "questions": [{"text": "Where?", "options": ["Here", "There"]}]}))
+    typed = capture(current, turns)
+    legacy = typed.model_copy(update={"history": (typed.history[0].model_copy(update={
+        "proposed_work": None, "proposal_context": ("Proposed questions", "Where?")}),)})
+    with psycopg.connect(application_state_dsn) as conn:
+        for event, lossy in ((legacy, True), (typed, False)):
+            execution = Jsonb({"events": [event.model_dump(mode="json", by_alias=True)]})
+            assert conn.execute("SELECT %s @? %s::jsonpath", (execution, repository._FLAT_REVIEW_PATH)).fetchone() == (lossy,)
+    producing = NS(**vars(current))
+    producing.status, producing.user_text, producing.assistant_text = "completed", "Explain", "Choose a section."
+    producing.graph_context_execution = NS(events=(legacy,))
+    old = retained.dialogue_messages(producing.graph_context_execution)
+    assert json.loads(old[-1]["content"])["proposed_review_context"] == ["Proposed questions", "Where?"]
+    successor = NS(**(vars(current) | {"sequence": 3, "turn_id": uuid4()}))
+    reopened = capture(successor, (*turns, producing))
+    assert reopened.history[0].proposed_work.questions[0].options == ("Here", "There")

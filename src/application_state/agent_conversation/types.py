@@ -25,7 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator, model_serial
 
 from .rules_authority_types import ClosedRulesModel, Digest, canonical_bytes, canonical_sha256
 from .collaboration import Collaboration, ConnectedCollaboration
-from .lore_page_review import ProposedLorePage
+from .dialogue_projection import DialogueProposal
 from .relationship_review import RelationshipCollaboration
 from .build_draft_context import BuildDraftContextRecordV1, DraftReferenceClaimV1
 from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPageRead, RelatedPageClaim, RelatedPageInclusion
@@ -2652,9 +2652,7 @@ class RetainedConversationTurnV1(StrictModel):
     base_approved: bool = Field(strict=True)
     # Historical admissions bind the original flattened presentation to the writer proof.
     proposal_context: tuple[str, ...] = ()
-    proposed_work: (
-        RelationshipCollaborationV3 | RelationshipCollaborationV2 | RelationshipCollaboration | ProposedLorePage | None
-    ) = Field(
+    proposed_work: DialogueProposal | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
