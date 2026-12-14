@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 
 from . import types as t
 from .build_draft_answer import DraftDiscussionV1, normalize_native_segment
-from .revision_replay import prep_clarification
+from .native_plan_opening import prep_revision_discussion
 from .relationship_review import RelationshipCollaborationV3
 from .revision_offer import RevisionOffer
 from .lore_page_review import ProposedLorePage
@@ -185,7 +185,7 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
                 t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
         )) for segment in completion.answer_segments):
             raise ValueError("World discussion cannot contain work claims or authoring")
-    elif (completion.surface_id == "plan" and not prep_clarification(execution)
+    elif (completion.surface_id == "plan" and not prep_revision_discussion(execution)
           and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)):
         raise ValueError("Saved Plan needs its own discussion format")
     # Evidence is freshly reconstructed by this module's entry point, never an
@@ -559,7 +559,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 segments.append(segment)
                 body_cites.extend(body)
             segments.append(offer)
-        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world" or prep_clarification(execution)):
+        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world" or prep_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':

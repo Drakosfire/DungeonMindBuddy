@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -251,12 +251,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
-    revoke = evidence == "revoke_offer"
+    prep_stale = evidence == "prep_stale"
+    prep_accept = evidence in {"prep_accept", "prep_compare", "prep_stale", "prep_revoke"}
+    revoke = evidence in {"revoke_offer", "prep_revoke"}
     naming = evidence == "title_offer"
-    compare = evidence == "discover_offer" or naming
+    compare = evidence in {"discover_offer", "prep_compare"} or naming
     quoted = evidence == "quoted_offer"
     prep_repeat = evidence == "prep_repeat"
-    accepting = prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
+    accepting = prep_accept or prep_repeat or revoke or compare or quoted or evidence == "accept_offer"
     if compare:
         from application_state.agent_conversation import revision_destination as destinations
         from application_state.agent_conversation.revision_selection import RevisionSelection
@@ -344,11 +346,16 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
-            if prep_repeat and body["state"].get("surface") == "plan" and reply_relation in ("repeat", "unclear", "new_topic"):
+            if (prep_accept or prep_repeat) and body["state"].get("surface") == "plan":
                 self.calls.append(req)
-                assert body["state"]["pending_revision"]["status"] == "saved"
+                if reply_relation == "accept":
+                    if revoke:
+                        revocations.append("after_vote")
+                    assert "three bells" in body["state"]["pending_revision"]
+                else:
+                    assert body["state"]["pending_revision"]["status"] == "saved"
                 choices = {"requested_work": "write_current_page", "source_use": "source_needed",
-                           "revision_reply": "repeat"}
+                           "revision_reply": "accept" if reply_relation == "accept" else "repeat"}
                 if reply_relation == "new_topic":
                     choices.update(requested_work="discuss", source_use="conversation_only", revision_reply="new_topic")
                 answers = {name: dict(type="choice", choice=c, confidence=1,
@@ -417,6 +424,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class Answer(WriterWire):
         async def handle_async_request(self, req):
             packet = json.loads(req.content)
+            if prep_stale and reply_relation == "accept":
+                assert "Nothing was saved" in packet["instructions"]
+                assert packet["text"]["format"]["name"] != "revise_paragraph"
             if prep_repeat and reply_relation in ("unclear", "new_topic"):
                 from application_state.agent_conversation.native_plan_assertions import POLICY
                 guidance = "Never infer acceptance" if reply_relation == "unclear" else "Follow the new topic"
@@ -555,6 +565,27 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from apps.live_control_server.routes import conversation_library
     app.include_router(conversation_library.router)
     monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
+
+    def switch_to_prep(message):
+        from application_state.content.service import create_world_plan, commit_plan
+        from apps.live_control_server.services import plan_jev_harness
+        monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
+        monkeypatch.setattr(agent, "_historical_work_resolver", resolve_plan[1])
+        runtime = plan_jev_harness.PlanJevHarness(decision_transport=decisions, writer_transport=wire,
+            decision_api_key="synthetic", writer_api_key="synthetic")
+        monkeypatch.setattr(plan_jev_harness, "default_plan_jev_runtime", lambda: runtime)
+        obj = create_world_plan(title="Unrelated", world_id=world)
+        obj, rev = commit_plan(str(obj.work_object_id), "# Unrelated\n\nThe tower stands.",
+            expected_revision=obj.object_revision, expected_world_id=world)
+        return AgentTurnRequest.model_validate(dict(
+            schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
+            surface=dict(surface_id="plan", instance_id="plan-main"), message=message,
+            owner_scope=dict(kind="world", world_id=world), client_work_state="saved_dirty" if surface == "plan" else "saved_clean",
+            primary_work=dict(kind="plan", object_id=str(obj.work_object_id),
+                expected_revision=obj.object_revision, expected_revision_n=rev.revision_n,
+                expected_content_sha256=rev.content_sha256),
+            graph_request=dict(mode="none"), graph_selection=None, plan_context_policy=dict(schema="dmb_plan_context_policy_v2",
+                policy="auto_plan_world", graph_source="reviewed_native_graph")))
 
     def capture_pointer():
         pointer = service.get_world_pointer(world)
@@ -916,6 +947,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
         for reply_relation, message in (("explain", "Which change?"), closing, *([("page_title", "Bells")] if naming else [])):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
+            if prep_accept and reply_relation == "accept":
+                request = switch_to_prep(message)
+                if prep_stale:
+                    changed = body.replace("Éphanna heard the guard.", "Éphanna heard thunder.")
+                    save_page(tmp_path, str(before.page.work_object_id), changed)
             baseline = capture_pointer()
             history.reset_mock()
             calls = len(decisions.calls), len(wire.calls)
@@ -957,14 +993,26 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
             comparing = compare and reply_relation == ("page_title" if naming else "accept")
             opening = json.loads(decisions.calls[-2 if comparing else -1].content)
-            assert opening["state"]["question"] == message
-            assert opening["questions"]["revision_reply"]["instructions"] == (TITLE_QUESTION if reply_relation == "page_title" else QUESTION)
+            if prep_accept and reply_relation == "accept":
+                assert opening["state"]["user_utterance"] == message
+                assert "user_utterance" in opening["questions"]["revision_reply"]["instructions"]
+            else:
+                assert opening["state"]["question"] == message
+                assert opening["questions"]["revision_reply"]["instructions"] == (TITLE_QUESTION if reply_relation == "page_title" else QUESTION)
             assert "question (World)" in QUESTION and "pending_revision" in QUESTION
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
             assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1)
             from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
             writing = reply_relation == ("page_title" if naming else "accept")
+            if prep_stale and writing:
+                from application_state.agent_conversation.revision_commit import receipt
+                latest = service.list_turns(world, conversation)[-1]
+                assert receipt(latest) is None
+                assert any(getattr(e, "revision_destination", None) == "stale"
+                           for e in latest.graph_context_execution.events)
+                assert pages.snapshot_page(str(before.page.work_object_id), world_id=world).markdown == changed
+                return
             if writing:
                 assert json.loads(wire.calls[-1].content)["text"]["format"]["name"] == "revise_paragraph"
             else:
@@ -1018,25 +1066,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 reply_relation = "repeat"
                 request = request.model_copy(update={"turn_id": str(uuid4()), "message": "Do it again."})
                 if prep_repeat:
-                    from application_state.content.service import create_world_plan, commit_plan
-                    from apps.live_control_server.services import plan_jev_harness
-                    monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
-                    monkeypatch.setattr(agent, "_historical_work_resolver", resolve_plan[1])
-                    runtime = plan_jev_harness.PlanJevHarness(decision_transport=decisions, writer_transport=wire,
-                        decision_api_key="synthetic", writer_api_key="synthetic")
-                    monkeypatch.setattr(plan_jev_harness, "default_plan_jev_runtime", lambda: runtime)
-                    obj = create_world_plan(title="Unrelated", world_id=world)
-                    obj, rev = commit_plan(str(obj.work_object_id), "# Unrelated\n\nThe tower stands.",
-                        expected_revision=obj.object_revision, expected_world_id=world)
-                    request = AgentTurnRequest.model_validate(dict(
-                        schema="dmb_agent_turn_request_v1", client_thread_id=str(uuid4()), turn_id=str(uuid4()),
-                        surface=dict(surface_id="plan", instance_id="plan-main"), message="Go ahead.",
-                        owner_scope=dict(kind="world", world_id=world), client_work_state="saved_clean",
-                        primary_work=dict(kind="plan", object_id=str(obj.work_object_id),
-                            expected_revision=obj.object_revision, expected_revision_n=rev.revision_n,
-                            expected_content_sha256=rev.content_sha256),
-                        graph_request=dict(mode="none"), graph_selection=None, plan_context_policy=dict(schema="dmb_plan_context_policy_v2",
-                            policy="auto_plan_world", graph_source="reviewed_native_graph")))
+                    request = switch_to_prep("Go ahead.")
                 baseline = capture_pointer()
                 counts = len(decisions.calls), len(wire.calls)
                 reads = len(preparations), len(queries)

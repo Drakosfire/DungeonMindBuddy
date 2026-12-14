@@ -159,7 +159,9 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P8a](../Reports/REPORT-pi-conversation.md#p8a-prep-loop) moves retrieval rounds, anchored answers and recovered writer handoffs on an open Plan to Pi. Keep the opening and placement checks with Buddy.
   Signed-in [#7094](https://github.com/Drakosfire/DungeonMindBuddy/pull/7094#issuecomment-7709579137) verified Plan and World answers, reload and the original citation. The mounted scene-card failure remains open.
 - [P8b.1](../Reports/REPORT-pi-conversation.md#p8b1-saved-revision-recall) checks for a completed offer in the existing Prep decision and returns the original link on repeat.
-- P8b.2 must carry a grounded correction and pending revision into the Prep opening, including an unrelated or dirty Plan. Resolve the source via the existing revision tools and return the original link on repeat. Test Build to Prep and Prep to Build, including stale targets and a fresh tab. The existing refusal for a different destination still applies until the new route verifies that target.
+  [Signed-in replay](https://github.com/Drakosfire/DungeonMindBuddy/pull/7095#issuecomment-7710174721) verified the original link after deployment and reload, one save and no second writer. Indirect lookup missed the silver bell account.
+- [P8b.2](../Reports/REPORT-pi-conversation.md#p8b2-accept-an-offer-in-prep) carries pending offers into saved Prep and uses the shared paragraph writer. Verify an unrelated Plan, a fresh tab, stale targets, original citations and retry.
+- P8b.3 must originate grounded offers in saved Prep and prove the reverse transition to Build. Keep the refusal for unrelated destinations without a verified target.
 
 ### Release evidence
 

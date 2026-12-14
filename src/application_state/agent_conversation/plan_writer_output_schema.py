@@ -312,12 +312,12 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         if any(is_anchored_discussion(event) for event in execution.events):
             schema["properties"]["answer_segments"]["items"] = {"anyOf": [
                 _object({"kind": _literal("discussion"), "text": prose}), RevisionOffer.model_json_schema()]}
-    from .revision_replay import prep_clarification
-    clarify_saved = work_frame.get("schema") == PLAN_WORK_SCHEMA and not rules.lookups and prep_clarification(execution)
+    from .native_plan_opening import prep_revision_discussion
+    revision_discussion = work_frame.get("schema") == PLAN_WORK_SCHEMA and not rules.lookups and prep_revision_discussion(execution)
     if format_version == 7:
         if work_frame.get("schema") != BUILD_WORK_SCHEMA or not build_local or rules.lookups:
             raise ValueError("Discussion-only format requires Build discussion without Rules lookups")
-    if format_version == 7 or clarify_saved:
+    if format_version == 7 or revision_discussion:
         schema["properties"]["answer_segments"]["items"] = _object({
             "kind": _literal("discussion"), "text": prose,
         })
