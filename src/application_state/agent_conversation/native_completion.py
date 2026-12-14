@@ -96,7 +96,7 @@ class SurfaceNativeCompletionV1(Strict):
                 self.surface_id=='plan' and isinstance(self.collaboration,ProposedConnectedPage)):
             raise ValueError('This surface does not own the proposed collaboration')
         if (self.surface_id == 'play' and any(isinstance(s, DraftDiscussionV1) for s in self.answer_segments)
-                and any(s.kind not in ('discussion', 'limitation') for s in self.answer_segments)):
+                and any(s.kind not in ('discussion', 'limitation', 'revision_offer') for s in self.answer_segments)):
             raise ValueError("Play requires its own answer segments")
         if build and self.surface_id != 'build':
             raise ValueError('Build work discussion and saved claims require their actual surface owner')

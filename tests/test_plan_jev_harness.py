@@ -441,8 +441,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if adventure_offer and reply_relation in ("offer", "amend"):
                 assert "revision_offer" in packet["instructions"]
                 correction = "Éphanna heard four bells" if reply_relation == "amend" else "Éphanna heard three bells"
+                acknowledgement = [dict(kind="discussion", text="Understood.")] if reply_relation == "amend" else []
                 self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[
-                    dict(kind="revision_offer", author_quote=correction,
+                    *acknowledgement, dict(kind="revision_offer", author_quote=correction,
                          basis_quote="Éphanna heard the guard.", text=f"Shall I revise the account to say {correction}?")],
                     limitations=[], requested_detail_gaps=[]))
                 return await super().handle_async_request(req)
@@ -993,6 +994,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         amended = asyncio.run(post())
         assert amended.status_code == 200, amended.text[:400]
         latest = service.list_turns(world, conversation)
+        assert [s.kind for s in latest[-1].completion.answer_segments] == ["discussion", "revision_offer"]
         _, focus = opening_dialogue(latest, world_id=world, conversation_id=conversation)
         assert focus.offer_turn_id == latest[-1].turn_id and focus.citations[0].turn_id == turn.turn_id
         reply_relation = "accept"

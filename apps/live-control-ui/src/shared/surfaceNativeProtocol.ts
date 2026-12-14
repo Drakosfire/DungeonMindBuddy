@@ -151,7 +151,7 @@ export function isSurfaceNativeCompletion(
   // Adventure corrections can end before Graph acquisition. Saved links are validated separately.
   const runDiscussion=work.surface_id==='play' && q?.schema==='dmb_native_play_world_pending_v1'
     && v.collaboration===null && membership===undefined
-    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation');
+    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
     && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
