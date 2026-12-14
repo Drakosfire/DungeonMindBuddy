@@ -135,7 +135,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5l](../Reports/REPORT-pi-conversation.md#p5l-signed-in-passage-label) shipped in [3f537d2ec42](https://github.com/Drakosfire/DungeonMindBuddy/pull/7074). The original correction now opens only lines 3–4 and labels them accurately.
 - [P5m](../Reports/REPORT-pi-conversation.md#p5m-find-a-saved-original-without-prior-search-hits) searches committed World pages only on acceptance without a resolved citation or retained hits. [Signed-in verification](../Reports/REPORT-pi-conversation.md#p5m-signed-in-discovery) passed on [19efe16ae97](https://github.com/Drakosfire/DungeonMindBuddy/pull/7075) from blank Build without changing either document.
 - [P5n](../Reports/REPORT-pi-conversation.md#p5n-clarify-competing-originals) retains a correction when originals compete. [Live test](../Reports/REPORT-pi-conversation.md#p5n-signed-in-title-response) on [0cb5104b7fc](https://github.com/Drakosfire/DungeonMindBuddy/pull/7076) asked the right question but lost the title reply to new_topic.
-- [P5o](../Reports/REPORT-pi-conversation.md#p5o-interpret-the-title-as-an-answer) shares a dedicated title question between World and Build. Verify a unique recorded paragraph after reload. Explicit redirection outside the offered sources remains separate.
+- [P5o](../Reports/REPORT-pi-conversation.md#p5o-interpret-the-title-as-an-answer) shares a dedicated title question between World and Build. [Signed-in verification](../Reports/REPORT-pi-conversation.md#p5o-signed-in-comparison) on [68668a18d40](https://github.com/Drakosfire/DungeonMindBuddy/pull/7077) accepted the title but compared every original and asked again.
+- [P5p](../Reports/REPORT-pi-conversation.md#p5p-scope-comparison-to-the-named-original) limits comparison to the verified page. Prove a unique stored paragraph after reload. Explicit redirection outside the offered sources remains separate.
 
 ### Release evidence
 

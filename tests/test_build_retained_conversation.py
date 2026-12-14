@@ -920,6 +920,21 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 settled, = [e for e in turn.graph_context_execution.events if type(e) is RevisionSelection]
                 if clarified:
                     assert str(settled.destination.document_id) == documents[1]
+                    from application_state.agent_conversation.revision_selection import (
+                        RevisionBallot, validate_selection_history,
+                    )
+                    execution = turn.graph_context_execution
+                    ballot, = [e for e in execution.events if type(e) is RevisionBallot]
+                    assert ballot.named_document_id == settled.destination.document_id
+                    other, = [ref for ref in leads if ref.document_id != ballot.named_document_id]
+                    for pin in (ballot.named_document_id, None):
+                        events = list(execution.events)
+                        events[ballot.sequence] = ballot.model_copy(update={"named_document_id": pin})
+                        events[settled.sequence] = settled.model_copy(update={"destination": other})
+                        with pytest.raises(ValueError, match="matching lead"):
+                            validate_selection_history(execution.model_copy(update={"events": events}))
+                    events[settled.sequence] = settled.model_copy(update={"destination": "competing"})
+                    validate_selection_history(execution.model_copy(update={"events": events}))
                 else:
                     assert settled.destination == (leads[0] if originals == 1 else "competing")
                     if originals == 2:
@@ -927,6 +942,8 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                         assert "exact title" in response_guidance(turn.graph_context_execution)
                 request = json.loads(case.decisions.calls[-1].content)["state"]
                 assert {p["text"] for p in request["passages"].values()} == {"The truce was sealed by an oath."}
+                if clarified:
+                    assert [p["title"] for p in request["passages"].values()] == ["Treaty 1"]
             else:
                 assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
             assert opening.revision_response.objective.offer_turn_id == offered

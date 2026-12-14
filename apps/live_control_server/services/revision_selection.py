@@ -67,6 +67,7 @@ async def compare(adapter, opening, *, transport, api_key):
             if limit is not None and estimate + adapter.budget["outputReserveTokens"] > limit:
                 raise ValueError("Revision request exceeds controller context")
         event = selection.RevisionBallot(event_id=uuid4(), sequence=len(execution.events),
+            named_document_id=selection.ballot_document(opening, request),
             provider_attempt_id=UUID(prepared.attempt_id), decision_request_id=opening.event_id,
             parent_request_sha256=t.canonical_sha256(opening), envelope_sha256=prepared.body_sha256,
             serializer_version="typesafe-sdk-json-v1", provider=PROVIDER, model=MODEL,
