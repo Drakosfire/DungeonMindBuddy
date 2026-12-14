@@ -1630,6 +1630,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     assert set(body["state"]["passages"][name]) == {"title", "text"}
                     answer = body["state"].get("destination_answer")
                     choice = "original" if not answer or body["state"]["passages"][name]["title"] in answer else "mention"
+                    if failure == "native_offer":
+                        choice = "original" if "source-local episode" in body["state"]["passages"][name]["text"] else "mention"
                     answers[name] = dict(type="choice", choice=choice, confidence=1,
                         probabilities={key: float(key == choice) for key in choices})
                     continue
@@ -2045,7 +2047,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if failure == "native_offer":
                         exposed = [row for row in exposed if "The source describes a source-local episode." in row["text"]]
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
-                        text='The source describes a source-local episode.',
+                        text=("This source-local episode appears in the account."
+                              if failure == "native_offer" and "A different account." in human_text
+                              else "The source describes a source-local episode."),
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
                 elif not supports_answer:
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:

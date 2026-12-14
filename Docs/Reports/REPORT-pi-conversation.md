@@ -852,3 +852,15 @@ Use the first Run decision to interpret a reply to a pending source correction. 
 Mounted p9b-78dedafc at 6efe152b3d0 measured 3,022 ms median against 2,830 ms pre-Pi and Prep 5,683 ms against 5,383 ms. Both PAGE-EDIT-3 variants passed. Both CLARIFY cases remain unproven. PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,635 output), gpt-6-luna five (10,165 input, 699 output). Cost unavailable. Verified seed and reader cleanup.
 
 Review added a tied repeat vote followed by a new scene question. Neither can save or replay. The first keeps the objective open and the next returns the saved scene note and closes the objective.
+
+[Production 143af83903f](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49381061750) exposed a gap. From unrelated Build, a question about Mirathorn without a title cited Harbor chronicle revision 3 in 11.01 s. An offer added a basalt arch to the first safe inlet (5.41 s). After deployment, “Do it” in Moon Bridge Run recorded acceptance in 7.78 s but returned unsupported. No save. The citation included lines 1–5 and the previously cited answer paraphrased the middle paragraph. Jev 1.14.0 used five calls (22,823 input and 4,777 output tokens), gpt-6-luna three (7,015 input and 882 output). Price unavailable.
+
+### P9b.2 Compare a paraphrased source
+
+Keep the exact P5e path. When a single earlier claim of at least four distinct words cannot locate an exact paragraph, use the existing comparison inside that verified read. Only complete plain paragraphs with overlapping terms can enter the vote. Reject clipped blocks, distinct read ranges and overflow. Empty results do not widen the search. Require one original with no uncertainty even for a single candidate. Recheck the same witnesses at commit.
+
+The [Build HTTP case](../../tests/test_build_retained_conversation.py) includes two matching paragraphs, an unrelated ending and a paraphrase. [Discovery cases](../../tests/test_revision_discovery.py) cover clipped blocks, unsupported content and overflow. The Run harness exercises interruption before comparison separately.
+
+Mounted p9para-4685a697 at e326bb237ec measured 2,884 ms median against 2,830 ms pre-Pi. Prep took 5,507 ms against 5,383 ms. Both page-edit controls passed. Both clarification cases remain unproven and PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 used 11 calls (13,169 input and 1,635 output tokens) and gpt-6-luna five (10,165 input and 765 output). Price unavailable. Verified seed and reader cleanup.
+
+Review found that clipping indentation or trailing spaces could hide a competing paragraph. Preserve those bytes and allow only separator line breaks at read edges. The regression tests require both competing paragraphs before clipping and no comparison after clipping.
