@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "quoted_offer", "discover_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -252,7 +252,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
     revoke = evidence == "revoke_offer"
-    compare = evidence == "discover_offer"
+    naming = evidence == "title_offer"
+    compare = evidence == "discover_offer" or naming
     quoted = evidence == "quoted_offer"
     accepting = revoke or compare or quoted or evidence == "accept_offer"
     if compare:
@@ -262,6 +263,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
         def with_lead(*args, **kwargs):
             event = bind(*args, **kwargs)
+            if naming:
+                # Simulate only the first tie. The named reply must pass real World access,
+                # reader, comparison and append checks against the cited Bells page.
+                if event.revision_response.relation == "accept":
+                    return event.model_copy(update={"revision_destination": "competing"})
+                return event
             return event.model_copy(update={"revision_destination":
                 destinations.RevisionLeads(passages=(event.revision_destination,))})
 
@@ -352,7 +359,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             response = await super().handle_async_request(req)
             answer = response.json()
             if reply_relation:
-                assert body["state"]["pending_revision"].endswith("three bells?")
+                pending = body["state"]["pending_revision"]
+                if reply_relation == "page_title":
+                    assert pending["awaiting"] == "original_page_title"
+                    pending = pending["offer"]
+                assert pending.endswith("three bells?")
                 if revoke and reply_relation == "accept":
                     revocations.append("after_vote")
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
@@ -861,7 +872,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             with pytest.raises(ValueError, match="supporting claims"):
                 verify_focus_locked(conn, pending, missing)
         closing = ("accept", "Do it.") if accepting else ("cancel", "Forget that revision.")
-        for reply_relation, message in (("explain", "Which change?"), closing):
+        for reply_relation, message in (("explain", "Which change?"), closing, *([("page_title", "Bells")] if naming else [])):
             request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
             baseline = capture_pointer()
             history.reset_mock()
@@ -901,11 +912,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                                for e in denied_turn.graph_context_execution.events)
                 return
             assert follow.status_code == 200, follow.text[:500]
-            from application_state.agent_conversation.revision_objective import QUESTION
-            comparing = compare and reply_relation == "accept"
+            from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
+            comparing = compare and reply_relation == ("page_title" if naming else "accept")
             opening = json.loads(decisions.calls[-2 if comparing else -1].content)
             assert opening["state"]["question"] == message
-            assert opening["questions"]["revision_reply"]["instructions"] == QUESTION
+            assert opening["questions"]["revision_reply"]["instructions"] == (TITLE_QUESTION if reply_relation == "page_title" else QUESTION)
             assert "question (World)" in QUESTION and "pending_revision" in QUESTION
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
@@ -920,7 +931,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                               if getattr(e, "revision_response", None)]
             choice = opening_event.revision_response
             assert choice.relation == reply_relation
-            if reply_relation == "accept":
+            if naming and reply_relation == "accept":
+                assert opening_event.revision_destination == "competing"
+            elif reply_relation in ("accept", "page_title"):
                 target = opening_event.revision_destination
                 if comparing:
                     settlement, = (e for e in reopened[-1].graph_context_execution.events
@@ -948,7 +961,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert choice.objective.offer_turn_id == turn.turn_id
             assert choice.objective.citations[0].turn_id == turn.turn_id
             _, focus = opening_dialogue(reopened, world_id=world, conversation_id=conversation)
-            assert focus == (choice.objective if reply_relation == "explain" else None)
+            if naming and reply_relation == "accept":
+                assert focus.awaiting_source == "cited"
+            else:
+                assert focus == (choice.objective if reply_relation == "explain" else None)
     if published:
         request = request.model_copy(update={"turn_id": str(uuid4()), "message": "What did B do again?"})
         baseline = capture_pointer()
@@ -995,18 +1011,23 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     assert [q.name for q in request.questions] == ["operation", "revision_reply", "revision_source"]
     assert request.state["pending_revision"] == {"correction": focus.correction, "offer": focus.proposal.text}
     assert "private-" not in str(request.state)
-    from application_state.agent_conversation.revision_objective import TITLE_QUESTION
+    from application_state.agent_conversation.revision_objective import TITLE_QUESTION, TITLE_OPTIONS
     from application_state.agent_conversation.jev_retrieval_contract import decode_selection
     from generationengine.types import ChoiceDecisionAnswer
     from tests.test_jev_retrieval_contract import result as typed_result
+    with pytest.raises(ValueError, match="Unknown reply"):
+        decode_selection(parent, typed_result(answers=dict(
+            operation=ChoiceDecisionAnswer(selected="finish_retrieval"),
+            revision_reply=ChoiceDecisionAnswer(selected="page_title"),
+            revision_source=ChoiceDecisionAnswer(selected="original_account"))))
     for pin in ("cited", "a"*64):
         waiting = focus.model_copy(update={"awaiting_source": pin})
-        answer = parent.model_copy(update={"question": "Use the east ledger.", "revision_objective": waiting})
+        answer = parent.model_copy(update={"question": "East ledger", "revision_objective": waiting})
         clarified = prepare_decision(answer)
         assert [q.name for q in clarified.questions] == ["operation", "revision_reply"]
         assert clarified.questions[-1].question == TITLE_QUESTION
         answers = dict(operation=ChoiceDecisionAnswer(selected="finish_retrieval"),
-                       revision_reply=ChoiceDecisionAnswer(selected="accept"))
+                       revision_reply=ChoiceDecisionAnswer(selected="page_title"))
         assert decode_selection(answer, typed_result(answers=answers)).operation == "finish_retrieval"
         with pytest.raises(ValueError, match="unexpected decision answers"):
             decode_selection(answer, typed_result(answers=answers | {
@@ -1015,10 +1036,18 @@ def test_world_revision_uses_shared_source_and_reply_votes():
         assert clarified.state["pending_revision"] == dict(offer=focus.proposal.text, correction=focus.correction,
                                                             awaiting="original_page_title")
         assert "private-" not in str(clarified.state) and "a"*64 not in str(clarified.state)
-        for vote in OPTIONS:
+        with pytest.raises(ValueError, match="Unknown reply"):
+            decode_selection(answer, typed_result(answers=answers | {"revision_reply": ChoiceDecisionAnswer(selected="accept")}))
+        for vote in TITLE_OPTIONS:
             result = SimpleNamespace(answers={"revision_reply": SimpleNamespace(selected=vote,
-                probabilities={key: float(key == vote) for key in OPTIONS})})
-            assert revision_response(answer, result).relation == vote
+                probabilities={key: float(key == vote) for key in TITLE_OPTIONS})})
+            decision = revision_response(answer, result)
+            assert decision.relation == vote
+            if vote == "page_title":
+                from application_state.agent_conversation.revision_objective import response_guidance
+                for reason in ("unsupported", "passage_required", "discovery_limit"):
+                    event = SimpleNamespace(revision_response=decision, revision_destination=reason)
+                    assert "could not be verified" in response_guidance(SimpleNamespace(events=[event]))
     def decide(reply, source):
         result = SimpleNamespace(answers={
             "revision_reply": SimpleNamespace(selected="accept",
