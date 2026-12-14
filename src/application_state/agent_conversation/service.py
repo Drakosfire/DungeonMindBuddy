@@ -4131,7 +4131,7 @@ class AgentConversationService:
                                     allow_native_build_intent=False, guarded_prefix=None, allow_revision=False):
         """Use reset's lock order and the actual moving claim, not a source grant."""
         from .native_context import SurfaceNativeContextReceiptV1
-        from .native_execution import (NativeBuildActionV1, NativeWorldActionV1, NativePlanActionV2, NativePlanActionV3,
+        from .native_execution import (NativeBuildActionV1, NativeWorldActionV1, NativePlayActionV1, NativePlanActionV2, NativePlanActionV3,
                                        SurfaceNativeExecutionV1, uses_build_source_observation)
         from .build_source_free import validate_pending_conversation_pointer
         pointer = repo.lock_world_state(conn, world_id)
@@ -4155,7 +4155,7 @@ class AgentConversationService:
                 and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                 and (allow_native_build_intent and type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                      or allow_revision and type(turn.graph_context_execution.policy.action) in (
-                         NativeWorldActionV1, NativePlanActionV2, NativePlanActionV3))):
+                         NativeWorldActionV1, NativePlayActionV1, NativePlanActionV2, NativePlanActionV3))):
             if pointer is None or pointer.active_conversation_id != conversation_id:
                 raise ApplicationStateConflictError('Native intent lost its active conversation')
         else:

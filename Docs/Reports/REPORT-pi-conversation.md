@@ -840,3 +840,15 @@ Mounted p9a-e4330862 median 2,969 ms versus 2,830 ms pre-Pi. Prep 5,665 ms versu
 ### P9a.2 Run work bounds
 
 Both P1 failures reproduced. During provider dispatch, reading the execution to check for pending Build work forced a full snapshot of a checkpointed Run. Only Build needs that check. Keep the existing checkpoint and permission checks. All nine [shared preparation and anchored writer checks](../../tests/test_shared_anchored_turn.py) passed after the change, including the original zero-copy assertions.
+
+[Production 0f7a5af7cb7](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49377878098) continued the Moon Bridge Run conversation after deployment. The scene-only quote took 5.48 s with one Jev 1.14.0 call (592 input, 60 output) and one gpt-6-luna call (1,259 input, 77 output). Cost unavailable. Both replies survived reload with one completion each. The Run, progress and edition checks matched the previous deployment. These different questions do not establish a latency improvement.
+
+### P9b.1 Accept a correction in Run
+
+Use the first Run decision to interpret a reply to a pending source correction. Prep and Run share the reply menu. The normal Run action remains available for a new topic. Guest access, explicit references and missing document authority do not enable the vote. A GM accepting the correction enters the existing source comparison and single-paragraph commit. Finish the Run opening session before binding an editable destination under current access.
+
+[HTTP cases](../../tests/test_plan_jev_harness.py) exercise direct and competing sources, expiry before comparison, revoked access and changed text. Compare the Run snapshot, including progress and the saved session edition, before and after acceptance. Repeating the instruction must preserve the original link in both saved messages, without another writer or revision. The [browser protocol](../../apps/live-control-ui/src/shared/surfaceNativeProtocol.test.ts) admits discussion on the matching pending Run receipt without accepting edits or invented claims.
+
+Mounted p9b-78dedafc at 6efe152b3d0 measured 3,022 ms median against 2,830 ms pre-Pi and Prep 5,683 ms against 5,383 ms. Both PAGE-EDIT-3 variants passed. Both CLARIFY cases remain unproven. PLAN-CARDS-1 failed selected source and typed playable scene. 92 unobserved. Jev 1.14.0 made 11 calls (13,169 input, 1,635 output), gpt-6-luna five (10,165 input, 699 output). Cost unavailable. Verified seed and reader cleanup.
+
+Review added a tied repeat vote followed by a new scene question. Neither can save or replay. The first keeps the objective open and the next returns the saved scene note and closes the objective.

@@ -38,7 +38,8 @@ def validate_binding(execution, binding):
     surface = execution.policy.action.surface_id
     if surface == "plan" and (opening is None or anchored_discussion(execution, before_sequence=binding.sequence) != opening):
         raise ValueError("Prep recall requires its acknowledged source-free opening")
-    expected = {"build": (t.BuildOpeningIntentSelectedV1,), "world": native_selection_types(),
+    from .native_retrieval import NativePlayIntentSelectedV1
+    expected = {"play": (NativePlayIntentSelectedV1,), "build": (t.BuildOpeningIntentSelectedV1,), "world": native_selection_types(),
                 "plan": (NativePlanAuthorScopeObservedV1,)}.get(surface, ())
     if (type(binding) is not t.CompletionBindingEventV1 or events[-1] != binding
             or type(opening) not in expected or not binding.revision_replay

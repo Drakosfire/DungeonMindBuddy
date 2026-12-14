@@ -131,13 +131,26 @@ async def compare(adapter, opening, *, transport, api_key):
             await client.aclose()
 
 
+def guest_principal(principal):
+    from .hosted_native_graph_access import HostedGuestGraphPrincipal
+    return isinstance(principal, HostedGuestGraphPrincipal) or getattr(principal, "auth_method", None) == "hosted_guest"
+
+
+def run_revision_objective(adapter):
+    """A guest may discuss the Run. Only a GM with current document access can continue an edit."""
+    principal = adapter.native_principal
+    if (getattr(principal, "role", None) != "gm" or guest_principal(principal)
+            or not callable(getattr(adapter, "revision_access", None)) or adapter.request.authored_references):
+        return None
+    return getattr(adapter, "revision_objective", None)
+
+
 def revision_authority(adapter):
     from .native_statement_clause_reads import revision_readers
     from .tiptap_markdown_write import commit_verified_paragraph
-    from .hosted_native_graph_access import HostedGuestGraphPrincipal
 
     principal = adapter.native_principal
-    if isinstance(principal, HostedGuestGraphPrincipal) or getattr(principal, "auth_method", None) == "hosted_guest":
+    if guest_principal(principal):
         from .agent_turn_service import AgentTurnServiceError
         raise AgentTurnServiceError("Guest Buddy cannot revise saved documents from chat.",
                                     code="guest_turn_capability_unavailable", status_code=403)

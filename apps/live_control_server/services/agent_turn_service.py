@@ -1955,7 +1955,10 @@ class _ClaimFence:
                                and self.trace is not None and host_work_observer.get() is not None)
             measure = self.trace.measure_host_work if detailed_writer else lambda _: nullcontext()
             try:
-                if session is not None and (method_name in ("revision_comparison", "prepare_revision", "complete_revision_replay") or (
+                # A revision selection binds the live document under the service's access lock.
+                revision_command = ("revision_access" in fields or method_name in (
+                    "revision_comparison", "prepare_revision", "complete_revision_replay"))
+                if session is not None and (revision_command or (
                         session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()

@@ -13,7 +13,7 @@ from pydantic import Field, model_validator
 
 from . import types as t
 from .build_draft_answer import DraftDiscussionV1, normalize_native_segment
-from .native_plan_opening import prep_revision_discussion
+from .revision_objective import adventure_revision_discussion
 from .relationship_review import RelationshipCollaborationV3
 from .revision_offer import RevisionOffer
 from .lore_page_review import ProposedLorePage
@@ -95,7 +95,8 @@ class SurfaceNativeCompletionV1(Strict):
         if self.collaboration is not None and self.surface_id != 'build' and not (
                 self.surface_id=='plan' and isinstance(self.collaboration,ProposedConnectedPage)):
             raise ValueError('This surface does not own the proposed collaboration')
-        if self.surface_id == 'play' and any(isinstance(s, DraftDiscussionV1) for s in self.answer_segments):
+        if (self.surface_id == 'play' and any(isinstance(s, DraftDiscussionV1) for s in self.answer_segments)
+                and any(s.kind not in ('discussion', 'limitation') for s in self.answer_segments)):
             raise ValueError("Play requires its own answer segments")
         if build and self.surface_id != 'build':
             raise ValueError('Build work discussion and saved claims require their actual surface owner')
@@ -185,9 +186,9 @@ def _validate_citations(completion, receipt, execution, auth, evidence):
                 t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
         )) for segment in completion.answer_segments):
             raise ValueError("World discussion cannot contain work claims or authoring")
-    elif (completion.surface_id == "plan" and not prep_revision_discussion(execution)
+    elif (completion.surface_id in {"plan", "play"} and not adventure_revision_discussion(execution)
           and any(isinstance(s, DraftDiscussionV1) for s in completion.answer_segments)):
-        raise ValueError("Saved Plan needs its own discussion format")
+        raise ValueError("Adventure discussion needs its verified opening")
     # Evidence is freshly reconstructed by this module's entry point, never an
     # arbitrary caller-supplied list or a second persisted inclusion manifest.
     pending_identity = None
@@ -559,7 +560,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 segments.append(segment)
                 body_cites.extend(body)
             segments.append(offer)
-        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world" or prep_revision_discussion(execution)):
+        elif row.get("kind") == "discussion" and (execution.policy.action.surface_id == "world" or adventure_revision_discussion(execution)):
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':

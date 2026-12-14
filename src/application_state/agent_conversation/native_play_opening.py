@@ -32,11 +32,17 @@ def prepare_play_opening(request: NativePlayOpeningInputV1) -> DecisionRequest:
     return prepare_opening_intent("play", state)
 
 
-def decode_play_opening(result: DecisionResult) -> str:
+def decode_play_opening(result: DecisionResult, objective=None) -> str:
     """Return an offered intent without granting any Run operation."""
-    choice = validated_choice_answers(result, {"requested_work"})["requested_work"]
+    from .revision_objective import decide_response, reply_questions
+    expected = {"requested_work"}
+    if objective:
+        expected.update(name for name, _, _ in reply_questions(objective.pending_prompt()))
+    choice = validated_choice_answers(result, expected)["requested_work"]
     if choice not in opening_action_menu("play"):
         raise ValueError("Play decision is outside its opening action menu")
+    if objective and decide_response(objective, result).relation != "new_topic":
+        return "discuss"
     return choice
 
 

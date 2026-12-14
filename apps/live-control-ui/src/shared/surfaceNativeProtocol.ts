@@ -148,7 +148,10 @@ export function isSurfaceNativeCompletion(
   const sources=new Set<number>(),graphs=new Map<number,string[]>(),saved=new Set<number>(),blocks=new Set<string>();
   let authored=false,buildAuthored=false,proposal=false,partial=false,discussion=false,pdf=false;
   const work=r.work_context;
-  // A Prep revision can end in discussion before Graph acquisition. Its link is validated separately.
+  // Adventure corrections can end before Graph acquisition. Saved links are validated separately.
+  const runDiscussion=work.surface_id==='play' && q?.schema==='dmb_native_play_world_pending_v1'
+    && v.collaboration===null && membership===undefined
+    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation');
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
     && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
@@ -189,7 +192,7 @@ export function isSurfaceNativeCompletion(
       }
       discussion=true;
     }
-    else if((work.surface_id==='build'||work.surface_id==='world'||prepDiscussion)&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
+    else if((work.surface_id==='build'||work.surface_id==='world'||prepDiscussion||runDiscussion)&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
     else if(work.surface_id==='build'&&s.kind==='draft_reference_claim') {if(!isDraftReferenceClaim(s))return false;buildAuthored=true;}
     else if((work.surface_id==='build'||work.surface_id==='plan')&&s.kind==='related_page_claim') {
       if(!isRelatedPageClaim(s,nativeWorkWorld(work)))return false;buildAuthored=true;

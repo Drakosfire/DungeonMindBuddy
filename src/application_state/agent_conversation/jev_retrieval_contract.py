@@ -271,8 +271,10 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
     if type(request) is NativePlayIntentDecisionInputV1:
         from .native_play_opening import NativePlayOpeningInputV1, prepare_play_opening
 
-        return prepare_play_opening(NativePlayOpeningInputV1(
+        from .revision_objective import with_revision_questions
+        decision = prepare_play_opening(NativePlayOpeningInputV1(
             question=request.question, dialogue=request.dialogue))
+        return with_revision_questions(decision, request.revision_objective)
     shared_relevance = ((type(request) in _SHARED_RELEVANCE_TYPES or _planned_input(request))
         and any(c.kind != KEYWORD_KIND for c in request.candidates))
     questions = [ChoiceDecisionQuestion(
@@ -492,7 +494,7 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if type(request) is NativePlayIntentDecisionInputV1:
         from .native_play_opening import decode_play_opening
 
-        work = decode_play_opening(result)
+        work = decode_play_opening(result, request.revision_objective)
         return RetrievalSelection(
             operation="discover_more" if work == "read_source" else "finish_retrieval",
             selected_handles=(),
