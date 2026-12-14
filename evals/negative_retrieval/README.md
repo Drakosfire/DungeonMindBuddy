@@ -386,18 +386,17 @@ An existing ordinary captured turn passed this verifier read-only; its fixture
 was constructed from that same capture and is an adapter smoke, not a frozen
 benchmark or model-quality result.
 
-`build_inline_witness.generate` derives a single test from the current mounted
-conversation owner fixture using guarded anchors. The current witness renders
-saved typed Build questions, submits an answer to a scripted completed transport,
-and remounts with simulated saved question, answer and reply. It disables the
-owner test's automatic Details-click observer and opens Details explicitly.
-The generated test is byte-identical to the retained witness that passed twice
-(1 passed, 324 filtered), using Node 21.6.2, copied locked dependencies and the
-frontend lock. Evidence and prior inconsistent runs are retained at
-`Projects/.codex/buddy-check.inline-continuation.666msV`. Scripted transport and
-history do not prove server completion, durable persistence, no mutation,
-actual model behavior, browser layout or deployment. Node 21 is not the
-repository's required Node 22 exact-source qualification.
+Run the [mounted Build witness](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx)
+from the UI package with `node_modules/.bin/vitest run src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx -t 'negative retrieval Build inline'`.
+It now lives directly in the shared conversation harness. The old generator
+depended on a removed test name and rewrote the owner fixture to inject Build.
+The witness verifies the question, local answer across remount, one bound send,
+a scripted completed turn after a lost HTTP response, and both messages
+after another remount. It checks that no page insertion or duplicate send
+occurs. The lost response leaves a separate retained request copy in this
+scripted fixture. This verifies transcript display, not recovery cleanup.
+Use the [HTTP test](../../tests/test_build_retained_conversation.py) for
+server admission and replay. Neither substitutes for live provider evidence.
 
 `controller_observations` projects only fixed choice labels and related-page vote
 counts from captured *unvalidated* provider decisions, alongside provider/model

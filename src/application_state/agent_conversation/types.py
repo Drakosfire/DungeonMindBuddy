@@ -1113,7 +1113,17 @@ class RetryTurnReference(StrictModel):
 class BuildClarificationChoiceV1(StrictModel):
     turn_id: UUID
     pointer_revision: int = Field(strict=True, ge=1)
-    option_index: int = Field(strict=True, ge=0, lt=5)
+    option_index: int | None = Field(default=None, strict=True, ge=0, lt=5, exclude_if=lambda v: v is None)
+    answers: tuple[str | None, ...] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @model_validator(mode="after")
+    def single_reply(self):
+        if (self.answers is None) == (self.option_index is None):
+            raise ValueError("Choose one option or provide written answers")
+        if self.answers is not None and (not any(self.answers)
+                or any(a is not None and not a.strip() for a in self.answers)):
+            raise ValueError("A skipped answer must be null and at least one answer is required")
+        return self
 
 
 class BuildGraphIntentV1(SubmittedTurnIntentV1):

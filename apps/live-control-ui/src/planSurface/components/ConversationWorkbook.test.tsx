@@ -73,33 +73,22 @@ it('automatically presents typed questions without Markdown guessing and retains
  expect(add).toHaveBeenCalledWith(expect.stringContaining('My answer: Yes, an unplayed possibility.'));
 });
 
-it('offers typed choices and sends only the selected answer to composer review',()=>{
+it('sends a typed option or custom answer only through its bound question',()=>{
  const collaboration={kind:'questions' as const,questions:[{
   text:'Which should I verify?',options:['The name','The location'],
  }]};
+ const onReply=vi.fn();
  const add=mount(vi.fn(),{collaboration});
+ expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
+ cleanup();mount(add,{collaboration,onReply});
  expect(screen.queryByLabelText('Include question 1')).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'The location'}));
- expect(screen.getByRole('button',{name:'The location'})).toHaveAttribute('aria-pressed','true');
- expect(add).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
- expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
- fireEvent.click(screen.getByRole('button',{name:'The name'}));
- fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
- expect(add).toHaveBeenCalledTimes(1);
- expect(add).toHaveBeenCalledWith(expect.stringContaining('Question: Which should I verify?\nMy answer: The location'));
-});
-
-it('allows a custom answer and disables choices when their scope is unavailable',()=>{
- const collaboration={kind:'questions' as const,questions:[{
-  text:'Which should I verify?',options:['The name','The location'],
- }]};
- const add=mount(vi.fn(),{collaboration,choiceDisabled:true});
- expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
- cleanup();mount(add,{collaboration});
+ expect(onReply).toHaveBeenCalledExactlyOnceWith({option_index:1});
+ onReply.mockClear();
  fireEvent.change(screen.getByLabelText('Your answer'),{target:{value:'Check both against the recap.'}});
- fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
- expect(add).toHaveBeenCalledWith(expect.stringContaining('My answer: Check both against the recap.'));
+ fireEvent.click(screen.getByRole('button',{name:'Send answer'}));
+ expect(onReply).toHaveBeenCalledExactlyOnceWith({answers:['Check both against the recap.']});
+ expect(add).not.toHaveBeenCalled();
 });
 it('uses both typed plan rows and actions without parsing the acknowledgment',()=>{
  mount(vi.fn(),{source:'Sounds fun. Here is the plan.',collaboration:{kind:'plan',steps:[{text:'Read the existing table.',kind:'discuss'},{text:'Prepare page prose.',kind:'prepare_insertion'}]}});

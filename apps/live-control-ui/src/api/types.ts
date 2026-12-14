@@ -867,9 +867,11 @@ export interface WorldPlayAgentTurnRequestV1 {
 
 export type ReviewedStepReference = {conversation_id:string;source_turn_id:string;command_id:string};
 
+export type BuildQuestionReply = {option_index: number} | {answers: (string | null)[]};
+
 /** Build retains a verified saved basis and separately captured authored working context. */
 export interface WorldBuildAgentTurnRequestV1 {
-  clarification_choice?: {turn_id: string; pointer_revision: number; option_index: number};
+  clarification_choice?: {turn_id: string; pointer_revision: number} & BuildQuestionReply;
   build_authored_references?: AuthoredReferenceInput;
   build_image_move_capture?: import("./buildImageMoveReviewApi").BuildImageMoveCapture;
   retry_of?: {turn_id:string;revision:number;retained_snapshot_sha256?:string;question_only?:true;answer_in_conversation?:true};

@@ -917,3 +917,39 @@ def test_saved_page_discussion_proof_binds_scope_to_its_original_menu():
         questions["source_need"] = c.opening_discussion_source_question(menu_digest=other)
         with pytest.raises(ValueError, match="admitted ballot"):
             c.verify_build_intent_opening(wire, response, menu_digest=menu)
+
+
+@pytest.mark.parametrize("answers,message,valid", [
+    (["Quiet", "A theft"], "1. Quiet\n2. A theft", True),
+    (["Quiet\n2. A theft", None], "1. Quiet\n2. A theft", False),
+    (["Quiet\n2. A theft", None], "1. Quiet\n   2. A theft", True),
+    ([None, "A theft"], "2. A theft", True),
+    ([None, "A theft"], "1. A theft", False),
+    (["Quiet"], "Quiet", False),
+    (["Quiet", "A theft"], "1. Quiet\n2. An ambush", False),
+])
+def test_bound_written_answers(monkeypatch, answers, message, valid):
+    from types import SimpleNamespace as Record
+    from application_state.agent_conversation import build_clarification_choice as choices
+
+    saved = Record(turn_id=uuid4())
+    monkeypatch.setattr(choices.repository, "list_turn_page", lambda *a, **kw: ([saved], False))
+    monkeypatch.setattr(choices, "_reply_object", lambda *a: {
+        "kind": "questions", "source": {"surface_id": "build", "document_id": "page"},
+        "questions": [{"text": "Tone?"}, {"text": "Conflict?"}]})
+    submission = Record(world_id="world", conversation_id=uuid4(), user_text=message,
+                        provenance=Record(primary_work=Record(object_id="page")))
+    choice = t.BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, answers=answers)
+    args = (None, submission, Record(revision=3), Record(clarification_choice=choice))
+    if valid:
+        choices.validate_choice(*args)
+    else:
+        with pytest.raises(choices.BuildClarificationChoiceUnavailable):
+            choices.validate_choice(*args)
+
+
+@pytest.mark.parametrize("reply", [{}, {"answers": []}, {"answers": [None]}, {"answers": ["  "]},
+                                   {"answers": ["both"], "option_index": 0}])
+def test_bound_written_answers_require_one_kind(reply):
+    with pytest.raises(ValueError):
+        t.BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, **reply)
