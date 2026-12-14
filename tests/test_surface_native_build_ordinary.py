@@ -3692,6 +3692,43 @@ def test_ordinary_graph_checkpoint_survives_lease_renewal(lane, tmp_path, monkey
     assert all(row['metrics']['commit']['count'] == 1 for row in (renewal, ballot))
 
 
+@pytest.mark.parametrize("mutation", ["caret", "instruction"])
+def test_changed_selected_instruction_or_capability_refuses_before_writer(lane, monkeypatch, tmp_path, mutation):
+    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+
+    proposal = BuildJevHarness._proposal
+    refusals = []
+
+    async def change_selected(self, adapter, driver, **fields):
+        assert fields["native_rules"] is not None
+        if mutation == "caret":
+            cap = adapter.request.build_write_capability
+            basis = cap.basis.model_copy(update={"caret": cap.basis.caret + 1})
+            update = {"build_write_capability": cap.model_copy(update={"basis": basis})}
+        else:
+            update = {"message": "A different instruction"}
+        adapter.request = adapter.request.model_copy(update=update)
+        try:
+            return await proposal(self, adapter, driver, **fields)
+        except ValueError as exc:
+            refusals.append(str(exc))
+            raise
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    monkeypatch.setattr(BuildJevHarness, "_proposal", change_selected)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, True, False, True, capture_pending=True,
+                       requested_work="write_current_page", source_need="anchored",
+                       message="Add a copper lamp here for review.", dispatch=send)
+    assert refusals == ["Captured capability or selected tool instruction changed"]
+    assert case.response.status_code == 503 and case.turn.completion is None
+    ballots = [set(json.loads(call.content)["questions"]) for call in case.decisions.calls]
+    assert ballots == [{"requested_work", "source_need"}, {"source_need"}]
+    assert not case.writer.calls
+
+
 def _lose_pi_after_commit(monkeypatch, world, body, lost):
     from application_state.agent_conversation import library
     from apps.live_control_server.services import pi_world_loop as pi

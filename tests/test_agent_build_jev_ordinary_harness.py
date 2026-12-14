@@ -437,47 +437,6 @@ def test_unknown_provider_never_falls_back_or_replays(
     assert (len(decisions.calls), len(writer.calls)) == counts
 
 
-@pytest.mark.parametrize("mutation", ["caret", "instruction"])
-def test_changed_selected_instruction_or_capability_refuses_before_writer(
-    build_case, monkeypatch, tmp_path, mutation
-):
-    case, _ = ordinary_case(build_case, monkeypatch, authoring=True)
-    decisions, writer = DecisionWire(operation="propose_build_insertion"), WriterWire()
-
-    class ChangedHarness(BuildJevHarness):
-        async def _proposal(self, adapter, driver):
-            if mutation == "caret":
-                cap = adapter.request.build_write_capability
-                adapter.request = adapter.request.model_copy(
-                    update={
-                        "build_write_capability": cap.model_copy(
-                            update={
-                                "basis": cap.basis.model_copy(
-                                    update={"caret": cap.basis.caret + 1}
-                                )
-                            }
-                        )
-                    }
-                )
-            else:
-                adapter.request = adapter.request.model_copy(
-                    update={"message": "A different instruction"}
-                )
-            return await super()._proposal(adapter, driver)
-
-    from apps.live_control_server.services.agent_turn_service import (
-        AgentTurnServiceError,
-    )
-
-    with pytest.raises(AgentTurnServiceError):
-        execute(
-            case,
-            tmp_path,
-            ChangedHarness(decision_transport=decisions, writer_transport=writer),
-        )
-    assert len(decisions.calls) == 1 and writer.calls == []
-
-
 def test_approved_ordinary_proposal_saves_and_reopens_through_real_markdown_boundary(
     build_case, monkeypatch, tmp_path
 ):
