@@ -140,7 +140,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5q](../Reports/REPORT-pi-conversation.md#p5q-preserve-a-resolved-title-reply) preserves discussion after a verified title answer. [Live](../Reports/REPORT-pi-conversation.md#p5q-signed-in-bare-title), a bare title survived reload but failed to select the page.
 - [P5r](../Reports/REPORT-pi-conversation.md#p5r-separate-page-choice-from-approval) gives a title its own answer type. [Signed-in verification](../Reports/REPORT-pi-conversation.md#p5r-signed-in-bare-title) still returned unclear after reload.
 - [P5s](../Reports/REPORT-pi-conversation.md#p5s-exact-title-after-an-uncertain-vote) checks a whole-title answer against revalidated candidates. [Both signed-in conversations](../Reports/REPORT-pi-conversation.md#p5s-signed-in-title-selection) selected the exact passage after reload, including the fresh unclear vote.
-- [P5t](../Reports/REPORT-pi-conversation.md#p5t-explicit-redirection) scopes a redirected request to one authorized named page. Verify selection from unrelated work without editing either page.
+- [P5t](../Reports/REPORT-pi-conversation.md#p5t-explicit-redirection) scopes a redirected request to one authorized named page. [Live verification](../Reports/REPORT-pi-conversation.md#p5t-signed-in-redirect) selected the revised ledger from the tower page without changing any of the three documents.
+
+### P6 delivery record
+
+- [P6a](../Reports/REPORT-pi-conversation.md#p6a-atomic-passage-commit) gives the accepting turn and Markdown writer one transaction. Prove the private commit and receipt under rollback, races and worker loss. The chat loop does not yet invoke the write. Signed-in editing, repeated acceptance, links and fresh readback still require P7.
 
 ### Release evidence
 

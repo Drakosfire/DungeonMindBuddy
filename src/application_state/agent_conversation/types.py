@@ -7383,6 +7383,14 @@ class Turn(StrictModel):
 
     @model_validator(mode="after")
     def validate_claim_expiry(self) -> "Turn":
+        from .revision_commit import RevisionCommitted
+        for event in getattr(self.graph_context_execution, "events", ()):
+            if type(event) is RevisionCommitted:
+                from .revision_objective import recorded_response
+                if event.accepting_turn_id != self.turn_id:
+                    raise ValueError("Revision receipt belongs to another turn")
+                response = recorded_response(self.graph_context_execution)
+                response.objective.require_scope(self.world_id, self.conversation_id, self.sequence)
         validate_turn_lifecycle_fields(
             world_id=self.world_id,
             provenance=self.provenance,

@@ -334,102 +334,135 @@ def commit_page(
     authorize_commit=None,
     markdown_import: bool = False,
 ) -> tuple[PageState, WorkRevision]:
-    _basis_values(expected_revision, expected_working_copy_revision)
     with checked_unit_of_work() as conn:
-        state = _state(conn, document_id, world_id, lock=True)
-        current_revision = (
-            repo.get_work_revision(conn, state.page.current_revision_id)
-            if state.page.current_revision_id
-            else None
+        return commit_page_in_transaction(
+            conn, document_id, markdown, world_id=world_id, expected_revision=expected_revision,
+            expected_working_copy_revision=expected_working_copy_revision, page_presentation=page_presentation,
+            layout_writer_profile=layout_writer_profile, authorize_world=authorize_world,
+            authorize_commit=authorize_commit, markdown_import=markdown_import,
         )
-        current_presentation = presentation.read(conn, current_revision)
-        if state.layout_writer_profile is not None or layout_writer_profile is not None:
-            if layout_writer_profile != PAGE_LAYOUT_WRITER_PROFILE:
-                raise ApplicationStateConflictError("protected Page requires its layout-aware writer")
-            if page_presentation is None or page_presentation is presentation.UNSET:
-                raise ApplicationStateValidationError("protected Page requires an explicit retained presentation")
-        proposed = presentation.candidate(
-            page_presentation, normalize_markdown(markdown), current_presentation
-        )
-        if proposed is not None and proposed.schema_version == "dmb_page_presentation_v2" and layout_writer_profile != PAGE_LAYOUT_WRITER_PROFILE:
-            raise ApplicationStateValidationError("presentation v2 requires its layout-aware writer")
-        changed = current_presentation != proposed
-        enrolling = layout_writer_profile is not None and state.layout_writer_profile is None
-        if enrolling and (not changed or (current_presentation is None and
-                (proposed is None or proposed.schema_version != "dmb_page_presentation_v2"))):
-            raise ApplicationStateValidationError("protect an existing Page layout through an explicit layout change")
-        copy = repo.get_working_copy(conn, state.page.work_object_id)
-        # An identical immediate retry may recover the shared committed result;
-        # any intervening draft/metadata change invalidates this basis.
-        replay = (
-            not changed
-            and type(expected_revision) is int
-            and state.page.object_revision == expected_revision + 1
-            and copy is not None
-            and copy.working_copy_revision == (expected_working_copy_revision or 0) + 1
-            and copy.base_revision_id == state.page.current_revision_id
-            and copy.content_sha256 == sha256_utf8(normalize_markdown(markdown))
-        )
-        if not replay:
-            _basis(conn, state.page, expected_revision, expected_working_copy_revision)
-        if authorize_world is not None:
-            authorize_world(state.page.world_id)
-        if authorize_commit is not None:
-            authorize_commit(conn, state.page.world_id, len(normalize_markdown(markdown).encode("utf-8")), replay)
-        if layout_writer_profile is not None:
-            page_id = state.page.work_object_id
-            conn.execute("SELECT set_config('dmb.page_layout_writer', %s, true)", (str(page_id),))
-            if enrolling:
-                conn.execute(
-                    "INSERT INTO content.page_layout_writer_profile (work_object_id,profile) VALUES (%s,%s)",
-                    (page_id, layout_writer_profile),
+
+
+def lock_saved_page(conn, document_id: UUID, *, world_id: str) -> SavedPageContent:
+    """Lock before deriving the complete replacement and retained presentation."""
+    state = _state(conn, str(document_id), world_id, lock=True)
+    if state.page.status != "active":
+        raise ApplicationStateConflictError("Page is no longer active")
+    return _committed_snapshot(conn, state)
+
+
+def commit_page_in_transaction(
+    conn,
+    document_id: str,
+    markdown: str,
+    *,
+    world_id: str,
+    expected_revision: int,
+    expected_working_copy_revision: int | None,
+    page_presentation=presentation.UNSET,
+    layout_writer_profile: PageLayoutWriterProfile | None = None,
+    authorize_world=None,
+    authorize_commit=None,
+    markdown_import: bool = False,
+) -> tuple[PageState, WorkRevision]:
+    """Use the owning transaction, including any receipt and ingestion work."""
+    if conn.info.transaction_status != psycopg.pq.TransactionStatus.INTRANS:
+        raise ApplicationStateValidationError("Page commit requires an active transaction")
+    _basis_values(expected_revision, expected_working_copy_revision)
+    state = _state(conn, document_id, world_id, lock=True)
+    current_revision = (
+        repo.get_work_revision(conn, state.page.current_revision_id)
+        if state.page.current_revision_id
+        else None
+    )
+    current_presentation = presentation.read(conn, current_revision)
+    if state.layout_writer_profile is not None or layout_writer_profile is not None:
+        if layout_writer_profile != PAGE_LAYOUT_WRITER_PROFILE:
+            raise ApplicationStateConflictError("protected Page requires its layout-aware writer")
+        if page_presentation is None or page_presentation is presentation.UNSET:
+            raise ApplicationStateValidationError("protected Page requires an explicit retained presentation")
+    proposed = presentation.candidate(
+        page_presentation, normalize_markdown(markdown), current_presentation
+    )
+    if proposed is not None and proposed.schema_version == "dmb_page_presentation_v2" and layout_writer_profile != PAGE_LAYOUT_WRITER_PROFILE:
+        raise ApplicationStateValidationError("presentation v2 requires its layout-aware writer")
+    changed = current_presentation != proposed
+    enrolling = layout_writer_profile is not None and state.layout_writer_profile is None
+    if enrolling and (not changed or (current_presentation is None and
+            (proposed is None or proposed.schema_version != "dmb_page_presentation_v2"))):
+        raise ApplicationStateValidationError("protect an existing Page layout through an explicit layout change")
+    copy = repo.get_working_copy(conn, state.page.work_object_id)
+    # An identical immediate retry may recover the shared committed result;
+    # any intervening draft/metadata change invalidates this basis.
+    replay = (
+        not changed
+        and type(expected_revision) is int
+        and state.page.object_revision == expected_revision + 1
+        and copy is not None
+        and copy.working_copy_revision == (expected_working_copy_revision or 0) + 1
+        and copy.base_revision_id == state.page.current_revision_id
+        and copy.content_sha256 == sha256_utf8(normalize_markdown(markdown))
+    )
+    if not replay:
+        _basis(conn, state.page, expected_revision, expected_working_copy_revision)
+    if authorize_world is not None:
+        authorize_world(state.page.world_id)
+    if authorize_commit is not None:
+        authorize_commit(conn, state.page.world_id, len(normalize_markdown(markdown).encode("utf-8")), replay)
+    if layout_writer_profile is not None:
+        page_id = state.page.work_object_id
+        conn.execute("SELECT set_config('dmb.page_layout_writer', %s, true)", (str(page_id),))
+        if enrolling:
+            conn.execute(
+                "INSERT INTO content.page_layout_writer_profile (work_object_id,profile) VALUES (%s,%s)",
+                (page_id, layout_writer_profile),
+            )
+    _page, revision = content._commit_in_connection(
+        conn,
+        document_id,
+        markdown,
+        kind="worldbuilding_source",
+        expected_revision=expected_revision,
+        page_presentation_changed=changed,
+    )
+    if markdown_import and state.metadata.connected_page_operation_id is None:
+        queue_key = (world_id, state.page.work_object_id, revision.work_revision_id)
+        if replay:
+            rows = conn.execute(
+                """SELECT markdown_import FROM ingest.document_revision_work
+                   WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
+                queue_key,
+            ).fetchall()
+            if rows and not any(row[0] for row in rows):
+                raise ApplicationStateConflictError(
+                    "the current revision was saved by an authoring write, not a Markdown import"
                 )
-        _page, revision = content._commit_in_connection(
+        else:
+            # The revision advance schedules the queue row in this transaction.
+            conn.execute(
+                """UPDATE ingest.document_revision_work SET markdown_import = true
+                   WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
+                queue_key,
+            )
+    if (
+        current_revision is None
+        or current_revision.work_revision_id != revision.work_revision_id
+    ):
+        if not markdown_import and state.metadata.connected_page_operation_id is None and layout_writer_profile is None:
+            _mark_authored_markdown(conn, world_id, state.page.work_object_id, revision.work_revision_id)
+        presentation.insert(conn, revision, proposed)
+    copy = repo.get_working_copy(conn, state.page.work_object_id)
+    if copy is not None and copy.content_sha256 != revision.content_sha256:
+        # Saving the already committed text explicitly discards a divergent
+        # draft. Reuse the shared draft transaction, retaining body history.
+        content._autosave_in_connection(
             conn,
             document_id,
-            markdown,
+            revision.markdown,
             kind="worldbuilding_source",
-            expected_revision=expected_revision,
-            page_presentation_changed=changed,
+            expected_revision=_page.object_revision,
         )
-        if markdown_import and state.metadata.connected_page_operation_id is None:
-            queue_key = (world_id, state.page.work_object_id, revision.work_revision_id)
-            if replay:
-                rows = conn.execute(
-                    """SELECT markdown_import FROM ingest.document_revision_work
-                       WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
-                    queue_key,
-                ).fetchall()
-                if rows and not any(row[0] for row in rows):
-                    raise ApplicationStateConflictError(
-                        "the current revision was saved by an authoring write, not a Markdown import"
-                    )
-            else:
-                # The revision advance schedules the queue row in this transaction.
-                conn.execute(
-                    """UPDATE ingest.document_revision_work SET markdown_import = true
-                       WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
-                    queue_key,
-                )
-        if (
-            current_revision is None
-            or current_revision.work_revision_id != revision.work_revision_id
-        ):
-            if not markdown_import and state.metadata.connected_page_operation_id is None and layout_writer_profile is None:
-                _mark_authored_markdown(conn, world_id, state.page.work_object_id, revision.work_revision_id)
-            presentation.insert(conn, revision, proposed)
-        copy = repo.get_working_copy(conn, state.page.work_object_id)
-        if copy is not None and copy.content_sha256 != revision.content_sha256:
-            # Saving the already committed text explicitly discards a divergent
-            # draft. Reuse the shared draft transaction, retaining body history.
-            content._autosave_in_connection(
-                conn,
-                document_id,
-                revision.markdown,
-                kind="worldbuilding_source",
-                expected_revision=_page.object_revision,
-            )
-        return _state(conn, document_id, world_id), revision
+    return _state(conn, document_id, world_id), revision
 
 
 def update_page(

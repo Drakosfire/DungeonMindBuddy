@@ -1091,3 +1091,46 @@ def _commit_page(request, mode, state, *, authorize_world=None, authorize_commit
         file_fingerprint="postgres",
         diagnostics=["Page WorkRevision committed in PostgreSQL"],
     )
+
+
+def commit_verified_paragraph(conn, *, world_id, target, replacement, authorize_write):
+    """Replace exactly one current paragraph under the chat transaction and Page lock."""
+    from application_state.content import pages
+    from application_state.content.markdown_source_blocks import cited_prose_span
+    from application_state.content.types import sha256_utf8
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+
+    saved = pages.lock_saved_page(conn, target.document_id, world_id=world_id)
+    current = pages.saved_prose_snapshot(conn, target.document_id, world_id=world_id)
+    if (current is None or current.dirty or current.recap_session is not None
+            or current.object_revision != target.object_revision
+            or current.work_revision_id != target.work_revision_id
+            or current.working_copy_revision != target.working_copy_revision
+            or current.content_sha256 != target.content_sha256):
+        raise ApplicationStateConflictError("Selected page changed or is no longer editable")
+    original = current.markdown
+    raw = original.encode()
+    start, end = target.start_byte, target.end_byte
+    if (start < len(presentation.leading_yaml(original).encode()) or end > len(raw)
+            or cited_prose_span(original, [(start, end)]) != (start, end)
+            or sha256_utf8(raw[start:end].decode()) != target.paragraph_sha256):
+        raise ApplicationStateConflictError("Revision no longer identifies one saved paragraph")
+    if (type(replacement) is not str or not replacement or replacement.strip() != replacement
+            or "\r" in replacement or "\x00" in replacement or replacement.encode() == raw[start:end]):
+        raise ApplicationStateValidationError("Expected a changed plain paragraph")
+    content = (raw[:start] + replacement.encode() + raw[end:]).decode()
+    stop = start + len(replacement.encode())
+    if (cited_prose_span(content, [(start, stop)]) != (start, stop)
+            or presentation.leading_yaml(content) != presentation.leading_yaml(original)):
+        raise ApplicationStateValidationError("Replacement changes protected Markdown")
+    layout = presentation.rebind_paragraph(saved.presentation, content, start, end, stop - end)
+
+    def authorize(tx, scope, size, replay):
+        if replay or authorize_write(tx, saved, size) is not True:
+            raise ApplicationStateConflictError("Page revision lacks current write authority")
+
+    return pages.commit_page_in_transaction(
+        conn, str(target.document_id), content, world_id=world_id, expected_revision=target.object_revision,
+        expected_working_copy_revision=target.working_copy_revision, page_presentation=layout,
+        layout_writer_profile=saved.layout_writer_profile, authorize_commit=authorize,
+    )

@@ -38,6 +38,7 @@ from .native_retrieval import (
     NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1, NativePlanGraphNeedAuthorizedV1, NativeReadBatchConcludedV1,
     NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
+from .revision_commit import RevisionCommitted, receipt as revision_receipt
 from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection, validate_selection_history
 from .native_play_source_settlement import (
     NativePlaySourceSettledV1, NativePlaySourceStartedV1, play_source_state,
@@ -721,7 +722,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
-    | RevisionBallot | RevisionInvalidated | RevisionSelection
+    | RevisionBallot | RevisionInvalidated | RevisionSelection | RevisionCommitted
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
     | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
     | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
@@ -750,7 +751,7 @@ NATIVE_EXECUTION_EVENT_LIMIT = 2048
 # is confined to its admitted retained closure and empty acquired catalog.
 BuildPendingPrefixEventV1 = Annotated[
     BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
-    | RevisionBallot | RevisionInvalidated | RevisionSelection
+    | RevisionBallot | RevisionInvalidated | RevisionSelection | RevisionCommitted
     | t.ProviderAttemptAuthorizedEventV5 | BuildSourceScopeAuthorizedV1 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1 | t.BuildOpeningIntentSelectedV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
@@ -836,6 +837,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
     t.validate_provider_execution(execution)
     validate_reasoning_history(execution)
     validate_selection_history(execution)
+    revision_receipt(execution)
     from .build_intentional_response import validate_native_action_events
     validate_native_action_events(execution)
     from .build_source_free import validate_pending_work_records
@@ -1028,7 +1030,7 @@ class SurfaceNativeExecutionV1(Strict):
             raise ValueError("Native execution policy differs from its frozen commitment")
         if self.policy.build_request_opening:
             if any(type(event) not in (
-                    *REASONING_EVENTS, RevisionBallot, RevisionInvalidated, RevisionSelection, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
+                    *REASONING_EVENTS, RevisionBallot, RevisionInvalidated, RevisionSelection, RevisionCommitted, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
                     NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
@@ -1067,6 +1069,7 @@ class SurfaceNativeExecutionV1(Strict):
             raise ValueError("Build acquisition event requires its request-owned opening")
         t.validate_provider_execution(self)
         validate_selection_history(self)
+        revision_receipt(self)
         roles = self.policy.provider_roles
         action = self.policy.action
         contextual_selection = None

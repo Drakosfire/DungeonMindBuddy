@@ -1662,3 +1662,122 @@ def test_original_account_requires_one_current_nonrecap_page(monkeypatch):
     assert resolve() == "stale"
     del saved[second]
     assert resolve() == "unavailable"
+
+
+def _commit_without_ack(world, chat, turn_id, revision, attempt, replacement):
+    import os
+    import signal
+    from application_state.agent_conversation.service import AgentConversationService
+    from apps.live_control_server.services.tiptap_markdown_write import commit_verified_paragraph
+    AgentConversationService().commit_revision(world, chat, turn_id,
+        expected_revision=revision, expected_attempt=attempt,
+        authorize_current_access=lambda *args: True, authorize_write=lambda *args: True,
+        readers=NS(may_search_pages=lambda scope: scope == world, graph_claim=None, native_origin=None),
+        replacement=replacement, write_paragraph=commit_verified_paragraph)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+
+@pytest.mark.parametrize("lost_ack", [False, True])
+def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
+    """Exercise the private save port on a real claimed turn before chat enables it."""
+    from application_state.agent_conversation import repository, revision_commit
+    from application_state.agent_conversation.service import AgentConversationService
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import revision_selection
+    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
+    from apps.live_control_server.services.tiptap_markdown_write import commit_verified_paragraph
+    from tests.page_fixtures import create_page_fixture, save_page
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
+        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        source_need="anchored", dispatch=send, capture_pending=True)
+    doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+        title="Treaty", kind="worldbuilding_source", source_domain="worldbuilding",
+        document_class="lore", authority_state="draft", visibility_state="internal")
+    text = "Unrelated. 🌿\n\nThe truce was sealed by an oath.\n\nFin."
+    save_page(tmp_path, doc.document_id, text)
+    def snapshot():
+        return pages.committed_page(doc.document_id, world_id=case.world)
+    before = snapshot()
+    case.writer.discussion_segment = dict(kind="revision_offer",
+        text="Replace the truce with a broken oath and keep the ending?",
+        author_quote="broken oath", basis_quote=case.turn.assistant_text)
+    request = case.request | dict(turn_id=str(uuid4()), message="Actually use a broken oath and keep the ending.")
+    assert send(case.client, case.world, request, case.decisions).status_code == 200
+    case.writer.discussion_segment = dict(kind="discussion", text="The correction was a broken oath.")
+    case.writer.revision_relation = "accept"
+    compare = revision_selection.compare
+    commits = []
+
+    async def save_selected(adapter, opening, **kwargs):
+        await compare(adapter, opening, **kwargs)
+        turn = adapter.turn
+        fields = dict(authorize_current_access=getattr(adapter, "revision_access", None) or adapter.pending_build_access or adapter.build_intent_access,
+                      readers=revision_readers(adapter.native_principal), replacement="The oath was broken.",
+                      authorize_write=lambda *args: True, write_paragraph=commit_verified_paragraph)
+        def save():
+            return adapter.fence.service.commit_revision(turn.world_id, turn.conversation_id, turn.turn_id,
+                expected_revision=turn.revision, expected_attempt=turn.attempt, **fields)
+        fields["authorize_write"] = lambda *args: False
+        with pytest.raises(ApplicationStateConflictError, match="current write authority"):
+            save()
+        fields["authorize_write"] = lambda *args: True
+        with monkeypatch.context() as patch:
+            patch.setattr(repository, "update_graph_execution", lambda *args, **kwargs: None)
+            with pytest.raises(ApplicationStateConflictError, match="lost its claim"):
+                save()
+        assert snapshot() == before
+        if lost_ack:
+            import multiprocessing
+            import signal
+            worker = multiprocessing.get_context("spawn").Process(target=_commit_without_ack, args=(
+                turn.world_id, turn.conversation_id, turn.turn_id, turn.revision, turn.attempt, fields["replacement"]))
+            with adapter.fence.renewer._lock:
+                worker.start()
+                worker.join(timeout=25)
+                if worker.is_alive():
+                    worker.terminate()
+                    worker.join(timeout=5)
+                    pytest.fail("Commit worker timed out")
+                assert worker.exitcode == -signal.SIGKILL
+                # Restore the test harness from storage, without any return value from the worker.
+                adapter.turn = adapter.fence.renewer._turn = AgentConversationService().inspect_turn(
+                    world_id=case.world, turn_id=turn.turn_id)
+        else:
+            adapter.turn, fresh = adapter.fence.commit("commit_revision", **fields)
+            assert fresh
+        commits.append(revision_commit.receipt(adapter.turn.graph_context_execution))
+        with pytest.raises(ApplicationStateConflictError):
+            save()
+
+    monkeypatch.setattr(revision_selection, "compare", save_selected)
+    data = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    response = send(case.client, case.world, data, case.decisions)
+    assert response.status_code == 200, response.text[:320]
+    receipt, = commits
+    after = snapshot()
+    assert after.revision.markdown == "Unrelated. 🌿\n\nThe oath was broken.\n\nFin."
+    assert receipt.after.work_revision_id == after.revision.work_revision_id
+    assert after.page.object_revision == before.page.object_revision + 1
+    save_page(tmp_path, doc.document_id, "A later change.")
+    later = snapshot()
+    assert send(case.client, case.world, data, case.decisions).status_code == 200
+    saved = AgentConversationService().inspect_turn(world_id=case.world, turn_id=receipt.accepting_turn_id)
+    execution = saved.graph_context_execution
+    assert revision_commit.receipt(execution) == receipt
+    for change in (dict(offer_turn_id=uuid4()), dict(request_sha256="a" * 64),
+                   dict(after=receipt.after.model_copy(update={"document_id": uuid4()}))):
+        forged = list(execution.events)
+        forged[receipt.sequence] = receipt.model_copy(update=change)
+        with pytest.raises(ValueError, match="Receipt differs"):
+            revision_commit.receipt(execution.model_copy(update={"events": forged}))
+    assert len(commits) == 1 and snapshot() == later
+    with pages.page_read_snapshot() as conn:
+        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
+            (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
