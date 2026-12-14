@@ -125,6 +125,7 @@ import type {
   WorldPlanSelectedPlayableTargetV1,
 } from "../../api/types";
 import { deferredComponent } from "../../ui/deferredComponent";
+import { mountConversationDialog } from "../../agentInteraction/mountConversationDialog";
 
 import { useAskPluginSlotOptional, useRegisterAskPluginPresence } from "../../agentInteraction/AskPluginSlot";
 import { usePublishAgentSurfaceContext } from "../../agentInteraction/usePublishAgentSurfaceContext";
@@ -163,16 +164,13 @@ const ConversationLibrary = deferredComponent(
     reloadAfterLoadFailure: false,
     wrapFallback: (content, { onClose }) => createPortal(
       <dialog aria-label="Conversation history" className="conversation-history-loading"
-        ref={openHistoryFallback} onCancel={event => { event.preventDefault(); onClose(); }}>
+        ref={mountConversationDialog} onCancel={event => { event.preventDefault(); onClose(); }}>
         {content}
         <button type="button" onClick={onClose}>Close</button>
       </dialog>, document.body),
   },
 );
 
-function openHistoryFallback(dialog: HTMLDialogElement | null) {
-  if (dialog && !dialog.open) dialog.showModal();
-}
 
 const historyIntent = { onPointerEnter: ConversationLibrary.preload, onFocus: ConversationLibrary.preload };
 

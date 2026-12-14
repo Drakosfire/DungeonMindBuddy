@@ -1,3 +1,4 @@
+import { mountConversationDialog } from "./mountConversationDialog";
 import {conversationLifecycles} from '../api/types';
 import {deliveryNotice} from './deliveryNotice';
 import {SurfaceGraphReferenceInput} from '../surface/SurfaceGraphReferenceInput';
@@ -38,7 +39,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const pendingOperation=useRef<'reopen'|ConversationLifecycleOperation|null>(null);
  const pendingResume=useRef<ResumeConversationCommand|null>(null),continueInFlight=useRef(false);
  useEffect(()=>{pendingResume.current=null;pendingOperation.current=null;continueInFlight.current=false;setContinuing(false);},[worldId]);
- const dialog=useRef<HTMLDialogElement>(null),mounted=useRef(true),scope=useRef({worldId});
+ const mounted=useRef(true),scope=useRef({worldId});
  if(scope.current.worldId!==worldId)scope.current={worldId};
  const detailRequest=useRef<AbortController|null>(null);
  const listRequest=useRef<AbortController|null>(null);
@@ -48,7 +49,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const [selected,setSelected]=useState<string|null>(null),[detail,setDetail]=useState<ConversationSummary|null>(null),[turns,setTurns]=useState<LibraryTurn[]>([]);
  const [before,setBefore]=useState<number|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
  const [title,setTitle]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState('');
- useEffect(()=>{mounted.current=true;dialog.current?.showModal();return()=>{mounted.current=false;listEpoch.current++;detailEpoch.current++;};},[]);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;listEpoch.current++;detailEpoch.current++;};},[]);
  const alive=(owner:typeof scope.current)=>mounted.current&&scope.current===owner;
  function startDetailRead(){
   detailRequest.current?.abort();
@@ -217,7 +218,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
  const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
  const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
- return createPortal(<dialog ref={dialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
+ return createPortal(<dialog ref={mountConversationDialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
   <header className="conversation-library__shell-header"><h2>Conversations</h2><button type="button" className="conversation-library__close" aria-label="Close conversations" disabled={bulkBusy||Boolean(bulkRetry)} onClick={onClose}>×</button></header>

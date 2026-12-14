@@ -313,7 +313,10 @@ it('cancels a pending detail read when the library closes', async () => {
  const {unmount}=render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
  await waitFor(()=>expect(pendingSignal).toBeDefined());
  expect(pendingSignal?.aborted).toBe(false);
+ const modal = screen.getByRole("dialog", { name: "Conversations" });
+ const close = vi.spyOn(modal, "close").mockImplementation(() => { expect(modal.isConnected).toBe(true); });
  unmount();
+ expect(close).toHaveBeenCalledTimes(1);
  expect(pendingSignal?.aborted).toBe(true);
 });
 
