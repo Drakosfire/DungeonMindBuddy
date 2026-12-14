@@ -180,9 +180,16 @@ def passage_location(service, world_id: str, turn_id: UUID):
     passage = body[target.start_byte:target.end_byte]
     if sha256(passage).hexdigest() != target.paragraph_sha256:
         raise ValueError("Saved paragraph differs from the receipt")
-    start = 1 + body.count(b"\n", 0, target.start_byte)
+    start = _source_line(body, target.start_byte)
     return {
         "turn_id": str(turn_id), "document_id": str(target.document_id),
         "content_sha256": target.content_sha256,
         "start_line": start, "end_line": start + passage.count(b"\n"),
     }
+
+
+def _source_line(body: bytes, offset: int) -> int:
+    # Match Markdown line boundaries without normalizing the receipt's UTF-8 offsets.
+    return (1 + body.count(b"\n", 0, offset)
+             + body.count(b"\r", 0, offset)
+             - body.count(b"\r\n", 0, offset))

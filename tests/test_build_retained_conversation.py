@@ -1835,3 +1835,11 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     with pages.page_read_snapshot() as conn:
         assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
             (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
+
+
+
+def test_saved_passage_line_uses_markdown_breaks_and_utf8_bytes():
+    from application_state.agent_conversation.revision_commit import _source_line
+
+    prefix = "Unrelated. 🌿\r\n\r".encode()
+    assert _source_line(prefix + b"Revised.\n", len(prefix)) == 3
