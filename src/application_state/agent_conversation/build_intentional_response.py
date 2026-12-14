@@ -1543,7 +1543,7 @@ def decision_instructions(menu_digest=MENU_DIGEST):
 
 RESOLVE_FROM_DIALOGUE = "resolve_from_dialogue"
 _CONTEXTUAL_OPENING_GUIDANCE = (
-    " resolve_from_dialogue: contextual follow-up. Select for a compact continuation that makes "
+    " resolve_from_dialogue: contextual follow-up. Select for a continuation that makes "
     "sense only with prior dialogue and still needs interpretation before acting. A brief answer, "
     "decline, correction, evidence recheck, or unconfirmed selection among previous choices may "
     "need this route. Do not use it when the current utterance plus history already forms an "

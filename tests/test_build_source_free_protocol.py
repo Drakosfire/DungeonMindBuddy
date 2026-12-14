@@ -6063,7 +6063,18 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition(structured
         opening_request["questions"] = {"requested_work": ballot, "source_need": scope}
         opening_response = vote("requested_work", ballot["criteria"], "resolve_from_dialogue")
         opening_response["answers"].update(vote("source_need", scope["criteria"], "anchored")["answers"])
-        assert opening_discussion_scope(execution, opening_request, opening_response, "discuss") is None
+        # Exercise both votes before reasoning, under the same current menu.
+        current_policy = policy.model_copy(update={"action": policy.action.model_copy(
+            update={"requested_work_menu_sha256": menu})})
+        initial = execution.model_copy(update={"policy": current_policy, "events": ()})
+        assert opening_discussion_scope(initial, opening_request, opening_response, "discuss") is None
+        ordinary = deepcopy(opening_response)
+        ordinary["answers"].update(vote("requested_work", ballot["criteria"], "discuss")["answers"])
+        assert opening_discussion_scope(initial, opening_request, ordinary, "discuss") == "anchored"
+        with pytest.raises(ValueError, match="already has a source vote"):
+            verify_build_source_followup(opening_request, ordinary, menu_digest=menu,
+                wire=followup, response={}, policy=policy, contextual_query=resolved.query,
+                contextual_search_text=resolved.search_text)
         with pytest.raises(ValueError, match="already has a source vote"):
             verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
                 wire=followup, response={}, policy=policy)
