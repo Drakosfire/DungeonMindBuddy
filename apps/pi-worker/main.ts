@@ -1,0 +1,138 @@
+import { runAgentLoop, type AgentTool } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
+import { obj } from "@earendil-works/pi-schema";
+import { createHash } from "node:crypto";
+
+// One host lease at a time. The host discards the process on broken framing,
+// unexpected EOF, timeout or loss of its claim. Never log conversation bytes.
+const limit = 1024 * 1024;
+const decoder = new TextDecoder("utf-8", { fatal: true });
+async function* frames() {
+  const frame = Buffer.allocUnsafe(limit);
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    let start = 0;
+    while (start < chunk.length) {
+      const end = chunk.indexOf(10, start);
+      const until = end < 0 ? chunk.length : end;
+      if (size + until - start > limit) throw Error();
+      size += chunk.copy(frame, size, start, until);
+      if (end < 0) break;
+      const input: unknown = JSON.parse(decoder.decode(frame.subarray(0, size)));
+      frame.fill(0, 0, size);
+      size = 0;
+      yield input;
+      start = end + 1;
+    }
+  }
+  if (size) throw Error();
+}
+
+function fields(value: unknown, ...keys: string[]): asserts value is Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)
+      || Object.keys(value).length !== keys.length || keys.some(k => !Object.hasOwn(value, k))) throw Error();
+}
+
+// Pi's transport is local. Only Buddy meters and authorizes real model calls.
+const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+const model = { id: "world", name: "World", api: "buddy", provider: "host",
+  baseUrl: "", reasoning: false, input: ["text"] as ["text"], cost, contextWindow: limit, maxTokens: limit };
+function assistant(content: AssistantMessage["content"], stopReason: "stop" | "toolUse"): AssistantMessage {
+  return { role: "assistant", content, stopReason, model: model.id, provider: model.provider, api: model.api,
+    timestamp: 0, usage: { ...cost, totalTokens: 0, cost: { ...cost, total: 0 } } };
+}
+
+const input = frames();
+let sequence = 0;
+function emit(event: string, digest?: string) {
+  process.stdout.write(JSON.stringify({ event, sequence: ++sequence, digest }) + "\n");
+}
+class Cancelled extends Error {}
+class HostFailure extends Error {}
+
+async function invoke(start: unknown) {
+  fields(start, "phase", "messages");
+  if (start.phase !== "decide" && start.phase !== "write") throw Error();
+  let phase = start.phase;
+  if (!Array.isArray(start.messages) || !(start.messages.length % 2)) throw Error();
+  const prompts: Message[] = start.messages.map((entry, index) => {
+    fields(entry, "role", "content");
+    if (entry.role !== (index % 2 ? "assistant" : "user") || typeof entry.content !== "string") throw Error();
+    return entry.role === "user" ? { role: "user", content: entry.content, timestamp: 0 }
+      : assistant([{ type: "text", text: entry.content }], "stop");
+  });
+  const controller = new AbortController();
+  async function ask(event: string, digest?: string) {
+    controller.signal.throwIfAborted();
+    emit(event, digest);
+    const { value } = await input.next();
+    fields(value, "sequence", "result");
+    if (value.sequence !== sequence) throw Error();
+    if (value.result === "cancel") throw new Cancelled();
+    if (value.result === "failed") throw new HostFailure();
+    return value.result;
+  }
+
+  const acquire: AgentTool = {
+    name: "apply_selection", label: "Apply selection", description: "Apply the last authorized decision",
+    parameters: obj({}), replay: "never",
+    async execute() {
+      try {
+        const next = await ask("apply");
+        if (next !== "decide" && next !== "write") throw Error();
+        phase = next;
+        return { content: [], details: undefined };
+      } catch (error) {
+        // Pi normally turns tool errors into a new model turn. Fence it out.
+        controller.abort(error);
+        throw error;
+      }
+    },
+  };
+  let written = false;
+  await runAgentLoop(prompts, { messages: [], tools: [acquire] }, {
+    model, toolExecution: "sequential",
+    // The host holds evidence and the authorized candidate set. Keep Pi's
+    // synthetic tool declarations, local calls and results out of that dialogue.
+    transformContext: async messages => messages.filter(m => m.role === "user"
+      || (m.role === "assistant" && m.stopReason === "stop")),
+    convertToLlm: messages => messages,
+    finishTurn: async ({ toolResults }) => {
+      controller.signal.throwIfAborted();
+      if (toolResults.some(t => t.isError)) throw Error();
+    },
+  }, async () => {}, controller.signal, async (_, context) => {
+    if (written) throw Error();
+    const dialogue = context.messages.map(m => {
+      if (m.role === "user" && typeof m.content === "string") return [m.role, m.content];
+      if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
+        return [m.role, m.content[0].text];
+      throw Error();
+    });
+    const digest = createHash("sha256").update(JSON.stringify(dialogue)).digest("hex");
+    const result = await ask(phase, digest);
+    if (result !== (phase === "decide" ? "selected" : "written")) throw Error();
+    written = result === "written";
+    const stream = createAssistantMessageEventStream();
+    const reason = written ? "stop" : "toolUse";
+    const message = assistant(written ? [] :
+      [{ type: "toolCall", id: String(sequence), name: acquire.name, arguments: {} }], reason);
+    stream.push({ type: "done", reason, message });
+    return stream;
+  });
+  if (!written) throw Error();
+}
+
+async function serve() {
+  for await (const start of input) {
+    try {
+      await invoke(start);
+      emit("complete");
+    } catch (error) {
+      if (error instanceof Cancelled) emit("cancelled");
+      else if (error instanceof HostFailure) emit("failed");
+      else throw error;
+    }
+  }
+}
+serve().catch(() => process.exit(1));

@@ -83,6 +83,10 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P1e route controls](../../evals/pre-pi-inventory.md#p1e-route-controls) pin the archived surface arms, historical grades, decision experiments and loss cases. The [signed-in baseline](../Reports/REPORT-pi-conversation.md#p1e-signed-in-world-baseline--2026-12-14-utc) retained six replies after reload. The four additional test chats await cleanup.
 
+### P2 delivery record
+
+- P2a isolates the [Pi 1.10.0 worker](../../apps/pi-worker/README.md). Four process tests cover multi-round selection, writer handoff, warm reuse, cancellation, failures and malformed input. No product route invokes it yet. P2b owns host integration, removal of the old World loop and matched qualification.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.

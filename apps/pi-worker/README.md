@@ -1,0 +1,17 @@
+# World conversation worker
+
+Use Node 22.23.0. Run `npm ci --ignore-scripts` then `npm test` here. The tests build the production bundle and exercise it as a child process with an empty environment and read access to the bundle. Only the bundled module belongs in the runtime image. Pi's package graph includes provider dependencies for development. The bundle supplies an explicit host transport and has no default provider.
+
+## Host contract
+
+Lease one process exclusively until its terminal frame. Each line is one UTF-8 JSON object, at most 1 MiB before LF. Start with `{"phase":"decide","messages":[{"role":"user","content":"…"}]}`. Prepend complete user/assistant pairs in chronological order. Start at `write` only if the host has already authorized that handoff. Never send credentials, receipts, record IDs or raw tool results.
+
+Worker frames contain an event and a process-wide sequence starting at 1. Reply once per request with the same sequence, for example `{"sequence":1,"result":"selected"}`. A model request also carries the SHA-256 hex digest of the exact ordered dialogue encoded as compact UTF-8 JSON arrays of role and content pairs. Validate phase, sequence and digest before dispatch. Use Buddy's authoritative inputs and existing provider checks. The digest checks fidelity and grants no authority.
+
+| Event | Host work | Allowed success result |
+| --- | --- | --- |
+| decide | Run one authorized Jev ballot. Retain the typed selection in the host. | selected |
+| apply | Validate and apply only that selection. Prepare the next ballot or seal evidence. | decide or write |
+| write | Run the authorized writer once and retain its outcome. Stream through the existing host delivery channel. | written |
+
+Reply with `cancel` or `failed` to terminate at any request boundary. Terminal events are `complete`, `cancelled` and `failed`. Never acknowledge a terminal event. On a protocol violation, process loss, in-flight cancellation or timeout discard the lease. Reconcile through Buddy's ledger. A lost terminal event cannot invalidate a saved outcome or authorize another dispatch.

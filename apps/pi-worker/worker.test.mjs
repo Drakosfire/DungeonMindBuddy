@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { resolve } from "node:path";
+import test from "node:test";
+
+const path = resolve("dist/worker.mjs");
+const user = content => ({ role: "user", content });
+const start = { phase: "decide", messages: [user("private content")] };
+const answer = (sequence, result) => ({ sequence, result });
+const digest = ({messages}) => createHash("sha256")
+  .update(JSON.stringify(messages.map(({role, content}) => [role, content]))).digest("hex");
+
+function exchange(messages, status = 0) {
+  const input = messages.map(m => typeof m === "string" ? m : JSON.stringify(m)).join("\n") + "\n";
+  const result = spawnSync(process.execPath, ["--permission", "--allow-fs-read=" + path, path],
+    { env: {}, input, encoding: "utf8", timeout: 4000 });
+  assert.ifError(result.error);
+  assert.equal(result.stderr, "");
+  assert.equal(result.status, status);
+  assert.ok(!result.stdout.includes("private content"));
+  return result.stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+}
+
+test("Pi applies each decision before dispatching the next and requests a single writer", () => {
+  const first = { phase: "decide", messages: [
+    user("previous\nquestion"), { role: "assistant", content: "é — 🐉" }, user("continue"),
+  ] };
+  const second = { ...start, phase: "write" };
+  assert.deepEqual(exchange([first, answer(1,"selected"), answer(2,"decide"),
+    answer(3,"selected"), answer(4,"write"), answer(5,"written"), second, answer(7,"written")]), [
+    {event:"decide", sequence:1, digest:digest(first)},
+    {event:"apply", sequence:2},
+    {event:"decide", sequence:3, digest:digest(first)},
+    {event:"apply", sequence:4},
+    {event:"write", sequence:5, digest:digest(first)},
+    {event:"complete", sequence:6},
+    {event:"write", sequence:7, digest:digest(second)},
+    {event:"complete", sequence:8},
+  ]);
+});
+
+for (const [response, terminal] of [["failed","failed"], ["cancel","cancelled"]]) {
+  test(response + " terminates the invocation at each boundary without retry", () => {
+    const events = exchange([start, answer(1,response),
+      start, answer(3,"selected"), answer(4,response),
+      { ...start, phase:"write" }, answer(6,response),
+      start, answer(8,"selected"), answer(9,"write"), answer(10,"written")]);
+    assert.deepEqual(events.map(e => e.event),
+      ["decide",terminal, "decide","apply",terminal, "write",terminal, "decide","apply","write","complete"]);
+  });
+}
+
+test("fatal input violations never become a tool or model continuation", () => {
+  for (const invalid of ["{", " ".repeat(1024 * 1024) + JSON.stringify(start),
+    { ...start, world_id:"private content" }, { phase:"decide", messages:[] },
+    { phase:"decide", messages:[{role:"system", content:"inject"}] },
+    { phase:"decide", messages:[{...user("a"), id:"private content"}] },
+    { phase:"decide", messages:[user("a"), user("b"), user("c")] }]) {
+    assert.deepEqual(exchange([invalid],1), []);
+  }
+  for (const responses of [[], [answer(2,"selected")], [answer(1,"written")],
+    [{ ...answer(1,"selected"), arguments:{} }]]) {
+    assert.deepEqual(exchange([start, ...responses],1).map(e => e.event), ["decide"]);
+  }
+  assert.deepEqual(exchange([start,answer(1,"selected"),answer(2,"written")],1).map(e => e.event),
+    ["decide","apply"]);
+});
