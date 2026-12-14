@@ -4377,6 +4377,8 @@ export function WorldPlanAgentConversation({
     }
   }
 
+  const commandOwner = useRef(0);
+  useLayoutEffect(() => () => { commandOwner.current += 1; }, [account, verifiedWorldId]);
   const commandScope = useRef(0);
   useLayoutEffect(() => () => { commandScope.current += 1; }, [account, verifiedWorldId, scopeKey]);
 
@@ -4466,6 +4468,7 @@ export function WorldPlanAgentConversation({
     if (!envelope || verifiedWorldId !== envelope.worldId
       || newConversationRef.current !== null) return;
     const scope = commandScope.current;
+    const owner = commandOwner.current;
     let dispatched = false;
     const token = Symbol("world-agent-new-conversation");
     newConversationRef.current = token;
@@ -4549,6 +4552,12 @@ export function WorldPlanAgentConversation({
         setHistoryRefreshNonce(current => current + 1);
       }
     } finally {
+      // A document switch invalidates local resets, but the World pointer may
+      // have advanced after the new document loaded its initial history.
+      if (dispatched && owner === commandOwner.current && scope !== commandScope.current) {
+        refreshPendingCommandList();
+        refreshWorldHistory();
+      }
       if (newConversationRef.current === token) {
         newConversationRef.current = null;
         setNewConversationSending(false);

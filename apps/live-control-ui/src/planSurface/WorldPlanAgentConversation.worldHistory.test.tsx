@@ -2293,6 +2293,27 @@ describe("World Plan conversation consumer", () => {
     );
   });
 
+  it("refreshes the World after a new conversation commits across a document switch", async () => {
+    const api = setupApi(history("conversation-a", 1, []));
+    const result = deferred<any>();
+    const start = vi.spyOn(liveApi, "postWorldAgentNewConversation").mockReturnValue(result.promise);
+    const view = render(conversationElement());
+    await waitForConversationReady();
+    fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    harness.agent.scope.campaignId = `world-plan-agent:world:${encodeURIComponent(worldId)}:document:other-plan`;
+    harness.agent.activeThread.campaignId = harness.agent.scope.campaignId;
+    harness.agent.scope.documentId = "other-plan";
+    harness.agent.activeThread.documentId = "other-plan";
+    view.rerender(conversationElement({documentId:"other-plan"}));
+    await waitForConversationReady();
+    api.setCurrent(history("conversation-b", 2, [makeTurn(1,"turn-b","Fresh question","Fresh result")]));
+    await act(async () => result.resolve({schema:"dmb_agent_new_conversation_response_v1",
+      world_id:worldId,conversation_id:"conversation-b",active_conversation_id:"conversation-b",pointer_revision:2}));
+    expect(await screen.findByText("Fresh question")).toBeVisible();
+    expect(start).toHaveBeenCalledOnce();
+  });
+
   it("withholds submission until the new conversation is acknowledged", async () => {
     setupApi(history("conversation-a", 1, []));
     const start = vi.spyOn(liveApi, "postWorldAgentNewConversation").mockImplementation(() => new Promise(() => {}));
