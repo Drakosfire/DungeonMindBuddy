@@ -390,3 +390,11 @@ Each turn completed on attempt one with one distinct owner record and no search.
 ### P5b proposal fixture repair
 
 All seven legacy cases identified above now run through authenticated native Build HTTP. The short and long instruction cases preserve exact text, assumptions, conversation and provider identity and forbid Graph or source acquisition. The old synthetic route combined decisions. Native Build asks for work once and separately checks edit scope, with one writer. For live, expired and interrupted claims, stop after the proposal exists, before turn completion. Reject a direct completion from the expired owner. Recovery retains the same single proposal and attempt without further dispatch. All nine focused cases passed, including both mutation and both terminal-loss controls. This repairs these specific cases only.
+
+### P5c1 related-page evidence
+
+In the P5a Veiled Star conversation, Build cited a separate page. The earlier projection only considered the current page and native source citation lists. A related page carries its validated citation directly on the claim. Revision offers now follow that claim through the same answer or an earlier reply. The saved turn, attempt and segment identify the page revision and any uniquely located quotes. An ambiguous quote supplies no passage. The model sees the support summary without host identifiers.
+
+Ten focused cases passed, including authenticated Build readback, cross-World rejection, both history windows with competing sources, and UTF-8 passage validation. This establishes a lead only. The resolver still needs to establish current permission, identity and editability.
+
+Mounted p5c1-57e95937, manifest a9f7a8f7012a7c16990521ac9b1f7f954494e66a740b8bb0419ba6087079b7b9. PAGE-EDIT-3 passed both normal and stale variants. CLARIFY-1/2 still lack evidence of relevance, appropriate wording and effects. PLAN-CARDS-1 still fails selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,551 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input, 1,635 output), gpt-6-luna five (10,165 input, 793 output). Cost unavailable. Seed and reader cleanup verified.

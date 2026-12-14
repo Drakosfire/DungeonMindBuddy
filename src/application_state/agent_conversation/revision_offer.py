@@ -44,7 +44,8 @@ def enabled(work, rules, evidence, execution=None, *, history=False):
             and not (work.get("current_draft") or {}).get("requested_change")
             and not any(e.revision_response.relation not in {"amend", "redirect", "new_topic"}
                         for e in getattr(execution, "events", ()) if getattr(e, "revision_response", None))
-            and ((build and (history or bool(work.get("artifact_under_edit", {}).get("sections"))))
+            and ((build and (history or bool(work.get("artifact_under_edit", {}).get("sections"))
+                              or bool(work.get("related_authored_pages", {}).get("pages"))))
                  or bool(work.get("dialogue_reference")) or has_native_citable_evidence(evidence)))
 
 

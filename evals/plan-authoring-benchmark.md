@@ -15,7 +15,7 @@ In saved Build, contrast a request to cite the saved page with a question restri
 
 [World and Build revision offers](../src/application_state/agent_conversation/revision_offer.py) must quote the current correction and an earlier assistant account or a cited claim. Verify the same proposal after reload. Neither quote establishes an editable destination, authorizes a write or creates a draft insertion. Score DO-IT separately against the saved result.
 
-[Cited accounts](../src/application_state/agent_conversation/offer_lineage.py) can supply leads from earlier completed answers through the offer itself. Check duplicate spans, competing revisions, later evidence and interrupted turns separately. No matching cited claim means dialogue only. Never infer an editable original from the number of citations.
+[Cited accounts](../src/application_state/agent_conversation/offer_lineage.py) can supply leads from earlier completed answers through the offer itself. Include related-page claims alongside current-page and native citations. Verify unique passage bytes on reload and retain competing sources across the history limit. Check duplicate spans, competing revisions, later evidence and interrupted turns separately. No matching cited claim means dialogue only. Never infer an editable original from the number of citations.
 
 For a visible offer, move one of two conflicting accounts beyond recent history. Both revisions must still count in saved Build and World. Exclude the older messages from model dialogue. Verify the same support summary for a typed follow-up and for ordinary dialogue.
 

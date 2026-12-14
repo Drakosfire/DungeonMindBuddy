@@ -46,7 +46,19 @@ def support_summary(evidence):
 
 def cited_claims(turn):
     """Only previously validated citation bindings count. Ignore unclaimed reads."""
+    from .build_related_pages import RelatedPageClaim
+
     completion = turn.completion
+    for index, segment in enumerate(getattr(completion, "answer_segments", ()) or ()):
+        if not isinstance(segment, RelatedPageClaim) or segment.text not in (turn.assistant_text or ""):
+            continue
+        # Unlike current-page citations the validated page and passage witnesses
+        # live on the segment itself. The index reopens those exact witnesses.
+        page = segment.page
+        if page.world_id != turn.world_id:
+            raise ValueError("Related claim escaped its World")
+        yield segment.text, AccountCitation(turn.turn_id, turn.attempt, index,
+            f"page:{page.document_id}", f"{page.registry_revision}:{page.content_sha256}")
     for cite in getattr(completion, "saved_source_citations", ()):
         segment = completion.answer_segments[cite.segment_index]
         if segment.kind != "saved_source_claim" or segment.text not in (turn.assistant_text or ""):

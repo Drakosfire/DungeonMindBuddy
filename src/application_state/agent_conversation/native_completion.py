@@ -531,10 +531,11 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             if execution.policy.action.surface_id not in {"world", "build"} or not evidence.revision_offers:
                 raise ValueError("This writer cannot propose a source revision")
             offer = RevisionOffer.model_validate(row)
+            cited = {c.segment_index for c in (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}
             offer.bind(instruction=execution.policy.action.intent.message,
                 dialogue=evidence.work_frame.get("dialogue_reference", evidence.offer_dialogue),
-                supported=(segments[i].text for i in {c.segment_index for c in
-                    (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}))
+                supported=(s.text for i, s in enumerate(segments)
+                           if i in cited or isinstance(s, t.RelatedPageClaim)))
             segments.append(offer)
         elif execution.policy.action.surface_id == "world" and row.get("kind") == "discussion":
             segments.append(DraftDiscussionV1.model_validate(row))
@@ -550,8 +551,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 from .native_build_work_view import resolve_selectors
                 row=resolve_selectors(row,evidence.work_frame)
             segment,citation=normalize_native_segment(row,draft_record=evidence.draft_record,
-                saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments),
-                locate_related_passages=execution.policy.action.surface_id == 'plan')
+                saved_sections=evidence.saved_sections,related_pages=evidence.related_pages,source_basis=getattr(receipt.work_context,'source_basis',None),index=len(segments))
             segments.append(segment)
             if citation is not None:
                 saved_cites.append(citation)

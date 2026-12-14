@@ -35,7 +35,7 @@ def build_case(tmp_path, monkeypatch, application_state_dsn):
     return build_case.__wrapped__(tmp_path, monkeypatch, application_state_dsn)
 
 
-def test_native_plan_claim_locates_only_unique_verified_utf8_passages(monkeypatch):
+def test_native_related_claim_locates_only_unique_verified_utf8_passages(monkeypatch):
     from types import SimpleNamespace
     from application_state.agent_conversation import build_related_pages as owner
     from application_state.agent_conversation.build_draft_answer import normalize_native_segment
@@ -56,7 +56,7 @@ def test_native_plan_claim_locates_only_unique_verified_utf8_passages(monkeypatc
         "supporting_quotes": ["The wand breaks."],
     }
     kwargs = dict(draft_record=None, saved_sections=(), related_pages=[read], source_basis=None, index=0)
-    claim, _ = normalize_native_segment(row, **kwargs, locate_related_passages=True)
+    claim, _ = normalize_native_segment(row, **kwargs)
     saved = RelatedPageClaim.model_validate_json(claim.model_dump_json())
     start = len(prefix.encode())
     assert [item.model_dump() for item in saved.passages] == [{
@@ -76,13 +76,11 @@ def test_native_plan_claim_locates_only_unique_verified_utf8_passages(monkeypatc
     with pytest.raises(ValueError, match="complete UTF-8 characters"):
         owner.validate_claims(SimpleNamespace(answer_segments=[saved.model_copy(update={"passages": [partial]})]), None)
     with pytest.raises(ValueError, match="absent from its selected source"):
-        normalize_native_segment({**row, "supporting_quotes": ["Wrong."]}, **kwargs, locate_related_passages=True)
+        normalize_native_segment({**row, "supporting_quotes": ["Wrong."]}, **kwargs)
     ambiguous, _ = normalize_native_segment(
-        {**row, "supporting_quotes": ["The wand breaks.", "Repeat."]}, **kwargs, locate_related_passages=True,
+        {**row, "supporting_quotes": ["The wand breaks.", "Repeat."]}, **kwargs,
     )
     assert "passages" not in ambiguous.model_dump()
-    build_claim, _ = normalize_native_segment(row, **kwargs)
-    assert "passages" not in build_claim.model_dump()
 
 
 class PagesDecision(WorldDecisions):
