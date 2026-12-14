@@ -361,7 +361,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         if contextual:
             from .build_contextual_reasoning import contextual_opening_eligible
 
-            if (not pending or set(body["questions"]) != {"requested_work"}
+            if (not pending or set(body["questions"]) != {"requested_work", "source_need"}
                     or not contextual_opening_state(body["state"])
                     or not contextual_opening_eligible(request, body["state"]["interaction"]["history"])):
                 raise ValueError("Contextual ballot requires fresh transcript-only Build")

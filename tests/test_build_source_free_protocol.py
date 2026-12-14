@@ -1744,7 +1744,7 @@ def pending_runtime_freeze_case(*, contextual=False):
     _, policy = pending_execution_pair()
     intent = policy.action.intent
     if contextual:
-        intent = intent.model_copy(update={"message": "Which one?"})
+        intent = intent.model_copy(update={"message": "Can you remind me which of the earlier possibilities was the one involving the western crossing?"})
     markdown = '# Current page\nCaptured saved authoring context.'
     digest = sha256(markdown.encode()).hexdigest()
     intent = intent.model_copy(update={'primary_work': intent.primary_work.model_copy(update={'expected_content_sha256': digest})})
@@ -1766,6 +1766,9 @@ def pending_runtime_freeze_case(*, contextual=False):
         'pointer_revision': conversation.pointer_revision, 'history': history, 'working_draft': None, 'page_target': None}
     state = semantic_routing_state(request.message, host, None, include_surface=True, include_paragraph_catalog=False)
     questions = {'requested_work': opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=contextual)}
+    if contextual:
+        from application_state.agent_conversation.build_intentional_response import opening_discussion_source_question
+        questions["source_need"] = opening_discussion_source_question()
     body = {'model': 'jev-1.14.0', 'state': state, 'questions': questions}
     raw = json.dumps(body)
     projection = DriverDecisionProjection(state_json=json.dumps(state), questions_json=json.dumps(questions),
@@ -6026,9 +6029,12 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition(structured
     assert type(execution.events[-1]) is BuildReasoningSettledV1
     assert lexical_query_text(execution, turn.user_text) == "Exchange name"
     saved_opening, resolved = source_scope_opening(execution.events)
-    state = {"user_question": turn.user_text, "interaction": {"current_page_title": "Exchange"}}
+    state = {"user_question": turn.user_text, "interaction": {"current_page_title": "Exchange", "surface": "build",
+        "history": [{"user":"What was the Exchange called?", "assistant":"I could not verify the name."}]}}
+    from application_state.agent_conversation.build_intentional_response import SCOPED_BUILD_MENU_DIGEST
+    menu = SCOPED_BUILD_MENU_DIGEST if structured else policy.action.requested_work_menu_sha256
     followup = build_source_followup_wire(state, saved_opening.requested_work,
-        menu_digest=policy.action.requested_work_menu_sha256, contextual_query=resolved.query, contextual_search_text=resolved.search_text)
+        menu_digest=menu, contextual_query=resolved.query, contextual_search_text=resolved.search_text)
     assert followup["state"]["user_question"] == proposed_query
     assert followup["state"]["search_text"] == "Exchange name"
     assert followup["state"]["original_followup"] == turn.user_text
@@ -6036,7 +6042,7 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition(structured
     from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
     from copy import deepcopy
 
-    model, menu = followup["model"], policy.action.requested_work_menu_sha256
+    model = followup["model"]
     observation = InferenceObservation(provider="typesafe", resolved_model=model, response_model=model,
         latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)
 
@@ -6048,6 +6054,19 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition(structured
     opening_ballot = opening_work_question(menu)
     opening_request = {"model": model, "state": state, "questions": {"requested_work": opening_ballot}}
     opening_response = vote("requested_work", opening_ballot["criteria"], "discuss")
+    if structured:
+        from application_state.agent_conversation.build_intentional_response import (
+            opening_discussion_source_question, opening_discussion_scope,
+        )
+        ballot = opening_work_question(menu, contextual=True)
+        scope = opening_discussion_source_question(menu_digest=menu)
+        opening_request["questions"] = {"requested_work": ballot, "source_need": scope}
+        opening_response = vote("requested_work", ballot["criteria"], "resolve_from_dialogue")
+        opening_response["answers"].update(vote("source_need", scope["criteria"], "anchored")["answers"])
+        assert opening_discussion_scope(execution, opening_request, opening_response, "discuss") is None
+        with pytest.raises(ValueError, match="already has a source vote"):
+            verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
+                wire=followup, response={}, policy=policy)
     source_vote = vote("source_need", followup["questions"]["source_need"]["criteria"], "source_lookup")
     fit = followup["questions"]["contextual_query_fit"]["criteria"]
     source_vote["answers"].update(vote("contextual_query_fit", fit, "preserves_request")["answers"])
