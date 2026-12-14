@@ -782,12 +782,28 @@ def native_corpus_search_handle(query_sha256):
     return "native-corpus-search:" + query_sha256
 
 
+@dataclass(frozen=True)
+class _ClarificationSearch:
+    """Keep the original scope distinct from the literal words used for navigation."""
+    query: str
+    search_text: str
+
+    @property
+    def lexical_query(self):
+        return self.search_text
+
+
 def contextual_source_request(execution, original_message):
     """Return the query owned by the policy while preserving the raw turn."""
     action = getattr(getattr(execution, "policy", None), "action", None)
     from .build_contextual_execution import effective_contextual_search
 
     search = effective_contextual_search(execution)
+    clarified = getattr(action, "clarification_request", None)
+    if clarified is not None:
+        if search is not None or original_message != action.intent.message:
+            raise ValueError("Conflicting search inputs for a bound clarification")
+        return _ClarificationSearch(clarified, clarified + "\n" + original_message)
     if search is not None:
         search.require_request(world_id=action.intent.world_id, original_message=original_message)
     return search
@@ -933,9 +949,8 @@ def validate_native_body_events(execution):
                 raise ValueError("Initial source discovery cannot repeat or follow the writer")
             grant = event
         elif isinstance(event, NativeBodySearchAuthorizedV1):
-            from .build_contextual_execution import effective_contextual_search
-
-            contextual = effective_contextual_search(execution)
+            intent = getattr(execution.policy.action, "intent", None)
+            contextual = contextual_source_request(execution, getattr(intent, "message", None))
             if (grant is not None or writer or provider != event.provider_attempt_id
                     or outcome != "response_received"
                     or event.context_receipt_sha256 != execution.context_receipt_sha256

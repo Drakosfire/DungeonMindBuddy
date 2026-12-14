@@ -22,6 +22,9 @@ def validate_choice(conn, submission, pointer, intent):
     envelope = getattr(turn, "envelope", turn)
     if envelope is None or envelope.turn_id != choice.turn_id:
         raise BuildClarificationChoiceUnavailable("This question is no longer the latest reply.")
+    action = submission.graph_context_execution.policy.action
+    if action.clarification_request != envelope.user_text:
+        raise BuildClarificationChoiceUnavailable("The original request differs from the saved question.")
     reply = _reply_object(turn, submission.world_id, submission.conversation_id)
     if (not reply or reply["kind"] != "questions"
             or reply["source"]["surface_id"] != "build"

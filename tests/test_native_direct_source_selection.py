@@ -1182,7 +1182,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
     publication_lane, tmp_path, monkeypatch, renew_during_capture,
 ):
     from hashlib import sha256
-    from application_state.agent_conversation.native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1
+    from application_state.agent_conversation.native_corpus import NativeInitialSourceSearchAuthorizedV1, NativeBodySearchObservedV1
     from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
@@ -1192,7 +1192,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
 
     def record_grant(fence, method, **fields):
         result = commit(fence, method, **fields)
-        if method == 'authorize_native_body_search':
+        if method == 'authorize_initial_native_source_search':
             exposed, fresh = result
             private, _ = fence._checkpoint_handoff.committed
             assert fresh and exposed == private and exposed is not private
@@ -1206,7 +1206,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
             active = fence.turn
             durable = fence.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
             grant = durable.graph_context_execution.events[-1]
-            assert type(grant) is NativeBodySearchAuthorizedV1
+            assert type(grant) is NativeInitialSourceSearchAuthorizedV1
             assert grant.query_sha256 == sha256(fields['user_text'].encode()).hexdigest()
             assert not any(type(e) is NativeBodySearchObservedV1 for e in durable.graph_context_execution.events)
             grant_ids.append(grant.event_id)
@@ -1229,7 +1229,7 @@ def test_ordinary_published_search_settles_against_committed_lexical_grant(
     )
     assert len(grant_ids) == 1
     grant, = (row for trace in traces for row in trace.get('app_storage', ())
-              if row['operation'] == 'authorize_native_body_search')
+              if row['operation'] == 'authorize_initial_native_source_search')
     observation, = (row for trace in traces for row in trace.get('app_storage', ())
                     if row['operation'] == 'observe_native_body_search')
     assert ('turn_decode_validation' in observation['metrics']) is renew_during_capture

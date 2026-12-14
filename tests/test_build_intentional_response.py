@@ -854,7 +854,7 @@ def test_fresh_build_source_ballot_distinguishes_corpus_research_from_anchored_c
 
 
 @pytest.mark.parametrize("contextual", [False, True])
-@pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer"])
+@pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer", "altered_request"])
 def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change, contextual):
     from types import SimpleNamespace as Record
     from uuid import uuid4
@@ -862,11 +862,13 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
     from application_state.agent_conversation.types import BuildClarificationChoiceV1
 
     saved = Record(turn_id=uuid4(), user_text="Develop the site.")
+    action = Record(clarification_request="Different request" if change == "altered_request" else saved.user_text)
     choice = BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, option_index=1)
     submission = Record(
         world_id="world", conversation_id=uuid4(),
         provenance=Record(primary_work=Record(object_id="current-page")),
         user_text="Outline its history from the recap." if contextual else "Outline its history",
+        graph_context_execution=Record(policy=Record(action=action)),
     )
     latest = Record(turn_id=uuid4()) if change == "later_turn" else saved
     if change == "mixed":
@@ -932,12 +934,13 @@ def test_bound_written_answers(monkeypatch, answers, message, valid):
     from types import SimpleNamespace as Record
     from application_state.agent_conversation import build_clarification_choice as choices
 
-    saved = Record(turn_id=uuid4())
+    saved = Record(turn_id=uuid4(), user_text="Draft a scene.")
     monkeypatch.setattr(choices.repository, "list_turn_page", lambda *a, **kw: ([saved], False))
     monkeypatch.setattr(choices, "_reply_object", lambda *a: {
         "kind": "questions", "source": {"surface_id": "build", "document_id": "page"},
         "questions": [{"text": "Tone?"}, {"text": "Conflict?"}]})
     submission = Record(world_id="world", conversation_id=uuid4(), user_text=message,
+                        graph_context_execution=Record(policy=Record(action=Record(clarification_request=saved.user_text))),
                         provenance=Record(primary_work=Record(object_id="page")))
     choice = t.BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, answers=answers)
     args = (None, submission, Record(revision=3), Record(clarification_choice=choice))

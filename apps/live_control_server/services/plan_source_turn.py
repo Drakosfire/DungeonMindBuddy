@@ -400,7 +400,12 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
         )
         search = ContextualBuildSearchV1.from_proposal(captured, contextual_proposal,
             submission_id=_turn_idempotency_key(basis.world_id, request.turn_id))
+    clarified = None
+    if submitted_intent.clarification_choice is not None and host and host["history"]:
+        from application_state.agent_conversation.dialogue_projection import expand_dialogue
+        clarified = expand_dialogue(host["history"])[-1]["user"]
     action = NativeBuildActionV1(intent=submitted_intent, write_capability=request.build_write_capability,
+        clarification_request=clarified,
         image_move_capture=request.build_image_move_capture,
         capabilities=caps, related_page_catalog=related,
         shared_saved_page_ballot=actions.get("shared_saved_page_ballot"),

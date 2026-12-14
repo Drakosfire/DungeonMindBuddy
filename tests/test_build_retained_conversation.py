@@ -960,7 +960,7 @@ def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkey
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation import AgentConversationService
 
-    first = "Where should this go?"
+    first = "As of session 7, what happened to the tidekeepers?"
 
     def send(client, world, body, decisions):
         body["build_authored_references"] = None
@@ -968,13 +968,14 @@ def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkey
 
     case = _fresh_case(lane, tmp_path, monkeypatch, "options_only", True, False, False,
         message=first, requested_work=lambda message: "clarify_request" if message == first else "draft_in_conversation",
-        dispatch=send, capture_pending=True)
+        dispatch=send, capture_pending=True, native_body="irrelevant")
     assert case.response.status_code == 200, case.response.text
     service = AgentConversationService()
     pointer = service.get_world_pointer(case.world)
     choice = dict(turn_id=str(case.turn.turn_id), pointer_revision=pointer.revision)
-    choice.update({"answers": ["Somewhere else"]} if written else {"option_index": 1})
-    body = case.request | dict(turn_id=str(uuid4()), message="Somewhere else" if written else "Return", clarification_choice=choice,
+    answer = "As of session 4, in the harbor." if written else "Return"
+    choice.update({"answers": [answer]} if written else {"option_index": 1})
+    body = case.request | dict(turn_id=str(uuid4()), message=answer, clarification_choice=choice,
         build_authored_references=None, build_draft_context=case.request["build_draft_context"] |
         dict(expected_pointer_revision=pointer.revision))
     prior_decisions = len(case.decisions.calls)
@@ -983,6 +984,19 @@ def test_bound_option_replays_once_with_original_question(lane, tmp_path, monkey
     opening = json.loads(case.decisions.calls[prior_decisions].content)["state"]["interaction"]
     assert opening["history"][0]["user"] == first
     assert opening["history"][0]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
+    from application_state.agent_conversation.native_corpus import lexical_query_text, lexical_session_cutoff
+    from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
+    turn = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    assert turn.user_text == answer
+    execution = turn.graph_context_execution
+    assert lexical_query_text(execution, answer) == first + "\n" + answer
+    from hashlib import sha256
+    grants = [event for event in execution.events if event.kind == "native_body_search_authorized_v1"]
+    assert [event.query_sha256 for event in grants] == [sha256((first + "\n" + answer).encode()).hexdigest()]
+    assert "tidekeepers" in keyword_catalog_for_turn(turn, "scope").values()
+    assert lexical_session_cutoff(execution, answer) == (4 if written else 7)
+    with pytest.raises(ValueError, match="Conflicting search inputs"):
+        lexical_query_text(execution, "Other answer")
     calls = len(case.decisions.calls), len(case.writer.calls)
     assert case.client.post("/api/live/agent/turn", json=body).status_code == 200
     stale = case.client.post("/api/live/agent/turn", json=body | dict(turn_id=str(uuid4())))
