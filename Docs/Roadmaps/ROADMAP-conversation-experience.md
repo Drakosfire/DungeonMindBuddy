@@ -81,7 +81,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P1d full-context replay](../../evals/right-action-short-followup.md#pre-pi-full-context-replay) preserved all 54 dialogues on the wire. Jev chose 45/54 correct routes and resolved two ambiguous inputs without asking. Preserve objective, offer and clarification identity through the Pi migration. This remains a decision-only baseline.
 
-- [P1e route controls](../../evals/pre-pi-inventory.md#p1e-route-controls) pin the archived surface arms, historical grades, decision experiments and loss cases. Use the separate blank-workspace sample alongside the saved-work cohort. No new workflow passes claimed.
+- [P1e route controls](../../evals/pre-pi-inventory.md#p1e-route-controls) pin the archived surface arms, historical grades, decision experiments and loss cases. The [signed-in baseline](../Reports/REPORT-pi-conversation.md#p1e-signed-in-world-baseline--2026-12-14-utc) retained six replies after reload. The four additional test chats await cleanup.
 
 ### Release evidence
 

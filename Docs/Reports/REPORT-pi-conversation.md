@@ -46,3 +46,22 @@ Two runtime import checks passed. Additional Prep controls have **34 matching fa
 - The two [ordinary HTTP Prep groups](../../tests/test_agent_native_corpus_sources.py) for source answers and retained clarification produced 4 passes, 31 failures and 15 parameter skips per arm. Investigate selector policy (7), selection counts (6), opening authorizations (6), interruption expectations (4) and unexpected delivery failures (8, including creative source scans). Keep these open for Prep qualification. Resolve the underlying behavior or obsolete fixture at its owner before declaring parity.
 
 P1b still needs the rest of the benchmark inventory, rotating samples and baseline evidence. DO-IT remains unrun.
+
+## P1e signed-in World baseline · 2026-12-14 UTC
+
+[Fixed questions](../../evals/pre-pi-inventory.md#first-world-route-sample) from blank Build and unsaved Adventure Prep in the disposable Graph Corpus World. Browser marks are milliseconds from Send to context receipt, first usable reply DOM and saved reply DOM. They do not measure first status or actual screen paint. Server durations are separate. One observation per cell.
+
+| Origin and control | Context | First reply | Saved | Server | Calls | Input / output |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build discussion | 2052 | 3770 | 5555 | 4852 | 2 | 1325 / 153 |
+| Build evidence | 7716 | 9858 | 11648 | 11032 | 4 | 16578 / 3110 |
+| Build continuation | 1678 | 4165 | 5676 | 5051 | 2 | 1439 / 434 |
+| Prep discussion | 1519 | 3367 | 4875 | 4413 | 2 | 1325 / 149 |
+| Prep evidence | 5209 | 6725 | 8923 | 8148 | 4 | 16578 / 3110 |
+| Prep continuation | 1748 | 3689 | 5105 | 4541 | 2 | 1439 / 277 |
+
+Both discussions gave two relevant ideas. Both evidence answers cited the identical full one-sentence A8 Veiled Star document. The source opened inline at that sentence. The rewrites used eight and seven words respectively. Each of the four chats showed exactly the original exchange or pair after reload. Build stayed empty and Prep remained an unsaved draft with Save disabled.
+
+Only the two evidence turns recorded Graph catalog reads and source materialization. No document or editor operations appeared in captured App storage spans. This does not prove browser request absence, editor serialization counts or inventory equality. Build discussion initially failed to load evidence and diagnostics. Diagnostics worked after reopening. Build also showed “Getting things ready” while the answer was already visible.
+
+Six executing traces totalled 16 calls and 38,684 input / 7,233 output tokens. Six companion traces for the same turn IDs had zero model calls. Pricing unavailable. Keep the separate mounted and release gates open.
