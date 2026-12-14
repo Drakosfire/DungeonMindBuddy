@@ -78,14 +78,20 @@ def test_missing_and_invalid_decisions_fail_the_whole_contrast():
     assert report["misses"] == ["b", "c"]
 
 
-def test_wire_with_host_metadata_never_leaves_the_process(monkeypatch, tmp_path):
+@pytest.mark.parametrize("in_place", [True, False])
+def test_wire_with_host_metadata_never_leaves_the_process(
+    monkeypatch, tmp_path, in_place
+):
     from evals.right_action_intent import full_context
 
     original = full_context.sdk_request
 
     def inject(packet):
         request = original(packet)
-        request["state"] = {**request["state"], "case_id": "hidden"}
+        if in_place:
+            request["state"]["case_id"] = "hidden"
+        else:
+            request["state"] = {**request["state"], "case_id": "hidden"}
         return request
 
     monkeypatch.setattr(full_context, "sdk_request", inject)

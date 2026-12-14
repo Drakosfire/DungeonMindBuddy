@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 from collections import Counter, defaultdict
+from copy import deepcopy
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -139,7 +140,9 @@ async def capture(messages, path, *, transport=None, api_key=None):
     )
     started = monotonic()
     try:
-        response = (await client.decide(sdk_request(packet))).model_dump(mode="json")
+        response = (await client.decide(sdk_request(deepcopy(packet)))).model_dump(
+            mode="json"
+        )
     except Exception as exc:
         return {"choice": "error", "error": type(exc).__name__}
     finally:
