@@ -880,6 +880,10 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                                    if relation == "explain" and not attach else [])
         data = case.request | {"turn_id": str(uuid4()), "message": message}
         calls = len(case.decisions.calls), len(case.writer.calls)
+        case.writer.detail_gaps = []
+        if message == "Use Treaty 1.":
+            case.writer.detail_gaps = [{"question_phrase": "exact title"}]
+            case.writer.limitations = ["missing_requested_details", "unresolved_conflict"]
         if attach and message == "Which change?":
             assert attachment[0] and not data.get("build_write_capability")
         result = send(case.client, case.world, data, case.decisions)
@@ -920,6 +924,9 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 settled, = [e for e in turn.graph_context_execution.events if type(e) is RevisionSelection]
                 if clarified:
                     assert str(settled.destination.document_id) == documents[1]
+                    assert [s.code for s in turn.completion.answer_segments if s.kind == "limitation"] == [
+                        "unresolved_conflict"]
+                    assert "exact title" not in turn.assistant_text
                     from application_state.agent_conversation.revision_selection import (
                         RevisionBallot, validate_selection_history,
                     )

@@ -628,3 +628,15 @@ After the full candidate set is reopened and checked, resolve the supplied title
 115 focused checks passed. Independent review identified a replay gap if a named ballot lost its page identity. Reject a concrete selection after a title answer without that pin, while retaining unresolved history.
 
 Mounted p5p-f5fbaee1 at a2b0ac74b29 with the P5l browser bundle (coverage manifest 4b07f2106a256248954e2af8e216829c0162500eb4d7230aa400f36fda7992c1) passed PAGE-EDIT-3 primary and stale. CLARIFY-1/2 remain unproven for message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,975 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 768 output). Cost unavailable. Seed and reader cleanup verified.
+
+### P5p Signed-in named selection
+
+[Release fd307a99c06](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49312346585) passed the fresh signed-in competing-original control. Blank Build offered the bridge correction, asked for the original title once and retained the question through reload. The answering turn recorded acceptance, rechecked three leads and selected only River ledger Revised revision 2 bytes [0,104). The author’s correction stayed intact. Both ledger hashes and the empty editor were unchanged after another reload. All four turns completed once. Comparison used 965/117 input/output tokens before clarification and 593/41 after it. Nothing was saved and this does not qualify DO-IT.
+
+The prior unresolved thread also survived deployment. A bare title selected that same paragraph (581/41 comparison tokens) but the writer returned a missing-detail phrase from Buddy’s previous question. Output normalization interrupted that turn after all three provider responses (2,879 input and 282 output tokens, cost unavailable). No request was automatically resent.
+
+### P5q Preserve a resolved title reply
+
+The writer marked “exact title” as missing after the author supplied the page title. The phrase occurred only in Buddy’s prior question. The validator correctly rejected it as a quote from the latest message. No provider retry or source change was required.
+
+Tell the writer when the title question has been answered. For a nonempty, discussion-only reply to a verified title choice, discard a missing-detail notice supported solely by absent question phrases. Still validate every entry for shape and safe display. Keep actual current-question gaps and independent caveats. Mixed, overlapping or malformed selections still fail. A competing choice, evidence answer, open clarification or edit cannot use this exception. 43 focused limitation and saved Build checks passed including replay of the captured failure shape.
