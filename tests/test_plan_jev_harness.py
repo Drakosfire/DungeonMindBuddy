@@ -400,7 +400,23 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
     harness = Harness(decision_transport=decisions, writer_transport=wire,
                       decision_api_key="synthetic", writer_api_key="synthetic")
-    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: harness)
+    # Exercise the real World route with a runtime outside the Plan hierarchy.
+    from apps.live_control_server.services.governed_conversation import GovernedConversationRuntime
+
+    class AlternateRuntime(GovernedConversationRuntime):
+        descriptor = harness.descriptor
+
+        def configured_budget(self, request):
+            return harness.configured_budget(request)
+
+        def execute(self, adapter, **kwargs):
+            try:
+                return harness.execute(adapter, **kwargs)
+            finally:
+                self.calls = harness.calls
+
+    runtime = AlternateRuntime() if evidence == "graph" else harness
+    monkeypatch.setattr(play_jev_harness, "default_discussion_runtime", lambda: runtime)
     import asyncio
     import httpx
     from apps.live_control_server.routes.live import router as live_router

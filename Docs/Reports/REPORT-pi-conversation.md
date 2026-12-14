@@ -1,0 +1,48 @@
+# Pi migration evidence
+
+## P1a · Governed conversation port
+
+The [host port](../../apps/live_control_server/services/governed_conversation.py) receives the existing policy adapter. Turn admission checks the selected runtime's budget and loads canonical dialogue once. The host retains authorization, recording of provider attempts, the writer fence, interruption settlement and projection of saved receipts. Only a trusted in-process adapter may hold those callbacks. Keep the adapter, host identifiers and private receipt state out of worker and model inputs.
+
+| Current entry | Owner until replacement |
+| --- | --- |
+| World discussion without primary work | DiscussionJevHarness through the port. P2 replaces its loop. |
+| Build with work | BuildJevHarness with deferred page preparation and its own reply projection. Keep its separate budget until Build migrates. |
+| Adventure Prep and GM Run | PlanJevHarness and PlayJevHarness share the port. P8 and P9 move their respective loops. |
+| Graph query and consulted Adventure actions | hermes_graph_query and plan_action_consultation still construct Hermes. P10 and P11 own removal. |
+| Remaining turn fallback | agent_turn_service constructs Hermes outside the native factories. P12 must account for this branch before removing the package. |
+
+### Mounted Right Action
+
+Baseline `e9b48efe926054300507e8d7658af357d7d26262`. Use the [registered local cohort](../../evals/README.md#reproduce-the-registered-local-right-action-cohort) and [comparison](../../evals/right-action-coverage.md). Both arms use the same pre-Pi UI build, two workers, isolated App seeds and identical read-only Core inventory SHA-256 `5eeea2ff162418c980e4fcfc094601e849f2c7939d81f2605e777da1f0ff830f`. Use the pinned [matrix](../../evals/right-action-coverage.md) at that revision for the 32 action IDs and three tiers per action. Only four cases have registered mounted checks. This cohort exercises Build and Prep. World dispatch has separate route evidence.
+
+| Check | Baseline and candidate |
+| --- | --- |
+| CLARIFY-1 and CLARIFY-2 | Failed the message check. Choice and question counts passed. Relevance and absence of side effects remain unproven. |
+| PAGE-EDIT-3 | Both normal and stale-target variants passed, including original receipt recovery. |
+| PLAN-CARDS-1 | Failed typed playable scene. Review and selected replacement passed. Source exclusivity remains unproven. |
+
+The comparator reports one unchanged pass, three matched cases with unproven checks and 92 unobserved. Both seeds and temporary readers were removed. Neither arm qualifies the release.
+
+| Five measured turns per arm | Baseline | Port |
+| --- | ---: | ---: |
+| Jev 1.14.0 calls, input / output tokens | 11, 13,073 / 1,635 | 11, 13,073 / 1,635 |
+| gpt-6-luna calls, input / output tokens | 5, 10,163 / 613 | 5, 10,163 / 723 |
+| Median server turn, excluding replay | 2,830 ms | 2,579 ms |
+| Prep turn | 5,383 ms | 5,866 ms |
+
+Provider attempts are deduplicated by attempt ID. Trace pricing was unavailable. A single pair cannot establish a speed change. Local evidence under the buddy-pi-p1 lab scratch directory uses these run names and SHA-256 values for `run/execution/coverage-manifest.json`.
+
+- `baseline-cb1c3242` — `30fa1e0386c866c5f9890de6854e851d25fd2334519ec3a09a58ec916d67d4fa`
+- `candidate1-64cebcf6` — `e4fc902556af679daedf3b7b2218e0f63a3914b8c841ded45e4c8dd4c9adfc4a`
+
+### Route controls
+
+The World Graph test on both surfaces uses an alternate governed runtime outside the Prep inheritance tree. It delegates actual decisions and writing to the same transports. Other variants retain the production harness. The targeted World, shutdown and failure group passed 21 checks after repairing two stale opening fixtures. Six additional World interruption and authorization checks passed.
+
+Two runtime import checks passed. Additional Prep controls have **34 matching failures** on the baseline and port. For the comparison, load the original agent_runtime, agent_turn_service and plan_jev_harness Python modules from the baseline revision with the same fixtures. Failure IDs and assertion locations matched exactly.
+
+- Three [Plan harness](../../tests/test_plan_jev_harness.py) controls for replay, output limit and factory failure submit V1 requests. Admission refuses them before runtime selection. Port the fixtures to current requests and preserve the failure assertions.
+- The two [ordinary HTTP Prep groups](../../tests/test_agent_native_corpus_sources.py) for source answers and retained clarification produced 4 passes, 31 failures and 15 parameter skips per arm. Investigate selector policy (7), selection counts (6), opening authorizations (6), interruption expectations (4) and unexpected delivery failures (8, including creative source scans). Keep these open for Prep qualification. Resolve the underlying behavior or obsolete fixture at its owner before declaring parity.
+
+P1b still needs the rest of the benchmark inventory, rotating samples and baseline evidence. DO-IT remains unrun.

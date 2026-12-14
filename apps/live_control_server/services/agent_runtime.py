@@ -10,7 +10,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+if TYPE_CHECKING:
+    from .governed_conversation import GovernedConversationRuntime
 
 from application_state.agent_conversation.rules_authority_policy import (
     RulesCapabilityV1, RULES_READ_POLICY_ID, WORLD_GRAPH_RULES_READ_POLICY_ID,
@@ -245,7 +248,7 @@ HERMES_RUNTIME_DESCRIPTOR = AgentRuntimeDescriptor(
 )
 
 
-def descriptor_for_runtime(runtime: AgentRuntime | None) -> AgentRuntimeDescriptor:
+def descriptor_for_runtime(runtime: AgentRuntime | GovernedConversationRuntime | None) -> AgentRuntimeDescriptor:
     """A0 trace identity for the selected runtime.
 
     The default Hermes adapter keeps the current labels. An injected runtime

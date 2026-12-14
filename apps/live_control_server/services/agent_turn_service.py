@@ -104,6 +104,7 @@ from apps.live_control_server.services.agent_plan_playable_target import (
     AgentPlanPlayableTargetError,
     resolve_agent_plan_playable_target,
 )
+from apps.live_control_server.services.governed_conversation import GovernedConversationRuntime
 from apps.live_control_server.services.agent_runtime import (
     AgentRuntime,
     SELECTED_KNOWLEDGE_CONTEXT_MAX_CHARS,
@@ -7659,8 +7660,8 @@ def execute_agent_turn(
     graph_resolver: GraphResolver,
     plan_graph_resolver: PlanGraphResolver | None = None,
     native_graph_query_resolver=None,
-    runtime: AgentRuntime | None = None,
-    runtime_factory: Callable[[], AgentRuntime | None] | None = None,
+    runtime: AgentRuntime | GovernedConversationRuntime | None = None,
+    runtime_factory: Callable[[], AgentRuntime | GovernedConversationRuntime | None] | None = None,
     build_runtime_factory: Any | None = None,
     conversation_service: AgentConversationService | None = None,
     trace_builder: AgentTurnTraceBuilder | None = None,
@@ -8940,7 +8941,7 @@ def execute_agent_turn(
     try:
         with trace.phase("runtime_creation"):
             from .build_jev_harness import BuildJevHarness
-            from .plan_jev_harness import PlanJevHarness, default_plan_jev_runtime
+            from .plan_jev_harness import default_plan_jev_runtime
             from .play_jev_harness import default_play_jev_runtime, default_discussion_runtime
             from .build_jev_runtime import BuildJevRuntimeUnavailable as unavailable_type, PreparedBuildJevRuntime
             # Saved Build and Rules remain usable before source ingestion. The
@@ -9006,8 +9007,9 @@ def execute_agent_turn(
                 "The Plan Graph execution basis is incomplete.",
                 code="plan_graph_execution_unavailable", status_code=503,
             )
+        governed = isinstance(selected_runtime, GovernedConversationRuntime)
         guarded_run = getattr(selected_runtime, "run_with_provider_authorization", None)
-        if not callable(guarded_run):
+        if not governed and not callable(guarded_run):
             raise AgentTurnServiceError(
                 "The selected Agent Harness cannot authorize provider requests.",
                 code="plan_graph_execution_unavailable", status_code=503,
@@ -9028,7 +9030,7 @@ def execute_agent_turn(
         )
         budget = (selected_runtime.configured_budget(request, defer_related_pages=True)
             if deferred_pages and isinstance(selected_runtime, BuildJevHarness)
-            else selected_runtime.configured_budget(request) if isinstance(selected_runtime, (BuildJevHarness, PlanJevHarness))
+            else selected_runtime.configured_budget(request) if governed or isinstance(selected_runtime, BuildJevHarness)
             else _policy_request_budget())
         if shared_authored_pages:
             budget["buildJevActions"]["shared_saved_page_ballot"] = True
@@ -9077,10 +9079,10 @@ def execute_agent_turn(
             adapter.prepare_deferred_build_query = prepare_deferred_build_query
             adapter.build_image_owner = operator_subject
             return selected_runtime.execute_response(adapter, owner=owner or {}, trace=trace)
-        if isinstance(selected_runtime, PlanJevHarness):
+        if governed:
             adapter.prepare_deferred_discussion_query = prepare_deferred_discussion_query
             adapter.prepare_deferred_plan_query = prepare_deferred_plan_query
-            # Jev has no Hermes session memory. Read the canonical conversation
+            # Read the canonical conversation
             # once, then share the same reference-only snapshot with every
             # decision and the writer. Client thread IDs never select history.
             history = []

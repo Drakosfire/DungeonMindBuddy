@@ -89,9 +89,16 @@ def test_unexpected_failure_does_not_export_exception_text_or_disappear(monkeypa
     trace.finalize_and_log.assert_called_once()
 
 
-def test_cleanup_cannot_replace_the_known_destination_refusal(monkeypatch):
+@pytest.fixture
+def opening_turn(monkeypatch):
+    monkeypatch.setattr(module.PlanJevHarness, "_interpret_author_scope", lambda *args, **kwargs: None)
+    return SimpleNamespace(status="running", graph_context_receipt=None,
+        graph_context_execution=SimpleNamespace(events=[], policy=SimpleNamespace(action=object())))
+
+
+def test_cleanup_cannot_replace_the_known_destination_refusal(monkeypatch, opening_turn):
     harness = module.PlanJevHarness()
-    semantic = SimpleNamespace(call=None, run=Mock())
+    semantic = SimpleNamespace(parent=None, call=None, run=Mock())
     async def select(**kwargs):
         return 'different_destination', None
     semantic.run = select
@@ -104,7 +111,8 @@ def test_cleanup_cannot_replace_the_known_destination_refusal(monkeypatch):
     from application_state.agent_conversation.types import PlanContextPolicyV2
     adapter = SimpleNamespace(work=SimpleNamespace(plan_markdown='# Session preparation'),
         request=SimpleNamespace(plan_context_policy=PlanContextPolicyV2(policy='auto_plan_world', graph_source='reviewed_native_graph')),
-        claim_native_plan_request=Mock(), fence=object(), stop=Mock(side_effect=RuntimeError('claim cleanup failed')))
+        claim_native_plan_request=Mock(), turn=opening_turn,
+        fence=SimpleNamespace(turn=opening_turn, begin_plan_opening=Mock()), stop=Mock(side_effect=RuntimeError('claim cleanup failed')))
     with pytest.raises(AgentTurnServiceError) as failed:
         harness.execute(adapter)
     assert failed.value.code == 'plan_authoring_destination_unavailable'
@@ -112,14 +120,14 @@ def test_cleanup_cannot_replace_the_known_destination_refusal(monkeypatch):
     assert harness.calls == []
 
 
-def test_guest_model_write_selection_never_reserves_action(monkeypatch):
+def test_guest_model_write_selection_never_reserves_action(monkeypatch, opening_turn):
     from application_state.agent_conversation.types import PlanContextPolicyV2
     from apps.live_control_server.services.hosted_native_graph_access import HostedGuestGraphPrincipal
 
     async def select(**_kwargs):
         return 'write_current_page', None
 
-    semantic = SimpleNamespace(call=None, run=select)
+    semantic = SimpleNamespace(parent=None, call=None, run=select)
     monkeypatch.setattr(module.PlanJevDispatch, 'requested_work', lambda *args, **kwargs: semantic)
     monkeypatch.setattr(module, 'PlanRulesRuntime', lambda *args: object())
     driver = Mock(calls=[])
@@ -128,8 +136,7 @@ def test_guest_model_write_selection_never_reserves_action(monkeypatch):
     monkeypatch.setattr('apps.live_control_server.services.native_authored_references.acquire', lambda *args: None)
     principal = HostedGuestGraphPrincipal(subject='hosted_guest', role='gm', auth_method='hosted_guest',
         managed_world_id='world', session_id='session', request=SimpleNamespace())
-    turn = SimpleNamespace(graph_context_receipt=None,
-        graph_context_execution=SimpleNamespace(policy=SimpleNamespace(action=object())))
+    turn = opening_turn
     fence = SimpleNamespace(turn=turn, begin_plan_opening=Mock())
     service = SimpleNamespace(reserve_plan_authoring_action=Mock())
     adapter = SimpleNamespace(work=SimpleNamespace(plan_markdown='# Plan'), turn=turn,

@@ -1,13 +1,12 @@
 """Plan parent orchestration: semantic decisions, unique reads, one writer."""
 from contextlib import nullcontext
 import asyncio
-import json
 import logging
-import re
 from time import monotonic
 
 from application_state.agent_conversation.rules_authority_policy import rules_capability
 from .agent_runtime import AgentRuntimeDescriptor
+from .governed_conversation import GovernedConversationRuntime
 from .agent_turn_trace import host_work_observer
 from .plan_jev_dispatch import PlanJevDispatch, request_budget
 from .plan_jev_driver import PlanJevDriver
@@ -36,7 +35,8 @@ def _destination_unavailable():
     )
 
 
-class PlanJevHarness:
+class PlanJevHarness(GovernedConversationRuntime):
+    delivery_failure_suffix = "jev_delivery_failure"
     descriptor = AgentRuntimeDescriptor('buddy-plan-jev','generationengine','plan-jev-one-writer','graph')
 
     def __init__(self, *, decision_transport=None, writer_transport=None, decision_api_key=None, writer_api_key=None):
@@ -49,9 +49,6 @@ class PlanJevHarness:
         if request.surface.surface_id != 'plan' or request.plan_context_policy is None:
             raise ValueError('Plan Jev requires a governed Plan question')
         return request_budget()
-
-    def run_with_provider_authorization(self, *args, **kwargs):
-        raise ValueError('Plan Jev requires its trusted parent orchestration')
 
     def _observe_author_scope(self, dispatch, calls):
         try:
@@ -250,63 +247,6 @@ class PlanJevHarness:
                         raise
                     logging.getLogger(__name__).exception(
                         "Plan claim cleanup failed; preserving the original execution failure")
-
-    def execute_response(self, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
-        from .agent_turn_http_timing import reply_projection_phase
-        from .agent_turn_service import AgentTurnServiceError, _completed_turn_replay, _interrupt_policy_delivery
-        span=trace.start_phase('runtime_dispatch')
-        try:
-            completed=self.execute(adapter,dialogue=dialogue,retained_navigation=retained_navigation)
-        except BaseException as exc:
-            # Observe before fail_turn closes the attempt capture. This is a
-            # diagnostic, never completion/evidence or permission to retry.
-            surface=adapter.request.surface.surface_id
-            failure_code=f'{surface}_jev_delivery_failure'
-            code = exc.code if isinstance(exc, AgentTurnServiceError) else failure_code
-            if not isinstance(code, str) or re.fullmatch(r'[a-z][a-z0-9_]{0,63}', code) is None:
-                code = failure_code
-            if adapter.context_capture is not None:
-                try:
-                    with trace.measure_app_storage("record_guarded_delivery_failure"):
-                        adapter.context_capture.observe(dict(kind='failure', phase='delivery', code=code))
-                except Exception:
-                    logging.getLogger(__name__).exception(
-                        "Plan failure observation could not be recorded; preserving the execution failure")
-            trace.complete_phase(span,status='error')
-            try:
-                if adapter.fence is not None:
-                    current = adapter.fence.turn
-                    if current.status == "running":
-                        _interrupt_policy_delivery(adapter.service, current,
-                            trace=trace,
-                            output_limit_exceeded=self.output_limit_exceeded,
-                            failure_code_override=exc.code if isinstance(exc, AgentTurnServiceError) and exc.code in {
-                                "plan_authoring_target_unavailable", "plan_authoring_target_changed", "plan_authoring_destination_unavailable",
-                                "authored_source_unavailable"} else None)
-            finally:
-                trace.finalize_and_log(status='error', model_calls=self.calls, observed_model_call_count=len(self.calls))
-            if isinstance(exc,AgentTurnServiceError): raise
-            raise AgentTurnServiceError(f'The {surface.title()} reply could not complete safely. No request was replayed.',
-                code=failure_code,status_code=503) from exc
-        trace.complete_phase(span)
-        final=trace.finalize_and_log(status='ok',model_calls=self.calls,observed_model_call_count=len(self.calls),
-            hermes_fields={'conversation_context':'structured'})
-        with reply_projection_phase("fresh_reply_receipt_projection"):
-            response = _completed_turn_replay(adapter.request, owner=owner, turn=completed)
-        with reply_projection_phase("fresh_reply_response_dump"):
-            payload = response.model_dump(mode='json', by_alias=True)
-        payload['answer']['trace']=final
-        # The durable projection deliberately omits live work on a replay. A
-        # fresh response must carry the committed basis resolved for this turn.
-        if adapter.request.surface.surface_id=='plan' and adapter.request.primary_work is not None:
-            payload['primary_work']['content_basis']=adapter.work.content_basis.model_dump(mode='json')
-        if payload.get('plan_context') is not None: payload['plan_context']['delivery_replay']=False
-        if payload.get('play_context') is not None: payload['play_context']['delivery_replay']=False
-        if payload.get('rules_context') is not None:
-            for key in ('base_context','unclaimed_context'):
-                if payload['rules_context'].get(key) is not None: payload['rules_context'][key]['delivery_replay']=False
-        with reply_projection_phase("fresh_reply_response_validation"):
-            return type(response).model_validate_json(json.dumps(payload))
 
 
 def default_plan_jev_runtime():
