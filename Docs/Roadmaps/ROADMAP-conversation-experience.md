@@ -120,7 +120,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5b](https://github.com/Drakosfire/DungeonMindBuddy/pull/7059) shipped in [a7a44d059ae](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49246823482). [Live verification](../Reports/REPORT-pi-conversation.md#p5b-signed-in-authoring) reopened the East-only suggestion and prepared illustration direction after reload. Build remained at clean revision 7. Existing opening and action authority stay with Buddy.
 - [All five outstanding proposal and recovery controls](../Reports/REPORT-pi-conversation.md#p5b-proposal-fixture-repair) now pass on the authenticated Build route. Next, resolve editable destinations independently of editor placement. P5 remains open until the distractor, blank page, competing originals and access boundaries pass.
 - [P5c1](https://github.com/Drakosfire/DungeonMindBuddy/pull/7061) shipped at f40d67c427e. [Signed-in verification](../Reports/REPORT-pi-conversation.md#p5c1-signed-in-handoff) traced an explanation after reload back to the separate cited page.
-- [P5c2](../Reports/REPORT-pi-conversation.md#p5c2-cited-build-destinations) resolves a single cited Build paragraph on acceptance without making edits. Native lineage, broader passage selection and unnamed discovery remain open.
+- [P5c2](https://github.com/Drakosfire/DungeonMindBuddy/pull/7062) shipped at bdcc93d4996. [Live acceptance](../Reports/REPORT-pi-conversation.md#p5c2-signed-in-acceptance) identified the exact cited paragraph after deployment without writing either page.
+- [P5c3](../Reports/REPORT-pi-conversation.md#p5c3-native-body-origins) follows authorized native body citations to saved pages. Graph support, wider evidence and unnamed discovery remain open.
 
 ### Release evidence
 

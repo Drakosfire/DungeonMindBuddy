@@ -1,4 +1,5 @@
 """Read-only, host-owned passage identity. Never use a stored result as write authority."""
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID
@@ -7,6 +8,13 @@ from pydantic import Field, model_validator
 
 from application_state.content.markdown_source_blocks import cited_prose_span
 from .collaboration import Closed
+
+
+@dataclass(frozen=True)
+class NativePageBasis:
+    document_id: str
+    registry_revision: int
+    content_sha256: str
 
 
 class CitedParagraph(Closed):
@@ -74,7 +82,31 @@ def _page_claim(prior, ref):
     return None
 
 
-def resolve_cited_page(conn, turn, objective, history):
+def _native_body_claim(prior, ref, native_origin, origins):
+    from .native_corpus import resolve_retained_body_citation
+
+    selected = [c for c in prior.completion.native_body_citations
+                if c.segment_index == ref.segment_index and c.source_artifact_id == ref.artifact
+                and c.native_source_revision_id == ref.revision]
+    if not selected or native_origin is None or any(c.prior_reference is not None for c in selected):
+        return "discovery_required"
+    spans = []
+    for citation in selected:
+        catalog, section, _ = resolve_retained_body_citation(prior.graph_context_execution, citation)
+        key = catalog.catalog_sha256
+        if key not in origins:
+            try:
+                origins[key] = native_origin(prior.world_id, catalog)
+            except ValueError:
+                return "unavailable"
+        basis = origins[key]
+        if basis is None or basis.content_sha256 != citation.content_sha256:
+            return "unavailable"
+        spans.append((section.byte_start, section.byte_end))
+    return basis, spans
+
+
+def resolve_cited_page(conn, turn, objective, history, *, native_origin=None):
     """Called after the opening vote, current access check and offer verification."""
     from .build_related_pages import RelatedPageClaim, validate_claims
     from . import repository
@@ -91,6 +123,7 @@ def resolve_cited_page(conn, turn, objective, history):
     rows = {prior_base(row)[0].turn_id: row for row in history}
     claims = []
     verified = {}
+    origins = {}
     for ref in objective.citations:
         if ref.turn_id not in verified:
             if ref.turn_id not in rows:
@@ -112,7 +145,9 @@ def resolve_cited_page(conn, turn, objective, history):
             return "unavailable"
         claim = _page_claim(prior, ref)
         if claim is None:
-            return "discovery_required"
+            claim = _native_body_claim(prior, ref, native_origin, origins)
+            if isinstance(claim, str):
+                return claim
         claims.append(claim)
     return _current_paragraph(conn, turn.world_id, claims)
 
@@ -128,7 +163,7 @@ def _current_paragraph(conn, world_id, claims):
     saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
     if saved is None:
         return "unavailable"
-    if any(b.content_sha256 != saved.content_sha256 or b.visibility != saved.visibility_state
+    if any(b.content_sha256 != saved.content_sha256 or getattr(b, "visibility", saved.visibility_state) != saved.visibility_state
            or getattr(b, "title", saved.title) != saved.title for b, _ in claims):
         return "stale"
     if saved.dirty:

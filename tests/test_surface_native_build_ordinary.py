@@ -1366,9 +1366,17 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
                           and direct_source not in {"lexical-then-page-and-passage", "covered-batch"}
                           else 'dungeonbuddy.source:worldbuilding')
+        native_origin = None
+        if failure in {"native_offer", "native_competing"}:
+            original = create_page_fixture(tmp_path, world_id=world, campaign_id=world, title="Episode original",
+                kind="worldbuilding_source", source_domain="worldbuilding", document_class="lore",
+                authority_state="draft", visibility_state="internal")
+            original = save_page(tmp_path, original.document_id, human_text)
+            native_origin = dict(namespace="dungeonbuddy.workspace-document-registry",
+                object_id=original.document_id, revision_id=f"registry-revision:{original.revision}")
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
-                space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                space_id=world,admission_id='human-selected-source',origin=native_origin,expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans))
         if authored_source:
@@ -1984,6 +1992,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     assert "Before heading to sleep Stafl asks" in json.dumps(exposed)
                 supports_answer = bool(authored_source) or native_body != 'irrelevant'
                 if exposed and supports_answer and not mode:
+                    if failure == "native_offer":
+                        exposed = [row for row in exposed if "The source describes a source-local episode." in row["text"]]
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
@@ -1991,6 +2001,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
                         candidate['answer_segments'].append(dict(kind='discussion',
                             text='The retrieved sources do not support a summary, and nothing was written to the page.'))
+            if failure in {"native_offer", "native_competing"} and not getattr(self, "revision_relation", None):
+                candidate["answer_segments"].append(dict(kind="revision_offer",
+                    text="Replace the episode with a flood?", author_quote="a flood", basis_quote="source-local episode"))
             if using_prior_citations and failure != "anchored_discussion":
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
