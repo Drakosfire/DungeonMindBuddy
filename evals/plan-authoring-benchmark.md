@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[Run destination controls](../Docs/Reports/REPORT-pre-pi-decisions.md) include requests to edit Build and Prep from Play. Verify target identity and unchanged live scene independently of the chosen action label.
+
 Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep the four DO-IT families separate from the 96 Right Action cases.
 
 [DO-IT — Continue an offered edit](#do-it) is a required end-to-end benchmark for the [Pi rollout](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate). Status **specified, unrun**. It adds coverage beyond PAGE-EDIT, CLARIFY and SOURCE-READ. Keep their original cases, denominators and review rules.
