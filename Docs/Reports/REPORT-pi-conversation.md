@@ -434,3 +434,13 @@ Keep the citation unchanged. At destination resolution, exclude only complete st
 Mounted Right Action sample p5c4-0d732b16 at 25b3aaa0f93 (manifest d5513a47ffc4461450f4c809da2307848cc25f84a3bb4273ebc16e52bee9fa7d) passed both PAGE-EDIT-3 variants. CLARIFY-1/2 remained unproven for message, relevance and effects. PLAN-CARDS-1 still failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,747 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input, 1,635 output), gpt-6-luna five (10,165 input, 733 output). Cost unavailable. Seed and reader cleanup verified.
 
 Review found that a raw pattern could mistake escaped prose for a link and a second read could mask a clipped tag. Use parsed link tokens and verify complete tag coverage per witness. These boundaries are covered by focused resolver controls outside the mounted sample.
+
+### P5c4 signed-in readback
+
+[PR 7064](https://github.com/Drakosfire/DungeonMindBuddy/pull/7064) passed independent review at fea68df7221 after protecting autolinks and reference-style links. All 19 focused controls passed. [Production e7c74c7d679](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49262448300) kept the original test conversation across reload. Repeating an already accepted offer reached the legacy different-page restriction without an active revision response. P7 must reconcile an earlier acceptance before routing a repeated request. No write occurred.
+
+A new offer changed dawn to dusk using the same turn-three native citation. “Do it” resolved on the first attempt to the original Veiled Star paragraph at bytes [0,75), excluding the Graph reference starting at 77. Both page hashes and object/working-copy revisions stayed unchanged (Veiled Star 2/1, Compass 7/6). The UI accurately reported that the revision remained unsaved.
+
+### P5c5 Graph evidence
+
+Use the citation viewer’s original Graph grant and current access checks for assertions and statement clauses. Reopen the exact historical query without searching. Compare the selected record, source identity, byte range and digest, then resolve the primary workspace origin in that same view. Group Graph citations by prior turn and reuse a verified record for multiple spans. This gives an accepted offer a read-only paragraph identity. Non-workspace evidence, PDF regions, lost access and ambiguous originals confer no edit target.

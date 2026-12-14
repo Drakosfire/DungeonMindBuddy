@@ -493,6 +493,15 @@ def test_historical_native_http_retry_preserves_reader_support_and_citations(lan
     opened = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-source-clauses/0')
     assert opened.status_code == 200, opened.text
     assert opened.json()['content'] == expected_quote
+    from application_state.agent_conversation import AgentConversationService
+    from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
+    original = AgentConversationService().inspect_turn(world_id=world, turn_id=turn.turn_id)
+    citations = original.completion.native_clause_citations
+    basis, spans = graph_workspace_claim(original, citations, GM)
+    assert basis.content_sha256 == sha256(BODY.encode()).hexdigest()
+    assert spans == [(0, len(expected_quote.encode()))]
+    altered = citations[0].model_copy(update={"start_byte": 1})
+    assert graph_workspace_claim(original, [altered], GM) == "unavailable"
     replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
     assert replay.status_code == 200, replay.text
     assert replay.json()['plan_context']['completion'] == completion and len(wire.calls) == 1

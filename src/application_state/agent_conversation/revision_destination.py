@@ -106,7 +106,7 @@ def _native_body_claim(prior, ref, native_origin, origins):
     return basis, spans
 
 
-def resolve_cited_page(conn, turn, objective, history, *, native_origin=None):
+def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, graph_claim=None):
     """Called after the opening vote, current access check and offer verification."""
     from .build_related_pages import RelatedPageClaim, validate_claims
     from . import repository
@@ -124,6 +124,7 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None):
     claims = []
     verified = {}
     origins = {}
+    graph_by_turn = {}
     for ref in objective.citations:
         if ref.turn_id not in verified:
             if ref.turn_id not in rows:
@@ -144,10 +145,27 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None):
         if ref not in bindings:
             return "unavailable"
         claim = _page_claim(prior, ref)
-        if claim is None:
-            claim = _native_body_claim(prior, ref, native_origin, origins)
-            if isinstance(claim, str):
-                return claim
+        if claim is not None:
+            claims.append(claim)
+            continue
+        graph = [c for group in ("native_assertion_citations", "native_clause_citations")
+                 for c in getattr(prior.completion, group, ())
+                 if c.segment_index == ref.segment_index and c.source_artifact_id == ref.artifact
+                 and c.source_revision_id == ref.revision]
+        if graph:
+            if graph_claim is None:
+                return "unavailable"
+            graph_by_turn.setdefault(ref.turn_id, []).extend(graph)
+            if not any(c.segment_index == ref.segment_index for c in prior.completion.native_body_citations):
+                continue
+        claim = _native_body_claim(prior, ref, native_origin, origins)
+        if isinstance(claim, str):
+            return claim
+        claims.append(claim)
+    for turn_id, citations in graph_by_turn.items():
+        claim = graph_claim(verified[turn_id][0], citations)
+        if isinstance(claim, str):
+            return claim
         claims.append(claim)
     return _current_paragraph(conn, turn.world_id, claims)
 
@@ -156,6 +174,9 @@ def _current_paragraph(conn, world_id, claims):
     from application_state.content import pages
 
     basis = claims[0][0]
+    if any(str(other.document_id) != str(basis.document_id) or other.registry_revision != basis.registry_revision
+           for other, _ in claims):
+        return "competing"
     try:
         document_id = UUID(str(basis.document_id))
     except ValueError:

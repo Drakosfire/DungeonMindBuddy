@@ -4467,7 +4467,7 @@ class AgentConversationService:
 
     def record_pending_build_opening_intent(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, decision, request_json, response_json,
-            authorize_current_access, native_origin=None, checkpoint_handoff=None, runtime_view=None):
+            authorize_current_access, native_origin=None, graph_claim=None, checkpoint_handoff=None, runtime_view=None):
         """Persist the intent from the exact acknowledged opening ballot."""
         from .build_intentional_response import (
             opening_discussion_scope, require_captured_controller_response, verify_build_intent_opening,
@@ -4519,7 +4519,7 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access does not authorize the opening intent')
             if objective is not None and decision.revision_response.relation == "accept":
                 from .revision_destination import resolve_cited_page
-                destination = resolve_cited_page(conn, turn, objective, history, native_origin=native_origin)
+                destination = resolve_cited_page(conn, turn, objective, history, native_origin=native_origin, graph_claim=graph_claim)
                 decision = decision.model_copy(update={"revision_destination": destination})
             if guarded_prefix is None:
                 return self._append_pending_checked(conn, turn, decision, expected_revision,

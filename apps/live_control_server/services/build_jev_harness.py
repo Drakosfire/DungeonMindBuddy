@@ -1006,8 +1006,10 @@ class BuildJevHarness:
             discussion_scope=opening_discussion_scope(execution, wire, response, choice),
         )
         from ..integrations.dungeonmind.native_corpus_source import cited_workspace_origin
+        from .native_statement_clause_reads import graph_workspace_claim
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
             "record_pending_build_opening_intent",
+            graph_claim=lambda prior, citations: graph_workspace_claim(prior, citations, adapter.native_principal),
             native_origin=lambda world, catalog: cited_workspace_origin(world, adapter.native_principal, catalog),
             decision=event, request_json=request,
             response_json=raw, authorize_current_access=access,
