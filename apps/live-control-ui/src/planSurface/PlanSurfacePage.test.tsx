@@ -590,7 +590,6 @@ it.each([false,true] as const)("captures the current Ask scene without Select fo
   let reject!:(error:Error)=>void;
   const pending=new Promise<never>((_resolve,fail)=>{reject=fail;});
   const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(pending);
-  const legacy=vi.spyOn(liveApi,'postWorldPlanDocumentEditProposal');
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
@@ -623,7 +622,7 @@ it.each([false,true] as const)("captures the current Ask scene without Select fo
     expect(capture.playable_target?.body_sha256).toBe(createHash('sha256').update(capture.playable_target!.body_markdown).digest('hex'));
   }
   expect(request.plan_placement_catalog?.entries.length).toBeGreaterThan(0);
-  expect(legacy).not.toHaveBeenCalled();expect(prepareSave).not.toHaveBeenCalled();expect(commitSave).not.toHaveBeenCalled();
+  expect(prepareSave).not.toHaveBeenCalled();expect(commitSave).not.toHaveBeenCalled();
   expect(screen.getByTestId('world-owned-plan-markdown-editor')).not.toHaveTextContent('Optional GM cue:');
   expect(page).toHaveTextContent('A lantern moves behind the loading door.');
   await act(async()=>reject(new Error('Synthetic unknown native response')));
@@ -635,7 +634,7 @@ function planAgentNamespace(documentId = savedAgentPlanId) {
 
 it("does not send a scene proposal when the mounted snapshot has a stale committed basis", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 8, twoScenePlanMarkdown);
-  const post = vi.spyOn(liveApi, "postWorldPlanDocumentEditProposal");
+  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();

@@ -1624,7 +1624,6 @@ describe("World Plan conversation consumer", () => {
       },
       source_open_targets: [source],
     });
-    const legacy = vi.spyOn(liveApi, "postWorldPlanDocumentEditProposal");
     const pending = deferred<never>();
     const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockReturnValue(pending.promise);
     const readSource = vi.spyOn(liveApi, "postWorldGraphSourceAnchorRead").mockResolvedValue({
@@ -1700,7 +1699,6 @@ describe("World Plan conversation consumer", () => {
         selection_anchor:savedAnchor,
       }}});
     expect(bridge.capturePlacementCatalog.mock.calls[0]![1]).toEqual(sent.plan_authoring_capture);
-    expect(legacy).not.toHaveBeenCalled();
     expect(bridge.apply).not.toHaveBeenCalled();
     await act(async()=>pending.reject(new Error("Synthetic unknown native outcome")));
     mounted.unmount();
@@ -1852,7 +1850,6 @@ describe("World Plan conversation consumer", () => {
         preview: previewWorldPlanEditProposal, apply: vi.fn() };
       const result=deferred<never>();
       const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(result.promise);
-      const legacy=vi.spyOn(liveApi,'postWorldPlanDocumentEditProposal');
       const mounted = render(conversationElement({ ...props, editBridge: bridge }));
       await waitForConversationReady();ensureWorldGraphAskEnabled();
       const target = screen.getByLabelText("Actual Plan change target");
@@ -1884,7 +1881,6 @@ describe("World Plan conversation consumer", () => {
         await act(async()=>result.reject(new Error('Synthetic unknown native outcome')));
       }
       if (mode === "missing" || mode === "stale" || mode === "late") expect(post).not.toHaveBeenCalled();
-      expect(legacy).not.toHaveBeenCalled();
       expect(editor.getJSON()).toEqual(before);
       expect(bridge.apply).not.toHaveBeenCalled();
     } finally { editor.destroy(); }
@@ -1899,13 +1895,13 @@ describe("World Plan conversation consumer", () => {
     const historyKey=threadStorageKey(namespace,harness.agent.activeThread.threadId),historyBytes=localStorage.getItem(historyKey);
     const draftKey=`dmb:world-plan-local-draft:v2:${worldId}`,draftBytes=JSON.stringify({document_id:documentId,markdown:'# Unsaved Plan\nKeep this draft.',title:'Unsaved title'});
     localStorage.setItem(draftKey,draftBytes);
-    const post=vi.spyOn(liveApi,'postWorldPlanDocumentEditProposal'),native=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+    const native=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
     const bridge={capture:vi.fn(),apply:vi.fn()};
     render(conversationElement({...cardEditScope,editBridge:bridge}));await waitForConversationReady();
     await screen.findByText('Revise the opening.');
     expect(screen.queryByRole('button',{name:'Apply to draft'})).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Save Adventure'})).not.toBeInTheDocument();
-    expect(post).not.toHaveBeenCalled();expect(native).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();
+    expect(native).not.toHaveBeenCalled();expect(bridge.capture).not.toHaveBeenCalled();
     expect(localStorage.getItem(historyKey)).toBe(historyBytes);expect(localStorage.getItem(draftKey)).toBe(draftBytes);
   });
   it.each([
@@ -2073,7 +2069,6 @@ describe("World Plan conversation consumer", () => {
     const open = vi.fn(() => true);
     const capture = vi.fn();
     const apply = vi.fn();
-    const propose = vi.spyOn(liveApi, "postWorldPlanDocumentEditProposal");
     const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async request => {
       const response = await policyResponse(request, "conversation-a", prompt, "plan_only_insufficient_evidence");
       response.plan_context!.completion!.answer_segments = [{ kind: "proposal", label: "image_prompt", text: prompt }];
@@ -2091,7 +2086,6 @@ describe("World Plan conversation consumer", () => {
     const studio = await screen.findByRole("button", { name: "Open Image Studio" });
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask.mock.calls[0]![0].message).toBe(message);
-    expect(propose).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(apply).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
@@ -6428,7 +6422,6 @@ it.each(['automatic','discuss','write_current_page'] as const)('freezes the page
     sourceMarkdown:markdown,draftGeneration:1,selectionGeneration:0,canEdit:true};
   const bridge={capture:()=>captureWorldPlanEditTarget(state,()=>state),sealAuthoring:sealWorldPlanAuthoringTarget,
     capturePlacementCatalog:(target:any,capture:any)=>capturePlanPlacementCatalog(target.editor,capture),apply:vi.fn()};
-  const legacy=vi.spyOn(liveApi,'postWorldPlanDocumentEditProposal');
   const received=deferred<void>(),outcome=deferred<never>();
   const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockImplementation(()=>{received.resolve();return outcome.promise;});
   try{
@@ -6444,7 +6437,6 @@ it.each(['automatic','discuss','write_current_page'] as const)('freezes the page
     const request=post.mock.calls[0]![0],capture=request.plan_authoring_capture!,catalog=request.plan_placement_catalog!;
     expect(request.plan_requested_operation).toBe(operation==='automatic'?undefined:operation);
     expect(request.authored_references).toEqual({schema:'dmb_authored_references_v2',references:[ref]});
-    expect(legacy).not.toHaveBeenCalled();
     expect(capture.editor_json).toBe(JSON.stringify(editor.getJSON()));
     expect(catalog.original_capture_sha256).toBe(await sha256Hex(canonical(capture)));
     expect(catalog.entries.find(row=>row.selector==='after:1')?.root_boundary).toBe(3);
@@ -6482,12 +6474,12 @@ it.each(['discuss','write_current_page'] as const)('retries retained %s with its
 });
 
 it('does not send an explicit Plan change with World context disabled',async()=>{
-  setupApi(history('conversation-a',4,[]));const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn'),legacy=vi.spyOn(liveApi,'postWorldPlanDocumentEditProposal');
+  setupApi(history('conversation-a',4,[]));const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
   await mountComponent(7, { capture: vi.fn(), apply: vi.fn() }); await waitForConversationReady();
   fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Write a cue.'}});selectExplicitPlanChange();
   fireEvent.click(screen.getByRole('button',{name:'Propose edit'}));
   expect(await screen.findByText(/Enable World context to send this native Plan operation/)).toBeInTheDocument();
-  expect(post).not.toHaveBeenCalled();expect(legacy).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
   expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue('Write a cue.');
 });
 

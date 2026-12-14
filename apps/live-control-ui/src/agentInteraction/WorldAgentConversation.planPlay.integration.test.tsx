@@ -57,7 +57,7 @@ import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { continueWorldTurn, getWorldTurnOutcome, postWorldQuestion, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead, postWorldPlanDocumentEditProposal } from "../api/liveApi";
+import { continueWorldTurn, getWorldTurnOutcome, postWorldQuestion, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import type { SavedWorldBuildConversationContext } from "./WorldAgentConversation";
@@ -108,7 +108,6 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   postWorldQuestion: vi.fn(),
   continueWorldTurn: vi.fn(), getWorldTurnOutcome: vi.fn(),
   postWorldGraphSourceAnchorRead: vi.fn(),
-  postWorldPlanDocumentEditProposal: vi.fn(),
 }));
 
 const WORLD = "world-one";
@@ -4404,7 +4403,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     for (const fn of [getWorldTurnOutcome,bridge.capture,bridge.captureContext,plan.capture,plan.sealAuthoring,plan.freezeComposedAuthoring,
       getWorldAgentConversationHistory,getWorkspaceDocumentSnapshot,getCommittedPageSnapshot,
       getWorldOwnedPlanCommittedRevision,postWorldBuildAgentTurn,postWorldPlanAgentTurn,
-      createWorkspaceDocument,postWorldPlanDocumentEditProposal]) expect(fn).not.toHaveBeenCalled();
+      createWorkspaceDocument]) expect(fn).not.toHaveBeenCalled();
   });
 
   it.each(["immediate","poll","unseen","peer","remount","stalled"])("recovers a committed World answer automatically (%s)", async mode => {
@@ -5787,7 +5786,6 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledOnce());
     expect(vi.mocked(putWorldPlayRunContentCommand).mock.calls[0][3]).toMatchObject({ expected_run_revision: 3, markdown: candidate, expected_origin: origin });
     await waitFor(() => expect(screen.queryByRole("status", { name: "Play conversation unavailable" })).not.toBeInTheDocument());
-    expect(postWorldPlanDocumentEditProposal).not.toHaveBeenCalled();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
     expect(content.markdown).toBe(markdown);
   });

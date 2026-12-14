@@ -90,8 +90,6 @@ export function setupPlanAuthoringIntegration(
     })),
   }));
 
-  const legacyProposal = vi.spyOn(api, 'postWorldPlanDocumentEditProposal')
-    .mockRejectedValue(new Error('Initial current Plan edits must not use the legacy proposal endpoint.'));
   const ordinaryPrepare = vi.spyOn(api, 'prepareTiptapMarkdownWrite')
     .mockRejectedValue(new Error('Current suggestion Save owns its application.'));
   const ordinaryCommit = vi.spyOn(api, 'commitWorldOwnedPlanMarkdownWrite')
@@ -237,7 +235,7 @@ export function setupPlanAuthoringIntegration(
       last_command_sha256: hash(canonical(command)), updated_at: '2026-11-19T00:01:00Z'};
     return structuredClone(review);
   });
-  return {post, commands, legacyProposal, ordinaryPrepare, ordinaryCommit,
+  return {post, commands, ordinaryPrepare, ordinaryCommit,
     readSaved: () => ({record: {...record}, markdown, digest, workRevision, revisionN}),
     readReview: () => structuredClone(review)};
 }

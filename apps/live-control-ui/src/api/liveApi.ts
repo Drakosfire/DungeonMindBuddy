@@ -34,9 +34,6 @@ import type {
   WorldCommandResolutionResponseV1,
   PlanDocumentEditProposalRequest,
   PlanDocumentEditProposalResponse,
-  WorldPlanDocumentEditProposalRequest,
-  WorldPlanDocumentEditProposalResponse,
-  WorldPlanEditClarificationResponse,
   WorldPlanActionProjectionPage,
   WorldPlanActionConversationProjectionPage,
   LiveSurfaceResponse,
@@ -3145,15 +3142,6 @@ export async function postPlanDocumentEditProposal(
   request: PlanDocumentEditProposalRequest,
 ): Promise<PlanDocumentEditProposalResponse> {
   return apiFetch<PlanDocumentEditProposalResponse>("/api/live/plan-document-edit/propose", {
-    method: "POST",
-    body: JSON.stringify(request),
-  });
-}
-
-export async function postWorldPlanDocumentEditProposal(
-  request: WorldPlanDocumentEditProposalRequest,
-): Promise<WorldPlanDocumentEditProposalResponse | WorldPlanEditClarificationResponse> {
-  return apiFetch<WorldPlanDocumentEditProposalResponse | WorldPlanEditClarificationResponse>("/api/live/world-plan-edit/propose", {
     method: "POST",
     body: JSON.stringify(request),
   });
