@@ -24,9 +24,10 @@ def _render_page(pdf: bytes, page_number: int, *, reader=_reader) -> bytes:
             and max(media.bottom, crop.bottom) < min(media.top, crop.top)
         )
         box = ["-cropbox"] if overlaps else []
+        # Poppler defaults to raw RGB PPM. Compress only the final crop for OCR and citations.
         rendered = run(
             ["pdftoppm", "-f", page, "-l", page, "-singlefile", *box,
-             "-scale-to", "1000", "-png", "-"],
+             "-scale-to", "1000", "-"],
             input=pdf, stdout=PIPE, stderr=PIPE, check=True, timeout=10,
         )
         return rendered.stdout
@@ -43,7 +44,7 @@ def request_pdf_tools():
 
 def render_region(pdf: bytes, region, *, render_page=_render_page) -> bytes:
     try:
-        with Image.open(BytesIO(render_page(pdf, region.page)), formats=["PNG"]) as image:
+        with Image.open(BytesIO(render_page(pdf, region.page)), formats=["PPM"]) as image:
             bounds = (
                 floor(region.left * image.width),
                 floor(region.top * image.height),

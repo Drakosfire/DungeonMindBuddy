@@ -185,3 +185,26 @@ def test_creature_review_reopens_each_crop_but_parses_the_pdf_once(monkeypatch):
     assert len(set(opened)) == 2
     assert opened == opened[:2] * 2
     assert parsed == [pdf, pdf]
+
+
+def test_page_raster_is_uncompressed_until_the_selected_crop():
+    from pypdf.generic import DecodedStreamObject
+
+    from apps.live_control_server.services.build_pdf_region_render import _render_page
+
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=200, height=100)
+    content = DecodedStreamObject()
+    content.set_data(b"1 0 0 rg 0 0 100 100 re f 0 0 1 rg 100 0 100 100 re f")
+    page.replace_contents(content)
+    pdf = BytesIO()
+    writer.write(pdf)
+    raster = _render_page(pdf.getvalue(), 1)
+    assert raster.startswith(b"P6")
+    region = SimpleNamespace(page=1, left=0.4505, top=0, right=0.5505, bottom=1)
+    cropped = render_region(pdf.getvalue(), region, render_page=lambda *_: raster)
+    with Image.open(BytesIO(cropped)) as image:
+        assert image.format == "PNG"
+        assert image.size == (101, 500)
+        assert image.getpixel((0, 250)) == (255, 0, 0)
+        assert image.getpixel((100, 250)) == (0, 0, 255)
