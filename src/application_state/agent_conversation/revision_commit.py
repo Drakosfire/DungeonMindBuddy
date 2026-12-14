@@ -1,4 +1,5 @@
 """The accepting turn owns the effect. Only the Page owner can change Markdown."""
+from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal
 from uuid import UUID, uuid4
@@ -50,16 +51,31 @@ def receipt(execution):
     return saved
 
 
-def commit(conn, turn, *, replacement, readers, authorize_write, write_paragraph):
-    from application_state.content import pages
-    from .revision_destination import bind_destination, paragraph_identity, RevisionLeads
+@dataclass(frozen=True)
+class RevisionInput:
+    """Host identity travels with the writer call, never in its prompt."""
+    accepting_turn_id: UUID
+    offer_turn_id: UUID
+    target: CitedParagraph
+    original: str
+    correction: str
+    offer: str
+
+    def prompt(self):
+        return dict(original_paragraph=self.original, author_correction=self.correction,
+                    accepted_offer=self.offer)
+
+
+def writer_input(conn, turn, readers):
+    """Reopen the same selection before generation and under the save lock."""
+    from .revision_destination import bind_destination, RevisionLeads
     from .revision_objective import verify_focus_locked
-    from .revision_selection import verified_request
+    from .revision_selection import verified_request, passage_map, current_passages
 
     execution = turn.graph_context_execution
     response = recorded_response(execution)
     target = settled_destination(execution)
-    if not requires_destination(response) or type(target) is not CitedParagraph:
+    if receipt(execution) is not None or not requires_destination(response) or type(target) is not CitedParagraph:
         raise ApplicationStateConflictError("No verified passage for this revision")
     history = verify_focus_locked(conn, turn, response.objective)
     opening, = (e for e in execution.events if getattr(e, "revision_response", None) is not None)
@@ -67,8 +83,35 @@ def commit(conn, turn, *, replacement, readers, authorize_write, write_paragraph
         request = verified_request(conn, turn, opening, readers)
         if isinstance(request, str):
             raise ApplicationStateConflictError("Passage comparison is no longer current")
-    elif bind_destination(conn, turn, opening, readers=readers, history=history, recheck=True).revision_destination != target:
-        raise ApplicationStateConflictError("The cited passage changed")
+        # Keep the exact alias set after title disambiguation, without rereading candidates.
+        passages = request.state["passages"]
+        matches = [passages[key]["text"] for key, ref in passage_map(opening.revision_destination).items()
+                   if ref == target and key in passages]
+        if len(matches) != 1:
+            raise ApplicationStateConflictError("Selected paragraph is outside the verified comparison")
+        original = matches[0]
+    else:
+        checked = bind_destination(conn, turn, opening, readers=readers, history=history, recheck=True)
+        if checked.revision_destination != target:
+            raise ApplicationStateConflictError("The cited passage changed")
+        passages = current_passages(conn, turn.world_id, RevisionLeads(passages=(target,)))
+        if isinstance(passages, str):
+            raise ApplicationStateConflictError("The cited passage is no longer available")
+        original = passages["passage1"]["text"]
+    objective = response.objective
+    return RevisionInput(turn.turn_id, objective.offer_turn_id, target, original,
+                         objective.correction, objective.proposal.text)
+
+
+def commit(conn, turn, *, prepared, replacement, readers, authorize_write, write_paragraph):
+    from application_state.content import pages
+    from .revision_destination import paragraph_identity
+
+    if type(prepared) is not RevisionInput or writer_input(conn, turn, readers) != prepared:
+        raise ApplicationStateConflictError("Revision writer input changed")
+    target = prepared.target
+    execution = turn.graph_context_execution
+    response = recorded_response(execution)
 
     state, revision = write_paragraph(conn, world_id=turn.world_id, target=target,
         replacement=replacement, authorize_write=lambda tx, page, size: authorize_write(tx, turn, page, size))

@@ -144,7 +144,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### P6 delivery record
 
-- [P6a](../Reports/REPORT-pi-conversation.md#p6a-atomic-passage-commit) gives the accepting turn and Markdown writer one transaction. Prove the private commit and receipt under rollback, races and worker loss. The chat loop does not yet invoke the write. Signed-in editing, repeated acceptance, links and fresh readback still require P7.
+- [P6a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7083) [shipped](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49332735127/attempts/2). [Atomic passage checks](../Reports/REPORT-pi-conversation.md#p6a-atomic-passage-commit) cover rollback, races and loss after commit. The signed-in redirect survived deployment with its origin unchanged. Chat does not invoke the private save yet.
+
+### P7 delivery record
+
+- [P7a](../Reports/REPORT-pi-conversation.md#p7a-writer-input) binds writer input to the exact accepted correction and selected paragraph. Next, use the acknowledged output in the same transaction as the turn, expose its link and prove the edit, repeat acceptance, ingestion and fresh readback.
 
 ### Release evidence
 
