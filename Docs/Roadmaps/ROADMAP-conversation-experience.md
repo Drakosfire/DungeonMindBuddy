@@ -154,6 +154,11 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P7d](../Reports/REPORT-pi-conversation.md#p7d-repeated-approval) returns the original passage on repeated approval. [Live proof](../Reports/REPORT-pi-conversation.md#p7d-production-verification) shows one receipt after repeated approval, one ingestion job, the original link after reload and a new question answered normally. A separate read survived deployment mid-turn. Keep lost write acknowledgement, concurrent observers, the full DO-IT matrix and cleanup open. Cross-surface acceptance depends on P8 and P9.
 - [Build baseline](../Reports/REPORT-pi-conversation.md#ordinary-build-controls) has 41 failures on main. Reconcile obsolete assertions against the owning behavior and fix actual regressions before final acceptance.
 
+### P8 delivery record
+
+- [P8a](../Reports/REPORT-pi-conversation.md#p8a-prep-loop) moves retrieval rounds, anchored answers and recovered writer handoffs on an open Plan to Pi. Keep the opening and placement checks with Buddy.
+- P8b must carry a grounded correction and pending revision into the Prep opening, including an unrelated or dirty Plan. Resolve the source via the existing revision tools and return the original link on repeat. Test Build to Prep and Prep to Build, including stale targets and a fresh tab. The existing refusal for a different destination still applies until the new route verifies that target.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.

@@ -774,3 +774,9 @@ Track the 41 cases in [ordinary Build](../../tests/test_surface_native_build_ord
 | Cited table recovery, reviewed questions, historical human source retry | 1 + 2 + 1 |
 | Saved statblock by name and follow-up support | 1 + 4 |
 | Consecutive mounted turns, anchored lore and populated lore drafts | 2 + 1 + 3 |
+
+### P8a Prep loop
+
+With an open Plan, Buddy admits the opening, enforces the guest boundary and reserves placement for Plan proposals. The [shared worker](../../apps/pi-worker/README.md) drives subsequent retrieval rounds and the writer handoff. The runtime trace identifies this as `pi-plan-one-writer`. A direct discussion and a verified recovery both start at the writer. A missing worker stops delivery before writer authorization. Killing the process after the answer commits preserves the result.
+
+Focused comparison against `1029efd8e8b` found the same ten failures across 36 route controls and the same five across ten authoring and capture controls. Track retired Plan requests and Rules schema mismatches in test_plan_jev_harness, partial grounding after head movement and deferred query admission in test_native_plan_assertions, mixed and Rules-only call counts in test_plan_jev_authoring, and the unreached benchmark transport sink. Keep these open through qualification. No acceptance thresholds changed.

@@ -37,7 +37,7 @@ def _destination_unavailable():
 
 class PlanJevHarness(GovernedConversationRuntime):
     delivery_failure_suffix = "jev_delivery_failure"
-    descriptor = AgentRuntimeDescriptor('buddy-plan-jev','generationengine','plan-jev-one-writer','graph')
+    descriptor = AgentRuntimeDescriptor('buddy-plan-pi','generationengine','pi-plan-one-writer','graph')
 
     def configured_budget(self, request):
         if request.surface.surface_id != 'plan' or request.plan_context_policy is None:
@@ -117,13 +117,29 @@ class PlanJevHarness(GovernedConversationRuntime):
         trace = getattr(adapter, "trace", None)
         observer = host_work_observer.get()
         detailed = trace is not None and observer is not None
-        measure = trace.measure_host_work if detailed else lambda _: nullcontext()
+
+        async def write(proof):
+            nonlocal writer
+            if driver is not None:
+                if detailed:
+                    completed_at = monotonic()
+                    observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
+                writer = PlanJevWriter(adapter, proof, rules)
+            return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
+
+        def run(opening=None):
+            from .pi_world_loop import run_conversation
+            return asyncio.run(run_conversation(
+                driver, adapter=adapter, dialogue=dialogue, write=write, opening=opening,
+                transport=self.decision_transport, api_key=self.decision_api_key,
+            ))
+
         try:
             from application_state.agent_conversation.native_writer import recoverable_writer_handoff
 
             if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
                 writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
-                return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+                return run()
             from application_state.agent_conversation import types as t
             from application_state.agent_conversation.native_context import NativeProviderInputV1
             # Continue an existing SDK-admitted turn with its exact first wire.
@@ -148,7 +164,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                             session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),
                             dialogue=list(dialogue))
                         writer = PlanJevWriter(adapter, proof, rules)
-                        return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+                        return run()
 
                     def decide_graph_need():
                         dispatch = PlanGraphNeedDispatch(adapter, dialogue=dialogue)
@@ -215,13 +231,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                 from .corpus_source_navigation import NativeBodyNavigation
                 if isinstance(driver.native_sources, NativeBodyNavigation):
                     driver.native_sources.discover_initial()
-            proof = asyncio.run(driver.run(transport=self.decision_transport, api_key=self.decision_api_key,
-                                          opening=opening))
-            if detailed:
-                completed_at = monotonic()
-                observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
-            writer = PlanJevWriter(adapter, proof, rules)
-            return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+            return run(opening)
         except BaseException as exc:
             primary_error = True
             if writer is not None and writer.target_changed:
