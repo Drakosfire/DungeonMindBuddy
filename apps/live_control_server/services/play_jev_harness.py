@@ -60,9 +60,9 @@ class WorldPiRuntime(_Discussion):
         return request_budget()
 
     async def _run(self, adapter, dialogue, driver, write):
-        from .pi_world_loop import run_discussion
+        from .pi_world_loop import run_conversation
 
-        return await run_discussion(driver, adapter=adapter, dialogue=dialogue, write=write,
+        return await run_conversation(driver, adapter=adapter, dialogue=dialogue, write=write,
                                     transport=self.decision_transport, api_key=self.decision_api_key)
 
 

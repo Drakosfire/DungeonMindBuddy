@@ -445,7 +445,7 @@ def test_changed_selected_instruction_or_capability_refuses_before_writer(
     decisions, writer = DecisionWire(operation="propose_build_insertion"), WriterWire()
 
     class ChangedHarness(BuildJevHarness):
-        def _proposal(self, adapter, driver):
+        async def _proposal(self, adapter, driver):
             if mutation == "caret":
                 cap = adapter.request.build_write_capability
                 adapter.request = adapter.request.model_copy(
@@ -463,7 +463,7 @@ def test_changed_selected_instruction_or_capability_refuses_before_writer(
                 adapter.request = adapter.request.model_copy(
                     update={"message": "A different instruction"}
                 )
-            return super()._proposal(adapter, driver)
+            return await super()._proposal(adapter, driver)
 
     from apps.live_control_server.services.agent_turn_service import (
         AgentTurnServiceError,

@@ -116,7 +116,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### P5 delivery record
 
-- **P5a in progress.** Share Pi retrieval and writer handoff for World and native Build discussion, clarification and resumed delivery. Keep Build opening authorization with its existing owner. Follow with proposal and image delivery, then read-only destination discovery. Cross-document writes remain P6–P7.
+- [P5a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7058) shipped in [4a03b250793](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49243554527). [Saved text, a live draft and a separate cited page](../Reports/REPORT-pi-conversation.md#p5a-build-discussion) all survived signed-in chat reload. The disposable page was restored.
+- **P5b in progress.** Move native page proposals and image directions onto that same Pi handoff. Keep opening authorization, authoring receipts and image generation authority with their existing owners. Next, resolve the editable destination independently from editor placement.
 
 ### Release evidence
 

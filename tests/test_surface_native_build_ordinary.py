@@ -3692,25 +3692,43 @@ def test_ordinary_graph_checkpoint_survives_lease_renewal(lane, tmp_path, monkey
     assert all(row['metrics']['commit']['count'] == 1 for row in (renewal, ballot))
 
 
-@pytest.mark.parametrize("draft", [False, True])
-def test_build_pi_loss_after_commit_returns_one_reply(lane, tmp_path, monkeypatch, draft):
+def _lose_pi_after_commit(monkeypatch, world, body, lost):
     from application_state.agent_conversation import library
     from apps.live_control_server.services import pi_world_loop as pi
 
-    lost = []
     reply = pi._Worker.reply
 
-    def send(client, world, body, decisions):
-        def lose_terminal(worker, result, *args):
-            if result == "written":
-                assert library.read_turn_status(world, body["turn_id"])["status"] == "completed"
-                worker.process.kill()
-                worker.process.wait(timeout=3)
-                lost.append(worker.sequence)
-            return reply(worker, result, *args)
+    def lose_terminal(worker, result, *args):
+        if result == "written":
+            assert library.read_turn_status(world, body["turn_id"])["status"] == "completed"
+            worker.process.kill()
+            worker.process.wait(timeout=3)
+            lost.append(worker.sequence)
+        return reply(worker, result, *args)
+    monkeypatch.setattr(pi._Worker, "reply", lose_terminal)
 
-        monkeypatch.setattr(pi._Worker, "reply", lose_terminal)
+
+@pytest.mark.parametrize("proposal", [True, "image"])
+def test_build_pi_terminal_loss_replays_the_same_authoring_result(lane, tmp_path, monkeypatch, proposal):
+    lost = []
+
+    def send(client, world, body):
+        _lose_pi_after_commit(monkeypatch, world, body, lost)
+        return client.post("/api/live/agent/turn", json=body)
+
+    # The native case reopens the saved owner record and replays the original
+    # request, checking identical completion, no new calls and unchanged text.
+    _fresh_case(lane, tmp_path, monkeypatch, None, True, False, proposal, dispatch=send)
+    assert len(lost) == 1
+
+
+@pytest.mark.parametrize("draft", [False, True])
+def test_build_pi_loss_after_commit_returns_one_reply(lane, tmp_path, monkeypatch, draft):
+    lost = []
+
+    def send(client, world, body, decisions):
         body["build_authored_references"] = None
+        _lose_pi_after_commit(monkeypatch, world, body, lost)
         response = client.post("/api/live/agent/turn", json=body)
         assert response.status_code == 200, response.text
         assert len(lost) == 1
@@ -5151,7 +5169,7 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
 
     transitions = []
     finish_opening = NativePlanSession.finish
-    run_retrieval = pi_world_loop.run_discussion
+    run_retrieval = pi_world_loop.run_conversation
 
     def finish(session):
         explicit_build_opening = session.explicit_build_opening
@@ -5165,7 +5183,7 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
         return await run_retrieval(driver, *args, **kwargs)
 
     monkeypatch.setattr(NativePlanSession, "finish", finish)
-    monkeypatch.setattr(pi_world_loop, "run_discussion", run)
+    monkeypatch.setattr(pi_world_loop, "run_conversation", run)
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, True, False,
         message='Quote a passage from the saved current Page and cite its saved revision.',
@@ -5543,7 +5561,7 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
         ))
     if recover:
         from apps.live_control_server.services import pi_world_loop
-        run = pi_world_loop.run_discussion
+        run = pi_world_loop.run_conversation
 
         async def run_and_recover(driver, **fields):
             try:
@@ -5572,7 +5590,7 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
                         rules=driver.rules, settled_build=True)
                     return await run(fresh, **fields)
 
-        monkeypatch.setattr(pi_world_loop, "run_discussion", run_and_recover)
+        monkeypatch.setattr(pi_world_loop, "run_conversation", run_and_recover)
 
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
@@ -7055,7 +7073,7 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
 
         conclude = native_retrieval_runtime.conclude_final_batch
         from apps.live_control_server.services import pi_world_loop
-        run = pi_world_loop.run_discussion
+        run = pi_world_loop.run_conversation
 
         def stop_after_commit(adapter, selection_id):
             if not reopened:
@@ -7122,7 +7140,7 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
 
                 monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', settle_without_closure)
             monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', stop_after_commit)
-        monkeypatch.setattr(pi_world_loop, 'run_discussion', run_and_resume)
+        monkeypatch.setattr(pi_world_loop, 'run_conversation', run_and_resume)
 
     if boundary == 'revoked':
         from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
@@ -7217,14 +7235,14 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
     from application_state.agent_conversation.native_batch_completion import selected_read_closure
     from apps.live_control_server.services import (
         native_retrieval_runtime, native_source_navigation,
-        plan_jev_driver,
+        plan_jev_driver, pi_world_loop,
     )
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
     class RestartWorker(Exception):
         pass
 
-    run = plan_jev_driver.PlanJevDriver.run
+    run = pi_world_loop.run_conversation
     conclude = native_retrieval_runtime.conclude_final_batch
     recovered = []
 
@@ -7244,6 +7262,9 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
         return conclude(adapter, selection_id)
 
     async def run_and_resume(driver, **arguments):
+        if driver is None:
+            # The opening placement question has no retrieval to interrupt.
+            return await run(driver, **arguments)
         adapter = driver.adapter
         assert driver.settled_build
         try:
@@ -7270,15 +7291,19 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
                 fresh_driver = plan_jev_driver.PlanJevDriver(
                     adapter, dialogue=driver.dialogue, rules=driver.rules, settled_build=True,
                 )
-                result = await run(fresh_driver, **arguments)
-            events = adapter.fence.turn.graph_context_execution.events
-            assert events[:-1] == durable.graph_context_execution.events
-            assert events[-1].kind == "native_read_batch_concluded_v1"
-            assert events[-1].sequence == last_sequence + 1
-            return result
+                write = arguments.pop("write")
+
+                async def verify_closure(proof):
+                    events = adapter.fence.turn.graph_context_execution.events
+                    assert events[:-1] == durable.graph_context_execution.events
+                    assert events[-1].kind == "native_read_batch_concluded_v1"
+                    assert events[-1].sequence == last_sequence + 1
+                    return await write(proof)
+
+                return await run(fresh_driver, write=verify_closure, **arguments)
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
-    monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
+    monkeypatch.setattr(pi_world_loop, "run_conversation", run_and_resume)
     result = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True)
     assert len(recovered) == 1
     assert len(result.requests) == 2

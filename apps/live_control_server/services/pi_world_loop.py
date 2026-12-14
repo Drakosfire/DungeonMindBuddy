@@ -119,7 +119,7 @@ def _lease():
             worker.close()
 
 
-async def run_discussion(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None):
+async def run_conversation(driver, *, adapter, dialogue, write, transport, api_key=None, observe_round=None):
     """Drive authorized retrieval or resume directly at the single writer handoff."""
     rounds = None
     if driver is not None:
