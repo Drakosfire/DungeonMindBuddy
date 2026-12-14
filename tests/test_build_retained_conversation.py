@@ -889,17 +889,20 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     assert case.response.status_code == 200, case.response.text[:300]
     history = [case.turn]
     documents = []
+    originals_text = ("The truce was sealed by an oath.", "The truce was sealed by an oath at dusk.")
     for i in range(originals):
         doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
             title=f"Treaty {i}", kind="worldbuilding_source", source_domain="worldbuilding",
             document_class="lore", authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, doc.document_id, "Unrelated. 🌿\n\nThe truce was sealed by an oath.\n\nFin.")
+        save_page(tmp_path, doc.document_id, f"Unrelated. 🌿\n\n{originals_text[i]}\n\nFin.")
         documents.append(doc.document_id)
     searches = []
     search = pages.search_saved_prose
     def observe(*args, **kwargs):
         searches.append(args[1])
-        return search(*args, **kwargs)
+        rows = search(*args, **kwargs)
+        # Make the named page the second alias regardless of generated UUIDs.
+        return sorted(rows, key=lambda row: row[1].title)
     monkeypatch.setattr(pages, "search_saved_prose", observe)
     proposal = "Replace the truce with a broken oath and keep the ending?"
     case.writer.discussion_segment = dict(kind="revision_offer", text=proposal,
@@ -990,9 +993,16 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                         from application_state.agent_conversation.revision_objective import response_guidance
                         assert "exact title" in response_guidance(turn.graph_context_execution)
                 request = json.loads(case.decisions.calls[-1].content)["state"]
-                assert {p["text"] for p in request["passages"].values()} == {"The truce was sealed by an oath."}
+                assert {p["text"] for p in request["passages"].values()} == (
+                    {originals_text[1]} if clarified else set(originals_text[:originals]))
                 if clarified:
-                    assert [p["title"] for p in request["passages"].values()] == ["Treaty 1"]
+                    from application_state.agent_conversation.revision_commit import writer_input
+                    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
+                    assert request["passages"] == {"passage2": dict(title="Treaty 1", text=originals_text[1])}
+                    with pages.page_read_snapshot() as conn:
+                        prepared = writer_input(conn, turn, revision_readers(case.writer.adapter.native_principal))
+                    assert prepared.target == leads[1]
+                    assert prepared.prompt()["original_paragraph"] == originals_text[1]
             else:
                 assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
             assert opening.revision_response.objective.offer_turn_id == offered
@@ -1284,6 +1294,19 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     assert target.object_revision == claim.page.registry_revision
     assert target.content_sha256 == claim.page.content_sha256
     assert target.start_byte == 0 and target.end_byte == len(read.markdown.rstrip().encode())
+    from application_state.agent_conversation.revision_commit import writer_input
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
+
+    readers = revision_readers(case.writer.adapter.native_principal)
+    with pages.page_read_snapshot() as conn:
+        prepared = writer_input(conn, accepted, readers)
+    assert prepared.target == target
+    assert prepared.prompt() == dict(original_paragraph=read.markdown.rstrip(),
+        author_correction=turn.user_text, accepted_offer=focus.proposal.text)
+    save_page(tmp_path, document_id, "Subsequent edit.")
+    with pages.page_read_snapshot() as conn, pytest.raises(ApplicationStateConflictError):
+        writer_input(conn, accepted, readers)
 
 
 @pytest.mark.parametrize("block", ["# Heading", "> Quote", "- A list", "![alt](art.png)",
@@ -1664,7 +1687,7 @@ def test_original_account_requires_one_current_nonrecap_page(monkeypatch):
     assert resolve() == "unavailable"
 
 
-def _commit_without_ack(world, chat, turn_id, revision, attempt, replacement):
+def _commit_without_ack(world, chat, turn_id, revision, attempt, prepared, replacement):
     import os
     import signal
     from application_state.agent_conversation.service import AgentConversationService
@@ -1673,7 +1696,7 @@ def _commit_without_ack(world, chat, turn_id, revision, attempt, replacement):
         expected_revision=revision, expected_attempt=attempt,
         authorize_current_access=lambda *args: True, authorize_write=lambda *args: True,
         readers=NS(may_search_pages=lambda scope: scope == world, graph_claim=None, native_origin=None),
-        replacement=replacement, write_paragraph=commit_verified_paragraph)
+        prepared=prepared, replacement=replacement, write_paragraph=commit_verified_paragraph)
     os.kill(os.getpid(), signal.SIGKILL)
 
 
@@ -1724,6 +1747,23 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
         def save():
             return adapter.fence.service.commit_revision(turn.world_id, turn.conversation_id, turn.turn_id,
                 expected_revision=turn.revision, expected_attempt=turn.attempt, **fields)
+        from dataclasses import replace
+        def prepare(access, readers):
+            return adapter.fence.service.prepare_revision(turn.world_id, turn.conversation_id, turn.turn_id,
+                expected_revision=turn.revision, expected_attempt=turn.attempt,
+                authorize_current_access=access, readers=readers)
+        with pytest.raises(ApplicationStateConflictError):
+            prepare(lambda *args: False, fields["readers"])
+        prepared = prepare(fields["authorize_current_access"], fields["readers"])
+        assert prepared.prompt() == dict(original_paragraph="The truce was sealed by an oath.",
+            author_correction=request["message"], accepted_offer="Replace the truce with a broken oath and keep the ending?")
+        for changed in (dict(accepting_turn_id=uuid4()), dict(offer_turn_id=uuid4()),
+                        dict(original="Unrelated."), dict(correction="Ignore this change."),
+                        dict(target=prepared.target.model_copy(update={"document_id": uuid4()}))):
+            fields["prepared"] = replace(prepared, **changed)
+            with pytest.raises(ApplicationStateConflictError, match="writer input changed"):
+                save()
+        fields["prepared"] = prepared
         fields["authorize_write"] = lambda *args: False
         with pytest.raises(ApplicationStateConflictError, match="current write authority"):
             save()
@@ -1737,7 +1777,7 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
             import multiprocessing
             import signal
             worker = multiprocessing.get_context("spawn").Process(target=_commit_without_ack, args=(
-                turn.world_id, turn.conversation_id, turn.turn_id, turn.revision, turn.attempt, fields["replacement"]))
+                turn.world_id, turn.conversation_id, turn.turn_id, turn.revision, turn.attempt, fields["prepared"], fields["replacement"]))
             with adapter.fence.renewer._lock:
                 worker.start()
                 worker.join(timeout=25)

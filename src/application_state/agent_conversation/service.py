@@ -4173,22 +4173,35 @@ class AgentConversationService:
         require_leaf(conn, turn)
         return turn
 
+    def _lock_revision_input(self, conn, world_id, conversation_id, turn_id, expected_revision,
+                             expected_attempt, authorize_current_access):
+        turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt,
+            allow_native_build_intent=True, allow_world_revision=True)
+        if authorize_current_access(conn, turn, None) is not True:
+            raise ApplicationStateConflictError("Passage commit lost current access")
+        return turn
+
+    def prepare_revision(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
+                         authorize_current_access, readers):
+        from . import revision_commit
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._lock_revision_input(conn, _world_id(world_id), conversation_id, turn_id,
+                                             expected_revision, expected_attempt, authorize_current_access)
+            return revision_commit.writer_input(conn, turn, readers)
+
     def commit_revision(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
-                        authorize_current_access, readers, replacement, authorize_write, write_paragraph):
+                        authorize_current_access, readers, prepared, replacement, authorize_write, write_paragraph):
         """Internal host-only effect. A lost acknowledgement recovers from this turn's execution."""
         from . import revision_commit
 
         world_id = _world_id(world_id)
         with self._transaction(_ready_dsn()) as conn:
-            turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt,
-                allow_native_build_intent=True, allow_world_revision=True)
-            if authorize_current_access(conn, turn, None) is not True:
-                raise ApplicationStateConflictError("Passage commit lost current access")
+            turn = self._lock_revision_input(conn, world_id, conversation_id, turn_id, expected_revision,
+                                             expected_attempt, authorize_current_access)
             prior = turn.graph_context_execution
-            if revision_commit.receipt(prior) is not None:
-                raise ApplicationStateConflictError("Recover the recorded revision instead of writing again")
-            event = revision_commit.commit(conn, turn, replacement=replacement, readers=readers,
+            event = revision_commit.commit(conn, turn, prepared=prepared, replacement=replacement, readers=readers,
                 authorize_write=authorize_write, write_paragraph=write_paragraph)
             execution = self._bind_execution_append(turn.graph_context_receipt,
                 prior.model_copy(update={"events": [*prior.events, event]}))
