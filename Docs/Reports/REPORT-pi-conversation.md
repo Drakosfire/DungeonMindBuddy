@@ -359,3 +359,24 @@ Signed-in Build on 127bb170b24 asked “What conflict should drive the scene?”
 Use the same Pi loop after the Build opening and during recovery. Pass the existing frozen dialogue and let the retrieval owner supply its measured proof. When no retrieval is needed retain the authorized page proof. Close the decision client before writer dispatch. Preserve settled-round accounting, writer capture and the existing claim fence. Proposal and image callbacks still own separate event loops.
 
 Mounted p5a-ab43fdd9 (coverage manifest 40d3964565b067bbcb9d58a3cbb8ef6cc10fb1e9c034692fb3ce992008d15a13) preserved the P4d outcomes and gaps. Both clarification traces show Pi start (16.5 and 16.8 ms) and terminal (1.0 and 0.9 ms). The two proposal traces and Prep control did not enter Pi. Median across five model-bearing turns was 2,526 ms against 2,830 pre-Pi. The slowest Build turn took 5,134 ms. This small sample cannot establish a speedup. Jev 1.14 used 11 calls, 13,169 input and 1,635 output tokens. gpt-6-luna used five calls, 10,165 input and 738 output. Costs unavailable. Disposable seed and reader removed.
+
+Independent review of 2c75d6e7234 confirmed that the loss test observes durable completion before killing Pi. 47 focused checks passed plus 25 contrasts. Two additional opening controls rejected the existing Build label. Pinning that exact label passed alongside ten tampering controls and both loss tests (14 checks). Production 4a03b250793 returned four signed-in answers on the first attempt, all present on reload in P5a Compass 0824. Cleanup pending.
+
+| Test | Observed | Trace seconds | Calls | Input | Output |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Saved Compass | Copper lantern in East | 4.99 | 2 | 2448 | 345 |
+| Editor after paste | Silver heron carrying a plum. Autosave occurred, so this does not prove draft capture. | 4.39 | 2 | 3008 | 379 |
+| Separate saved page | Two searches. Opened the matching Veiled Star revision 2 citation about celestial omens. | 13.01 | 4 | 19477 | 4057 |
+| Sent before autosave | Exact “Rain beads on the violet sundial.” with a durable draft reference claim | 3.55 | 2 | 3672 | 324 |
+
+Only the third turn searched. Cost unavailable. Editor autosave recorded both temporary additions and their undos. Reload showed the original two orchids, one lantern and original ending at clean revision 7 (initially 3). Chat requested discussion only on all four turns.
+
+### P5b Native Build authoring
+
+Use the same Pi writer callback for bounded page proposals and image directions. Preserve the existing owner checks, capture and completion transactions. The native path no longer runs a separate retrieval loop or starts a new event loop around either provider. Test a lost terminal acknowledgement after the owner commits. Verify identical replay with no further model use or source change. Image direction alone does not authorize generating an image.
+
+Mounted p5b-74a03b02 (coverage manifest 4700c6be653c586cdc8b070e5e44643f84063f20c6d7364c3fd6bebe94c77213) shows Pi start and terminal on all four Build turns, including both PAGE-EDIT-3 passes. Prep remains on its prior runtime. CLARIFY-1/2 lack relevance, appropriateness and side-effect evidence. PLAN-CARDS-1 still fails selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,769 ms vs 2,830 pre-Pi. Jev 1.14 used 11 calls (13,169 input and 1,635 output), gpt-6-luna five (10,165 input and 733 output). Cost unavailable. Seed and reader cleanup verified.
+
+Open qualification gap in tests/test_agent_build_jev_ordinary_harness.py. The two selected-proposal cases, two changed-instruction or caret cases and three persisted-proposal retries cannot reach dispatch. Reproduced all seven on a clean archive of 4a03b250793. The old fixture omits the current GM principal, so the admission refusal precedes the old synthetic decision protocol. Port those controls to the current authenticated native route before retirement. Do not relax the access check.
+
+P5b review follow-up moved the two mutation cases to the real native route. Its opening asks for work and discussion scope, then the selected edit gets a source-scope decision. Assert exactly those two ballots with only one work selection. Changing either the caret or the instruction then hits the exact capability guard, with no writer or completion. Both cases and both terminal-loss replays passed. Five legacy fixture cases above remain open.

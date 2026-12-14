@@ -403,9 +403,9 @@ class BuildJevHarness:
             if driver.operation == "prepare_build_image":
                 from .build_image_writer import prepare_image
                 self.failure_stage = "image_prepare"
-                return prepare_image(self, adapter, driver)
+                return asyncio.run(prepare_image(self, adapter, driver))
             if driver.operation == "propose_build_insertion":
-                return self._proposal(adapter, driver)
+                return asyncio.run(self._proposal(adapter, driver))
             while not isinstance(driver.step, Disposition):
                 if isinstance(driver.step, DecisionIntent):
                     asyncio.run(self._decide(adapter, driver))
@@ -666,21 +666,18 @@ class BuildJevHarness:
             if needs_retrieval:
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
             observe = self._observe_settled_retrieval_round if pending else None
-            proposal = work_driver.operation == "propose_build_insertion" and question is None
-            if proposal or work_driver.operation == "prepare_build_image":
-                if retrieval is not None:
-                    proof = asyncio.run(retrieval.run(transport=self.decision_transport, observe_round=observe))
-                if proposal:
-                    return self._proposal(adapter, work_driver, native_rules=rules, native_proof=proof)
-                from .build_image_writer import prepare_image
-                return prepare_image(self, adapter, work_driver, native_rules=rules, native_proof=proof)
-
-            from .pi_world_loop import run_discussion
+            from .pi_world_loop import run_conversation
 
             async def write(acquired):
                 nonlocal writer
+                evidence = proof if acquired is None else acquired
+                if work_driver.operation == "propose_build_insertion" and question is None:
+                    return await self._proposal(adapter, work_driver, native_rules=rules, native_proof=evidence)
+                if work_driver.operation == "prepare_build_image":
+                    from .build_image_writer import prepare_image
+                    return await prepare_image(self, adapter, work_driver, native_rules=rules, native_proof=evidence)
                 self.failure_stage = "writer_prepare"
-                writer = PlanJevWriter(adapter, proof if acquired is None else acquired, rules,
+                writer = PlanJevWriter(adapter, evidence, rules,
                     dialogue=dialogue_messages(adapter.build_frozen_history, writer=True))
                 if question is not None:
                     writer.instructions += (
@@ -692,7 +689,7 @@ class BuildJevHarness:
                     )
                 return await writer.deliver(transport=self.writer_transport)
 
-            return asyncio.run(run_discussion(retrieval, adapter=adapter, dialogue=dialogue, write=write,
+            return asyncio.run(run_conversation(retrieval, adapter=adapter, dialogue=dialogue, write=write,
                                               transport=self.decision_transport, observe_round=observe))
         finally:
             if retrieval is not None and not pending:
@@ -1208,7 +1205,7 @@ class BuildJevHarness:
         finally:
             await client.aclose()
 
-    def _proposal(self, adapter, driver, *, native_rules=None, native_proof=None):
+    async def _proposal(self, adapter, driver, *, native_rules=None, native_proof=None):
         self.failure_stage = "proposal_prepare"
         capability = adapter.request.build_write_capability
         if capability is None:
@@ -1330,18 +1327,16 @@ class BuildJevHarness:
         started = time.perf_counter()
         self.failure_stage = "proposal_compose"
         try:
-            action = asyncio.run(
-                proposal_owner.compose_with_writer(
-                    request,
-                    TextDispatchGate(authorize, record),
-                    writer_model=writer_model,
-                    transport=self.writer_transport,
-                    frozen_history=history,
-                    proposal_authorize_transaction=adapter.service._authorize_transaction,
-                    proposal_validate_transaction=adapter.service._validate_transaction,
-                    **inputs,
-                    **({'_native_output_capture':capture_native} if native_rules is not None else {}),
-                )
+            action = await proposal_owner.compose_with_writer(
+                request,
+                TextDispatchGate(authorize, record),
+                writer_model=writer_model,
+                transport=self.writer_transport,
+                frozen_history=history,
+                proposal_authorize_transaction=adapter.service._authorize_transaction,
+                proposal_validate_transaction=adapter.service._validate_transaction,
+                **inputs,
+                **({'_native_output_capture':capture_native} if native_rules is not None else {}),
             )
         except Exception as exc:
             self._failed(exc, started, "writer")

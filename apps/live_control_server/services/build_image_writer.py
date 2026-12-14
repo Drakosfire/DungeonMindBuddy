@@ -1,7 +1,6 @@
 """One guarded prompt writer for a Jev-selected image preparation; no generation."""
 
 from __future__ import annotations
-import asyncio
 import json
 import os
 import time
@@ -102,7 +101,7 @@ def _image_reservation(capability, instruction, origin):
     )
 
 
-def prepare_image(harness, adapter, driver, *, native_rules=None, native_proof=None):
+async def prepare_image(harness, adapter, driver, *, native_rules=None, native_proof=None):
     from .build_jev_harness import ProposalWriterProjection
 
     cap = adapter.request.build_write_capability
@@ -143,75 +142,72 @@ def prepare_image(harness, adapter, driver, *, native_rules=None, native_proof=N
     )
 
     prepared_native=received_native=reply_native=None
-    async def run():
-        async def authorize(prepared):
-            nonlocal prepared_native
-            if native_rules is None:
-                return adapter.authorize_prepared_build_writer(prepared)
-            from application_state.agent_conversation.native_writer import model_input_frame
-            if (prepared_native is not None or adapter.failure is not None
-                    or getattr(adapter,'_build_native_acquisition_services',None) is not None
-                    or getattr(adapter,'_plan_graph_read_services',None) is not None):
+
+    async def authorize(prepared):
+        nonlocal prepared_native
+        if native_rules is None:
+            return adapter.authorize_prepared_build_writer(prepared)
+        from application_state.agent_conversation.native_writer import model_input_frame
+        if (prepared_native is not None or adapter.failure is not None
+                or getattr(adapter,'_build_native_acquisition_services',None) is not None
+                or getattr(adapter,'_plan_graph_read_services',None) is not None):
+            return False
+        authorize_native_writer(adapter,native_rules,native_proof,prepared,expected,
+            model_input_frame(native_context[0],native_context[1]))
+        prepared_native=prepared
+        return True
+
+    async def record(event):
+        nonlocal received_native
+        if native_rules is None:
+            accepted=adapter.record_prepared_build_writer(event)
+        else:
+            if prepared_native is None or event.request!=prepared_native:
                 return False
-            authorize_native_writer(adapter,native_rules,native_proof,prepared,expected,
-                model_input_frame(native_context[0],native_context[1]))
-            prepared_native=prepared
-            return True
-
-        async def record(event):
-            nonlocal received_native
-            if native_rules is None:
-                accepted=adapter.record_prepared_build_writer(event)
-            else:
-                if prepared_native is None or event.request!=prepared_native:
+            if event.outcome=='response_received':
+                if received_native is not None:
                     return False
-                if event.outcome=='response_received':
-                    if received_native is not None:
-                        return False
-                    received_native=event
-                    return True
-                transition={'sending':'sdk_entered','known_not_sent':'known_not_sent','outcome_unknown':'outcome_unknown'}.get(event.outcome)
-                accepted=transition is not None and adapter.record_lifecycle(dict(transition=transition,
-                    statusCode=event.http_status,runtimeApiRequestId=f'generationengine:{prepared_native.attempt_id}'))
-            if accepted:
-                harness._entered(event,'writer')
-            return accepted
+                received_native=event
+                return True
+            transition={'sending':'sdk_entered','known_not_sent':'known_not_sent','outcome_unknown':'outcome_unknown'}.get(event.outcome)
+            accepted=transition is not None and adapter.record_lifecycle(dict(transition=transition,
+                statusCode=event.http_status,runtimeApiRequestId=f'generationengine:{prepared_native.attempt_id}'))
+        if accepted:
+            harness._entered(event,'writer')
+        return accepted
 
-        provider=CapturedWriterProvider(api_key=os.environ.get('OPENAI_API_KEY'),
-            dispatch_gate=TextDispatchGate(authorize,record),transport=harness.writer_transport)
-        client=GenerationClient(text_providers={'openai':provider})
-        started = time.perf_counter()
-        try:
-            harness.failure_stage = "writer_dispatch"
-            result = await client.generate_structured(
-                TextRequest(
-                    provider="openai",
-                    model=expected["model"],
-                    user_prompt=expected["input"],
-                    system_prompt=expected["instructions"],
-                    max_output_tokens=expected.get("max_output_tokens"),
-                    temperature=None,
-                    reasoning_effort="low",
-                    json_schema=ImageDirectionV2.model_json_schema(),
-                    schema_name="build_image_direction",
-                    max_conformance_retries=0,
-                    max_transport_retries=0,
-                )
+    provider=CapturedWriterProvider(api_key=os.environ.get('OPENAI_API_KEY'),
+        dispatch_gate=TextDispatchGate(authorize,record),transport=harness.writer_transport)
+    client=GenerationClient(text_providers={'openai':provider})
+    started = time.perf_counter()
+    try:
+        harness.failure_stage = "writer_dispatch"
+        result = await client.generate_structured(
+            TextRequest(
+                provider="openai",
+                model=expected["model"],
+                user_prompt=expected["input"],
+                system_prompt=expected["instructions"],
+                max_output_tokens=expected.get("max_output_tokens"),
+                temperature=None,
+                reasoning_effort="low",
+                json_schema=ImageDirectionV2.model_json_schema(),
+                schema_name="build_image_direction",
+                max_conformance_retries=0,
+                max_transport_retries=0,
             )
-            if native_rules is not None:
-                nonlocal reply_native,received_native
-                raw=selected_writer_text(result,provider.actual_response,provider,expected['model'])
-                received,received_native=received_native,None
-                reply_native=capture_native_reply(adapter,native_rules,prepared_native,received,raw)
-            harness._observe(result, started, "writer")
-            return result
-        except Exception as exc:
-            harness._failed(exc, started, "writer")
-            raise
-        finally:
-            await client.aclose()
+        )
+        if native_rules is not None:
+            raw=selected_writer_text(result,provider.actual_response,provider,expected['model'])
+            received,received_native=received_native,None
+            reply_native=capture_native_reply(adapter,native_rules,prepared_native,received,raw)
+        harness._observe(result, started, "writer")
+    except Exception as exc:
+        harness._failed(exc, started, "writer")
+        raise
+    finally:
+        await client.aclose()
 
-    result = asyncio.run(run())
     harness.failure_stage = "image_validation"
     direction = ImageDirectionV2.model_validate_json(result.text)
     prepared = adapter._prepared_build_writer if native_rules is None else prepared_native

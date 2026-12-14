@@ -1,6 +1,6 @@
 # Conversation worker
 
-World and native Build discussion share the same lease and handoff. Build resolves the requested work first. Its authorized writer-only turns skip retrieval, including when recovering a saved handoff.
+World discussion and native Build share one loop. Build uses the same writer handoff for answers, page proposals and image directions. Build resolves the requested work first. Its authorized writer-only turns skip retrieval, including when recovering a saved handoff.
 
 Use Node 22.23.0. Run `npm ci --ignore-scripts` then `npm test` here. The tests build the production bundle and exercise it as a child process with an empty environment and read access to the bundle. Only the bundled module belongs in the runtime image. Pi's package graph includes provider dependencies for development. The bundle supplies an explicit host transport and has no default provider.
 

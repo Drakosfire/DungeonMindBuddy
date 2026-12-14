@@ -39,7 +39,7 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Signed-in Pi evidence](../Docs/Reports/REPORT-pi-conversation.md#p2-verification--2026-12-14-utc) covers both unsaved origins. Record distinct supporting ranges separately from the number of Graph assertion bindings.
 
-[Build discussion](../tests/test_surface_native_build_ordinary.py) must continue from the committed opening through Pi. Kill the worker at terminal acknowledgement on saved and draft discussion. Replay the original turn and require one writer, unchanged page and no repeated decision. For mixed reads, interrupt after a committed observation and verify that resumed Pi work respects the original grants.
+[Build discussion](../tests/test_surface_native_build_ordinary.py) must continue from the committed opening through Pi. Kill the worker at terminal acknowledgement on saved and draft discussion, page proposals and image directions. Reopen the same proposal or image record and require the original completion on replay. Replay the original turn and require one writer, unchanged page and no repeated decision. For mixed reads, interrupt after a committed observation and verify that resumed Pi work respects the original grants.
 
 [Pi worker tests](../apps/pi-worker/worker.test.mjs) check ordered World decision and selection callbacks and stop on failed or cancelled work. The [host checks](../tests/test_pi_world_loop.py) reject a changed dialogue digest and a lost worker before selection application. In both World origins kill Pi after durable completion but before its final acknowledgement. Require one answer, unchanged citations, one writer and exact replay.
 
