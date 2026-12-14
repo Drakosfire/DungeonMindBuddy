@@ -11,6 +11,14 @@ Runner reference reviewed 2026-11-30 against Buddy main `ea7cd997f`. The retaine
 
 ## What the SRD experiment exercised
 
+### Rules representation decision · 2026-12-14
+
+Keep the existing Buddy graph and publication checks. The [representation study](https://github.com/Drakosfire/RulesIngestion/blob/918dd772e7c3826bc3155dd4ced39f2d9b716b2c/Docs/Research/Docling-SRD/REPRESENTATIONS.md) found that preserving evidence and recovering complete directed paths require separate tests. The next offline test compares that control with an entity view keyed by stable assertion IDs. No production schema, reader, predicate catalog or retrieval changes follow from this study.
+
+A consumer should request an entity, an individual assertion with its governing scope, or a directed dependency with supporting evidence. Return physical occurrences and unresolved alternatives. Keep conflicting selections visible alongside missing fields. Allow a qualified field to satisfy a direct question. Count a traversal only when the necessary links actually exist.
+
+Freeze ranking and measure delivered support separately from known-ID lookup. Require scoped identity, citable direction, no unsupported promotion and independent consumer review before considering changes. Preserve source retrieval when the graph is incomplete.
+
 ### SRD qualification direction · 2026-12-13
 
 **Paused.** The [cross-repository roadmap proposal](https://github.com/Drakosfire/DungeonOverMind/blob/c581dd86889a77324ff332e30324a9833625fe25/Docs/roadmaps/ROADMAP-rules-source-and-retrieval.md) separates diagnostic scale, authoritative retrieval, execution and transfer. [RulesIngestion](https://github.com/Drakosfire/RulesIngestion/blob/main/Docs/Workflows/WORKFLOW-Ingestion-Best-Practices.md) owns physical source preparation. Buddy owns the consumer comparison. Existing Rules authority and publication controls remain in force.
