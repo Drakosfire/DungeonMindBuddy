@@ -38,3 +38,8 @@ apps/live-control-ui/build/
 apps/live-control-ui/.npm-cache/
 apps/live-control-ui/**/*.tsbuildinfo
 apps/live-control-ui/**/*.local
+
+# Production UI compilation excludes these tests and their support files.
+apps/live-control-ui/src/**/*.test.ts
+apps/live-control-ui/src/**/*.test.tsx
+apps/live-control-ui/src/test/
