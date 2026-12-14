@@ -77,6 +77,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 - [P1a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7029) shipped in [928166bb99e](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49188081879). From an empty Build page in the disposable Graph Corpus World, the signed-in test received one Veiled Star answer. The full-document citation opened the supporting sentence. Reopening chat after reload showed one turn and the page remained empty. The server recorded one attempt, 9,249 ms, four model calls, 16,470 input and 3,079 output tokens. Pricing was unavailable. [Focused checks and known failures](../Reports/REPORT-pi-conversation.md). Cleanup of the single test conversation is pending.
 
+- [P1c decision evidence](../Reports/REPORT-pre-pi-decisions.md) records the fresh standalone, surface and synthetic controller runs. The scoped Run menu missed both held-out cross-document edits. Preserve these as destination controls before executing writes. The full-context, mounted and signed-in workflow gates remain open.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.

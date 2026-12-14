@@ -6,6 +6,8 @@ This is a baseline ledger. Historical measurements belong to the releases named 
 
 ## Conversation and action selection
 
+[Fresh decision scores, individual misses and capture pins](../Docs/Reports/REPORT-pre-pi-decisions.md) cover the two standalone menus, surface comparisons and four synthetic retrieval arms.
+
 | Case index or owner | How to run and grade | Starting evidence |
 | --- | --- | --- |
 | mounted | Use the [authenticated local lab](README.md#reproduce-the-registered-local-right-action-cohort) and [coverage comparison](right-action-coverage.md). Match fixture, surface and variants. Require every check, including prohibited effects. | [P1a](../Docs/Reports/REPORT-pi-conversation.md) observed 4 of 96. PAGE-EDIT-3 passed both variants. CLARIFY-1, CLARIFY-2 and PLAN-CARDS-1 failed. Keep the [older 90 cases](right-action-baseline.md) separate. |
