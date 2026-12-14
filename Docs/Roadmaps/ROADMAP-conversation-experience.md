@@ -122,7 +122,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P5c1](https://github.com/Drakosfire/DungeonMindBuddy/pull/7061) shipped at f40d67c427e. [Signed-in verification](../Reports/REPORT-pi-conversation.md#p5c1-signed-in-handoff) traced an explanation after reload back to the separate cited page.
 - [P5c2](https://github.com/Drakosfire/DungeonMindBuddy/pull/7062) shipped at bdcc93d4996. [Live acceptance](../Reports/REPORT-pi-conversation.md#p5c2-signed-in-acceptance) identified the exact cited paragraph after deployment without writing either page.
 - [P5c3](https://github.com/Drakosfire/DungeonMindBuddy/pull/7063) shipped at 38d4e3517db. The native citation reached the correct page but included a separate Graph tag, blocking paragraph selection.
-- [P5c4](../Reports/REPORT-pi-conversation.md#p5c4-tagged-pages) isolates the sole prose paragraph beside standalone Graph references. Graph support, wider evidence and unnamed discovery remain open.
+- [P5c4](https://github.com/Drakosfire/DungeonMindBuddy/pull/7064) shipped at e7c74c7d679. [Signed-in readback](../Reports/REPORT-pi-conversation.md#p5c4-signed-in-readback) isolated the original paragraph beside a Graph reference. Repeating an accepted offer still reached the legacy different-page restriction. Track repeat handling under P7.
+- [P5c5](../Reports/REPORT-pi-conversation.md#p5c5-graph-evidence) traces Graph assertions and statement clauses to their saved paragraph. Wider evidence and unnamed discovery remain open.
 
 ### Release evidence
 

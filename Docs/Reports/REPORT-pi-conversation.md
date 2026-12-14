@@ -434,3 +434,19 @@ Keep the citation unchanged. At destination resolution, exclude only complete st
 Mounted Right Action sample p5c4-0d732b16 at 25b3aaa0f93 (manifest d5513a47ffc4461450f4c809da2307848cc25f84a3bb4273ebc16e52bee9fa7d) passed both PAGE-EDIT-3 variants. CLARIFY-1/2 remained unproven for message, relevance and effects. PLAN-CARDS-1 still failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,747 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input, 1,635 output), gpt-6-luna five (10,165 input, 733 output). Cost unavailable. Seed and reader cleanup verified.
 
 Review found that a raw pattern could mistake escaped prose for a link and a second read could mask a clipped tag. Use parsed link tokens and verify complete tag coverage per witness. These boundaries are covered by focused resolver controls outside the mounted sample.
+
+### P5c4 signed-in readback
+
+[PR 7064](https://github.com/Drakosfire/DungeonMindBuddy/pull/7064) passed independent review at fea68df7221 after protecting autolinks and reference-style links. All 19 focused controls passed. [Production e7c74c7d679](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49262448300) kept the original test conversation across reload. Repeating an already accepted offer reached the legacy different-page restriction without an active revision response. P7 must reconcile an earlier acceptance before routing a repeated request. No write occurred.
+
+A new offer changed dawn to dusk using the same turn-three native citation. “Do it” resolved on the first attempt to the original Veiled Star paragraph at bytes [0,75), excluding the Graph reference starting at 77. Both page hashes and object/working-copy revisions stayed unchanged (Veiled Star 2/1, Compass 7/6). The UI accurately reported that the revision remained unsaved.
+
+### P5c5 Graph evidence
+
+Use the citation viewer’s original Graph grant and current access checks for assertions and statement clauses. Reopen the exact historical query without searching. Compare the selected record, source identity, byte range and digest, then resolve the primary workspace origin in that same view. Group Graph citations by prior turn and reuse a verified record for multiple spans. This gives an accepted offer a read-only paragraph identity. Non-workspace evidence, PDF regions, lost access and ambiguous originals confer no edit target.
+
+Mounted p5c5-56f4f30d at dc3e38a0c2c (manifest a3eb03e283b55f67a4ce716aee800e05342ccca9ba572ad0a8da8fcd9b09eb03) passed both PAGE-EDIT-3 controls. CLARIFY-1/2 remained unproven for message, relevance and effects. PLAN-CARDS-1 still failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,877 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input, 1,636 output), gpt-6-luna five (10,165 input, 766 output). Cost unavailable. Seed and reader cleanup verified.
+
+Review found avoidable historical reads under the turn lock. Check admitted metadata first, then reopen only for a workspace origin. Reuse the author-selected object read within the original grant and view. Count those reads directly in the authored-reference tests. The mounted cohort does not exercise that boundary.
+
+27 focused checks passed, including the ordinary Build offer, both statement formats, readback after Graph advancement, revoked access, forged locations and unchanged saved state. Four additional authored-reference checks passed, including one grant read for multiple assertions, zero for unsupported origins, and a PDF viewer control. Both ordinary PDF Plan variants failed before the viewer at test_native_plan_assertions.py:1502 with graph_grounded_partial instead of graph_grounded. Reproduced on unchanged e7c74c7d679 and the candidate with the same disposable PostgreSQL Core fixture. Track under P8 before cutover. Preserve the grounding assertion.

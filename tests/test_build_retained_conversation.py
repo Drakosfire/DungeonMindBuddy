@@ -1281,3 +1281,46 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citation.source_artifact_id,
         source_revision_id=citation.native_source_revision_id)
     assert resolve(GM) == "unavailable"
+
+
+def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch):
+    from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.content import pages
+    from tests.test_source_statements import make_lane, GM, BODY
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True)
+    case = _fresh_case(graph, tmp_path, monkeypatch, None, False, False, False,
+        message="What do we know about B?", requested_work="discuss", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text[:300]
+    citations = case.turn.completion.native_assertion_citations
+    assert citations
+    original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Test Source"]
+    claim = graph_workspace_claim(case.turn, citations, GM)
+    assert not isinstance(claim, str), claim
+    assert str(original.work_object_id) == claim[0].document_id
+    assert graph_workspace_claim(case.turn, citations, NS(role="player")) == "unavailable"
+    for changes in ({"span_sha256": "0" * 64}, {"managed_world_id": "another-world"}, {"start_byte": 1}):
+        forged = citations[0].model_copy(update=changes)
+        assert graph_workspace_claim(case.turn, [citations[0], forged], GM) == "unavailable"
+    before = pages.snapshot_page(str(original.work_object_id), world_id=case.world)
+    case.writer.saved_offer = dict(kind="revision_offer", text="Change the original to say B stayed?",
+        author_quote="B stayed", basis_quote="retains the qualified description")
+    def send(message):
+        result = case.client.post("/api/live/agent/turn", json=case.request | dict(turn_id=str(uuid4()), message=message))
+        assert result.status_code == 200, result.text[:300]
+        return AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    send("B stayed. Offer to correct the original account.")
+    case.writer.saved_offer = None
+    case.writer.revision_relation = "accept"
+    turn = send("Do it.")
+    opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
+    target = opening.revision_destination
+    assert not isinstance(target, str), target
+    assert target.document_id == original.work_object_id
+    assert target.paragraph_sha256 == sha256(BODY.strip().encode()).hexdigest()
+    assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
+    graph.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citations[0].source_artifact_id,
+        source_revision_id=citations[0].source_revision_id)
+    assert graph_workspace_claim(case.turn, citations, GM) == "unavailable"
