@@ -1,11 +1,17 @@
 """Follow the cited answer and the offer's authorized search, never the open page."""
 from hashlib import sha256
+import json
 from uuid import UUID
 
 from application_state.content import pages
 from application_state.content.markdown_source_blocks import matching_prose_spans
 from .corpus_source_search import terms
 from .revision_destination import MAX_REVISION_LEADS, RevisionLeads, paragraph_identity
+
+
+# Keep the complete comparison small enough for the shared World/Build
+# decision alongside the correction, offer, questions and provider envelope.
+MAX_COMPARISON_PROSE_BYTES = 16_384
 
 
 def prior_search_leads(conn, turn, objective, rows, native_origin):
@@ -84,7 +90,7 @@ def _passages(conn, world_id, searches, native_origin):
 
 def saved_page_leads(conn, world_id, proposal, *, retained=None):
     """Use both accounts, never the acceptance text, cursor, or current tab."""
-    words = terms(proposal.basis_quote + " " + proposal.author_quote)
+    words = set(terms(proposal.basis_quote + " " + proposal.author_quote))
     if not words:
         return "discovery_required"
     catalog = pages.prose_catalog_digest(conn, world_id)
@@ -92,7 +98,7 @@ def saved_page_leads(conn, world_id, proposal, *, retained=None):
         # Only the locked, persisted opening may supply these locations.
         # current_passages still checks each actual paragraph and draft revision.
         return retained if retained.page_catalog_sha256 == catalog else "stale"
-    matches = pages.search_saved_prose(conn, world_id, words, limit=MAX_REVISION_LEADS)
+    matches = pages.search_saved_prose(conn, world_id, words, tokenize=terms, limit=MAX_REVISION_LEADS)
     if matches is None:
         return "discovery_limit"
     leads = _leads((key, saved, [(0, len(saved.markdown.encode()), words)]) for key, saved in matches)
@@ -103,12 +109,16 @@ def saved_page_leads(conn, world_id, proposal, *, retained=None):
 
 def _leads(matches):
     leads = []
+    remaining = MAX_COMPARISON_PROSE_BYTES
     for document_id, saved, ranges in matches:
         raw = saved.markdown.encode()
         for start, end in matching_prose_spans(saved.markdown, ranges, terms):
             if saved.dirty:
                 return "dirty"
-            if len(leads) == MAX_REVISION_LEADS:
+            if end - start > remaining or len(leads) == MAX_REVISION_LEADS:
+                return "discovery_limit"
+            remaining -= len(json.dumps([saved.title, raw[start:end].decode()]).encode())
+            if remaining < 0:
                 return "discovery_limit"
             digest = sha256(raw[start:end]).hexdigest()
             leads.append(paragraph_identity(document_id, saved, start, end, digest))

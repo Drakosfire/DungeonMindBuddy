@@ -19,7 +19,7 @@ def discover(monkeypatch):
         digest = sha256(body.encode()).hexdigest()
         basis = NativePageBasis(str(key), revision, digest)
         saved[key] = NS(**(dict(object_revision=revision, work_revision_id=uuid4(), working_copy_revision=2,
-            markdown=body, content_sha256=digest, recap_session=None, dirty=False) | changes))
+            title="Courier", markdown=body, content_sha256=digest, recap_session=None, dirty=False) | changes))
         start, end = bounds or (0, len(body.encode()))
         section = NS(section_id="section", byte_start=start, byte_end=end)
         catalog = NS(source=NS(revision=NS(content_sha256=digest)), sections=[section], basis=basis)
@@ -175,14 +175,19 @@ def test_page_search_respects_world_recap_and_late_competitor(application_state_
         lead, = results.passages
         assert str(lead.document_id) == doc
         assert current_passages(conn, world, results)["passage1"]["text"] == passage
-        assert pages.search_saved_prose(conn, world, ["courier"], limit=1) is None
-        assert pages.search_saved_prose(conn, world, ["couriers"], limit=1) == []
-        with pytest.raises(ValueError, match="literal terms"):
-            pages.search_saved_prose(conn, world, [".*"], limit=1)
+        from application_state.agent_conversation.corpus_source_search import terms
+        assert pages.search_saved_prose(conn, world, {"courier"}, tokenize=terms, limit=1) is None
+        assert pages.search_saved_prose(conn, world, {"couriers"}, tokenize=terms, limit=1) == []
     add(world, "The courier left by rail.")
     with pages.page_read_snapshot() as conn:
         assert saved_page_leads(conn, world, proposal, retained=results) == "stale"
         assert len(saved_page_leads(conn, world, proposal).passages) == 2
+    # A database-only case comparison would drop one of these originals.
+    add(world, "Straße at dawn.")
+    add(world, "STRASSE at dawn.")
+    with pages.page_read_snapshot() as conn:
+        shared = saved_page_leads(conn, world, NS(basis_quote="Straße", author_quote="Dusk"))
+        assert len(shared.passages) == 2
 
 
 @pytest.mark.parametrize("principal", [None, NS(role="player"), NS(role="gm", managed_world_id="elsewhere")])
@@ -196,3 +201,11 @@ def test_page_discovery_never_runs_on_other_replies(relation):
     from application_state.agent_conversation.revision_destination import bind_destination
     event = NS(revision_response=NS(relation=relation))
     assert bind_destination(None, None, event, readers=None) is event
+
+
+@pytest.mark.parametrize("count", [1, 4])
+def test_oversize_stops_before_comparison_without_dropping_competitors(discover, count):
+    from application_state.agent_conversation.revision_discovery import MAX_COMPARISON_PROSE_BYTES
+    for _ in range(count):
+        discover.add("Courier " + "x" * (MAX_COMPARISON_PROSE_BYTES // count))
+    assert discover.resolve() == "discovery_limit"

@@ -741,20 +741,28 @@ def saved_prose_snapshot(conn, document_id: UUID, *, world_id: str) -> SavedPros
     return None if row is None else _checked_prose(row)
 
 
-def search_saved_prose(conn, world_id, words, *, limit):
-    """Nominate committed World pages. Never search working copies or session recaps."""
-    import re
-    if not words or not all(re.fullmatch(r"\w+", word) for word in words):
-        raise ValueError("Saved prose search requires literal terms")
-    pattern = r"\m(" + "|".join(words) + r")\M"
-    with conn.cursor(row_factory=dict_row) as cur:
+def search_saved_prose(conn, world_id, words, *, tokenize, limit):
+    """Stream potential matches. Only Buddy's tokenizer determines eligibility."""
+    if not words:
+        return []
+    # PostgreSQL case-insensitive matching cannot expand ß to ss. Use SQL
+    # only to skip ASCII bodies that cannot possibly contain a query word.
+    patterns = ["%" + term + "%" for term in words if term.isascii()]
+    matches = []
+    with conn.cursor(name="revision_" + uuid4().hex, row_factory=dict_row) as cur:
+        cur.itersize = 4
         cur.execute(_PROSE_FIELDS + _PROSE_SEARCH_SCOPE + """
-            AND revision.markdown ~* %s
-            ORDER BY page.work_object_id LIMIT %s
-        """, (world_id, pattern, limit + 1))
-        if cur.rowcount > limit:
-            return None
-        return [(row["work_object_id"], _checked_prose(row)) for row in cur]
+            AND (octet_length(revision.markdown) <> char_length(revision.markdown)
+                 OR revision.markdown COLLATE "C" ILIKE ANY (%s::text[]))
+            ORDER BY page.work_object_id
+        """, (world_id, patterns))
+        for row in cur:
+            if words.isdisjoint(tokenize(row["markdown"])):
+                continue
+            if len(matches) == limit:
+                return None
+            matches.append((row["work_object_id"], _checked_prose(row)))
+    return matches
 
 
 def read_selected_page_body_in_transaction(
