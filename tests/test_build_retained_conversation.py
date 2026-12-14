@@ -1803,6 +1803,10 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
     saved = AgentConversationService().inspect_turn(world_id=case.world, turn_id=receipt.accepting_turn_id)
     assert saved.assistant_text == "Saved the revised passage.\n\nThe oath was broken."
     assert revision_commit.receipt(saved) == receipt
+    stripped = saved.model_dump(mode="json", by_alias=True)
+    del stripped["graph_context_execution"]["events"][-1]["revision_receipt"]
+    with pytest.raises(ValueError, match="Saved revision lost its receipt"):
+        type(saved).model_validate_json(json.dumps(stripped))
     with pytest.raises(ValueError, match="Receipt differs"):
         revision_commit.receipt(saved.model_copy(update={"assistant_text": "Saved the revised passage.\n\nAnother."}))
     alterations = (dict(document_id=uuid4()), dict(work_revision_id=uuid4()),

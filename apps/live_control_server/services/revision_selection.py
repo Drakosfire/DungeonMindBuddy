@@ -129,19 +129,16 @@ def revision_authority(adapter):
     from .hosted_native_graph_access import HostedGuestGraphPrincipal
 
     principal = adapter.native_principal
+    if isinstance(principal, HostedGuestGraphPrincipal) or getattr(principal, "auth_method", None) == "hosted_guest":
+        from .agent_turn_service import AgentTurnServiceError
+        raise AgentTurnServiceError("Guest Buddy cannot revise saved documents from chat.",
+                                    code="guest_turn_capability_unavailable", status_code=403)
     readers = revision_readers(principal)
     access = (getattr(adapter, "revision_access", None) or adapter.pending_build_access
               or getattr(adapter, "build_intent_access", None))
 
     def can_write(conn, turn, saved, size):
-        if saved.page.world_id != turn.world_id or not readers.may_search_pages(turn.world_id):
-            return False
-        if isinstance(principal, HostedGuestGraphPrincipal):
-            from .guest_build_access import guest_write_capacity
-            guest_write_capacity(principal.request, conn, turn.world_id, content_bytes=size, replay=False)
-        elif getattr(principal, "auth_method", None) == "hosted_guest":
-            return False
-        return True
+        return saved.page.world_id == turn.world_id and readers.may_search_pages(turn.world_id)
 
     return dict(authorize_current_access=access, readers=readers, authorize_write=can_write,
                 write_paragraph=commit_verified_paragraph)

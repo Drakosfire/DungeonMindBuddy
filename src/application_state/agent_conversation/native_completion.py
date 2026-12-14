@@ -477,7 +477,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     uses this same algorithm without manufacturing a second provider response.
     """
     from .plan_contextual_targets import is_question
-    if evidence.revision_input is not None:
+    if getattr(evidence, "revision_input", None) is not None:
         from .revision_output import completion_for
         return completion_for(candidate, receipt, execution, authorization)
     if is_question(execution):

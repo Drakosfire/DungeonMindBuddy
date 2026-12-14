@@ -33,6 +33,10 @@ def receipt(turn):
     events = getattr(execution, "events", ())
     receipts = [e for e in events if getattr(e, "revision_receipt", None) is not None]
     if not receipts:
+        if turn.status == "completed" and events and getattr(events[-1], "kind", None) == "completion_binding":
+            from .revision_output import SAVED, eligible
+            if (turn.assistant_text or "").startswith(SAVED) and eligible(execution):
+                raise ValueError("Saved revision lost its receipt")
         return None
     from .types import CompletionBindingEventV1
     binding, = receipts
