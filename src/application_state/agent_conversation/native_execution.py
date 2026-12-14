@@ -38,6 +38,7 @@ from .native_retrieval import (
     NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1, NativePlanGraphNeedAuthorizedV1, NativeReadBatchConcludedV1,
     NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
 )
+from .revision_selection import RevisionBallot, RevisionSelection, validate_selection_history
 from .native_play_source_settlement import (
     NativePlaySourceSettledV1, NativePlaySourceStartedV1, play_source_state,
 )
@@ -720,6 +721,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
     | BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
+    | RevisionBallot | RevisionSelection
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
     | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
     | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
@@ -748,6 +750,7 @@ NATIVE_EXECUTION_EVENT_LIMIT = 2048
 # is confined to its admitted retained closure and empty acquired catalog.
 BuildPendingPrefixEventV1 = Annotated[
     BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
+    | RevisionBallot | RevisionSelection
     | t.ProviderAttemptAuthorizedEventV5 | BuildSourceScopeAuthorizedV1 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1 | t.BuildOpeningIntentSelectedV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
@@ -832,6 +835,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
     """Prove the existing Build action sequence independently of its storage root."""
     t.validate_provider_execution(execution)
     validate_reasoning_history(execution)
+    validate_selection_history(execution)
     from .build_intentional_response import validate_native_action_events
     validate_native_action_events(execution)
     from .build_source_free import validate_pending_work_records
@@ -870,6 +874,9 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             elif type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == 'writer_selection':
                 from .build_source_free import validate_pending_writer_selection_authorization
                 validate_pending_writer_selection_authorization(execution, event)
+            elif type(event) is RevisionBallot:
+                if event.build_context is None:
+                    raise ValueError("Build revision ballot requires its dispatch context")
             elif type(event) is NativeRetrievalAuthorizedV1:
                 if ((not settled and not (app_catalog and app_catalog.shared_ballot is True))
                         or event.build_context is None
@@ -1021,7 +1028,7 @@ class SurfaceNativeExecutionV1(Strict):
             raise ValueError("Native execution policy differs from its frozen commitment")
         if self.policy.build_request_opening:
             if any(type(event) not in (
-                    *REASONING_EVENTS, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
+                    *REASONING_EVENTS, RevisionBallot, RevisionSelection, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
                     NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
@@ -1059,6 +1066,7 @@ class SurfaceNativeExecutionV1(Strict):
         ) for event in self.events):
             raise ValueError("Build acquisition event requires its request-owned opening")
         t.validate_provider_execution(self)
+        validate_selection_history(self)
         roles = self.policy.provider_roles
         action = self.policy.action
         contextual_selection = None
@@ -1158,7 +1166,7 @@ class SurfaceNativeExecutionV1(Strict):
                     reads = native_read_event_ids(self.events[:event.sequence])
                     if event.native_read_event_ids != reads:
                         raise ValueError("Native writer changed its exact settled read inclusion set")
-                if type(event) is NativeRetrievalAuthorizedV1:
+                if type(event) in (NativeRetrievalAuthorizedV1, RevisionBallot):
                     if not isinstance(roles,t.GraphControllerWriterRolesV1) or identity!=roles.controller.identity():
                         raise ValueError("Native retrieval belongs only to its actual controller role")
                     if (isinstance(self.policy.action,NativeBuildActionV1)) != (event.build_context is not None):

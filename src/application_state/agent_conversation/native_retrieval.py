@@ -497,33 +497,13 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         or event.controller_response_sha256 != digest
     ):
         raise ValueError("Native selection lacks its acknowledged actual result")
-    if (
-        not isinstance(trace, dict)
-        or trace.get("world_id") != turn.world_id
-        or trace.get("conversation_id") != str(turn.conversation_id)
-        or trace.get("turn_id") != str(turn.turn_id)
-        or type(trace.get("attempt")) is not int
-        or trace["attempt"] != turn.attempt
-        or trace.get("capture_status") != "recording"
-    ):
-        raise ValueError("Native selection capture belongs to another request")
     from .context_trace import controller_response_item_id
     from .native_execution import uses_build_source_observation
 
     item_id = (controller_response_item_id(auth.provider_attempt_id, receipt.context_receipt_sha256)
                if uses_build_source_observation(execution)
                else f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}")
-    captures = [
-        m
-        for o in trace.get("observations", [])
-        if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
-        for m in o.get("materials", [])
-        if m.get("item_id") == item_id
-    ]
-    if len(captures) != 1 or captures[0].get("text") != raw:
-        raise ValueError(
-            "Native selection differs from its exact protected SDK response"
-        )
+    verify_response_capture(turn, trace, item_id, raw)
     result = DecisionResult.model_validate(strict_json(raw))
     from .jev_retrieval_contract import NativePlayIntentDecisionInputV1
     from .native_play_opening import decode_play_opening
@@ -742,6 +722,11 @@ def validate_decision_phases(execution):
                 if (type(native_action) is NativePlanActionV3 and type(intent) in (NativePlanOpeningSelectedV2, NativePlanOpeningSelectedV3)
                         and intent.requested_work == 'clarify'):
                     raise ValueError('Question-only Plan work cannot open factual retrieval')
+                from .revision_selection import RevisionBallot
+                if type(event) is RevisionBallot:
+                    if writer is not None or pending_sources or (retrieval_started and not retrieval_finished):
+                        raise ValueError("Revision comparison requires completed retrieval before writing")
+                    continue
                 if native_build and type(event) in (t.ProviderAttemptAuthorizedEventV5, BuildSourceScopeAuthorizedV1):
                     if (
                         writer is not None
@@ -1050,3 +1035,27 @@ def revision_response(parent, result):
     if objective is not None:
         return decide_response(objective, result)
     return None
+
+
+def verify_response_capture(turn, trace, item_id, raw):
+    if (
+        not isinstance(trace, dict)
+        or trace.get("world_id") != turn.world_id
+        or trace.get("conversation_id") != str(turn.conversation_id)
+        or trace.get("turn_id") != str(turn.turn_id)
+        or type(trace.get("attempt")) is not int
+        or trace["attempt"] != turn.attempt
+        or trace.get("capture_status") != "recording"
+    ):
+        raise ValueError("Native selection capture belongs to another request")
+    captures = [
+        m
+        for o in trace.get("observations", [])
+        if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
+        for m in o.get("materials", [])
+        if m.get("item_id") == item_id
+    ]
+    if len(captures) != 1 or captures[0].get("text") != raw:
+        raise ValueError(
+            "Native selection differs from its exact protected SDK response"
+        )

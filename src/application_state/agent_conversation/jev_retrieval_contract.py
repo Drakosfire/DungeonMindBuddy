@@ -618,6 +618,11 @@ def _admitted_candidates(request, selection):
 
 def validate_prepared_decision(request: RetrievalDecisionInput, prepared, *, controller_accounting=None) -> None:
     """Check the exact GE/TypeSafe wire before the surface authorizes dispatch."""
+    validate_prepared_identity(prepared)
+    validate_wire_body(request, prepared.body, controller_accounting=controller_accounting)
+
+
+def validate_prepared_identity(prepared):
     from generationengine.decision_dispatch import PreparedDecisionDispatch
     if (not isinstance(prepared, PreparedDecisionDispatch)
             or prepared.provider != PROVIDER or prepared.model != MODEL
@@ -628,11 +633,15 @@ def validate_prepared_decision(request: RetrievalDecisionInput, prepared, *, con
             or sha256(prepared.body).hexdigest() != prepared.body_sha256):
         raise ValueError("Prepared decision wire identity differs")
     UUID(prepared.attempt_id)
-    validate_wire_body(request, prepared.body, controller_accounting=controller_accounting)
 
 
 def validate_wire_body(request: RetrievalDecisionInput, raw: bytes, *, controller_accounting=None) -> None:
     """Recheck semantic-only request bytes at the owning durable append."""
+    expected = prepare_decision(request, controller_accounting=controller_accounting)
+    validate_choice_wire(expected, raw, descriptions=type(request) is NativePlayIntentDecisionInputV1)
+
+
+def validate_choice_wire(expected, raw, *, descriptions=False):
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -642,10 +651,9 @@ def validate_wire_body(request: RetrievalDecisionInput, raw: bytes, *, controlle
         return result
     body = json.loads(raw, object_pairs_hook=unique,
         parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("Nonfinite decision request")))
-    expected = prepare_decision(request, controller_accounting=controller_accounting)
     questions = {q.name: {"type": "choice", "instructions": q.question,
                          "criteria": {option: (q.option_descriptions or {}).get(option) if
-                                      type(request) is NativePlayIntentDecisionInputV1 else None
+                                      descriptions else None
                                       for option in q.options}} for q in expected.questions}
     if body != {"model": MODEL, "state": expected.state, "questions": questions}:
         raise ValueError("Prepared decision question, catalog or choices changed")

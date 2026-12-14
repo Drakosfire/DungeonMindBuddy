@@ -111,6 +111,10 @@ def recoverable_writer_handoff(turn):
     if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1, NativeWorldActionV1):
         return False
     events = execution.events
+    from .revision_selection import RevisionBallot, RevisionSelection
+    if any(type(e) is RevisionBallot for e in events) and not any(type(e) is RevisionSelection for e in events):
+        # A search finish predates the comparison. Never resume an uncertain dispatch as a writer.
+        return False
     writers = [event for event in events if type(event) in NATIVE_WRITER_TYPES]
     if writers:
         # SDK entry is acknowledged before I/O. Any suffix after the admitted

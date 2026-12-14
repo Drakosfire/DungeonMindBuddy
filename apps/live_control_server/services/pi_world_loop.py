@@ -125,6 +125,13 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
     if driver is not None:
         rounds = driver.prepare_rounds(transport=transport, api_key=api_key, observe_round=observe_round)
 
+    from .revision_selection import compare, pending
+
+    async def resolve(opening):
+        if rounds is not None:
+            await rounds.close()
+        await compare(adapter, opening, transport=transport, api_key=api_key)
+
     async def deliver():
         if rounds is not None:
             await rounds.close()
@@ -132,20 +139,27 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
 
     try:
         return await run_loop(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
-                              write=deliver, trace=getattr(adapter, "trace", None))
+                              write=deliver, trace=getattr(adapter, "trace", None),
+                              revision=lambda: pending(adapter), resolve=resolve)
     finally:
         if rounds is not None:
             await rounds.close()
 
 
-async def run_loop(*, dialogue, question, rounds, write, trace):
+async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
     messages = [{"role": turn["role"], "content": turn["content"]} for turn in dialogue]
     messages.append({"role": "user", "content": question})
     pairs = [[item["role"], item["content"]] for item in messages]
     digest = sha256(_encode(pairs)).hexdigest()
-    phase = "decide" if rounds is not None and rounds.current is not None else "write"
+    def next_step():
+        if rounds is not None and rounds.current is not None:
+            return "decide", None
+        opening = revision()
+        return ("decide", opening) if opening else ("write", None)
+
+    phase, opening = next_step()
     start = _encode({"phase": phase, "messages": messages})
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
@@ -154,18 +168,22 @@ async def run_loop(*, dialogue, question, rounds, write, trace):
             worker.exchange(start, phase, digest)
         while phase == "decide":
             try:
-                await rounds.decide()
+                if opening:
+                    await resolve(opening)
+                else:
+                    await rounds.decide()
             except BaseException as exc:
                 _stop(worker, exc)
                 raise
             with measure("pi_selection"):
                 worker.reply("selected", "apply")
             try:
-                rounds.apply()
+                if not opening:
+                    rounds.apply()
             except BaseException as exc:
                 _stop(worker, exc)
                 raise
-            phase = "decide" if rounds.current is not None else "write"
+            phase, opening = ("write", None) if opening else next_step()
             with measure("pi_next_turn"):
                 worker.reply(phase, phase, digest)
         try:

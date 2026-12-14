@@ -1433,8 +1433,11 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         assert not opening.revision_response.objective.multiple_sources
         if role == "discover":
             from application_state.agent_conversation.revision_destination import RevisionLeads
-            assert isinstance(target, RevisionLeads), (target, [e.kind for e in case.turn.graph_context_execution.events])
+            assert isinstance(target, RevisionLeads), (target, [e.kind for e in turn.graph_context_execution.events])
             lead, = target.passages
+            from application_state.agent_conversation.revision_selection import RevisionSelection
+            assert [e.destination for e in turn.graph_context_execution.events
+                    if type(e) is RevisionSelection] == [lead]
             assert str(lead.document_id) == record.document_id
             assert body.encode()[lead.start_byte:lead.end_byte].decode() == paragraph
         else:

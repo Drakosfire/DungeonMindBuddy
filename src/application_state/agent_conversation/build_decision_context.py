@@ -58,7 +58,8 @@ def mode_context(event):
     if type(event) in (BuildAppPageSelectionAuthorizedV1, BuildAppCoverageAuthorizedV1, BuildSourceScopeAuthorizedV1):
         return event
     from .native_retrieval import NativeRetrievalAuthorizedV1
-    if type(event) is NativeRetrievalAuthorizedV1 and event.build_context is not None:
+    from .revision_selection import RevisionBallot
+    if type(event) in (NativeRetrievalAuthorizedV1, RevisionBallot) and event.build_context is not None:
         return event.build_context
     raise ValueError("Build decision requires its actual mode-bound dispatch context")
 

@@ -39,6 +39,7 @@ class _Discussion(GovernedConversationRuntime):
             raise
         finally:
             self.calls = list(driver.calls) if driver is not None else []
+            self.calls.extend(getattr(adapter, "revision_calls", ()))
             if writer is not None and writer.call is not None:
                 self.calls.append(writer.call)
             self.output_limit_exceeded = writer.output_limit_exceeded if writer is not None else False

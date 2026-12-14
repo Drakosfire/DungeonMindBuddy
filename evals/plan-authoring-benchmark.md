@@ -21,6 +21,8 @@ In saved Build, contrast a request to cite the saved page with a question restri
 
 [Revision discovery](../src/application_state/agent_conversation/revision_discovery.py) can follow a previously searched, uncited original when only a retelling supports the offer. Verify that the host rechecks access, records eligible paragraph locations without text, preserves duplicate passages as alternatives and never treats a single hit as permission to edit. Contrast missing searches, protected blocks, changes, withdrawn sources and excess candidates. Directly resolved destinations and non-acceptance must skip discovery.
 
+[Revision comparison](../src/application_state/agent_conversation/revision_selection.py) follows only accepted offers with eligible search hits. Contrast one original plus an incidental mention against multiple originals, no originals, ties and uncertainty. Verify the exact correction survives paraphrase. Check current access and revisions again after the decision. Replaying a completed turn must issue zero new calls. A comparison in flight cannot resume as a finished writer handoff. No edits are authorized by this step.
+
 For a visible offer, move one of two conflicting accounts beyond recent history. Both revisions must still count in saved Build and World. Exclude the older messages from model dialogue. Verify the same support summary for a typed follow-up and for ordinary dialogue.
 
 [Structured follow-ups](../tests/test_build_retained_conversation.py) preserve question text, options and proposed steps even with an empty answer. Check the actual next decision and writer after reopening. Proposals are conversation context only. Verify acceptance, authority and the resulting receipt separately.

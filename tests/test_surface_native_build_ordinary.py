@@ -1602,6 +1602,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if self.deny_routing and name=='requested_work':
                     raise AssertionError('The reviewed operation must not be reselected by a model')
                 choices = question['criteria']
+                if name.startswith("passage") and "author_correction" in body["state"]:
+                    assert set(body["state"]["passages"][name]) == {"title", "text"}
+                    answers[name] = dict(type="choice", choice="original", confidence=1,
+                        probabilities={key: float(key == "original") for key in choices})
+                    continue
                 if name in {"revision_reply", "revision_source"}:
                     chosen = writer.revision_relation if name == "revision_reply" else getattr(
                         writer, "revision_source", "other_or_unclear")
