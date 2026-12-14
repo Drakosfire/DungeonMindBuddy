@@ -1013,3 +1013,7 @@ Review follow-up covers agentInteraction/mountConversationDialog.ts in full and 
 ### Conversation search at e9b48efe926
 
 Reviewed agentInteraction/ConversationLibrary.tsx 47–121, 213–221 and 317–end and ConversationLibrary.test.tsx 1–30, 146–176 plus the new search regression. Keep fresh metadata checks on explicit selection and immutable turn updates for pagination. Opening search and entering three successive queries ran retry grouping four times on an unchanged saved transcript. Isolating transcript rendering by World, conversation, turn array and detail mode reduced this to zero in the mounted test. Blank queries skip title scans. One selection count still guards hidden selections. List row rendering and database costs remain open. This measures work avoided, not elapsed browser time.
+
+### Archive focus at 20fca6cf340
+
+Reviewed planSurface/components/WorldPlanAgentConversation.tsx 2919, 8042–8067, 8154–8159, 8761–8775 and agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx 2192–2204. Signed-in Build on deployment 49419590758 restored focus from toolbar history but left focus on the document body after opening through the collapsed options menu and closing. Focus the persistent toolbar shortcut before opening so native dialog restoration has a visible target. The test simulates a keyboard-focused menu command. Native focus still requires browser verification. Reconcile the 201 changed paths from ff55301339d separately.
