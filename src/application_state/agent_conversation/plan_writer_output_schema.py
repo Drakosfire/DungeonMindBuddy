@@ -264,7 +264,7 @@ def _answer_schema(variants, policy, rules, prose, *, proposal_labels=("invented
 
 def native_output_format(frame, rules, work_frame, *, build_local=False, format_version=2, execution=None):
     from .native_writer import SCHEMA, LEGACY_SCHEMA
-    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}:
+    if type(format_version) is not int or format_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}:
         raise ValueError('Unknown native writer output format version')
     if (frame.get('schema') not in {SCHEMA, LEGACY_SCHEMA} or frame.get('answer_policy') != ASSERTION_POLICY
             or not isinstance(rules, (PlanRulesEvidenceFrameV1, ModelRulesFrame))):
@@ -300,6 +300,11 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         variants.append(_object({"kind": _literal("discussion"), "text": prose}))
     else:
         raise ValueError('Shared output requires its actual supported work frame')
+    if format_version == 12:
+        from .revision_offer import RevisionOffer, enabled
+        if not enabled(work_frame, rules, frame):
+            raise ValueError("Revision offers require ordinary World discussion")
+        variants.append(RevisionOffer.model_json_schema())
     schema=_answer_schema(variants,ASSERTION_POLICY,rules,prose,
         proposal_labels=("invented_idea", "image_prompt") if format_version == 1 else ("invented_idea",))
     if format_version == 7:

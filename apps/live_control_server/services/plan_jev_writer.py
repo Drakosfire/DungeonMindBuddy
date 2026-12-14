@@ -508,6 +508,9 @@ class PlanJevWriter:
             variant_format = False
             format_version = 2
             if receipt.work_context.surface_id == "world":
+                from application_state.agent_conversation.revision_offer import enabled as offers_enabled
+                if offers_enabled(self.work_frame, rule_frame, self.frame):
+                    format_version = 12
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
             elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
                 from application_state.agent_conversation.native_play_work import semantic_frame as play_work_view
@@ -614,6 +617,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             prompt = compose_response_prompt(
                 world_discussion=receipt.work_context.surface_id == "world",
+                revision_offers=format_version == 12,
                 task=task, current_draft=self.provider_work.get("current_draft"),
                 rules_instructions=RULES_INSTRUCTIONS if rule_frame.lookups else None,
                 related_page_instructions=RELATED_PAGE_RESPONSE

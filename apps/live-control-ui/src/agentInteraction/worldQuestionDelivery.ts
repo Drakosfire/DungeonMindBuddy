@@ -63,6 +63,8 @@ export async function checkedWorldReply(request: WorldQuestionRequest, reply: un
         || reply.plan_context.completion?.schema !== 'dmb_surface_native_completion_v1'
         || reply.plan_context.completion.answer_segments.map(s => s.text).join('\n') !== answer) return null;
     const segments = reply.plan_context.completion.answer_segments;
+    const offer = segments.find(s => s.kind === 'revision_offer');
+    if (offer && (!request.message.includes(offer.author_quote) || request.working_text?.requested_change)) return null;
     const first = segments[0];
     if (!reply.plan_context.delivery_replay && segments.slice(1).every(s => s.kind === "limitation" && s.code === "partial_retrieval")
         && first?.kind === "proposal"

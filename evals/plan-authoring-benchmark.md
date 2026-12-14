@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+[World revision offers](../src/application_state/agent_conversation/revision_offer.py) must quote the current correction and an earlier assistant account or a cited claim. Verify the same proposal after reload. Neither quote establishes an editable destination, authorizes a write or creates a draft insertion. Score DO-IT separately against the saved result.
+
 [Structured follow-ups](../tests/test_build_retained_conversation.py) preserve question text, options and proposed steps even with an empty answer. Check the actual next decision and writer after reopening. Proposals are conversation context only. Verify acceptance, authority and the resulting receipt separately.
 
 [Short follow-ups](right-action-short-followup.md#pre-pi-full-context-replay) distinguish resolution, clarification and acknowledgement. Route selection grants no edit authority. Require a bound target and offer before execution.

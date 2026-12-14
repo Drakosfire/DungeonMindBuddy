@@ -3,10 +3,11 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 
+from .revision_offer import RevisionOffer
 from .lore_page_review import ProposedLorePage
 from .relationship_review import RelationshipCollaboration, RelationshipCollaborationV2, RelationshipCollaborationV3
 
-DialogueProposal = RelationshipCollaborationV3 | RelationshipCollaborationV2 | RelationshipCollaboration | ProposedLorePage
+DialogueProposal = RelationshipCollaborationV3 | RelationshipCollaborationV2 | RelationshipCollaboration | ProposedLorePage | RevisionOffer
 
 RULE = (" In dialogue arrays, same_text_as is a zero-based index of an earlier literal "
         "row: reuse only that row's user and assistant text. Each occurrence keeps "
@@ -72,6 +73,8 @@ def semantic_collaboration(card):
     if card is None:
         return None
     kind = card.get("kind")
+    if kind == "revision_offer":
+        return RevisionOffer.model_validate(card).model_dump(mode="json")
     if kind == "lore_page":
         draft = ProposedLorePage.model_validate(card)
         return {"kind": kind, "title": draft.destination.title,
@@ -100,7 +103,8 @@ def prior_base(stored):
     if envelope.status != "completed":
         return envelope, None, None
     completion = getattr(prior if prior is not None else base, "completion", None)
-    return envelope, prior, getattr(completion, "collaboration", None)
+    return envelope, prior, (getattr(completion, "collaboration", None)
+                             or getattr(completion, "revision_offer", None))
 
 
 def completed_pair(stored, *, scope=None):
@@ -137,7 +141,28 @@ def dialogue_messages(rows, *, writer=False):
                 message["proposed_work"] = pair["proposed_work"]
             else:
                 message["content"] = _json({"conversation": pair["assistant"], "proposed_work": pair["proposed_work"]})
+        elif not writer and message["content"].startswith('{"conversation":'):
+            # Escape literal envelope-shaped prose exactly once.
+            message["content"] = _json({"conversation": pair["assistant"], "proposed_work": None})
         yield message
+
+
+def visible_assistant_text(message):
+    """Recover only the visible prose from the string-only dialogue projection."""
+    if message["role"] != "assistant":
+        return ""
+    content = message["content"]
+    if content.startswith('{"conversation":'):
+        try:
+            wrapped = json.loads(content)
+        except (ValueError, RecursionError):
+            return ""
+        if (isinstance(wrapped, dict) and set(wrapped) == {"conversation", "proposed_work"}
+                and isinstance(wrapped["conversation"], str)
+                and (wrapped["proposed_work"] is None or isinstance(wrapped["proposed_work"], dict))):
+            return wrapped["conversation"]
+        return ""
+    return content
 
 
 def completed_dialogue(turns, *, world_id, conversation_id):

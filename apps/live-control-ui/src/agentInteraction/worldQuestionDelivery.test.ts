@@ -479,3 +479,20 @@ it('bounds a silent continuation and shares the wait across a page refresh',asyn
     expect(vi.mocked(continueWorldTurn).mock.calls[0]![2].aborted).toBe(true);
   } finally {vi.useRealTimers();}
 });
+
+it.each(['build','plan'] as const)('receives a visible %s revision offer without applying a draft', async surface => {
+  const req = {...request, surface:{...request.surface, surface_id:surface}, message:'The bells rang twice.'};
+  const reply = await terminal(surface, req.message);
+  const answer = 'Should I revise the account to say the bells rang twice?';
+  reply.answer.text = answer;
+  const completion = reply.plan_context.completion;
+  completion.answer_segments[0].text = answer;
+  const offer = {kind:'revision_offer',text:answer,author_quote:'bells rang twice',basis_quote:'once'};
+  Object.assign(completion.answer_segments[0],offer);
+  expect(await checkedWorldReply(req,reply)).toMatchObject({answer});
+  expect((await checkedWorldReply(req,reply))?.proposal).toBeUndefined();
+  for (const invalid of [{text:'Other change'}, {author_quote:'three times'}, {basis_quote:''}, {saved:true}]) {
+    Object.assign(completion.answer_segments[0], offer, invalid);
+    expect(await checkedWorldReply(req,reply)).toBeNull();
+  }
+});

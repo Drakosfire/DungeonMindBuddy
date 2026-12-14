@@ -173,6 +173,12 @@ export function isSurfaceNativeCompletion(
         ||!text(s.assertion_id)||typeof s.evidence_ref_id!=='string'||!/^(?:pdf-region:.+|ev:[0-9a-f]{64})$/.test(s.evidence_ref_id))return false;
       pdf=true;
     }
+    else if(work.surface_id==='world' && s.kind==='revision_offer') {
+      if (!exact(s,['kind','text','author_quote','basis_quote']) || [...s.text].length > 2000
+        || ![s.author_quote,s.basis_quote].every(q => text(q) && [...q].length <= 500)
+        || v.answer_segments.slice(i+1).some(row => row?.kind !== 'limitation')) return false;
+      discussion=true;
+    }
     else if((work.surface_id==='build'||work.surface_id==='world')&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
     else if(work.surface_id==='build'&&s.kind==='draft_reference_claim') {if(!isDraftReferenceClaim(s))return false;buildAuthored=true;}
     else if((work.surface_id==='build'||work.surface_id==='plan')&&s.kind==='related_page_claim') {

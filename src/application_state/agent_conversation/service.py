@@ -5006,7 +5006,9 @@ class AgentConversationService:
                                 or user.turn_id != answer.turn_id for user, answer in pairs)):
                         raise ValueError("Contextual dialogue differs from the frozen opening history")
                     stored = {key: (user, card) for key, user, card in conn.execute(
-                        "SELECT turn_id, user_text, completion->'collaboration' FROM agent.turn "
+                        "SELECT turn_id, user_text, COALESCE(jsonb_path_query_first(completion, "
+                        "'$.answer_segments[*] ? (@.kind == \"revision_offer\")'), completion->'collaboration') "
+                        "FROM agent.turn "
                         "WHERE world_id=%s AND conversation_id=%s AND status='completed' "
                         "AND sequence<%s AND turn_id=ANY(%s)",
                         (turn.world_id, turn.conversation_id, turn.sequence, [user.turn_id for user, _ in pairs]),

@@ -14,6 +14,7 @@ from pydantic import Field, model_validator
 from . import types as t
 from .build_draft_answer import DraftDiscussionV1, normalize_native_segment
 from .relationship_review import RelationshipCollaborationV3
+from .revision_offer import RevisionOffer
 from .lore_page_review import ProposedLorePage
 from . import native_corpus as bodies
 from . import native_plan_statements as statements
@@ -38,7 +39,7 @@ class StatblockPdfClaim(Strict):
 
 NativeSegment = Annotated[
     t.SourcePassageClaimV1 | t.NativeAssertionClaimV1 | t.SurfaceAuthoredExcerptV1 | t.SessionSummaryV1
-    | t.DraftReferenceClaimV1 | t.RelatedPageClaim | t.SavedSourceClaimV1 | DraftDiscussionV1
+    | t.DraftReferenceClaimV1 | t.RelatedPageClaim | t.SavedSourceClaimV1 | DraftDiscussionV1 | RevisionOffer
     | t.PlanWorldGraphProposalSegmentV1 | t.SurfaceLimitationV1 | StatblockPdfClaim,
     Field(discriminator='kind'),
 ]
@@ -59,9 +60,18 @@ class SurfaceNativeCompletionV1(Strict):
     native_clause_citations: list[t.NativeStatementClauseCitationV1] = Field(max_length=t.MAX_CITATION_SOURCE_READ_IDS)
     native_assertion_citations: list[t.NativeAssertionCitation] = Field(max_length=t.MAX_CITATION_SOURCE_READ_IDS)
 
+    @property
+    def revision_offer(self):
+        return next((s for s in self.answer_segments if isinstance(s, RevisionOffer)), None)
+
     @model_validator(mode='after')
     def supported_shape(self):
         validate_authored_shape(self.answer_segments)
+        offer = self.revision_offer
+        if offer is not None:
+            if (self.collaboration is not None or self.surface_id == "play"
+                    or any(s.kind != "limitation" for s in self.answer_segments[self.answer_segments.index(offer)+1:])):
+                raise ValueError("Expected one final revision offer")
         if self.contextual_choice_requests is not None:
             from .collaboration import ProposedQuestions
 
@@ -163,9 +173,14 @@ def _pending_graph_identity(receipt, execution):
 
 
 def _validate_citations(completion, receipt, execution, auth, evidence):
+    if completion.revision_offer is not None:
+        action = execution.policy.action
+        if (action.surface_id != "world" or getattr(action.intent.working_text, "requested_change", None)
+                or completion.revision_offer.author_quote not in action.intent.message):
+            raise ValueError("Offered revision does not belong to this World correction")
     if execution.policy.action.surface_id == "world":
         if completion.collaboration is not None or any(not isinstance(segment, (
-                t.SourcePassageClaimV1, t.NativeAssertionClaimV1, DraftDiscussionV1,
+                t.SourcePassageClaimV1, t.NativeAssertionClaimV1, DraftDiscussionV1, RevisionOffer,
                 t.PlanWorldGraphProposalSegmentV1, t.SurfaceLimitationV1,
         )) for segment in completion.answer_segments):
             raise ValueError("World discussion cannot contain work claims or authoring")
@@ -505,11 +520,23 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     blocks,selectors=authored_block_index(evidence.authored,str(evidence.idempotency_key),local=evidence.authored_local)
     selected_blocks=set()
     pending_identity = None
+    offer = None
     for row in rows:
         if (not isinstance(row,dict) or row.get('kind') not in {'authored_excerpt', 'statblock_pdf_claim'}
                 and (not isinstance(row.get('text'),str) or not row['text'].strip())):
             raise ValueError('Native completion contains an invalid segment')
-        if execution.policy.action.surface_id == "world" and row.get("kind") == "discussion":
+        if offer is not None:
+            raise ValueError("A revision offer must end the visible answer")
+        if row.get("kind") == "revision_offer":
+            if execution.policy.action.surface_id != "world" or not evidence.revision_offers:
+                raise ValueError("This writer cannot propose a source revision")
+            offer = RevisionOffer.model_validate(row)
+            offer.bind(instruction=execution.policy.action.intent.message,
+                dialogue=evidence.work_frame["dialogue_reference"],
+                supported=(segments[i].text for i in {c.segment_index for c in
+                    (*body_cites, *statement_cites, *assertion_cites)}))
+            segments.append(offer)
+        elif execution.policy.action.surface_id == "world" and row.get("kind") == "discussion":
             segments.append(DraftDiscussionV1.model_validate(row))
         elif row.get('kind') in {'draft_reference_claim','related_page_claim','saved_source_claim','discussion'}:
             if execution.policy.action.surface_id != 'build':
