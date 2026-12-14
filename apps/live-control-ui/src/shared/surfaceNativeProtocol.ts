@@ -148,6 +148,10 @@ export function isSurfaceNativeCompletion(
   const sources=new Set<number>(),graphs=new Map<number,string[]>(),saved=new Set<number>(),blocks=new Set<string>();
   let authored=false,buildAuthored=false,proposal=false,partial=false,discussion=false,pdf=false;
   const work=r.work_context;
+  // A Prep revision can end in discussion before Graph acquisition. Its link is validated separately.
+  const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
+    && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
+    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation');
   for(const [i,s] of v.answer_segments.entries()) {
     if(!s||typeof s!=='object'||!text(s.text))return false;
     if(s.kind==='source_passage_claim') {if(!exact(s,['kind','text']))return false;sources.add(i);}
@@ -180,7 +184,7 @@ export function isSurfaceNativeCompletion(
         || v.answer_segments.slice(i+1).some(row => row?.kind !== 'limitation')) return false;
       discussion=true;
     }
-    else if((work.surface_id==='build'||work.surface_id==='world')&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
+    else if((work.surface_id==='build'||work.surface_id==='world'||prepDiscussion)&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
     else if(work.surface_id==='build'&&s.kind==='draft_reference_claim') {if(!isDraftReferenceClaim(s))return false;buildAuthored=true;}
     else if((work.surface_id==='build'||work.surface_id==='plan')&&s.kind==='related_page_claim') {
       if(!isRelatedPageClaim(s,nativeWorkWorld(work)))return false;buildAuthored=true;

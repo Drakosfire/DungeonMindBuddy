@@ -587,3 +587,21 @@ it('preserves a final saved Build revision offer on delivery and reload without 
     expect(isSurfaceNativeCompletion({...answer,...invalid},receipt)).toBe(false);
   }
 });
+
+it('restores a Prep revision reply without granting Graph or editing authority', () => {
+  const c=structuredClone(openingWire.context);
+  const receipt={...c.receipt,
+    source_authority:{schema:'dmb_native_plan_source_pending_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id},
+    native_query:{schema:'dmb_native_plan_graph_query_pending_v1',question:'Do it.'}};
+  const segment={kind:'discussion',text:'Saved the revised passage.\n\nThe bell hung beneath the arch.'};
+  const completion={...c.completion,answer_context_status:'discussion',answer_segments:[segment],
+    saved_source_citations:[],native_body_citations:[],native_clause_citations:[],native_assertion_citations:[]};
+  const valid=(changes:object={})=>isSurfaceNativeContext({...c,receipt,completion:{...completion,...changes}},work,()=>true);
+  expect(valid()).toBe(true);
+  expect(valid({answer_segments:[{kind:'discussion',text:'Which passage do you mean?'}]})).toBe(true);
+  expect(valid({context_receipt_sha256:'0'.repeat(64)})).toBe(false);
+  expect(valid({answer_segments:[{...segment,document_id:'foreign'}]})).toBe(false);
+  expect(valid({answer_segments:[{...segment,kind:'source_passage_claim'}]})).toBe(false);
+  expect(valid({answer_context_status:'graph_grounded'})).toBe(false);
+  expect(isSurfaceNativeContext({...c,completion},work,()=>true)).toBe(false);
+});
