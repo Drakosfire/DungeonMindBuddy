@@ -1001,6 +1001,15 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                 from application_state.agent_conversation.revision_commit import receipt
                 url = f"/api/live/agent/worlds/{case.world}/conversation/turns"
                 path = f"{url}/{turn.turn_id}/saved-passage"
+                feed = case.client.get(f"/api/live/agent/worlds/{case.world}/conversations/active/messages")
+                assert feed.status_code == 200, feed.text[:300]
+                assert feed.json()["messages"][-1]["saved_passage"] == {
+                    "document_id": str(documents[1]), "title": "Treaty 1",
+                }
+                full = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation",
+                                       params={"include_turn_correlation": "true"})
+                assert full.status_code == 200, full.text[:300]
+                assert full.json()["turns"][-1]["saved_passage"] == feed.json()["messages"][-1]["saved_passage"]
                 location = case.client.get(path)
                 assert location.status_code == 200, location.text
                 assert location.json() == {

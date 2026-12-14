@@ -4,6 +4,7 @@ import {
   buildBuildSourceNavigationHref,
   parseBuildSourceNavigationQuery,
   resolveAndNavigateToBuildSource,
+  resolveSavedPassage,
 } from "./sourceNavigation";
 import type { BuildSourceNavigationResponse } from "../api/types";
 
@@ -12,10 +13,11 @@ vi.mock("../api/liveApi", async () => {
   return {
     ...actual,
     getBuildSourceNavigation: vi.fn(),
+    authenticatedApiFetch: vi.fn(),
   };
 });
 
-import { getBuildSourceNavigation } from "../api/liveApi";
+import { authenticatedApiFetch, getBuildSourceNavigation } from "../api/liveApi";
 
 const DOC_ID = "11111111-1111-4111-8111-111111111111";
 const ARTIFACT_ID = "artifact-glass-hesta";
@@ -115,5 +117,31 @@ describe("resolveAndNavigateToBuildSource", () => {
       }),
     ).rejects.toThrow("Source span not found.");
     expect(navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("saved chat passage", () => {
+  const signal = new AbortController().signal;
+  const turn = "22222222-2222-4222-8222-222222222222";
+  const digest = "a".repeat(64);
+  const exact = {turn_id: turn, document_id: DOC_ID, content_sha256: digest, start_line: 3, end_line: 4};
+  function read(data: unknown, status = 200) {
+    vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({
+      response: new Response(JSON.stringify(data), {status}),
+    } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
+    return resolveSavedPassage("my world", turn, DOC_ID, digest, signal);
+  }
+  it("opens only a verified range for the accepted document and turn", async () => {
+    await expect(read(exact)).resolves.toEqual({status:"exact", targetKey:turn, startLine:3, endLine:4});
+    expect(authenticatedApiFetch).toHaveBeenCalledWith(
+      `/api/live/agent/worlds/my%20world/conversation/turns/${turn}/saved-passage`, {signal});
+    for (const mismatch of [{document_id: turn}, {turn_id: DOC_ID}, {start_line: 0}, {end_line: 1}]) {
+      await expect(read({...exact, ...mismatch})).rejects.toThrow();
+    }
+    await expect(read(null, 403)).rejects.toThrow();
+  });
+  it("does not highlight the current snapshot after either revision changes", async () => {
+    await expect(read({...exact, content_sha256: "b".repeat(64)})).resolves.toMatchObject({status:"stale"});
+    await expect(read(null, 409)).resolves.toMatchObject({status:"stale"});
   });
 });

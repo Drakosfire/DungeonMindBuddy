@@ -21,7 +21,7 @@ import { SavedStatblockPdfEvidence } from './SavedStatblockPdfEvidence';
 import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
-import { isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
+import { isSavedPassage, isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isWorldPlanGraphExecution,isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
@@ -1878,6 +1878,11 @@ function isHistoryTurn(
   worldId: string,
 ): boolean {
   if (!isRecord(value)) return false;
+  if (Object.hasOwn(value, 'saved_passage')) {
+    const {saved_passage: passage, ...envelope} = value;
+    return value.lifecycle_status === 'completed' && isSavedPassage(passage)
+      && isHistoryTurn(envelope, schema, worldId);
+  }
   if (Object.hasOwn(value, 'graph_write_receipt')) {
     const {graph_write_receipt: receipt, ...envelope} = value;
     return value.lifecycle_status === 'completed' && isConversationGraphWriteReceipt(receipt)
@@ -8162,6 +8167,12 @@ export function WorldPlanAgentConversation({
       && (turn.lifecycle_status === "failed" || turn.lifecycle_status === "interrupted")
       ? buildRetryAvailability[buildRetryKey(turn, savedMessage?.revision)] : undefined;
     const retryUnavailableNotice = <p role="status">Retry is unavailable for this reply. Open Trace for details.</p>;
+    const passage = turn.saved_passage ?? savedMessage?.saved_passage;
+    const passageLink = passage && <p className="world-plan-agent-conversation__source-actions">
+      <a target="_blank" rel="noopener noreferrer" href={"/build?" + new URLSearchParams({
+        world: turn.provenance.world_id, documentId: passage.document_id, savedPassage: turn.turn_id,
+      })}>Open saved passage in {passage.title || "untitled page"} ↗</a>
+    </p>;
     const graphWrite = turn.graph_write_receipt ?? savedMessage?.graph_write_receipt;
     const graphWriteReply = graphWrite ? <>
       <p>{turn.assistant_text}</p>
@@ -8188,6 +8199,7 @@ export function WorldPlanAgentConversation({
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
           {graphWriteReply ?? (clarifyContextualQuery ? contextualQueryPrompt : hideChoiceIntro ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer evidenceScope={evidenceScope} warmFirst={warmFirst} key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : notice ? <p role="status">{notice}</p> : selectPassage || questionWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>))}
+          {passageLink}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
@@ -8305,6 +8317,7 @@ export function WorldPlanAgentConversation({
               allowedInternalLinks={completed?.answer_segments?.flatMap(segment => segment.kind === "session_evidence_claim" ? ["/play?" + new URLSearchParams({world: turn.provenance.world_id,run: segment.run_id,evidence_revision:String(segment.review_revision)}).toString()] : [])}
               displaySegments={pageProposalAcknowledgment || rulesContextForTurn(turn) ? undefined : completed?.answer_segments?.map(segment => segment.text)}
             />)}
+            {passageLink}
             {savedStatblockLinks}
             {!isReadOnly && turn.provenance.surface_id === "plan" && completed?.answer_segments
               ?.filter(segment => segment.kind === "proposal" && segment.label === "image_prompt")

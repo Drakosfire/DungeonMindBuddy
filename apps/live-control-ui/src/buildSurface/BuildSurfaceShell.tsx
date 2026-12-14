@@ -30,7 +30,7 @@ import {
 } from "../markdownCanvas/MarkdownCanvasSession";
 import type { MarkdownCanvasSlots } from "../markdownCanvas/MarkdownCanvas";
 import { useAgentInteraction } from "../agentInteraction/useAgentInteraction";
-import { parseBuildSourceNavigationQuery } from "../sourceNavigation/sourceNavigation";
+import { parseBuildSourceNavigationQuery, resolveSavedPassage } from "../sourceNavigation/sourceNavigation";
 import { getWorldIdForCampaign } from "../worldGraph/worldGraphSurfaceContext";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
 import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
@@ -543,10 +543,25 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
   }, [publishSurfaceContext, rehydrateScope]);
 
   const sourceNavigationQuery = parseBuildSourceNavigationQuery(window.location.search);
+  const savedTurn = new URLSearchParams(window.location.search).get("savedPassage");
+  const savedWorld = session.record?.world_id;
+  const committedDigest = session.snapshot?.committed_content_sha256;
   const acceptedDocumentId = session.record?.document_id ?? null;
   const savedContentSha256 = session.snapshot?.content_sha256 ?? null;
 
   useEffect(() => {
+    if (savedTurn && !sourceNavigationQuery && acceptedDocumentId && savedWorld && committedDigest) {
+      const controller = new AbortController();
+      setNavigationTarget({status: "pending", targetKey: savedTurn});
+      void resolveSavedPassage(savedWorld, savedTurn, acceptedDocumentId, committedDigest, controller.signal)
+        .then(target => {
+          if (!controller.signal.aborted) setNavigationTarget(target);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setNavigationTarget({status: "error", message: "The saved passage could not be verified."});
+        });
+      return () => controller.abort();
+    }
     if (!sourceNavigationQuery) {
       setNavigationTarget(IDLE_SOURCE_NAVIGATION_TARGET);
       return;
@@ -613,6 +628,7 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInTool
       cancelled = true;
     };
   }, [
+    savedWorld, savedTurn, committedDigest,
     acceptedDocumentId,
     savedContentSha256,
     sourceNavigationQuery?.sourceArtifactId,

@@ -330,7 +330,10 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
     from .authored_reference_preview import SELECT as reference_select
     from .conversation_drafts import CANONICAL_REVIEWED_DRAFT
 
+    from .revision_output import SAVED
     presentation = (", " + repo.graph_write_select("t") + """,failure_code,completion,
+        CASE WHEN t.status='completed' AND starts_with(t.assistant_text, %s)
+            THEN t.graph_context_execution #> '{events,-1,revision_receipt}' END AS revision_receipt,
         CASE WHEN jsonb_typeof(completion->'saved_source_citations')='array'
             AND completion->'saved_source_citations'<>'[]'::jsonb
             THEN graph_context_receipt->'work_context'->'source_basis'
@@ -350,7 +353,7 @@ def _message_page(conn, world, conversation, limit, before_sequence, *, metadata
             FROM agent.turn t WHERE world_id=%s AND conversation_id=%s
                 AND (%s::bigint IS NULL OR sequence<%s)
             ORDER BY sequence DESC LIMIT %s""",
-            (world, conversation, before_sequence, before_sequence, limit + 1),
+            (*([SAVED] if metadata else []), world, conversation, before_sequence, before_sequence, limit + 1),
         ).fetchall()
     page = list(reversed(rows[:limit]))
     delivery = repo.confirm_history_delivery(world, page)
@@ -406,6 +409,12 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
                 message["variant_approval_requested"] = True
             if row["saved_statblocks"]:
                 message["saved_statblocks"] = row["saved_statblocks"]
+            if row.get("revision_receipt") is not None:
+                from .revision_commit import RevisionCommitted, SavedPassageLink
+                saved = RevisionCommitted.model_validate(row["revision_receipt"])
+                message["saved_passage"] = SavedPassageLink.from_receipt(
+                    saved, row["turn_id"], row["assistant_text"]
+                ).model_dump(mode="json")
             if row["graph_write_receipt"] is not None:
                 from .types import ConversationGraphWriteReceipt
                 receipt = ConversationGraphWriteReceipt.model_validate(row["graph_write_receipt"])
