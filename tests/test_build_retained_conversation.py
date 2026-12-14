@@ -873,6 +873,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         author_quote="broken oath", basis_quote=case.turn.assistant_text)
     for message, relation in (("Actually use a broken oath and keep the ending.", None),
                               ("Which change?", "explain"), (closing, relation_at_close),
+                              *([("Use Treaty 1.", "accept")] if originals == 2 else []),
                               ("What did we just decide?", None)):
         case.writer.revision_relation = relation
         case.writer.limitations = (["partial_retrieval", "unresolved_conflict"]
@@ -894,7 +895,12 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         if not data["build_authored_references"]:
             assert after[0] == calls[0] + 1 + int(relation == "accept" and bool(originals))
         wire = json.loads(case.decisions.calls[calls[0]].content)
-        assert wire["state"]["interaction"].get("pending_revision") == (proposal if relation else None)
+        clarified = message == "Use Treaty 1."
+        pending = wire["state"]["interaction"].get("pending_revision")
+        if clarified:
+            assert proposal in pending and "Awaiting the original page title" in pending
+        else:
+            assert pending == (proposal if relation else None)
         if relation:
             from application_state.agent_conversation.revision_objective import QUESTION
             assert wire["state"]["user_question"] == message
@@ -908,9 +914,15 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
             if relation == "accept" and originals:
                 leads = opening.revision_destination.passages
                 assert sorted(str(p.document_id) for p in leads) == sorted(documents)
-                assert searches == [case.world]
+                assert searches == [case.world] * (2 if clarified else 1)
                 settled, = [e for e in turn.graph_context_execution.events if type(e) is RevisionSelection]
-                assert settled.destination == (leads[0] if originals == 1 else "competing")
+                if clarified:
+                    assert str(settled.destination.document_id) == documents[1]
+                else:
+                    assert settled.destination == (leads[0] if originals == 1 else "competing")
+                    if originals == 2:
+                        from application_state.agent_conversation.revision_objective import response_guidance
+                        assert "exact title" in response_guidance(turn.graph_context_execution)
                 request = json.loads(case.decisions.calls[-1].content)["state"]
                 assert {p["text"] for p in request["passages"].values()} == {"The truce was sealed by an oath."}
             else:
@@ -934,7 +946,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
     messages = retained.dialogue_messages(NS(events=[closure]))
     replies = [json.loads(row["content"]) for row in messages if row["role"] == "user"]
     assert [(row["revision_reply"], row["responding_to"]) for row in replies if "revision_reply" in row] == [
-        ("explain", proposal), (relation_at_close, proposal)]
+        ("explain", proposal), (relation_at_close, proposal)] + [("accept", proposal)] * int(originals == 2)
     assert str(offered) not in json.dumps(messages)
 
 
@@ -1340,6 +1352,14 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
         if quoted:
             assert {(c.artifact, c.revision) for c in opening.revision_response.objective.citations} == revisions
         assert target == "competing"
+        if quoted:
+            from application_state.agent_conversation.revision_selection import RevisionSelection
+            request = case.request | dict(turn_id=str(uuid4()), message="Use Episode original.")
+            result = case.client.post("/api/live/agent/turn", json=request)
+            assert result.status_code == 200, result.text[:300]
+            saved = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+            selected, = [e for e in saved.graph_context_execution.events if isinstance(e, RevisionSelection)]
+            assert selected.destination.document_id == original.work_object_id
         return
     assert not isinstance(target, str), target
     assert target.document_id == original.work_object_id

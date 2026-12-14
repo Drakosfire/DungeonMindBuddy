@@ -209,3 +209,60 @@ def test_oversize_stops_before_comparison_without_dropping_competitors(discover,
     for _ in range(count):
         discover.add("Courier " + "x" * (MAX_COMPARISON_PROSE_BYTES // count))
     assert discover.resolve() == "discovery_limit"
+
+
+@pytest.mark.parametrize("answer,second,expected", [
+    ("Use A.", "B", True), ("Use a.", "B", True), ("Use A and B.", "B", False),
+    ("Use A.", "A", False), ("Use B.", "B", False), ("Use AB.", "B", False),
+    ("Do it.", "B", False), ("", "B", False),
+])
+def test_title_reply_requires_one_named_original_and_matching_vote(discover, answer, second, expected):
+    from application_state.agent_conversation.revision_selection import clarified_destination
+    discover.add("The courier sailed away.", title="A")
+    discover.add("The courier arrived.", title=second)
+    leads = discover.resolve()
+    state = dict(destination_answer=answer, passages={"passage1": dict(title="A"), "passage2": dict(title=second)})
+    first = leads.passages[0]
+    assert clarified_destination(first, leads, state) == (first if expected else "competing")
+    assert clarified_destination("discovery_required", leads, state) == "competing"
+
+
+def test_competition_pin_tracks_actual_revisions_not_order_or_unrelated_saves(discover):
+    discover.add("The courier sailed away.")
+    discover.add("The courier arrived.")
+    leads = discover.resolve()
+    first, second = leads.passages
+    pin = leads.candidate_digest()
+    assert RevisionLeads(passages=(second, first), page_catalog_sha256="1"*64).candidate_digest() == pin
+    changed = first.model_copy(update={"work_revision_id": uuid4()})
+    assert RevisionLeads(passages=(changed, second)).candidate_digest() != pin
+    assert RevisionLeads(passages=(first,)).candidate_digest() != pin
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("Harbor Chronicle Revised", 2), ("Use Harbor Chronicle Revised.", 2),
+    ("Harbor Chronicle and Harbor Chronicle Revised", None),
+    ("Harbor Chronicle Revised or Harbor Chronicle", None), ("Harbor Chronicle", 1),
+])
+def test_nested_titles_do_not_hide_distinct_mentions(answer, expected):
+    from application_state.agent_conversation.revision_destination import named_original
+    assert named_original(answer, {1: "Harbor Chronicle", 2: "Harbor Chronicle Revised"}) == expected
+
+
+def test_pinned_discovery_reopens_retellings_and_rejects_changed_originals(discover, monkeypatch):
+    from application_state.agent_conversation import revision_destination as destination, revision_discovery
+    discover.add("The courier sailed away.")
+    discover.add("The courier arrived.")
+    leads = discover.resolve()
+    objective = NS(awaiting_source=leads.candidate_digest(), citations=("recap1", "recap2"))
+    reply = NS(revision_response=NS(relation="accept", original_account=None, objective=objective),
+               model_copy=lambda update: update["revision_destination"])
+    readers = NS(native_origin=None, graph_claim=None)
+    def recaps(conn, turn, goal, rows, *, original_account, **kwargs):
+        assert goal.citations == ("recap1", "recap2")
+        return "discovery_required" if original_account else "competing"
+    monkeypatch.setattr(destination, "resolve_cited_page", recaps)
+    monkeypatch.setattr(revision_discovery, "prior_search_leads", lambda *args: discover.resolve())
+    assert destination.bind_destination(None, None, reply, readers=readers) == leads
+    discover.add("The courier walked home.")
+    assert destination.bind_destination(None, None, reply, readers=readers) == "stale"
