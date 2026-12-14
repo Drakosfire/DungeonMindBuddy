@@ -17,23 +17,31 @@ class _Discussion(GovernedConversationRuntime):
     def execute(self, adapter, *, dialogue=(), retained_navigation=()):
         from application_state.agent_conversation.native_writer import recoverable_writer_handoff
 
+        from .pi_world_loop import run_conversation
+
         self.calls = []
         rules = PlanRulesRuntime(adapter, rules_capability(graph=True))
         driver = writer = None
         failed = False
 
-        async def write(proof=None):
+        async def write(proof):
             nonlocal writer
             if driver is None:
-                writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
-            else:
-                writer = PlanJevWriter(adapter, proof, rules)
+                from .plan_source_turn import native_writer_work_proof
+                proof = native_writer_work_proof(adapter, dialogue)
+            writer = PlanJevWriter(adapter, proof, rules)
             return await writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key)
 
         try:
-            if adapter.turn is None or not recoverable_writer_handoff(adapter.turn):
+            if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
+                adapter._claim_initial(None, resume_writer_handoff=True)
+                rules.restore_committed_lookup()
+            else:
                 driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
-            return asyncio.run(self._run(adapter, dialogue, driver, write))
+            return asyncio.run(run_conversation(
+                driver, adapter=adapter, dialogue=dialogue, write=write,
+                transport=self.decision_transport, api_key=self.decision_api_key,
+            ))
         except BaseException:
             failed = True
             raise
@@ -60,32 +68,20 @@ class WorldPiRuntime(_Discussion):
             raise ValueError("World discussion requires a question without work")
         return request_budget()
 
-    async def _run(self, adapter, dialogue, driver, write):
-        from .pi_world_loop import run_conversation
-
-        return await run_conversation(driver, adapter=adapter, dialogue=dialogue, write=write,
-                                    transport=self.decision_transport, api_key=self.decision_api_key)
-
 
 def default_discussion_runtime():
     return WorldPiRuntime()
 
 
-class PlayJevHarness(_Discussion):
-    descriptor = AgentRuntimeDescriptor("buddy-play-jev", "generationengine", "play-jev-one-writer", "graph")
+class PlayPiRuntime(_Discussion):
+    descriptor = AgentRuntimeDescriptor("buddy-play-pi", "generationengine", "pi-play-one-writer", "graph")
 
     def configured_budget(self, request):
         from .agent_turn_service import _governed_graph_turn
         if request.surface.surface_id != "play" or not _governed_graph_turn(request):
-            raise ValueError("Play Jev requires the actual governed Run question")
+            raise ValueError("Play Pi requires the actual governed Run question")
         return request_budget()
 
-    async def _run(self, adapter, dialogue, driver, write):
-        if driver is not None:
-            proof = await driver.run(transport=self.decision_transport, api_key=self.decision_api_key)
-            return await write(proof)
-        return await write()
 
-
-def default_play_jev_runtime():
-    return PlayJevHarness()
+def default_play_pi_runtime():
+    return PlayPiRuntime()

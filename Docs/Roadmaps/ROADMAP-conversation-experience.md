@@ -164,6 +164,12 @@ Land serially on main in the order below. Each PR depends on the previous merged
   [Signed-in acceptance and history repair](../Reports/REPORT-pi-conversation.md#p8b2-prep-history-repair) verified the save. [#7097](https://github.com/Drakosfire/DungeonMindBuddy/pull/7097#issuecomment-7710852986) restored the composer and verified repeat acceptance after reload with zero additional writes.
 - [P8b.3](../Reports/REPORT-pi-conversation.md#p8b3-offer-a-revision-in-prep) enables grounded offers in saved Prep. Verify acceptance from unrelated Build and fresh readback. Keep the refusal for unrelated destinations without a verified target.
 
+  [Production #7098](https://github.com/Drakosfire/DungeonMindBuddy/pull/7098#issuecomment-7711316488) verified an amended Prep offer saved once from unrelated Build and reopened by title from fresh chat. Discovery by description remains open.
+
+### P9 delivery record
+
+- [P9a](../Reports/REPORT-pi-conversation.md#p9a-run-discussion) moves Run discussion and recovery to the shared Pi loop. Verify an answer and reload in signed-in Run. GM source edits and edition isolation remain to prove.
+
 ### Release evidence
 
 1. Replay the founding scenario and unseen cases with different wording, lore and document order. Include a clarification detour, unrelated working text, multiple plausible sources, a revoked target, a preview, a decline and an explicit redirect. Score destination accuracy, wrong actions, unnecessary questions, lost constraints and unsupported claims. Any wrong-document write fails.
