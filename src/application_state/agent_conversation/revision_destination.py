@@ -286,6 +286,12 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
                               claim=next(iter(statements)) if len(statements) == 1 else None)
 
 
+def exact_title(answer, titles):
+    key = answer.strip().casefold()
+    matches = [doc for doc, title in titles.items() if key and title and title.strip().casefold() == key]
+    return matches[0] if len(matches) == 1 else None
+
+
 def named_original(answer, titles):
     """Keep distinct mentions, including duplicate titles, but ignore nested matches."""
     import re
@@ -293,7 +299,7 @@ def named_original(answer, titles):
     matches = []
     for key, title in titles.items():
         title = (title or "").strip().casefold()
-        if title and title in answer:
+        if title:
             pattern = r"(?<!\w)" + re.escape(title) + r"(?!\w)"
             matches.extend((m.start(), m.end(), key) for m in re.finditer(pattern, answer))
     # Longest first at a common start. Equal spans on two pages stay ambiguous.

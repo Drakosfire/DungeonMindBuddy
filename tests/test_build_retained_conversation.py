@@ -822,6 +822,12 @@ def test_revision_objective_reopens_only_from_last_validated_decision(relation, 
     assert str(first.turn_id) not in str(dialogue)
     assert enabled({"schema":"dmb_world_discussion_v1", "dialogue_reference": dialogue},
         NS(lookups=[]), {}, turns[-1].graph_context_execution) == (relation in {"amend", "new_topic"})
+    if relation == "redirect":
+        from application_state.agent_conversation.revision_objective import response_guidance
+        for failure in ("unavailable", "competing"):
+            decision.revision_destination = failure
+            assert opening_dialogue(turns[1:], **scope)[1] is None
+            assert "Do not ask a follow-up" in response_guidance(turns[-1].graph_context_execution)
     turns[-1].status = "interrupted"
     assert opening_dialogue(turns, **scope)[1] is None
     with pytest.raises(ValueError, match="authorized history"):

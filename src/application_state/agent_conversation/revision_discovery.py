@@ -88,11 +88,35 @@ def _passages(conn, world_id, searches, native_origin):
     return _leads(matches)
 
 
+def redirect_title(answer):
+    """Bound the title span after the redirect vote. Never search inside a longer name."""
+    import re
+    # A complex instruction needs a fresh, unambiguous target. In particular,
+    # don't treat the excluded page in "not X" as the requested page.
+    if re.search(r"\b(?:no|not|never|except|without|rather than|instead of)\b|n['’]t\b", answer, re.I):
+        return None
+    match = re.fullmatch(
+        r"(?:instead[, ]+)?(?:please\s+)?"
+        r"(?:(?:use|revise|edit|update|change|target)\s+|"
+        r"(?:apply|make|put|do|save|write|move|switch|change|revise|edit|update)\s+"
+        r"(?:[^,;.!?\n]+?\s+)?(?:to|in|on|into)\s+)"
+        r"(?P<title>.+?)(?:\s+instead)?[.!]?", answer.strip(), re.I)
+    if not match:
+        return None
+    title = match['title'].strip()
+    if title and (title[0], title[-1]) in {('"', '"'), ('“', '”'), ("'", "'"), ('‘', '’')}:
+        title = title[1:-1].strip()
+    return title or None
+
+
 def redirected_page_leads(conn, world_id, proposal, answer):
     """A redirect replaces the destination. Never fall back to the offered page."""
-    from .revision_destination import named_original
+    from .revision_destination import exact_title
+    title = redirect_title(answer)
+    if not title:
+        return "unavailable"
     titles = pages.saved_prose_titles(conn, world_id)
-    document = named_original(answer, titles)
+    document = exact_title(title, titles)
     if document is None:
         return "unavailable"
     saved = pages.saved_prose_snapshot(conn, document, world_id=world_id)

@@ -323,6 +323,11 @@ def test_redirect_only_compares_unique_current_original_in_authorized_world(appl
         assert str(ref.document_id) == original
         assert current_passages(conn, world, leads)["passage1"]["text"] == "A courier sailed on the river."
         assert redirected_page_leads(conn, world, proposal, "First account or River chronicle") == "unavailable"
+        for absent in ("Use River chronicle Revised instead.", "Apply it to “River chronicle Revised” instead.",
+                       "Use Missing instead, not River chronicle.", "Do not edit River chronicle.",
+                       "Use Missing or River chronicle instead."):
+            assert redirected_page_leads(conn, world, proposal, absent) == "unavailable", absent
+        assert redirected_page_leads(conn, world, proposal, 'Use “River chronicle” instead.') == leads
     add(world, title)
     with pages.page_read_snapshot() as conn:
         assert redirected_page_leads(conn, world, proposal, answer) == "unavailable"

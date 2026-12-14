@@ -142,18 +142,10 @@ def ballot_document(opening, request):
 
 def named_passages(leads, passages, answer, *, exact=False):
     """Preserve the original aliases and every matching paragraph on the chosen page."""
-    from .revision_destination import named_original
+    from .revision_destination import exact_title, named_original
     refs = passage_map(leads)
     titles = {ref.document_id: passages[key]["title"] for key, ref in refs.items()}
-    if exact:
-        # Never treat an incidental mention in an uncertain reply as a choice.
-        matches = [doc for doc, title in titles.items()
-                   if title and title.strip() and title.strip().casefold() == answer.strip().casefold()]
-        if len(matches) != 1:
-            return {}
-        chosen = matches[0]
-    else:
-        chosen = named_original(answer, titles)
+    chosen = (exact_title if exact else named_original)(answer, titles)
     return {key: passages[key] for key, ref in refs.items() if ref.document_id == chosen}
 
 

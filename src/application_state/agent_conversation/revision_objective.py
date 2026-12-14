@@ -243,7 +243,8 @@ def response_guidance(execution):
                     "This is not a missing fact. Leave limitations and requested_detail_gaps empty.")
         if decision.relation == "redirect":
             return ("The new destination or its passage could not be verified. Nothing was saved. "
-                    "Ask for the exact page and passage. Do not return to the old destination.")
+                    "Explain that a new request should include the exact title and desired correction. "
+                    "Do not ask a follow-up or return to the old destination.")
         if destination in ("stale", "dirty", "unavailable"):
             return ("The original changed or is no longer available. Nothing was saved. "
                     "Explain that the source must be checked again before editing.")
