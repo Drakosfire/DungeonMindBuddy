@@ -63,3 +63,13 @@ def bind(turn):
     execution = execution.model_copy(update={"events": [*execution.events, binding]})
     validate_binding(execution, binding)
     return execution, completion
+
+
+def prep_clarification(execution):
+    """Only a tied or unclear reply to a saved revision may ask without a Plan excerpt."""
+    from .native_plan_opening import anchored_discussion
+
+    if execution is None or execution.policy.action.surface_id != "plan":
+        return False
+    decision = getattr(anchored_discussion(execution), "revision_response", None)
+    return bool(decision and decision.objective.completed and decision.relation == "unclear")

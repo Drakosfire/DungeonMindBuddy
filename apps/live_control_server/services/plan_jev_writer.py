@@ -639,8 +639,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.revision_objective import response_guidance
             prompt = compose_response_prompt(
                 prior_dialogue=bool(history or self.provider_work.get("dialogue_reference")),
-                revision_reply=response_guidance(turn.graph_context_execution)
-                    if receipt.work_context.surface_id == "world" or task == "build_discussion" else None,
+                revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
                 revision_offers=format_version == 12,
                 task=task, current_draft=self.provider_work.get("current_draft"),
