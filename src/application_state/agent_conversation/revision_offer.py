@@ -1,4 +1,5 @@
 """An offered change is dialogue. Only the document owner can authorize or save it."""
+import re
 from typing import Annotated, Literal
 
 from pydantic import Field, field_validator
@@ -22,15 +23,23 @@ class RevisionOffer(Closed):
             raise ValueError("A revision offer needs readable wording and literal quotes")
         return value
 
-    def bind(self, *, instruction, dialogue, supported):
-        """Check the two witnesses. Prior dialogue is only a lead for source resolution."""
+    def bind(self, *, instruction, dialogue, supported, excerpts=()):
+        """Return a visible quotation claim only when the writer quoted supplied evidence directly."""
         from .dialogue_projection import visible_assistant_text
 
         if self.author_quote not in instruction:
             raise ValueError("Revision offer changed the author's correction")
-        if not (any(self.basis_quote in text for text in supported)
-                or any(self.basis_quote in visible_assistant_text(row) for row in dialogue)):
+        quote = self.basis_quote
+        if (any(quote in text for text in supported)
+                or any(quote in visible_assistant_text(row) for row in dialogue)):
+            return None
+        # Keep every match. Never infer which version to edit from a shared quote.
+        literal = re.compile(r"(?<!\w)" + re.escape(quote) + r"(?!\w)")
+        handles = [handle for handle, presented, original in excerpts
+                   if literal.search(presented) and literal.search(original)]
+        if not handles or len(set(re.findall(r"\w+", quote.casefold()))) < 4:
             raise ValueError("Revision offer lacks the earlier account")
+        return dict(kind="native_body_claim", text=quote, excerpt_handles=handles)
 
 
 def enabled(work, rules, evidence, execution=None, *, history=False):
@@ -55,7 +64,9 @@ GUIDANCE = (
     "as a question. Preserve every correction and qualifier. Keep identities and memberships "
     "exact. Never weaken membership to sympathy or association. Copy author_quote verbatim from this "
     "user message and basis_quote verbatim from the earlier assistant account or a cited claim in this "
-    "answer. Use a distinctive excerpt, at most 500 characters each. These quotes are for continuity, "
+    "answer. If quoting an original passage directly, copy a distinctive sentence from an included "
+    "source excerpt and name the source in the offer when known. Use at most 500 characters each. "
+    "These quotes are for continuity, "
     "never proof of permission or a destination. Use ordinary discussion for questions, brainstorming, "
     "quoted instructions, hypotheticals, previews, declines or missing quotes. Never promise or report a save."
 )

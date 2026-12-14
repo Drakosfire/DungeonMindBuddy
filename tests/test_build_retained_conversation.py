@@ -1266,9 +1266,10 @@ def test_broad_citation_requires_a_unique_complete_statement_in_plain_prose():
         assert locate(prefix + block.format(statement)) == "unsupported"
 
 
-@pytest.mark.parametrize("competing,tagged,broad", [
-    (False, False, False), (True, False, False), (False, True, False), (False, False, True)])
-def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged, broad):
+@pytest.mark.parametrize("competing,tagged,broad,quoted", [
+    (False, False, False, False), (True, False, False, False), (False, True, False, False),
+    (False, False, True, False), (False, False, True, True), (True, False, False, True)])
+def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch, competing, tagged, broad, quoted):
     from apps.live_control_server.services import plan_source_turn
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
     from application_state.agent_conversation import AgentConversationService
@@ -1279,12 +1280,23 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: lane.repo)
     episode = "The source describes a source-local episode. 🌿\n"
     body = "A different account.\n\n" + episode + "\nThe party sleeps." if broad else episode
-    case = _fresh_case(lane, tmp_path, monkeypatch, "native_competing" if competing else "native_offer", False, False, False,
+    mode = "quoted_native_offer" if quoted else "native_competing" if competing else "native_offer"
+    if competing and quoted:
+        mode = "quoted_competing"
+    case = _fresh_case(lane, tmp_path, monkeypatch, mode, False, False, False,
         native_body="direct_support", authored_source="full_document", native_source_text=body + ("\nRelevant: [Isle](#dmb-ref:graph-node:ent:isle)\n" if tagged else ""),
         message="Check the source-local episode. It should be a flood. Offer to correct the account.",
         requested_work="discuss", source_need="source_lookup", capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
     assert case.turn.completion.native_body_citations
+    if competing and quoted:
+        revisions = {(c.source_artifact_id, c.native_source_revision_id)
+                     for c in case.turn.completion.native_body_citations}
+        assert len(revisions) == 2
+        replay = case.client.post("/api/live/agent/turn", json=case.request)
+        assert replay.status_code == 200, replay.text[:300]
+        retained = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
+        assert retained.completion.native_body_citations == case.turn.completion.native_body_citations
     original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Episode original"]
     case.writer.revision_relation = "accept"
     request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
@@ -1295,6 +1307,8 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     target = opening.revision_destination
     if competing:
         assert len(opening.revision_response.objective.citations) > 1
+        if quoted:
+            assert {(c.artifact, c.revision) for c in opening.revision_response.objective.citations} == revisions
         assert target == "competing"
         return
     assert not isinstance(target, str), target

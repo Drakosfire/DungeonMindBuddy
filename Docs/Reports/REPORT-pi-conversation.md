@@ -544,3 +544,19 @@ Controls cover ordinary and recap sources, CRLF and UTF-8, direct/search identit
 Mounted p5j-97afb4ef at 2f550deaa76 with the new browser bundle (coverage manifest 4d3ae918b2ed68c4345867a59baa1d870cfd7adf0afdfeb3a825135af57f3442) passed both PAGE-EDIT-3 controls. CLARIFY-1/2 remained unproven on message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,708 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,636 output tokens), gpt-6-luna five (10,165 input and 738 output). Cost unavailable. Seed and reader cleanup verified.
 
 Independent review found that the direct selector can cut a single soft-wrapped paragraph in half. Search now requires a real blank line between nonempty lines before using that selector. Added LF and CRLF discovery checks that require an intact editable span. This boundary is outside the mounted cohort.
+
+### P5j Signed-in passage readback
+
+[Release d3a89712d36](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49289623435/attempts/2) followed 24 server and 28 browser checks. From blank Build, the first answer distinguished the Harbor chronicle from the dockhand retelling. Read source opened just passage 2 of the chronicle before and after reload. The reader header also showed an unnecessary internal campaign identifier.
+
+The correction interrupted on attempt one after 6,795 ms. Buddy restored the message. The writer had returned an offer quoting the chronicle verbatim. Validation accepted only earlier assistant wording or a claim in this answer. The earlier answer paraphrased the source and the correction had no accompanying claim. No acceptance or save attempted.
+
+### P5k Direct quotes in revision offers
+
+Preserve the existing dialogue and cited-claim checks. When neither applies, require a literal quote in both the excerpt shown to the writer and its citable source. Attach the quotation as a visible claim using the ordinary citation path. Keep all matching sources for resolution. Reject excerpts with fewer than four distinct words, partial word matches, text concealed from the writer and unsupported wording. The author's correction still has to match the request. Nothing in this step authorizes a write.
+
+Exercise World conversation from both surfaces, saved Build with a broad source, retained citations, acceptance, replay and competing evidence. Live proof requires a new conversation starting with the original unprompted question and correction.
+
+74 focused checks passed. Four quotation cases passed again after tightening word boundaries. Independent review prompted a two-page regression test. Two editable originals sharing a verbatim sentence retained both source revisions across replay and acceptance. The resolver returned competing.
+
+Mounted p5k-c0e31b1f at 60cd7b09e22 (coverage manifest df29e1332c321b09f9b3b8f0f685cee813f79298e12010194bcc12ba6fa78176) passed both PAGE-EDIT-3 controls. CLARIFY-1/2 remained unproven on message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 3,054 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 714 output). Cost unavailable. Seed and reader cleanup verified. Subsequent changes were tests and documentation only.

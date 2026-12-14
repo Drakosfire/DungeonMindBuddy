@@ -459,6 +459,17 @@ def _apply_statblock_rule_edits(base, proposal):
     return definition
 
 
+def _offer_excerpts(evidence):
+    """Require a literal match in both the wire view and the exact citable bytes."""
+    from .native_corpus import PriorBodyWriterSupport
+
+    presented = {row["excerpt_handle"]: row["text"]
+                 for row in evidence.frame["native_body_evidence"]["excerpts"]}
+    for item in evidence.body_excerpts:
+        original = item.support.passage if isinstance(item, PriorBodyWriterSupport) else item.passage()[1]
+        yield item.handle, presented[item.handle], original
+
+
 def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     """Normalize the actual parsed partition after its producer/input proof.
 
@@ -532,10 +543,16 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
                 raise ValueError("This writer cannot propose a source revision")
             offer = RevisionOffer.model_validate(row)
             cited = {c.segment_index for c in (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}
-            offer.bind(instruction=execution.policy.action.intent.message,
+            quote = offer.bind(instruction=execution.policy.action.intent.message,
                 dialogue=evidence.work_frame.get("dialogue_reference", evidence.offer_dialogue),
                 supported=(s.text for i, s in enumerate(segments)
-                           if i in cited or isinstance(s, t.RelatedPageClaim)))
+                           if i in cited or isinstance(s, t.RelatedPageClaim)),
+                excerpts=_offer_excerpts(evidence))
+            if quote is not None:
+                segment, body, _, _ = native_fact_segment(quote, policy=candidate["schema"],
+                    receipt=receipt, auth=authorization, support=evidence, index=len(segments))
+                segments.append(segment)
+                body_cites.extend(body)
             segments.append(offer)
         elif execution.policy.action.surface_id == "world" and row.get("kind") == "discussion":
             segments.append(DraftDiscussionV1.model_validate(row))
