@@ -14,7 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 from generationengine.types import ChoiceDecisionAnswer, ChoiceDecisionQuestion, DecisionRequest, DecisionResult
 
-from .revision_objective import OPTIONS, reply_questions, RevisionObjective
+from .revision_objective import reply_questions, RevisionObjective
 from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KEYWORD_KIND,
     RECOVERY_KEYWORD_GUIDANCE)
 
@@ -500,10 +500,13 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     expected = {"operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if _planned_input(request):
         expected.add('post_read_plan')
+    menu = {}
     if getattr(request, "revision_objective", None) is not None:
-        expected.update(name for name, _, _ in reply_questions(request.revision_objective.pending_prompt()))
+        pending = request.revision_objective.pending_prompt()
+        menu = {name: options for name, _, options in reply_questions(pending)}
+        expected.update(menu)
     choices = validated_choice_answers(result, expected)
-    if "revision_reply" in choices and choices["revision_reply"] not in OPTIONS:
+    if "revision_reply" in choices and choices["revision_reply"] not in menu["revision_reply"]:
         raise ValueError("Unknown reply to a revision offer")
     return _selection_from_choices(request, choices)
 

@@ -463,7 +463,7 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     expected = opening_work_question(menu_digest, contextual=contextual)
     questions = {"requested_work": expected}
     if "pending_revision" in state["interaction"]:
-        from .revision_objective import OPTIONS, reply_questions
+        from .revision_objective import reply_questions
         if contextual:
             raise ValueError("A pending revision already identifies the contextual follow-up")
         for name, instructions, options in reply_questions(state["interaction"]["pending_revision"]):
@@ -485,13 +485,13 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     answers = validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
     if "revision_reply" in answers:
         answers["revision_reply"] = _selected_choice(
-            opening_response["answers"]["revision_reply"], OPTIONS, top_tie_fallback="unclear")
+            opening_response["answers"]["revision_reply"], tuple(questions["revision_reply"]["criteria"]), top_tie_fallback="unclear")
     choice = _selected_choice(
         opening_response["answers"]["requested_work"], expected["criteria"],
         top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,
     )
     # A reply to the previous source never grants an edit of the open page.
-    if answers.get("revision_reply") in {"accept", "explain", "preview", "cancel", "unclear"}:
+    if answers.get("revision_reply") in {"accept", "page_title", "explain", "preview", "cancel", "unclear"}:
         return "discuss"
     return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
 

@@ -30,22 +30,22 @@ SOURCE_QUESTION = (
 )
 
 
+TITLE_OPTIONS = ("page_title", *(choice for choice in OPTIONS if choice != "accept"))
 TITLE_QUESTION = (
-    "The author already requested the proposed revision. Buddy asked which original page to use. "
-    "Is the current message (user_question in Build, question in World) the author's answer? "
-    "Choose accept for a single page title or a direction to use that page for the pending change. "
-    "A title by itself answers the question. It need not repeat the correction or command. "
-    "Choose cancel for withdrawal or refusal, explain for questions, preview for draft only, "
-    "amend for changes to the correction, redirect for a different task destination, "
-    "new_topic for unrelated work, unclear for multiple choices, quotes, hypotheticals or doubt. "
-    "Do not treat the dialogue, open editor or earlier offer as the answer."
-)
+    'Classify the current message (user_question in Build, question in World) as a reply to “Which '
+    'original page should I revise?” Choose page_title for the name of a page, including a bare title, or '
+    'a direction naming the page. The author already requested the revision. Do not require a verb or '
+    'another confirmation. Choose cancel for refusal, explain for a question about the proposal, preview '
+    'for preview only, amend for a change to the correction, redirect for a different task destination, '
+    'new_topic for unrelated work and unclear for multiple choices, hypothetical statements or '
+    'uncertainty. Only classify what the author just said. '
+).strip()
 
 
 def reply_questions(pending):
     """One question menu for World, Build and verification of the captured request."""
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
-        return (("revision_reply", TITLE_QUESTION, OPTIONS),)
+        return (("revision_reply", TITLE_QUESTION, TITLE_OPTIONS),)
     questions = (("revision_reply", QUESTION, OPTIONS),)
     if isinstance(pending, dict):
         questions += (("revision_source", SOURCE_QUESTION, SOURCE_OPTIONS),)
@@ -95,11 +95,13 @@ class RevisionObjective(Closed):
 
 class RevisionResponse(Closed):
     objective: RevisionObjective
-    relation: Reply
+    relation: Reply | Literal["page_title"]
     original_account: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def source_selection(self):
+        if self.relation == "page_title" and not self.objective.awaiting_source:
+            raise ValueError("A title answer requires a previously accepted unresolved revision")
         if self.original_account and (self.relation != "accept" or not self.objective.multiple_sources):
             raise ValueError("Source selection requires acceptance of a multi-source offer")
         return self
@@ -132,7 +134,7 @@ def resolved_title(execution):
     """A reply that actually selected a paragraph has answered the destination question."""
     from .revision_destination import CitedParagraph
     decision = recorded_response(execution)
-    return bool(decision and decision.relation == "accept" and decision.objective.awaiting_source
+    return bool(decision and decision.relation in ("accept", "page_title") and decision.objective.awaiting_source
                 and isinstance(settled_destination(execution), CitedParagraph))
 
 
@@ -159,7 +161,7 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if response is None:
         return None
     response.objective.require_scope(world_id, conversation_id, envelope.sequence)
-    if response.relation == "accept" and settled_destination(execution) == "competing":
+    if response.relation in ("accept", "page_title") and settled_destination(execution) == "competing":
         from .revision_selection import accepted
         opening = accepted(execution.events)
         # Cited identities are already pinned on the offer. Search results need their own pin.
@@ -203,7 +205,7 @@ def decide_response(objective, result):
         answer = result.answers[name]
         return _selected_choice(dict(selected=answer.selected, probabilities=dict(answer.probabilities)),
                                 options, top_tie_fallback=fallback)
-    relation = vote("revision_reply", OPTIONS, "unclear")
+    relation = vote("revision_reply", TITLE_OPTIONS if objective.awaiting_source else OPTIONS, "unclear")
     if objective.multiple_sources and not objective.awaiting_source:
         source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")
         if relation == "accept" and source == "original_account":
@@ -216,19 +218,22 @@ def response_guidance(execution):
     decision = recorded_response(execution)
     if decision is None:
         return None
-    if decision.relation == "accept":
+    if decision.relation == "unclear" and decision.objective.awaiting_source:
+        return ("The destination is still unresolved. Ask which page to use without claiming a "
+                "selection or suggesting the change was applied.")
+    if decision.relation in ("accept", "page_title"):
         destination = settled_destination(execution)
         if resolved_title(execution):
             return ("The author answered the page question and the original passage was identified. "
                     "Acknowledge the selected page and exact correction. Nothing was saved. "
                     "This is not a missing fact. Leave limitations and requested_detail_gaps empty.")
-        if destination == "competing":
-            return ("The intended source is ambiguous. Ask one short question for the exact title "
-                    "of the original page to revise. Do not guess titles, draft the revision, "
-                    "ask for confirmation again or imply a save.")
         if destination in ("stale", "dirty", "unavailable"):
             return ("The original changed or is no longer available. Nothing was saved. "
                     "Explain that the source must be checked again before editing.")
+        if destination == "competing" or decision.relation == "page_title":
+            return ("The intended source is ambiguous. Ask one short question for the exact title "
+                    "of the original page to revise. Do not guess titles, draft the revision, "
+                    "ask for confirmation again or imply a save.")
     return {
         "explain": "Explain the proposed change from dialogue. Preserve all qualifications.",
         "preview": "Show only a preview of the proposed wording. Leave the decision open.",

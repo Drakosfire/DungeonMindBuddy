@@ -174,7 +174,7 @@ class RevisionReaders:
 def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False):
     """Enrich only a verified acceptance while the admitted turn is locked."""
     response = decision.revision_response
-    if response is None or response.relation != "accept":
+    if response is None or response.relation not in ("accept", "page_title"):
         return decision
     if readers is None:
         raise ValueError("Accepted revision requires current source readers")

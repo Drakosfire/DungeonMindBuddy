@@ -644,3 +644,13 @@ Tell the writer when the title question has been answered. For a nonempty, discu
 115 focused World, Build and discovery checks passed. Independent review narrowed the exception to a single absent phrase. Two absent phrases, even duplicates, cannot clear the notice.
 
 Mounted p5q-81af8cf1 at 2d89063e482 with the P5l browser bundle (coverage manifest 508d867d85f4afc44910dd3f1590107fd8157253910f0e9d2fc44fed38adfe81) passed both PAGE-EDIT-3 variants. CLARIFY-1/2 remained unproven for message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 3,058 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 699 output). Cost unavailable. Seed and reader cleanup verified.
+
+### P5q Signed-in bare title
+
+On [26cecdd82d0](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49315671317), blank Build retained the bridge correction and asked for the original. After reload, the bare revised ledger title received an uninterrupted answer that survived reload. The reply implied selection, but the stored decision was unclear (0.33, versus new topic 0.26 and accept 0.23). There was no selected passage. Both originals remained at revision 2 and the editor stayed blank. This did not exercise the resolved-title guard.
+
+### P5r Separate page choice from approval
+
+Only a pending original-page question offers page_title in place of accept. Host checks still decide whether the page and passage match. An uncertain reply must leave the choice open.
+
+With Jev 1.14.0, synthetic World and Build opening decisions each recognized three answers (a directive, the bare title and an unseen title). All seven contrasts per surface avoided selection, including cancellation, ambiguity, preview, amendment and topic change. Ten calls per surface used 11,086 input and 1,165 output tokens in World and 18,466 input and 2,586 output in Build. Cache split and price unavailable. These probes measure classification only.

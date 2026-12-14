@@ -36,7 +36,7 @@ OPTIONS = ("original", "mention", "unclear")
 
 def accepted(events):
     return next((e for e in events if isinstance(getattr(e, "revision_destination", None), RevisionLeads)
-                 and getattr(getattr(e, "revision_response", None), "relation", None) == "accept"), None)
+                 and getattr(getattr(e, "revision_response", None), "relation", None) in ("accept", "page_title")), None)
 
 
 def validate_selection_history(execution):

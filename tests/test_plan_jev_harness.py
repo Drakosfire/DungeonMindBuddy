@@ -995,18 +995,23 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     assert [q.name for q in request.questions] == ["operation", "revision_reply", "revision_source"]
     assert request.state["pending_revision"] == {"correction": focus.correction, "offer": focus.proposal.text}
     assert "private-" not in str(request.state)
-    from application_state.agent_conversation.revision_objective import TITLE_QUESTION
+    from application_state.agent_conversation.revision_objective import TITLE_QUESTION, TITLE_OPTIONS
     from application_state.agent_conversation.jev_retrieval_contract import decode_selection
     from generationengine.types import ChoiceDecisionAnswer
     from tests.test_jev_retrieval_contract import result as typed_result
+    with pytest.raises(ValueError, match="Unknown reply"):
+        decode_selection(parent, typed_result(answers=dict(
+            operation=ChoiceDecisionAnswer(selected="finish_retrieval"),
+            revision_reply=ChoiceDecisionAnswer(selected="page_title"),
+            revision_source=ChoiceDecisionAnswer(selected="original_account"))))
     for pin in ("cited", "a"*64):
         waiting = focus.model_copy(update={"awaiting_source": pin})
-        answer = parent.model_copy(update={"question": "Use the east ledger.", "revision_objective": waiting})
+        answer = parent.model_copy(update={"question": "East ledger", "revision_objective": waiting})
         clarified = prepare_decision(answer)
         assert [q.name for q in clarified.questions] == ["operation", "revision_reply"]
         assert clarified.questions[-1].question == TITLE_QUESTION
         answers = dict(operation=ChoiceDecisionAnswer(selected="finish_retrieval"),
-                       revision_reply=ChoiceDecisionAnswer(selected="accept"))
+                       revision_reply=ChoiceDecisionAnswer(selected="page_title"))
         assert decode_selection(answer, typed_result(answers=answers)).operation == "finish_retrieval"
         with pytest.raises(ValueError, match="unexpected decision answers"):
             decode_selection(answer, typed_result(answers=answers | {
@@ -1015,9 +1020,11 @@ def test_world_revision_uses_shared_source_and_reply_votes():
         assert clarified.state["pending_revision"] == dict(offer=focus.proposal.text, correction=focus.correction,
                                                             awaiting="original_page_title")
         assert "private-" not in str(clarified.state) and "a"*64 not in str(clarified.state)
-        for vote in OPTIONS:
+        with pytest.raises(ValueError, match="Unknown reply"):
+            decode_selection(answer, typed_result(answers=answers | {"revision_reply": ChoiceDecisionAnswer(selected="accept")}))
+        for vote in TITLE_OPTIONS:
             result = SimpleNamespace(answers={"revision_reply": SimpleNamespace(selected=vote,
-                probabilities={key: float(key == vote) for key in OPTIONS})})
+                probabilities={key: float(key == vote) for key in TITLE_OPTIONS})})
             assert revision_response(answer, result).relation == vote
     def decide(reply, source):
         result = SimpleNamespace(answers={
