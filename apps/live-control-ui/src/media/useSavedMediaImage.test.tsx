@@ -1,4 +1,7 @@
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { MarkdownEditorCore } from '../tiptap/MarkdownEditorCore';
+import { PAGE_COMPOSER_EXTENSIONS } from '../tiptap/pageComposer/PageRow';
+import type { Editor } from '@tiptap/core';
+import { act, cleanup, render, screen, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as api from '../api/liveApi';
 import { useSavedMediaImage } from './useSavedMediaImage';
@@ -94,4 +97,26 @@ it('shares pending reads without aborting them when one occurrence leaves', asyn
  const third=renderHook(()=>useSavedMediaImage(id));
  await waitFor(()=>expect(third.result.current.url).toBe('blob:private'));
  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+it('keeps the same private image through adjacent text edits and undo', async () => {
+  let editor!: Editor;
+  const content = { type: 'doc', content: [
+    { type: 'paragraph', content: [{ type: 'text', text: 'Ferry' }] },
+    { type: 'paragraph', content: [{ type: 'mediaImage', attrs: { assetId: id, alt: 'Wheel' } }] },
+  ] };
+  const view = render(<MarkdownEditorCore content={content} extensions={PAGE_COMPOSER_EXTENSIONS}
+    onEditorChange={value => { if (value) editor = value; }} />);
+  const wheel = await screen.findByRole('img', { name: 'Wheel' });
+  for (const text of ['a', 'b', 'c']) {
+    await act(async () => { editor.commands.insertContent(text); });
+  }
+  expect(editor.getText()).toContain('abc');
+  await act(async () => { editor.commands.undo(); });
+  expect(editor.getText()).not.toContain('abc');
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole('img', { name: 'Wheel' })).toBe(wheel);
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  view.unmount();
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(1);
 });

@@ -987,3 +987,9 @@ Three edits with one existing managed image previously parsed the saved source t
 ### Layout Escape checks on 55f67368e7f
 
 Reviewed apps/live-control-ui/src/tiptap/pageComposer/PageRow.tsx around 551 and PageRow.test.tsx 298–350 against PlanSurfacePage.test.tsx 5775–5785. Two Escape checks failed on unchanged runtime because jsdom rejects :modal. Verify each actual target is outside any native dialog before mapping the unsupported selector locally for one event. Keep selection, focus, dismissal and uncommitted height assertions. All 33 PageRow checks passed. This does not test a native modal.
+
+### Unchanged artwork during typing on afaa20b0fcf
+
+Reviewed apps/live-control-ui/src/tiptap/MarkdownEditorCore.tsx 98–159, tiptap/extensions/MediaImageNode.tsx 12–49 and 76–98, media/useSavedMediaImage.ts 1–end, tiptap/pageComposer/PageRow.tsx 300–380 and buildSurface/buildComposeBridge.ts 205–219. The first text transaction stamped every plain paragraph. Replacing the parent of an untouched image destroyed its view. Undo repeated that lifecycle. Defer stamping only for non-paste inline text replacements inside a text block on plain documents without identities or empty paragraphs. Retain structural edits, paste, duplicate repair, reviewed insertion and history rules. Keep authenticated reads, generation checks, revocation and pending request sharing unchanged.
+
+Mounted editor in media/useSavedMediaImage.test.tsx (new final case) with three keystrokes and undo measured six authenticated calls before and two after. Retains the original image element and revokes its URL once at unmount. PageRow.test.tsx around 141 verifies that emptying a paragraph still assigns spacer identities. The broader experimental skip failed the clean-arrival paste case and was rejected. 272 focused checks passed with React act warnings. Structural changes may still remount views.
