@@ -182,7 +182,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 ### P10 delivery record
 
 - [P10a](../Reports/REPORT-pi-conversation.md#p10a-retire-the-live-query-transport) removes the unreachable Graph request from the session client and HTTP dispatcher. Preserve the authorization check and retired response.
-- P10b removes the obsolete internal dispatch. Verify World isolation and source opening through the current Graph surface.
+  [Production 4432c909b2d](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49391268082/attempts/2) passed activation and both public checks after a connection timeout before staging.
+- [P10b](../Reports/REPORT-pi-conversation.md#p10b-remove-session-dispatch) removes the obsolete internal dispatch. Verify World isolation and source opening through the current Graph surface.
 - P10c moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
 
 ### Release evidence

@@ -1435,7 +1435,7 @@ def run_hermes_graph_query(
     agent_thread_id: str | None,
     turn_id: str | None,
     root: Path | None = None,
-    agent_runtime: AgentRuntime | None = None,
+    agent_runtime: AgentRuntime,
     conversation_history: Any | None = None,
     session_base: Path | None = None,
     hermes_session_pointer: str | None = None,
@@ -1513,14 +1513,6 @@ def run_hermes_graph_query(
             )
             invocation = assembly.invocation
             builder.context_summary = dict(assembly.trace_summary)
-            if agent_runtime is None:
-                from apps.live_control_server.services.hermes_agent_runtime import (
-                    default_hermes_agent_runtime,
-                )
-
-                runtime = default_hermes_agent_runtime()
-            else:
-                runtime = agent_runtime
         except Exception:
             builder.complete_phase(context_span_id, status="error")
             raise
@@ -1531,7 +1523,7 @@ def run_hermes_graph_query(
             )
 
         with builder.phase("harness_turn"):
-            result = runtime.run(invocation)
+            result = agent_runtime.run(invocation)
         harness_span = next(
             (
                 span
