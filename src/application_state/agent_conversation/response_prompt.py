@@ -40,6 +40,12 @@ An earlier state is not automatically the latest state. Check all supplied evide
 before claiming a requested fact is unavailable. Do not claim corpus completeness.""")
 
 
+DIALOGUE_RECALL = ResponsePromptComponent("dialogue_recall", "1", """Quote prior speakers only by copying their exact words. For an earlier question,
+use the original question text in its turn, including questions in proposed_work.
+Explain the intended meaning in your own words without quotation marks. If exact
+wording is unavailable, say so when asked for it.""")
+
+
 BUILD_SOURCE_STATUS = ResponsePromptComponent("build_source_status", "1", """When a source mixes played events with preparation, preserve the status of each passage.
 A setup, next-session pickup or resume instruction describes a planned starting point; it does not
 by itself establish that the described event already occurred, even if its wording uses past tense.
@@ -149,7 +155,7 @@ VARIANT_BASE = ResponsePromptComponent(
 
 
 def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
-                            single_variant_base=False, build_source_status=False,
+                            single_variant_base=False, build_source_status=False, prior_dialogue=False,
                             build_clarification_choices=False, current_draft=None, world_discussion=False, revision_offers=False, revision_reply=None):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     components = (VOICE, EVIDENCE, CITATIONS, OUTPUT)
@@ -167,6 +173,8 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "Do not claim an edit, Save, publication or factual source review."), TASKS[task]))
     if TASKS[task] is not None:
         components += (TASKS[task],)
+    if prior_dialogue and task in ("answer", "build_discussion", "scoped_discussion", "plan_contextual_discussion"):
+        components += (DIALOGUE_RECALL,)
     if current_draft and current_draft.get("requested_change"):
         change = current_draft["requested_change"]
         passage = "Return only new prose in plain paragraphs."

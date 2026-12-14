@@ -580,12 +580,13 @@ class PlanJevWriter:
             self.messages.append({'role':'user','content':'Return JSON.'})
         from application_state.agent_conversation.retained_conversation import dialogue_messages
         retained_dialogue = dialogue_messages(turn.graph_context_execution) if self.shared else None
-        self.messages = (retained_dialogue if retained_dialogue is not None else [
+        history = retained_dialogue if retained_dialogue is not None else [
             {"role": item["role"], "content": canonical_bytes(
                 {"conversation": item["content"], **({"proposed_work": item["proposed_work"]}
                  if item["role"] == "assistant" and "proposed_work" in item else {})}).decode()}
             for item in dialogue
-        ]) + self.messages
+        ]
+        self.messages = history + self.messages
         self.prompt_components = None
         task = (_conversation_response_task(adapter._broker_execution())
                 if self.shared and getattr(rules, 'authoring', None) is None else None)
@@ -620,6 +621,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance
             prompt = compose_response_prompt(
+                prior_dialogue=bool(history),
                 revision_reply=response_guidance(turn.graph_context_execution)
                     if receipt.work_context.surface_id == "world" or task == "build_discussion" else None,
                 world_discussion=receipt.work_context.surface_id == "world",
