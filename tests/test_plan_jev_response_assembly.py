@@ -271,7 +271,7 @@ def test_native_response_schema_does_not_advertise_image_preparation(surface):
     with pytest.raises(ValidationError):
         Draft202012Validator(schema).validate(candidate)
 
-@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+@pytest.mark.parametrize("surface", ["build", "plan", "plan_current", "play"])
 def test_dialogue_recall_uses_literal_questions_only_with_history(surface):
     from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
 
@@ -279,12 +279,19 @@ def test_dialogue_recall_uses_literal_questions_only_with_history(surface):
     card = {"kind": "questions", "questions": [{"text": question, "options": None}]}
     dialogue = ({"role": "user", "content": "Ask about the road first."},
                 {"role": "assistant", "content": "", "proposed_work": card})
-    writer, _ = staged(surface, dialogue=dialogue)
     fresh, _ = staged(surface)
+    if surface == "build":
+        writer, _ = staged(surface, dialogue=dialogue)
+        assert json.loads(writer.messages[1]["content"]) == {"conversation": "", "proposed_work": card}
+        assert writer.messages[2:] == fresh.messages
+    else:
+        proof = fresh.proof | {"dialogue": [dialogue[0], {"role": "assistant",
+            "content": json.dumps({"conversation": "", "proposed_work": card})}]}
+        writer = PlanJevWriter(fresh.adapter, proof, fresh.rules)
+        assert len(writer.messages) == len(fresh.messages)
+    assert json.dumps(writer.messages).count(question) == 1
     assert writer.instructions.count(DIALOGUE_RECALL.text) == 1
     assert DIALOGUE_RECALL.text not in fresh.instructions
-    assert json.loads(writer.messages[1]["content"]) == {"conversation": "", "proposed_work": card}
-    assert writer.messages[2:] == fresh.messages
     assert question not in writer.instructions
     assert writer.output_format == fresh.output_format
 

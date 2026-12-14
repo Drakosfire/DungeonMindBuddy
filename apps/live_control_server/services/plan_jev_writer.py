@@ -621,7 +621,7 @@ class PlanJevWriter:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance
             prompt = compose_response_prompt(
-                prior_dialogue=bool(history),
+                prior_dialogue=bool(history or self.provider_work.get("dialogue_reference")),
                 revision_reply=response_guidance(turn.graph_context_execution)
                     if receipt.work_context.surface_id == "world" or task == "build_discussion" else None,
                 world_discussion=receipt.work_context.surface_id == "world",
