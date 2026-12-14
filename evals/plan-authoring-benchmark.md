@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep the four DO-IT families separate from the 96 Right Action cases.
+
 [DO-IT — Continue an offered edit](#do-it) is a required end-to-end benchmark for the [Pi rollout](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate). Status **specified, unrun**. It adds coverage beyond PAGE-EDIT, CLARIFY and SOURCE-READ. Keep their original cases, denominators and review rules.
 
 [Plan source reads](../tests/test_native_source_navigation_labels.py) with a source-only execution policy must preserve the selected document and its authorization through review. Only a surface execution can use the World discovery settlement check. Verify the same named document reaches the reader once.

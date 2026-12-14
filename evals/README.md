@@ -3,6 +3,8 @@
 This directory holds experiments, regression fixtures, and evaluation evidence.
 Start with the suite that owns the question you are testing.
 
+[Pre-Pi register](pre-pi-inventory.md) · [Pinned cases](pre-pi-cases.tsv)
+
 ## Actions and workflow coverage
 
 - [DO-IT](plan-authoring-benchmark.md#do-it) exercises multi-turn editing from another page or surface. The [Pi release gate](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate) requires this workflow and all existing benchmarks to pass independently.
