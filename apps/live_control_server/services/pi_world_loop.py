@@ -1,0 +1,175 @@
+"""Exclusive local Pi leases. Buddy alone owns decisions, tools and durable results."""
+import atexit
+import asyncio
+from contextlib import contextmanager, nullcontext
+from hashlib import sha256
+import json
+import logging
+import os
+from pathlib import Path
+from queue import Empty, Full, LifoQueue
+import shutil
+import socket
+import subprocess
+from time import monotonic
+
+_BUNDLE = Path(__file__).resolve().parents[2] / "pi-worker/dist/worker.mjs"
+_IDLE = LifoQueue(maxsize=2)
+_TIMEOUT = 3.0  # IPC only. GenerationEngine and the claim owner have their own deadlines.
+_LOG = logging.getLogger(__name__)
+
+
+class PiUnavailable(RuntimeError):
+    pass
+
+
+def _encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+class _Worker:
+    def __init__(self):
+        node = shutil.which("node")
+        if not node or not _BUNDLE.is_file():
+            raise PiUnavailable("World worker is not installed")
+        self.sequence = 0
+        self.channel, child = socket.socketpair()
+        try:
+            with child:
+                self.process = subprocess.Popen(
+                    [node, "--permission", f"--allow-fs-read={_BUNDLE}", str(_BUNDLE)],
+                    stdin=child, stdout=child, stderr=subprocess.DEVNULL, env={},
+                )
+        except BaseException:
+            self.channel.close()
+            raise
+
+    def close(self):
+        self.channel.close()
+        if self.process.poll() is None:
+            self.process.kill()
+        self.process.wait()
+
+    def exchange(self, payload, expected, digest=None):
+        """Require the exact next event before any corresponding host action."""
+        self.channel.settimeout(_TIMEOUT)
+        self.channel.sendall(payload + b"\n")
+        self.sequence += 1
+        frame = {"event": expected, "sequence": self.sequence}
+        if digest is not None:
+            frame["digest"] = digest
+        # The worker emits canonical compact JSON. Exact bytes reject duplicate
+        # keys, unexpected arguments, excessive frames and out-of-order replies.
+        wanted = _encode(frame) + b"\n"
+        deadline = monotonic() + _TIMEOUT
+        received = b""
+        while len(received) < len(wanted):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise PiUnavailable("World worker timed out")
+            self.channel.settimeout(remaining)
+            chunk = self.channel.recv(256)
+            received += chunk
+            if not chunk or not wanted.startswith(received):
+                raise PiUnavailable("World worker lost or returned an invalid event")
+
+    def reply(self, result, expected, digest=None):
+        self.exchange(_encode({"sequence": self.sequence, "result": result}), expected, digest)
+
+
+def _reset_after_fork():
+    global _IDLE
+    _IDLE = LifoQueue(maxsize=2)
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_after_fork)
+
+
+@atexit.register
+def _shutdown():
+    while True:
+        try:
+            _IDLE.get_nowait().close()
+        except Empty:
+            return
+
+
+@contextmanager
+def _lease():
+    try:
+        worker = _IDLE.get_nowait()
+    except Empty:
+        worker = _Worker()
+    else:
+        if worker.process.poll() is not None:
+            worker.close()
+            worker = _Worker()
+    try:
+        yield worker
+    except BaseException:
+        worker.close()
+        raise
+    else:
+        if worker.channel.fileno() == -1:
+            return
+        try:
+            _IDLE.put_nowait(worker)
+        except Full:
+            worker.close()
+
+
+async def run_world(*, dialogue, question, rounds, write, trace):
+    """Respond to Pi's requests only while the corresponding host step is legal."""
+    measure = getattr(trace, "measure_host_work", nullcontext)
+    messages = [{"role": turn["role"], "content": turn["content"]} for turn in dialogue]
+    messages.append({"role": "user", "content": question})
+    pairs = [[item["role"], item["content"]] for item in messages]
+    digest = sha256(_encode(pairs)).hexdigest()
+    phase = "decide" if rounds is not None and rounds.current is not None else "write"
+    start = _encode({"phase": phase, "messages": messages})
+    if len(start) > 1024 * 1024:
+        raise PiUnavailable("World dialogue exceeds the worker frame limit")
+    with _lease() as worker:
+        with measure("pi_world_start"):
+            worker.exchange(start, phase, digest)
+        while phase == "decide":
+            try:
+                await rounds.decide()
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+            with measure("pi_world_selection"):
+                worker.reply("selected", "apply")
+            try:
+                rounds.apply()
+            except BaseException as exc:
+                _stop(worker, exc)
+                raise
+            phase = "decide" if rounds.current is not None else "write"
+            with measure("pi_world_next_turn"):
+                worker.reply(phase, phase, digest)
+        try:
+            completed = await write()
+        except BaseException as exc:
+            _stop(worker, exc)
+            raise
+        # deliver() already returned the authoritative saved record. Losing
+        # Pi's terminal acknowledgement must never undo or repeat that write.
+        try:
+            with measure("pi_world_terminal"):
+                worker.reply("written", "complete")
+        except (OSError, PiUnavailable):
+            worker.close()
+            _LOG.warning("Pi acknowledgement lost after World reply commit")
+        return completed
+
+
+def _stop(worker, exc):
+    try:
+        if isinstance(exc, asyncio.CancelledError):
+            worker.reply("cancel", "cancelled")
+        else:
+            worker.reply("failed", "failed")
+    except (OSError, PiUnavailable):
+        pass

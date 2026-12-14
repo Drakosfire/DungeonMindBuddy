@@ -3,7 +3,16 @@
 # digest-pinned language base images. Update the digest only with a reviewed
 # runtime patch; do not replace these references with floating tags.
 
-FROM node:22.23.0-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS ui-build
+FROM node:22.23.0-bookworm-slim@sha256:de170b39439eb0e5a3444ad7d60b015614a381e10fecae2e30ec9e735122f38d AS node-base
+
+FROM node-base AS pi-build
+WORKDIR /build/apps/pi-worker
+COPY apps/pi-worker/package.json apps/pi-worker/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY apps/pi-worker/tsconfig.json apps/pi-worker/main.ts apps/pi-worker/worker.test.mjs ./
+RUN npm test
+
+FROM node-base AS ui-build
 ARG VITE_HOSTED_GUEST_GRAPH=0
 ARG VITE_HOSTED_GUEST_BUILD=0
 ARG VITE_HOSTED_GUEST_PLAN=0
@@ -57,7 +66,7 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-edi
 FROM python-base AS api
 # Hosted PDF-region extraction uses both render and embedded-text tools.
 RUN apt-get -o Acquire::Check-Valid-Until=false update \
-    && apt-get install --yes --no-install-recommends poppler-utils \
+    && apt-get install --yes --no-install-recommends poppler-utils libstdc++6 libatomic1 \
     && rm -rf /var/lib/apt/lists/* \
     && pdftoppm -v \
     && pdftotext -v
@@ -83,7 +92,10 @@ COPY --chown=10001:10001 scripts/bootstrap_local_play.py ./scripts/
 COPY --chown=10001:10001 scripts/probe_buddy_health.py ./scripts/
 COPY --chown=10001:10001 MODEL_POLICY.json ./
 COPY --from=ui-build --chown=10001:10001 /build/apps/live-control-ui/dist ./apps/live-control-ui/dist/
+COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+COPY --from=pi-build /build/apps/pi-worker/dist/worker.mjs ./apps/pi-worker/dist/worker.mjs
 USER 10001:10001
+RUN node --permission --allow-fs-read=/app/apps/pi-worker/dist/worker.mjs /app/apps/pi-worker/dist/worker.mjs < /dev/null
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
     CMD ["python", "/app/scripts/probe_buddy_health.py", "live", "3"]

@@ -1,0 +1,88 @@
+"""Exercise host authorization with the real bundled Pi process."""
+import asyncio
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+
+from apps.live_control_server.services import pi_world_loop as pi
+
+
+@pytest.fixture
+def workers(monkeypatch):
+    monkeypatch.setattr(pi, "_IDLE", pi.LifoQueue(maxsize=2))
+    created = []
+    original = pi._Worker
+
+    def spawn():
+        worker = original()
+        created.append(worker)
+        return worker
+
+    monkeypatch.setattr(pi, "_Worker", spawn)
+    yield created
+    pi._shutdown()
+
+
+def run(rounds, write, question="Who is there?"):
+    dialogue = [{"role": "user", "content": "a\n🌎"}, {"role": "assistant", "content": "Réponse"}]
+    return asyncio.run(pi.run_world(dialogue=dialogue, question=question, rounds=rounds, write=write, trace=None))
+
+
+def test_reuse_and_writer_handoff(workers):
+    rounds = Mock(decide=AsyncMock(), current=object())
+    rounds.apply.side_effect = lambda: setattr(rounds, "current", None)
+    write = AsyncMock(return_value="committed")
+    assert run(rounds, write) == "committed"
+    assert run(None, write, "Only the writer.") == "committed"
+    rounds.decide.assert_awaited_once()
+    rounds.apply.assert_called_once()
+    assert write.await_count == 2
+    assert len(workers) == 1 and workers[0].sequence == 6
+
+
+def test_worker_loss_after_decision_cannot_apply_or_write(workers):
+    async def selected():
+        workers[0].process.kill()
+        workers[0].process.wait(timeout=3)
+
+    rounds = Mock(decide=AsyncMock(side_effect=selected), current=object())
+    write = AsyncMock()
+    with pytest.raises((OSError, pi.PiUnavailable)):
+        run(rounds, write)
+    rounds.decide.assert_awaited_once()
+    rounds.apply.assert_not_called()
+    write.assert_not_called()
+    assert pi._IDLE.empty()
+
+
+@pytest.mark.parametrize("error", [asyncio.CancelledError(), RuntimeError("host refusal")])
+def test_stop_preserves_host_failure(workers, error):
+    rounds = Mock(decide=AsyncMock(), current=object())
+    rounds.apply.side_effect = error
+    write = AsyncMock()
+    with pytest.raises(type(error)) as raised:
+        run(rounds, write)
+    assert raised.value is error
+    assert pi._IDLE.empty() and workers[0].process.poll() is not None
+    write.assert_not_called()
+
+
+def test_dialogue_digest_mismatch_cannot_dispatch(workers, monkeypatch):
+    monkeypatch.setattr(pi, "sha256", lambda _: Mock(hexdigest=lambda: "0" * 64))
+    rounds = Mock(decide=AsyncMock(), current=object())
+    write = AsyncMock()
+    with pytest.raises(pi.PiUnavailable):
+        run(rounds, write)
+    rounds.decide.assert_not_called()
+    write.assert_not_called()
+
+
+def test_missing_bundle_and_oversize_do_not_fall_back(workers, monkeypatch, tmp_path):
+    write = AsyncMock()
+    with pytest.raises(pi.PiUnavailable, match="frame limit"):
+        run(None, write, "x" * 1048576)
+    assert not workers
+    monkeypatch.setattr(pi, "_BUNDLE", tmp_path / "missing.mjs")
+    with pytest.raises(pi.PiUnavailable, match="not installed"):
+        run(None, write)
+    write.assert_not_called()

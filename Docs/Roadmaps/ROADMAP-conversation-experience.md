@@ -71,7 +71,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - **Before final cutover and closure:** Run the full inventory on the integrated candidate under each suite's prescribed conditions. Publish per-suite and per-route baseline, candidate, threshold, counts, verdict and evidence links. Include benchmarks added since P1. A pre-existing failure, unavailable fixture, skipped case, provider error or unverified result keeps the gate open. Do not lower thresholds, omit cases or count a successful runner exit as proof.
 - **Known gap:** [Shared retrieval](../Reports/REPORT-shared-retrieval-qualification.md) measured 71/72 on each of four routes. Require 15/15 questions and 72/72 evidence items on **each** route, including Q06 escape with Ephanna. Retain precision, exact reopening, scope and latency gates. Matching the prior miss fails.
 
-**Current status** — [P1a runtime port and matched sample](../Reports/REPORT-pi-conversation.md) covers four mounted cases. The [P1b register](../../evals/pre-pi-inventory.md) pins 85 groups and the retained four-route results. P1 remains open for outstanding case IDs, evidence and baseline controls before P2. No Pi qualification claimed.
+**Current status** — [P1a runtime port and matched sample](../Reports/REPORT-pi-conversation.md) covers four mounted cases. The [P1b register](../../evals/pre-pi-inventory.md) pins 85 groups and the retained four-route results. The pre-Pi [control ledger](../../evals/pre-pi-inventory.md#p1e-route-controls) records the remaining unverified historical pairs and unrun suites. They stay open for qualification.
 
 ### P1 delivery record
 
@@ -85,7 +85,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### P2 delivery record
 
-- P2a isolates the [Pi 1.10.0 worker](../../apps/pi-worker/README.md). Four process tests cover multi-round selection, writer handoff, warm reuse, cancellation, failures and malformed input. No product route invokes it yet. P2b owns host integration, removal of the old World loop and matched qualification.
+- [P2a](https://github.com/Drakosfire/DungeonMindBuddy/pull/7035) isolates the [Pi 1.10.0 worker](../../apps/pi-worker/README.md). Four process tests cover multi-round selection, writer handoff, warm reuse, cancellation, failures and malformed input.
+- P2b connects World questions without primary work to [Pi](../../apps/live_control_server/services/pi_world_loop.py). See [qualification](../Reports/REPORT-pi-conversation.md#p2-world-integration). Deployment, matched results and signed-in checks remain open.
 
 ### Release evidence
 

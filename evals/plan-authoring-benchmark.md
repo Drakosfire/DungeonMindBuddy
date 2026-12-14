@@ -21,7 +21,7 @@ Use the [pre-Pi register](pre-pi-inventory.md) to compare each route and keep th
 
 [Governed runtime controls](../Docs/Reports/REPORT-pi-conversation.md#route-controls) exercise the World Graph route through an alternate runtime on both surfaces. Preserve authorization, evidence and a single committed answer when replacing the loop.
 
-[Pi worker tests](../apps/pi-worker/worker.test.mjs) check ordered World decision and selection callbacks and stop on failed or cancelled work. Provider authorization, committed outcomes and recovery still require the host checks below.
+[Pi worker tests](../apps/pi-worker/worker.test.mjs) check ordered World decision and selection callbacks and stop on failed or cancelled work. The [host checks](../tests/test_pi_world_loop.py) reject a changed dialogue digest and a lost worker before selection application. In both World origins kill Pi after durable completion but before its final acknowledgement. Require one answer, unchanged citations, one writer and exact replay.
 
 [World discussion without work](../tests/test_plan_jev_harness.py) covers
 streaming and HTTP replay from Build and Adventure. Drop delivery after

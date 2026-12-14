@@ -25,6 +25,12 @@ class GovernedConversationRuntime(ABC):
     calls: list[dict]
     output_limit_exceeded: bool = False
 
+    def __init__(self, *, decision_transport=None, writer_transport=None, decision_api_key=None, writer_api_key=None):
+        self.decision_transport, self.writer_transport = decision_transport, writer_transport
+        self.decision_api_key, self.writer_api_key = decision_api_key, writer_api_key
+        self.calls = []
+        self.output_limit_exceeded = False
+
     @abstractmethod
     def configured_budget(self, request) -> dict:
         """Validate the route and return the budget before any provider work."""
