@@ -336,3 +336,35 @@ def candidate(value, markdown: str, current: PagePresentation | None):
             raise ApplicationStateValidationError("presentation v2 cannot be replaced by an older format")
         return result
     return None
+
+
+def rebind_paragraph(layout: PagePresentation | None, markdown: str, start: int, end: int, delta: int):
+    """Preserve layout identities when a single plain paragraph changes length."""
+    if layout is None:
+        return None
+    from application_state.content.types import sha256_utf8
+
+    raw = markdown.encode()
+    value = layout.model_dump()
+    value["markdown_sha256"] = sha256_utf8(markdown)
+
+    def visit(item):
+        if isinstance(item, list):
+            for child in item:
+                visit(child)
+        elif isinstance(item, dict):
+            if item.get("kind") != "block":
+                for child in item.values():
+                    visit(child)
+                return
+            left, right = item["byte_start"], item["byte_end"]
+            if left >= end:
+                item.update(byte_start=left + delta, byte_end=right + delta)
+            elif left <= start and right >= end:
+                block = raw[left:right + delta]
+                item.update(byte_end=right + delta, sha256=sha256_utf8(block.decode()))
+            elif right > start:
+                raise ApplicationStateValidationError("Paragraph crosses a layout boundary")
+
+    visit(value["items"])
+    return PagePresentation.model_validate(value).checked(markdown)

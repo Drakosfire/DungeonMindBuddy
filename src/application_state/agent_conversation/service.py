@@ -2439,7 +2439,8 @@ class AgentConversationService:
             NativePlanGraphQueryFailedV1, NativePlanGraphQuerySettledV1,
         )
         from .revision_selection import RevisionBallot, RevisionInvalidated, RevisionSelection
-        if type(event) in (RevisionBallot, RevisionInvalidated, RevisionSelection):
+        from .revision_commit import RevisionCommitted
+        if type(event) in (RevisionBallot, RevisionInvalidated, RevisionSelection, RevisionCommitted):
             raise ApplicationStateValidationError("Revision decisions require the verified comparison owner")
         reader_only_events = (NativePlanGraphNeedAuthorizedV1, NativePlanGraphNeedObservedV1, NativePlanGraphClarificationEventV1,
             NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
@@ -4171,6 +4172,32 @@ class AgentConversationService:
         from .retry import require_leaf
         require_leaf(conn, turn)
         return turn
+
+    def commit_revision(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
+                        authorize_current_access, readers, replacement, authorize_write, write_paragraph):
+        """Internal host-only effect. A lost acknowledgement recovers from this turn's execution."""
+        from . import revision_commit
+
+        world_id = _world_id(world_id)
+        with self._transaction(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                allow_native_build_intent=True, allow_world_revision=True)
+            if authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Passage commit lost current access")
+            prior = turn.graph_context_execution
+            if revision_commit.receipt(prior) is not None:
+                raise ApplicationStateConflictError("Recover the recorded revision instead of writing again")
+            event = revision_commit.commit(conn, turn, replacement=replacement, readers=readers,
+                authorize_write=authorize_write, write_paragraph=write_paragraph)
+            execution = self._bind_execution_append(turn.graph_context_receipt,
+                prior.model_copy(update={"events": [*prior.events, event]}))
+            repo.finish_retrieval_checkpoint(conn, turn)
+            updated = repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=execution)
+            if updated is None:
+                raise ApplicationStateConflictError("Page commit lost its claim")
+            return updated, True
 
     def revision_comparison(self, world_id, conversation_id, turn_id, *, expected_revision, expected_attempt,
                             authorize_current_access, readers, event=None, prepared=None, response=None):

@@ -1955,7 +1955,7 @@ class _ClaimFence:
                                and self.trace is not None and host_work_observer.get() is not None)
             measure = self.trace.measure_host_work if detailed_writer else lambda _: nullcontext()
             try:
-                if session is not None and (method_name == "revision_comparison" or (
+                if session is not None and (method_name in ("revision_comparison", "commit_revision") or (
                         session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()
