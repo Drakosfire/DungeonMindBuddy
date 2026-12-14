@@ -7,6 +7,8 @@ from pathlib import Path
 
 import pytest
 
+from graph_memory.retrieval.models import RETRIEVAL_RESULT_SCHEMA, RETRIEVAL_SOURCE_ANCHOR_READ_SCHEMA
+
 from evals.graph_benchmark.run_current_corpus_question_gauntlet import (
     AGENT_FORBIDDEN_KEYS,
     AGENT_STOPPED,
@@ -741,7 +743,7 @@ def test_extract_agent_runtime_from_trace() -> None:
 
 def _sealed_packet(operation="search"):
     return {
-        "operation": operation, "outcome": "enough",
+        "schema": RETRIEVAL_RESULT_SCHEMA, "operation": operation, "outcome": "enough",
         "snapshot": {
             "worldId": WORLD_ID, "campaignId": CAMPAIGN_ID, "scopeMode": "campaign",
             "admissibility": "gm", "focus": {"kind": "none"},
@@ -778,7 +780,7 @@ def test_oracle_never_grades_search_terms_or_diagnostics(monkeypatch):
     def search(client, path, request):
         return 200, {
             **_sealed_packet(), "requestSummary": {"query_text": request["queryText"]},
-            "diagnostics": [{"text": "extraplanar"}], "matchReasons": {"node": ["extraplanar"]},
+            "diagnostics": [{"code": "note", "message": "extraplanar"}], "matchReasons": {"node": ["extraplanar"]},
         }
 
     monkeypatch.setattr(runner, "_post_json", search)
@@ -800,7 +802,7 @@ def test_oracle_follows_only_verified_anchor_chain(monkeypatch, fault):
         assert request["revisionPin"] == FIXTURE_REVISION
         if path.endswith("/read"):
             assert fault != "foreign_revision"
-            result = {**identity, "outcome": "enough", "content": "extraplanar", "snapshot": None}
+            result = {"schema": RETRIEVAL_SOURCE_ANCHOR_READ_SCHEMA, **identity, "outcome": "enough", "content": "extraplanar", "snapshot": None}
             if fault in identity:
                 result[fault] = "foreign"
             if fault == "foreign_snapshot":
@@ -810,9 +812,10 @@ def test_oracle_follows_only_verified_anchor_chain(monkeypatch, fault):
         packet = _sealed_packet(operation)
         if operation == "object":
             revision = TERMINAL_HEAD if fault == "foreign_revision" else FIXTURE_REVISION
-            packet["sourceAnchors"] = [{**identity, "revisionId": revision}]
+            packet["sourceAnchors"] = [{**identity, "revisionId": revision, "sourceDomain": "recap",
+                                        "readable": True, "locatorKind": "source_span"}]
         else:
-            packet["nodes"] = [{"nodeId": "n", "label": "Guardhouse"}]
+            packet["nodes"] = [{"nodeId": "n", "label": "Guardhouse", "kind": "location", "role": "seed"}]
         return 200, packet
 
     monkeypatch.setattr(runner, "_post_json", read)
@@ -825,3 +828,29 @@ def test_oracle_follows_only_verified_anchor_chain(monkeypatch, fault):
         assert "coverage_vs_must_include" not in result
     else:
         assert result["opened_source_anchors"] == [{"anchor_id": "a", "status_code": 200}]
+
+@pytest.mark.parametrize("invalid", [
+    {"schema": "unknown"}, {"nodes": [{"label": "extraplanar"}]},
+    {"sourceAnchors": [None]},
+    {"diagnostics": [{"severity": "error", "code": "failure", "message": "extraplanar"}]},
+])
+def test_invalid_oracle_packet_preserved_without_scoring(monkeypatch, invalid):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    body = {**_sealed_packet(), **invalid}
+    monkeypatch.setattr(runner, "_post_json", lambda *_: (200, body))
+    result = runner.run_oracle_for_question(
+        None, question=load_gold_questions()[0], benchmark_revision=FIXTURE_REVISION,
+    )
+    assert result["stop_reason"] == "invalid_retrieval_response"
+    assert [op["response"] for op in result["operations"]] == [body]
+
+
+def test_node_kind_counts_but_unnamed_fallback_identifier_does_not():
+    from evals.graph_benchmark.run_current_corpus_question_gauntlet import flatten_retrieval_text
+
+    text = flatten_retrieval_text({"nodes": [
+        {"nodeId": "node:extraplanar", "label": "node:extraplanar", "kind": "object"},
+    ]})
+    assert "object" in text
+    assert "extraplanar" not in text

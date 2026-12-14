@@ -34,6 +34,11 @@ from urllib.parse import urlparse
 
 import httpx
 
+from pydantic import ValidationError
+from graph_memory.retrieval.models import (
+    WorldGraphRetrievalResult,
+    WorldGraphSourceAnchorReadResult,
+)
 from graph_memory.anchor_quotes import find_anchor_quote_matches
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -920,12 +925,14 @@ def flatten_retrieval_text(result: dict[str, Any]) -> str:
     """Keep graph facts and opened passages. Search terms include evaluator hints."""
     chunks = []
     for collection, fields in (
-        ("nodes", ("label", "aliases", "summary")),
+        ("nodes", ("label", "aliases", "summary", "kind")),
         ("relationships", ("label", "predicate")),
         ("attributes", ("label", "predicate", "textValue", "value")),
     ):
         for row in result.get(collection, []):
             for field in fields:
+                if field == "label" and row.get(field) == row.get("nodeId"):
+                    continue
                 if row.get(field) is not None:
                     value = row[field]
                     if isinstance(value, dict):
@@ -1019,11 +1026,20 @@ def extract_search_seeds(question: GoldQuestion) -> list[str]:
 
 
 def valid_packet(status, body, operation, revision):
-    return (
-        status == 200 and sealed_snapshot(body, revision)
-        and body.get("operation") == operation
-        and body.get("outcome") in {"enough", "partial", "empty", "truncated"}
-    )
+    if status != 200 or not isinstance(body, dict) or "schema" not in body:
+        return False
+    anchor = operation == "source_anchor_read"
+    model = WorldGraphSourceAnchorReadResult if anchor else WorldGraphRetrievalResult
+    try:
+        packet = model.model_validate(body, by_alias=True, by_name=False)
+    except ValidationError:
+        return False
+    if (packet.outcome not in {"enough", "partial", "empty", "truncated"}
+            or any(item.severity == "error" for item in packet.diagnostics)):
+        return False
+    if anchor:
+        return packet.snapshot is None or sealed_snapshot(body, revision)
+    return packet.operation == operation and sealed_snapshot(body, revision)
 
 
 def run_oracle_for_question(
@@ -1052,16 +1068,13 @@ def run_oracle_for_question(
             "operation": operation, "request": req, "status_code": status, "response": body,
         })
         revision_ids_seen.update(extract_revision_ids(body))
-        if (status != 200 or not isinstance(body, dict)
-                or body.get("outcome") not in {"enough", "partial", "empty", "truncated"}):
+        if not valid_packet(status, body, operation, benchmark_revision):
             return False
         if operation == "source_anchor_read":
             # The native read returns no snapshot. Bind the response to the
             # exact evidence and artifact from a previously validated packet.
             anchor_id = req["anchorId"]
             if body.get("anchorId") != anchor_id or revision_ids_seen != {benchmark_revision}:
-                return False
-            if body.get("snapshot") is not None and not sealed_snapshot(body, benchmark_revision):
                 return False
             if body["outcome"] == "empty":
                 return True
@@ -1072,8 +1085,6 @@ def run_oracle_for_question(
                 return False
             combined_text_parts.append(body["content"])
         else:
-            if not valid_packet(status, body, operation, benchmark_revision):
-                return False
             if body["outcome"] == "empty":
                 return True
             for anchor in body.get("sourceAnchors", []):
