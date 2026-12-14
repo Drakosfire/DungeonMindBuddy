@@ -906,3 +906,24 @@ Mounted q10bWireCurrent-989be023 used manifest 01a78905d7530af22b2293f7675f5b6c7
 The [original gauntlet](../Plans/HANDOFF-DOGFOOD-CONTINUITY-current-corpus-question-gauntlet-v1.md) requires the same Session 10 revision for all sixteen questions. Preserve that comparison separately from the [authored cutoff diagnostic](../../evals/README.md#current-stack-longmont-source-diagnostic). The original ledger and C2S22 candidate were available locally and compared byte for byte. No historical score is claimed.
 
 Search terms can include rubric concepts. The old evaluator included the echoed search terms in the answerable text and allowed terminal head as an evidence revision. Score only projected facts and verified passages. Check each snapshot against the historical campaign and head, stop on mixed revisions and preserve the offending response before dispatching another question. Native source reads omit the snapshot. Chain them to a pinned anchor, evidence reference and artifact. The provider migration remains separate.
+
+[PR #7114](https://github.com/Drakosfire/DungeonMindBuddy/pull/7114) merged at 0bbf74d8579 after independent review and 49 focused checks. Malformed native records, diagnostic errors and unnamed identifier fallbacks no longer earn evidence credit. Both hosted classification checks passed.
+
+### P10c.2 Historical fixture recovery
+
+The original loopback port no longer held the accepted database. Reconstructed it privately with Buddy 26e40f1eb108544516160a97acc6627fac3fe39d and its DungeonMind pin 63ec810a02f18c4e25af228f6fdb19d99d12579e. Verified the [accepted manifest](REPORT-DOGFOOD-CONTINUITY-current-corpus-admission-acceptance-v1.md), all 44 candidate digests, 44 original and 44 normalized file hashes. Ran the historical genesis and publication functions in an isolated pgvector PostgreSQL 16 database. No extraction or model calls.
+
+Two attempts stopped at the first mismatched child. Publication creates a random proposal ID and binds the candidate file location. Reused the ledger proposal IDs and original candidate locations at prepare time, with separate scratch copies for writes. The final replay independently produced all 44 matching proposal digests and child revision IDs. Restored the private dump into a separate database and verified every parent edge from genesis through the terminal head. Stopped the disposable container.
+
+| Verified item | Value |
+| --- | --- |
+| Session 10 query revision | `rev:6d15a3f9f7d2208d444df1097db0166a` |
+| Terminal lineage head | `rev:cce8d24621d65a018d3e2922552f56f2` |
+| Private replay script SHA-256 | `68d034bcf287aff103f247a028760229a58d5501b5469dc65eeb2f08dbe51c91` |
+| Private dump SHA-256 | `1093329c8d931dd1394ce295fc7a81c5619c442e769d5af0bd41439dc74406c6` |
+
+This verifies historical input only. The legacy graph payload and current native statement reader have different storage contracts. Require proof of the question's actual campaign and revision at the retrieval boundary before scoring Pi.
+
+The restored copy was migrated from 0007 to 0025 using DungeonMind 74ec4886a08c. The current reader refused the pre-migration database because it lacked the publication admission catalog. With read-only transactions on the migrated copy, the historical reader and current compatibility decoder agreed on semantic witness `655eda0c4112be556328361794a195c66eea14aa8c3118add7f9338c71f33d01`. The 316 objects and 136 relationships reference 133 evidence records. None declares an openable source. Only one of eleven referenced source pairs exists in the source catalog. The current direct reader returned the right Campaign 1 snapshot but no results for Torbin or for the exact Caelynn and Captain Lysandra object IDs. The Campaign 2 payload lookup found Mireward. These direct diagnostics cannot establish HTTP readiness or a Pi score.
+
+Run the gauntlet with `--authority-only` and `DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL` set to the isolated loopback restore of `dmb_current_corpus_acceptance_v1`. The evaluator checks the 44-session ledger and records only redacted database identity and historical diagnostics. The URL must include the explicit port. Neither the diagnostic payload nor the ledger belongs in the prompt.

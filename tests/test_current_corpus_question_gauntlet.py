@@ -854,3 +854,64 @@ def test_node_kind_counts_but_unnamed_fallback_identifier_does_not():
     ]})
     assert "object" in text
     assert "extraplanar" not in text
+
+
+def test_longmont_chain_requires_every_session_in_order():
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    parent = fixture.GENESIS
+    parents = {parent: None}
+    ledger = []
+    for ordinal in range(1, 45):
+        child = {10: FIXTURE_REVISION, 44: TERMINAL_HEAD}.get(ordinal, f"rev:{ordinal}")
+        parents[child] = parent
+        campaign, session = (1, ordinal) if ordinal <= 17 else (2, ordinal - 17)
+        ledger.append({
+            "ordinal": ordinal, "campaign_id": f"longmont-c{campaign}",
+            "session_id": f"session-{session}", "sealed_parent_revision": parent,
+            "receipt_child_revision": child,
+        })
+        parent = child
+    fixture.verify_chain(parents, ledger)
+    with pytest.raises(ValueError, match="lineage"):
+        fixture.verify_chain({**parents, "rev:11": "rev:9"}, ledger)
+    with pytest.raises(ValueError, match="lineage"):
+        fixture.verify_chain(parents, [dict(ledger[0], campaign_id="longmont-c2"), *ledger[1:]])
+    with pytest.raises(ValueError, match="44"):
+        fixture.verify_chain(parents, ledger[:-1])
+    with pytest.raises(ValueError, match="pins"):
+        changed = [dict(row) for row in ledger]
+        changed[9]["receipt_child_revision"] = changed[10]["sealed_parent_revision"] = "rev:other"
+        changed_parents = dict(parents)
+        changed_parents["rev:other"] = changed_parents.pop(FIXTURE_REVISION)
+        changed_parents["rev:11"] = "rev:other"
+        fixture.verify_chain(changed_parents, changed)
+
+
+@pytest.mark.parametrize("url", [
+    "", "postgresql://127.0.0.1:54329/another",
+    "postgresql://example.invalid:54329/dmb_current_corpus_acceptance_v1",
+    "postgresql://127.0.0.1:54329/dmb_current_corpus_acceptance_v1?hostaddr=192.0.2.1",
+    "postgresql://127.0.0.1:54329/dmb_current_corpus_acceptance_v1?service=unknown",
+])
+def test_longmont_authority_must_be_an_explicit_local_restore(monkeypatch, url):
+    from evals.graph_benchmark import historical_fixture as fixture
+
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", url)
+    with pytest.raises(ValueError):
+        fixture.connection_options()
+
+
+def test_longmont_authority_uses_same_isolated_port_and_redacts_credentials(monkeypatch):
+    from evals.graph_benchmark import run_current_corpus_question_gauntlet as runner
+
+    monkeypatch.setenv("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL",
+                       "postgresql://test:private@127.0.0.1:34567/dmb_current_corpus_acceptance_v1")
+    monkeypatch.setattr(runner.fixture, "inspect_fixture", lambda ledger: {"sessions": len(ledger)})
+    monkeypatch.setattr(runner, "resolve_agent_runtime_identity", lambda: {})
+    record = runner.build_authority_record(
+        benchmark_revision=FIXTURE_REVISION, ledger_row=resolve_benchmark_revision(), run_id="test",
+    )
+    assert record["acceptance_database"]["host_port"] == "127.0.0.1:34567"
+    assert "private" not in json.dumps(record)
+    assert record["historical_snapshot"]["sessions"] == 44

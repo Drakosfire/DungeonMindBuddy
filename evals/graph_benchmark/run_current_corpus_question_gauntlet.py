@@ -30,7 +30,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from urllib.parse import urlparse
 
 import httpx
 
@@ -57,11 +56,11 @@ ACCEPTANCE_ARTIFACT_ROOT = (
     / ACCEPTANCE_RUN_ID
 )
 SESSION_LEDGER_PATH = ACCEPTANCE_ARTIFACT_ROOT / "session_ledger.json"
-WORLD_ID = "dogfood-current-corpus-acceptance-v1"
+from evals.graph_benchmark import historical_fixture as fixture
+
+WORLD_ID = fixture.WORLD_ID
 CAMPAIGN_ID = "longmont-c1"
-TERMINAL_HEAD = "rev:cce8d24621d65a018d3e2922552f56f2"
-DATABASE_NAME = "dmb_current_corpus_acceptance_v1"
-DATABASE_HOST_PORT = "127.0.0.1:54329"
+TERMINAL_HEAD = fixture.TERMINAL_HEAD
 OUTER_CAMPAIGN_ID = "longmont-c2"
 OUTER_SESSION = 22
 SEED_LIVE_SESSION = PROJECT_ROOT / "evals/c2_live_prep/live/session_22"
@@ -571,83 +570,9 @@ def file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def redacted_database_identity(dsn: str | None) -> dict[str, str]:
-    if not dsn:
-        return {
-            "host_port": DATABASE_HOST_PORT,
-            "database": DATABASE_NAME,
-            "credentials": "redacted",
-        }
-    parsed = urlparse(dsn)
-    host = parsed.hostname or "unknown"
-    port = parsed.port or 5432
-    db = (parsed.path or "/").lstrip("/") or "unknown"
-    return {
-        "host_port": f"{host}:{port}",
-        "database": db,
-        "credentials": "redacted",
-    }
-
-
-def read_world_head_via_psql() -> str:
-    """Read accepted World head without embedding credentials in artifacts."""
-    env = os.environ.copy()
-    # Prefer already-exported PGPASSWORD; otherwise use known local-dev default
-    # for the acceptance container (never written to artifacts).
-    env.setdefault("PGPASSWORD", "dungeonmind-dev")
-    cmd = [
-        "psql",
-        "-h",
-        "127.0.0.1",
-        "-p",
-        "54329",
-        "-U",
-        "dungeonmind",
-        "-d",
-        DATABASE_NAME,
-        "-Atc",
-        f"SELECT head_revision_id FROM dungeonmind.world_graph_heads WHERE world_id = '{WORLD_ID}';",
-    ]
-    out = subprocess.check_output(cmd, env=env, text=True).strip()
-    if not out.startswith("rev:"):
-        raise RuntimeError(f"unexpected world head: {out!r}")
-    return out
-
-
-def verify_revision_is_ancestor(child: str, ancestor: str) -> bool:
-    env = os.environ.copy()
-    env.setdefault("PGPASSWORD", "dungeonmind-dev")
-    sql = f"""
-WITH RECURSIVE walk AS (
-  SELECT revision_id, parent_revision_id, 0 AS depth
-  FROM dungeonmind.graph_revisions
-  WHERE world_id = '{WORLD_ID}' AND revision_id = '{child}'
-  UNION ALL
-  SELECT r.revision_id, r.parent_revision_id, walk.depth + 1
-  FROM dungeonmind.graph_revisions r
-  JOIN walk ON r.revision_id = walk.parent_revision_id
-  WHERE r.world_id = '{WORLD_ID}' AND walk.depth < 200
-)
-SELECT depth FROM walk WHERE revision_id = '{ancestor}';
-"""
-    out = subprocess.check_output(
-        [
-            "psql",
-            "-h",
-            "127.0.0.1",
-            "-p",
-            "54329",
-            "-U",
-            "dungeonmind",
-            "-d",
-            DATABASE_NAME,
-            "-Atc",
-            sql,
-        ],
-        env=env,
-        text=True,
-    ).strip()
-    return bool(out)
+def verified_head():
+    with fixture.connection() as conn:
+        return fixture.read_head(conn)
 
 
 def resolve_agent_runtime_identity() -> dict[str, Any]:
@@ -844,23 +769,21 @@ def build_authority_record(
     ledger_row: dict[str, Any],
     run_id: str,
 ) -> dict[str, Any]:
-    dsn = os.environ.get("DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL", "")
-    head = read_world_head_via_psql()
-    if head != TERMINAL_HEAD:
-        raise RuntimeError(
-            f"acceptance terminal head mismatch: got {head}, expected {TERMINAL_HEAD}"
-        )
-    if not verify_revision_is_ancestor(TERMINAL_HEAD, benchmark_revision):
-        raise RuntimeError(
-            f"{benchmark_revision} is not an ancestor of {TERMINAL_HEAD}"
-        )
+    if benchmark_revision != fixture.SESSION_TEN or ledger_row["receipt_child_revision"] != benchmark_revision:
+        raise ValueError("Longmont requires the accepted Campaign 1 Session 10 revision")
+    options = fixture.connection_options()
+    snapshot = fixture.inspect_fixture(json.loads(SESSION_LEDGER_PATH.read_text())["sessions"])
     return {
         "schema": "dmb_current_corpus_question_gauntlet_authority_v1",
         "run_id": run_id,
         "runtime_git_sha": git_head_sha(),
         "acceptance_run_id": ACCEPTANCE_RUN_ID,
         "acceptance_world_id": WORLD_ID,
-        "acceptance_database": redacted_database_identity(dsn),
+        "acceptance_database": {
+            "host_port": options["host"] + ":" + options["port"],
+            "database": fixture.DATABASE_NAME, "credentials": "redacted",
+        },
+        "historical_snapshot": snapshot,
         "acceptance_terminal_head": TERMINAL_HEAD,
         "benchmark_revision": benchmark_revision,
         "c1s10_ledger_row": {
@@ -1867,8 +1790,6 @@ PUBLISHED_OBJECT_ID = "node:location:mireward"
 SEARCH_TEXT = "Mireward"
 C2S22_REVISION = "rev:24268294e868b30034e247aa9e23087b"
 
-_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9:_-]+$")
-
 LoadabilityStatus = str
 
 STATUS_AUTHORITY_ABSENT = "authority_absent"
@@ -1890,12 +1811,6 @@ _STATUS_PRIORITY = (
     STATUS_AUTHORITY_ABSENT,
     STATUS_EXCERPT_READY,
 )
-
-
-def _require_safe_id(value: str, *, what: str) -> str:
-    if not _SAFE_ID_RE.match(value):
-        raise ValueError(f"refusing to interpolate unsafe {what}: {value!r}")
-    return value
 
 
 def build_loadability_search_request(
@@ -2215,50 +2130,18 @@ def lookup_payload_objects(
     object_ids: Sequence[str],
     label_needle: str,
 ) -> list[dict[str, str]]:
-    revision = _require_safe_id(revision_id, what="revision_id")
-    world_id = _require_safe_id(WORLD_ID, what="world_id")
-    safe_ids = [_require_safe_id(item, what="object_id") for item in object_ids]
-    if not safe_ids:
+    if not object_ids:
         return []
-    ids_sql = ", ".join(f"'{item}'" for item in safe_ids)
-    needle = label_needle.replace("'", "''")
-    sql = f"""
-SELECT obj->>'object_id', coalesce(obj->>'kind',''), coalesce(obj->>'label','')
-FROM dungeonmind.graph_revisions r,
-LATERAL jsonb_array_elements(r.graph_payload->'objects') obj
-WHERE r.world_id = '{world_id}'
-  AND r.revision_id = '{revision}'
-  AND (
-    obj->>'object_id' IN ({ids_sql})
-    OR obj->>'label' ILIKE '%{needle}%'
-  );
-"""
-    env = os.environ.copy()
-    env.setdefault("PGPASSWORD", "dungeonmind-dev")
-    out = subprocess.check_output(
-        [
-            "psql",
-            "-h",
-            "127.0.0.1",
-            "-p",
-            "54329",
-            "-U",
-            "dungeonmind",
-            "-d",
-            DATABASE_NAME,
-            "-Atc",
-            sql,
-        ],
-        env=env,
-        text=True,
-    ).strip()
-    rows: list[dict[str, str]] = []
-    if not out:
-        return rows
-    for line in out.splitlines():
-        object_id, kind, label = (line.split("|") + ["", ""])[:3]
-        rows.append({"object_id": object_id, "kind": kind, "label": label})
-    return rows
+    with fixture.connection() as conn:
+        fixture.read_head(conn)
+        rows = conn.execute("""
+            SELECT obj->>'object_id', coalesce(obj->>'kind',''), coalesce(obj->>'label','')
+            FROM dungeonmind.graph_revisions r,
+            LATERAL jsonb_array_elements(r.graph_payload->'objects') obj
+            WHERE r.world_id = %s AND r.revision_id = %s
+            AND (obj->>'object_id' = ANY(%s) OR obj->>'label' ILIKE %s)
+        """, (WORLD_ID, revision_id, list(object_ids), f"%{label_needle}%")).fetchall()
+    return [{"object_id": key, "kind": kind, "label": label} for key, kind, label in rows]
 
 
 def summarize_retrieval(status_code: int, body: Any) -> dict[str, Any]:
@@ -2699,7 +2582,7 @@ def main(argv: list[str] | None = None) -> int:
         }, indent=2))
         return 0 if dogfood["dogfood_ready"] else 3
 
-    head_before = read_world_head_via_psql()
+    head_before = verified_head()
     questions = load_gold_questions()
     if args.questions:
         wanted = {q.strip().upper() for q in args.questions.split(",") if q.strip()}
@@ -2802,7 +2685,7 @@ def main(argv: list[str] | None = None) -> int:
                     f"agent={grade['agent_grade']} fail={grade.get('primary_failure')}"
                 )
 
-    head_after = read_world_head_via_psql()
+    head_after = verified_head()
     failure_counts = {k: 0 for k in "ABCDEF"}
     unresolved_owning_boundary = 0
     observed_runtimes: list[dict[str, Any]] = []
