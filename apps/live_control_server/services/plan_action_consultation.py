@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
+from application_state.errors import ApplicationStateConflictError
 from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.types import (
     GraphExecutionAccountingV1,
@@ -31,7 +32,6 @@ from application_state.agent_conversation.types import (
 )
 from application_state.plan_action_dialogue.graph_consultation import (
     build_consultation_receipt,
-    consultation_result_digest,
     historical_ask_answer_digest,
 )
 from application_state.plan_action_dialogue.types import (
@@ -159,6 +159,7 @@ class ActionPolicyExecutionAdapter(_PolicyExecutionAdapter):
         # Actions share the Graph broker without acquiring conversational Rules
         # authority. Initialize the optional capability state explicitly because
         # this owner deliberately has no Ask request or Turn identity.
+        self.trace = None
         self.rules_runtime = None
         self.pending_native_rules_capability = None
         self.store = store
@@ -534,48 +535,6 @@ def _server_history(
     return messages, conversation_id, tuple(attributed)
 
 
-def _linked_clarification(
-    *,
-    store: Any,
-    action: PlanActionRecord,
-    predecessor_id: UUID | None,
-    surface_instance_id: str,
-    expected_world_pointer: WorldPointer,
-) -> tuple[PlanActionContinuation | None, str | None]:
-    if predecessor_id is None:
-        return None, None
-    from application_state.plan_action_dialogue.types import PlanActionProjectionPage
-
-    page = store.list_status(action.basis)
-    if not isinstance(page, PlanActionProjectionPage):
-        raise ValueError("The saved Plan action history is unavailable")
-    prior = next((item for item in page.actions if item.action_id == predecessor_id), None)
-    prior_consultation = None if prior is None else prior.consultation
-    result = None if prior_consultation is None else prior_consultation.result
-    if (
-        prior is None or prior.status != "completed"
-        or prior_consultation is None or result is None
-        or not isinstance(result, PlanActionClarificationResult)
-        or prior_consultation.receipt.surface_instance_id != surface_instance_id
-        or prior_consultation.receipt.draft_sha256 != action.draft_sha256
-        or prior_consultation.receipt.selected_text_sha256 != action.selected_text_sha256
-        or prior.selection_anchor is None
-        or prior.selection_anchor != action.selection_anchor
-        or prior_consultation.receipt.basis != action.basis
-        or prior_consultation.receipt.origin_conversation_id
-        != expected_world_pointer.active_conversation_id
-        or prior_consultation.receipt.origin_pointer_revision
-        != expected_world_pointer.revision
-    ):
-        raise ValueError("The clarification no longer matches this Plan action")
-    return PlanActionContinuation(
-        continuation_of_action_id=predecessor_id,
-        clarification_id=result.result_id,
-        previous_result_sha256=consultation_result_digest(result),
-        previous_instruction=prior.instruction,
-    ), result.message
-
-
 def _action_question(
     *,
     request: Any,
@@ -863,13 +822,11 @@ def execute_plan_action_consultation(
         raise ValueError("A pending saved selection action is required")
     surface_instance_id = action.basis.document_id
     try:
-        continuation, previous_question = _linked_clarification(
-            store=store,
-            action=action,
-            predecessor_id=request.continuation_of_action_id,
-            surface_instance_id=surface_instance_id,
-            expected_world_pointer=expected_world_pointer,
-        )
+        continuation = previous_question = None
+        if request.continuation_of_action_id is not None:
+            continuation, previous_question = store.read_clarification(
+                action, request.continuation_of_action_id, expected_world_pointer,
+            )
         history, history_conversation_id, history_attribution = _server_history(action.basis)
         if history_conversation_id is not None and history_conversation_id != expected_world_pointer.active_conversation_id:
             raise ValueError("Attributed Ask history belongs to another conversation")
@@ -954,7 +911,7 @@ def execute_plan_action_consultation(
             kind="context_unavailable", message=result.message,
             consultation=_consultation_projection(completed),
         )
-    except ValueError as exc:
+    except (ValueError, ApplicationStateConflictError) as exc:
         store.finish(
             action_id=action.action_id, token=action.dispatch_token,
             fence=action.fence, status="failed",

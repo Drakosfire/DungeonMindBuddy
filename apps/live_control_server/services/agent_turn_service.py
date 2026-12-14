@@ -3755,7 +3755,8 @@ class _PolicyExecutionAdapter:
             from application_state.agent_conversation.native_execution import uses_build_source_observation
 
             # Reading a checkpointed Run through the broker materializes the entire turn.
-            pending = self.request.surface.surface_id == "build" and uses_build_source_observation(self._broker_execution())
+            pending = (getattr(self, "request", None) is not None and self.request.surface.surface_id == "build"
+                       and uses_build_source_observation(self._broker_execution()))
             if pending or record_options or checkpoint is None or not self.fence.commit_plan_provider_outcome(event):
                 if pending:
                     if not callable(self.pending_build_access):

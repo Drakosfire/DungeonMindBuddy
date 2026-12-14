@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Reply about a saved Adventure edit.** [Resolve the exact clarification](../tests/application_state/test_plan_action_consultation.py) even after 50 later actions. Require the same conversation, pointer, saved revision, draft, directional selection and original instruction. Race two answers and allow only one successor. Verify the [mounted proposal](../tests/test_world_plan_edit_proposal.py) stays inert until review.
+
 **Draft in chat.** For an explicitly requested chat draft using only supplied context, expect one editable conversation draft, unchanged page and no source navigation. Replay must reuse the same draft. A factual lookup still follows the evidence path. Merely correcting a fact or asking whether to revise it is discussion.
 
 [Revision responses](../src/application_state/agent_conversation/revision_objective.py) record the relation to the pending correction in the first World or saved Build decision. Reopen the saved offer and compare every supporting source revision. In Build, conflict an acceptance with an open-page edit vote and check that the editor stays untouched. Score acceptance, explanation, preview, amendment, redirection, cancellation, topic change and uncertainty separately. Check that earlier instructions, hypothetical replies and quoted acceptances cannot authorize an edit. Run the [revision reply contrasts](right-action-short-followup.md#revision-replies) and check the stored relation even when the answer looks right. A classification is never a pass for a DO-IT save.
