@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "discover_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -252,7 +252,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
     revoke = evidence == "revoke_offer"
-    accepting = revoke or evidence == "accept_offer"
+    compare = evidence == "discover_offer"
+    accepting = revoke or compare or evidence == "accept_offer"
+    if compare:
+        from application_state.agent_conversation import revision_destination as destinations
+        from application_state.agent_conversation.revision_selection import RevisionSelection
+        bind = destinations.bind_destination
+
+        def with_lead(*args, **kwargs):
+            event = bind(*args, **kwargs)
+            return event.model_copy(update={"revision_destination":
+                destinations.RevisionLeads(passages=(event.revision_destination,))})
+
+        monkeypatch.setattr(destinations, "bind_destination", with_lead)
     revocations = []
     if accepting:
         evidence = "offer"
@@ -324,6 +336,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         async def handle_async_request(self, req):
             fence = wire.adapter.fence
             turn = fence.turn
+            if compare and "author_correction" in json.loads(req.content)["state"]:
+                answer = (await super().handle_async_request(req)).json()
+                answer["answers"]["passage1"].update(choice="original",
+                    probabilities={"original": 1., "mention": 0., "unclear": 0.})
+                return httpx2.Response(200, request=req, json=answer)
             assert fence.matches_verified_plan_execution(turn.graph_context_receipt, turn.graph_context_execution)
             if evidence == "source" and preparations and len(self.calls) == 1:
                 with fence.renewer._lock:
@@ -877,13 +894,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 return
             assert follow.status_code == 200, follow.text[:500]
             from application_state.agent_conversation.revision_objective import QUESTION
-            opening = json.loads(decisions.calls[-1].content)
+            comparing = compare and reply_relation == "accept"
+            opening = json.loads(decisions.calls[-2 if comparing else -1].content)
             assert opening["state"]["question"] == message
             assert opening["questions"]["revision_reply"]["instructions"] == QUESTION
             assert "question (World)" in QUESTION and "pending_revision" in QUESTION
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
-            assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1, calls[1] + 1)
+            assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1)
             from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
             assert DIALOGUE_RECALL.text in json.loads(wire.calls[-1].content)["instructions"]
             for content in (decisions.calls[-1].content, wire.calls[-1].content):
@@ -896,6 +914,19 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert choice.relation == reply_relation
             if reply_relation == "accept":
                 target = opening_event.revision_destination
+                if comparing:
+                    settlement, = (e for e in reopened[-1].graph_context_execution.events
+                                   if type(e) is RevisionSelection)
+                    assert settlement.destination == target.passages[0]
+                    target = settlement.destination
+                    from application_state.agent_conversation.native_writer import recoverable_writer_handoff
+                    from application_state.agent_conversation.revision_selection import RevisionBallot
+                    execution = reopened[-1].graph_context_execution
+                    ballot, = (e for e in execution.events if type(e) is RevisionBallot)
+                    for end in range(ballot.sequence + 1, settlement.sequence + 2):
+                        prefix = execution.model_copy(update={"events": execution.events[:end]})
+                        interrupted = reopened[-1].model_copy(update={"status": "running", "graph_context_execution": prefix})
+                        assert recoverable_writer_handoff(interrupted) is (end > settlement.sequence)
                 assert not isinstance(target, str) and target is not None, target
                 assert str(target.document_id) == str(before.page.work_object_id)
                 assert target.start_byte == body.encode().index("Éphanna".encode())

@@ -104,3 +104,46 @@ def test_revoked_or_unbound_origin_never_opens_a_page(discover):
 def test_overflow_never_truncates_to_a_winner(discover):
     discover.add("Courier.\n\n" * 13)
     assert discover.resolve() == "discovery_limit"
+
+
+@pytest.mark.parametrize(("labels", "expected"), [
+    (("mention", "original"), 1), (("original", "mention"), 0),
+    (("original", "original"), "competing"), (("unclear", "original"), "competing"),
+    (("tie", "mention"), "competing"), (("mention", "mention"), "discovery_required"),
+    (("unclear", "invalid"), "invalid"),
+])
+def test_comparison_requires_unique_original(discover, monkeypatch, labels, expected):
+    from application_state.agent_conversation import jev_retrieval_contract, revision_selection as selection
+
+    discover.add("The courier sailed away.")
+    discover.add("The courier arrived.")
+    leads = discover.resolve()
+    monkeypatch.setattr(jev_retrieval_contract, "validated_choice_answers", lambda result, names: None)
+    answers = {}
+    for i, label in enumerate(labels, 1):
+        probabilities = {choice: float(label == choice) for choice in selection.OPTIONS}
+        if label == "tie":
+            label = "original"
+            probabilities.update(original=.5, mention=.5)
+        answers[f"passage{i}"] = NS(selected=label, probabilities=probabilities)
+    if expected == "invalid":
+        with pytest.raises(ValueError, match="Invalid actual semantic selection"):
+            selection.decide(NS(answers=answers), leads)
+    else:
+        assert selection.decide(NS(answers=answers), leads) == (
+            leads.passages[expected] if isinstance(expected, int) else expected)
+
+
+@pytest.mark.parametrize(("change", "reason"), [
+    (dict(working_copy_revision=3), "stale"), (dict(object_revision=3), "stale"),
+    (dict(markdown="The courier never arrived."), "stale"), (dict(dirty=True), "dirty"),
+    (dict(recap_session=1), "unavailable"),
+])
+def test_reopen_all_competitors_before_selection(discover, change, reason):
+    from application_state.agent_conversation.revision_selection import current_passages
+    discover.add("The courier sailed away.", title="A")
+    second = discover.add("The courier arrived.", title="B")
+    leads = discover.resolve()
+    assert current_passages(None, "river", leads)["passage2"] == {"title": "B", "text": "The courier arrived."}
+    vars(discover.saved[second]).update(change)
+    assert current_passages(None, "river", leads) == reason

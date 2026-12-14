@@ -162,11 +162,19 @@ def response_guidance(execution):
     decision = recorded_response(execution)
     if decision is None:
         return None
+    if decision.relation == "accept":
+        from .revision_selection import RevisionInvalidated, RevisionSelection
+        for event in execution.events:
+            if type(event) in (RevisionInvalidated, RevisionSelection) and event.destination in (
+                    "stale", "dirty", "unavailable"):
+                return ("The original changed or is no longer available. Nothing was saved. "
+                        "Explain that the source must be checked again before editing.")
     return {
         "explain": "Explain the proposed change from dialogue. Preserve all qualifications.",
         "preview": "Show only a preview of the proposed wording. Leave the decision open.",
         "unclear": "Resolve only the material ambiguity. Never infer acceptance.",
-        "accept": "The offered change was requested. This discussion cannot save it. Be explicit about what remains unsaved.",
+        "accept": "Use the author's correction over any paraphrase in the offer. Keep identities, memberships "
+                  "and qualifications exact. The offered change was requested. This discussion cannot save it. Be explicit about what remains unsaved.",
         "cancel": "Acknowledge the cancellation. Do not repeat or revive the offer.",
         "redirect": "The proposed destination changed. The earlier offer no longer applies.",
         "amend": "Use the new correction. Preserve earlier details the author did not change.",

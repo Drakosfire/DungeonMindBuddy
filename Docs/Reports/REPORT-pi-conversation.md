@@ -512,3 +512,19 @@ The Build route control uses a Graph assertion from a saved recap plus an uncite
 50 focused controls passed. Review caught repeated acquisition epochs consuming the limit and clipped trailing spaces outside the selected section. Both fixes passed 14 discovery checks. Another 19 controls passed across short replies, competing sources beyond the history window, and objective continuity.
 
 Mounted p5h-82fb573a at 13160535936 (coverage manifest 18ffd526ce4b2b03942143ff78cdb463e6260a38c0453ae0bad1a123f4907da4) passed both PAGE-EDIT-3 cases. CLARIFY-1/2 remained unproven for message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,926 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 694 output). Cost unavailable. Seed and reader cleanup verified. No discovery in the mounted cohort.
+
+### P5h Signed-in candidate readback
+
+[Release 1fe0c7ce75c](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49282222503) completed all three turns once and restored them on reload from blank Build. The answer still cited only session 8. On acceptance Buddy recovered the chronicle founding paragraph [34,193) and the incidental tower mention [137,226). Both hashes matched an independent check of the fixture bytes. The recap was excluded. No page changed.
+
+The first answer missed the chronicle. The offer and unsaved suggestion weakened “were secretly rebels” to “secretly aligned with the rebels”. Keep the author's correction authoritative through selection and editing. DO-IT remains open.
+
+### P5i Compare the original and incidental mentions
+
+Only an accepted offer with unresolved search hits gets an additional Pi decision. Jev sees the correction, proposal, earlier account and numbered passages with titles. The host checks current access and candidate identity at preparation, dispatch and settlement. Only one clear original with all other candidates classified as mentions may resolve a destination. A tie, uncertainty or two originals leave the destination unresolved. A settled comparison can hand off to the writer. An interrupted comparison cannot. This step has no document write authority.
+
+The Build control uses actual retained search hits. The World controls supply one verified paragraph as a candidate to isolate dispatch, replay, protected identifiers and recovery across both entry surfaces. Provider responses are simulated. Signed-in disambiguation is a separate check.
+
+Mounted p5i-e0132dc1 at dae4aacd1cf (coverage manifest 6fd6c56f26f97fb2cf26b523fe00a401b3b197759d6a7addc5d13dc3cd17ad35) passed PAGE-EDIT-3 and its stale variant. CLARIFY-1/2 remain unproven for message, relevance and effects. PLAN-CARDS-1 failed selected_source_only and typed_playable_scene. 92 cases unobserved. Median 2,595 ms vs 2,830 pre-Pi. Jev 1.14 made 11 calls (13,169 input and 1,635 output tokens), gpt-6-luna five (10,165 input and 750 output). Cost unavailable. Seed and reader cleanup verified. This cohort does not exercise candidate comparison.
+
+Independent review found two gaps outside that sample. Invalidation before dispatch now persists a reason without a provider call. SDK entry checks the actual request against current sources once more. A changed source during inference invalidates the result.

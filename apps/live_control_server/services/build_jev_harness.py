@@ -694,6 +694,7 @@ class BuildJevHarness:
         finally:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)
+            self.calls.extend(getattr(adapter, "revision_calls", ()))
             if writer is not None and writer.call is not None:
                 self.calls.append(writer.call)
             if writer is not None:

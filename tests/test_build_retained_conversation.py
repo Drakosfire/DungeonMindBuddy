@@ -1361,7 +1361,8 @@ def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch
     assert _resolve_only_recap(case.turn, ref.artifact, GM) == "unavailable"
 
 
-@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap", "discover"])
+@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap", "discover",
+                                  "dirty_preparation", "withdraw_at_entry", "stale_response"])
 def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch, role):
     from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     from application_state.agent_conversation import AgentConversationService
@@ -1369,7 +1370,8 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     from tests.test_source_statements import make_lane, GM, BODY
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    sole_recap = role in {"sole_recap", "discover"}
+    discover = role in {"discover", "dirty_preparation", "withdraw_at_entry", "stale_response"}
+    sole_recap = role == "sole_recap" or discover
     graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True,
                       recap_session=8 if sole_recap else None)
     mixed = role is not None and not sole_recap
@@ -1378,7 +1380,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         from apps.live_control_server.services import plan_source_turn
         monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: graph.repo)
         monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: graph.repo)
-    if role == "discover":
+    if discover:
         from tests.test_demo_j1_native_world_source_admission import _committed_source, _admit
         paragraph = "B left the city aboard a ferry."
         body = "The bell rang. 🌿\n\n" + paragraph + "\n\nThe gate closed."
@@ -1394,7 +1396,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         context = next(b.evidence_ref_id for b in recap.bindings if b.client_ref == "context")
         graph.meta = replace(graph.meta, evidence_ref_ids=(*graph.meta.evidence_ref_ids, context))
     case = _fresh_case(graph, tmp_path, monkeypatch, None, False, False, False,
-        direct_source="search-only" if role == "discover" else False,
+        direct_source="search-only" if discover else False,
         message="What do we know about B?", requested_work="discuss", capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
     citations = case.turn.completion.native_assertion_citations
@@ -1404,7 +1406,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         assert history and graph_workspace_claim(case.turn, history, GM) == "recap"
         citations = [c for c in citations if c.source_artifact_id != recap.source_artifact_id]
     original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Test Source"
-                 and (role != "discover" or str(s.page.work_object_id) != record.document_id)]
+                 and (not discover or str(s.page.work_object_id) != record.document_id)]
     claim = graph_workspace_claim(case.turn, citations, GM)
     assert not isinstance(claim, str), claim
     assert str(original.work_object_id) == claim[0].document_id
@@ -1425,16 +1427,45 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     if mixed:
         case.writer.tie_reply = role == "reply_tie"
         case.writer.revision_source = "original_account" if case.writer.tie_reply else role
+    from application_state.agent_conversation import revision_selection as comparison
+    from apps.live_control_server.services.revision_selection import pending
+    def sent_comparisons():
+        return [req for req in case.decisions.calls if b'"author_correction"' in req.content]
+
+    if discover and role != "discover":
+        checks = []
+        verify = comparison.verified_request
+        def changed(*args):
+            checks.append(True)
+            if role == "dirty_preparation":
+                return "dirty"
+            if role == "withdraw_at_entry" and len(checks) == 3:
+                return "unavailable"
+            if role == "stale_response" and len(checks) == 4:
+                return "stale"
+            return verify(*args)
+        monkeypatch.setattr(comparison, "verified_request", changed)
+    if role == "withdraw_at_entry":
+        result = case.client.post("/api/live/agent/turn", json=case.request | dict(turn_id=str(uuid4()), message="Do it."))
+        assert result.status_code != 200
+        assert len(checks) == 3 and not sent_comparisons()
+        assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
+        return
     turn = send("Do it.")
     opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
     target = opening.revision_destination
     if sole_recap:
         assert opening.revision_response.relation == "accept"
         assert not opening.revision_response.objective.multiple_sources
-        if role == "discover":
+        if discover:
             from application_state.agent_conversation.revision_destination import RevisionLeads
-            assert isinstance(target, RevisionLeads), (target, [e.kind for e in case.turn.graph_context_execution.events])
+            assert isinstance(target, RevisionLeads), (target, [e.kind for e in turn.graph_context_execution.events])
             lead, = target.passages
+            expected = {"dirty_preparation": "dirty", "stale_response": "stale"}.get(role, lead)
+            assert [e.destination for e in turn.graph_context_execution.events
+                    if type(e) in (comparison.RevisionInvalidated, comparison.RevisionSelection)] == [expected]
+            assert len(sent_comparisons()) == (0 if role == "dirty_preparation" else 1)
+            assert pending(case.writer.adapter) is None
             assert str(lead.document_id) == record.document_id
             assert body.encode()[lead.start_byte:lead.end_byte].decode() == paragraph
         else:

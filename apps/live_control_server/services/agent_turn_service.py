@@ -1955,8 +1955,8 @@ class _ClaimFence:
                                and self.trace is not None and host_work_observer.get() is not None)
             measure = self.trace.measure_host_work if detailed_writer else lambda _: nullcontext()
             try:
-                if (session is not None and session.explicit_build_opening
-                        and not session.accepts_explicit_build_command(method_name)):
+                if session is not None and (method_name == "revision_comparison" or (
+                        session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()
                     finally:
@@ -2047,7 +2047,7 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                if method_name in {"revision_comparison", "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
                                    "read_pending_app_pages", "read_plan_saved_pages_with_passages",
                                    "authorize_native_writer", "authorize_pending_build_writer"}:
                     updated, fresh, _ = result

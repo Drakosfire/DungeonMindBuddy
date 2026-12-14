@@ -52,7 +52,8 @@ def enabled(work, rules, evidence, execution=None, *, history=False):
 GUIDANCE = (
     "When the author corrects a specific earlier account and a source revision is a useful next step, "
     "use one final revision_offer segment. In text, offer the precise proposed change to that account "
-    "as a question. Preserve every correction and qualifier. Copy author_quote verbatim from this "
+    "as a question. Preserve every correction and qualifier. Keep identities and memberships "
+    "exact. Never weaken membership to sympathy or association. Copy author_quote verbatim from this "
     "user message and basis_quote verbatim from the earlier assistant account or a cited claim in this "
     "answer. Use a distinctive excerpt, at most 500 characters each. These quotes are for continuity, "
     "never proof of permission or a destination. Use ordinary discussion for questions, brainstorming, "
