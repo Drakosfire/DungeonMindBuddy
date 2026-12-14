@@ -167,7 +167,7 @@ def visible_assistant_text(message):
     return content
 
 
-def project_opening(turns, *, world_id, conversation_id, limit, project):
+def project_opening(turns, *, world_id, conversation_id, limit, project, objectives=False):
     """Supplemental evidence participates in binding but never extends visible dialogue."""
     scope = world_id, conversation_id
     pairs, offers = [], {}
@@ -181,6 +181,7 @@ def project_opening(turns, *, world_id, conversation_id, limit, project):
         if isinstance(card, RevisionOffer):
             offers[envelope.turn_id] = pair
         pairs.append(pair)
+    revisions = {}
     if offers:
         from .native_statement_input import digest
         revisions = offered_revisions(turns, world_id=world_id, conversation_id=conversation_id)
@@ -189,10 +190,19 @@ def project_opening(turns, *, world_id, conversation_id, limit, project):
                 pair["collaboration"]["account_support"] = revisions[key].account_support
                 if "collaboration_sha256" in pair:
                     pair["collaboration_sha256"] = digest(pair["collaboration"])
+    if objectives:
+        from .revision_objective import active_objective
+        focus = active_objective(turns, world_id=world_id, conversation_id=conversation_id, revisions=revisions)
+        if focus is not None and focus.offer_turn_id not in offers:
+            pairs.insert(0, focus.dialogue_pair())
+        return list(dialogue_messages(pairs)), focus
     return pairs
 
 
+def opening_dialogue(turns, *, world_id, conversation_id):
+    return project_opening(turns, world_id=world_id, conversation_id=conversation_id,
+                           limit=WORLD_HISTORY_LIMIT, project=completed_pair, objectives=True)
+
+
 def completed_dialogue(turns, *, world_id, conversation_id):
-    return list(dialogue_messages(project_opening(
-        turns, world_id=world_id, conversation_id=conversation_id,
-        limit=WORLD_HISTORY_LIMIT, project=completed_pair)))
+    return opening_dialogue(turns, world_id=world_id, conversation_id=conversation_id)[0]

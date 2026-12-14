@@ -2671,6 +2671,9 @@ class AgentConversationService:
                 from .plan_jev_decision import verify_input
                 try:
                     parent=verify_input(turn, event, plan_jev_input_proof)
+                    if getattr(parent, "revision_objective", None) is not None:
+                        from .revision_objective import verify_focus_locked
+                        verify_focus_locked(conn, turn, parent.revision_objective)
                     if (type(execution) is SurfaceNativeExecutionV1
                             and type(execution.policy.action) is NativePlayActionV1
                             and not any(type(prior) is NativeRetrievalAuthorizedV1 for prior in execution.events)):

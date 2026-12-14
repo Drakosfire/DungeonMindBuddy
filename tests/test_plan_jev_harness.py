@@ -300,6 +300,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_: ('openai-api', 'gpt-6-luna', 'https://api.openai.com/v1'))
     research = published or source or evidence == "unavailable"
+    reply_relation = None
     class SelectEvidence(Finish):
         async def handle_async_request(self, req):
             fence = wire.adapter.fence
@@ -313,6 +314,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             body = json.loads(req.content)
             response = await super().handle_async_request(req)
             answer = response.json()
+            if reply_relation:
+                assert body["state"]["pending_revision"].endswith("three bells?")
+                answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
+                    key:float(key == reply_relation) for key in body["questions"]["revision_reply"]["criteria"]})
+                return httpx2.Response(200, request=req, json=answer)
             if source:
                 assert ("keyword_selection_guidance" in body["state"]) == (len(self.calls) == 2)
             if research and len(wire.calls) == len(preparations):
@@ -338,7 +344,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
 
     class Answer(WriterWire):
         async def handle_async_request(self, req):
-            if source:
+            if reply_relation:
+                segment = dict(kind="discussion", text="The revision concerns the number of bells.")
+            elif source:
                 frames = [json.loads(m["content"]) for m in json.loads(req.content)["input"]]
                 frame = next(row for row in frames if "native_body_evidence" in row)
                 excerpt, = frame["native_body_evidence"]["excerpts"]
@@ -373,7 +381,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert "two alternative outcomes" not in instructions
                     segment = dict(kind="proposal", label="invented_idea", text="Dusk settled over the wall.")
             segments = [segment]
-            if evidence == "offer":
+            if evidence == "offer" and not reply_relation:
                 assert "revision_offer" in json.loads(req.content)["instructions"]
                 segments.append(dict(kind="revision_offer", author_quote="Éphanna heard three bells",
                     basis_quote="Éphanna heard", text="Shall I revise the account to say Éphanna heard three bells?"))
@@ -747,11 +755,11 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         from application_state.agent_conversation.contextual_followup import build_followup_input
         from application_state.agent_conversation.dialogue_projection import semantic_pairs
         from uuid import uuid4 as fresh_id
-        history = service.list_build_dialogue(world, conversation)
+        build_history = service.list_build_dialogue(world, conversation)
         followup = build_followup_input(world_id=world, conversation_id=conversation,
-            pointer_revision=1, turn_id=fresh_id(), original_message="Why?", history=history)
+            pointer_revision=1, turn_id=fresh_id(), original_message="Why?", history=build_history)
         assert followup.dialogue[-2].provider_message()["proposed_work"] == (
-            semantic_pairs(history)[-1]["proposed_work"]
+            semantic_pairs(build_history)[-1]["proposed_work"]
         ) == json.loads(messages[-1]["content"])["proposed_work"]
     assert bool(turn.completion.native_body_citations) == source
     assert bool(replay["plan_context"]["completion"]["native_body_citations"]) == source
@@ -785,6 +793,64 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert not accepts(graph_context_receipt="graph_context_receipt #- '{work_context,origin_surface_id}'")
         assert not accepts(graph_context_execution="graph_context_execution #- '{policy,action,intent,primary_work}'")
         assert not accepts(graph_context_execution="jsonb_set(graph_context_execution, '{policy,action,intent,primary_work}', '{}'::jsonb)")
+    if evidence == "offer":
+        from application_state.agent_conversation.dialogue_projection import opening_dialogue
+        from application_state.agent_conversation.revision_objective import verify_focus_locked
+        from dataclasses import replace
+        _, original = opening_dialogue([turn], world_id=world, conversation_id=conversation)
+        pending = SimpleNamespace(world_id=world, conversation_id=conversation, sequence=turn.sequence + 1)
+        with psycopg.connect(application_state_dsn) as conn:
+            verify_focus_locked(conn, pending, original)
+            fake = replace(original.citations[0], revision="invented")
+            forged = original.model_copy(update={"citations": (fake, *original.citations[1:])})
+            with pytest.raises(ValueError, match="supporting claims"):
+                verify_focus_locked(conn, pending, forged)
+            missing = original.model_copy(update={"citations": (), "proposal":
+                original.proposal.model_copy(update={"account_support": "conversation only"})})
+            with pytest.raises(ValueError, match="supporting claims"):
+                verify_focus_locked(conn, pending, missing)
+        for reply_relation, message in (("explain", "Which change?"), ("cancel", "Forget that revision.")):
+            request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
+            baseline = capture_pointer()
+            history.reset_mock()
+            calls = len(decisions.calls), len(wire.calls)
+            reference = None
+            if surface == "plan" and reply_relation == "explain":
+                from application_state.agent_conversation import library
+                from application_state.errors import ApplicationStateConflictError
+                with monkeypatch.context() as patch:
+                    patch.setattr(AgentConversationService, "_claim_turn",
+                                  Mock(side_effect=ApplicationStateConflictError("before first dispatch")))
+                    assert asyncio.run(post()).status_code in {409, 503}
+                pending = library.read_turn_status(world, request.turn_id)
+                restarted = AgentConversationService()
+                claim, _ = restarted.claim_shared_opening(
+                    restarted.inspect_turn(world_id=world, turn_id=pending["turn_id"]), lease_seconds=120)
+                assert claim.disposition == "claimed" and not claim.turn.graph_context_execution.events
+                with psycopg.connect(application_state_dsn) as conn:
+                    conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp() WHERE turn_id=%s",
+                                 (pending["turn_id"],))
+                lost = library.read_turn_status(world, request.turn_id)
+                assert lost["status"] == "expired"
+                reference = dict(conversation_id=str(conversation), turn_id=str(lost["turn_id"]),
+                                 revision=lost["revision"])
+                history.reset_mock()
+            follow = asyncio.run(post(continuation=reference))
+            assert follow.status_code == 200, follow.text[:500]
+            assert asyncio.run(post()).status_code == 200
+            assert history.call_count == 1
+            assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1, calls[1] + 1)
+            for content in (decisions.calls[-1].content, wire.calls[-1].content):
+                assert str(turn.turn_id) not in content.decode()
+                assert str(conversation) not in content.decode()
+            reopened = service.list_turns(world, conversation)
+            choice, = [e.revision_response for e in reopened[-1].graph_context_execution.events
+                       if getattr(e, "revision_response", None)]
+            assert choice.relation == reply_relation
+            assert choice.objective.offer_turn_id == turn.turn_id
+            assert choice.objective.citations[0].turn_id == turn.turn_id
+            _, focus = opening_dialogue(reopened, world_id=world, conversation_id=conversation)
+            assert focus == (choice.objective if reply_relation == "explain" else None)
     if published:
         request = request.model_copy(update={"turn_id": str(uuid4()), "message": "What did B do again?"})
         baseline = capture_pointer()

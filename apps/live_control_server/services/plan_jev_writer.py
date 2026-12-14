@@ -509,7 +509,7 @@ class PlanJevWriter:
             format_version = 2
             if receipt.work_context.surface_id == "world":
                 from application_state.agent_conversation.revision_offer import enabled as offers_enabled
-                if offers_enabled(self.work_frame, rule_frame, self.frame):
+                if offers_enabled(self.work_frame, rule_frame, self.frame, turn.graph_context_execution):
                     format_version = 12
                 self.provider_work = {k: v for k, v in self.work_frame.items() if k != "schema"}
             elif self.work_frame.get('schema') == PLAY_WORK_SCHEMA:
@@ -615,7 +615,10 @@ class PlanJevWriter:
         )
         if task is not None:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
+            from application_state.agent_conversation.revision_objective import response_guidance
             prompt = compose_response_prompt(
+                revision_reply=response_guidance(turn.graph_context_execution)
+                    if receipt.work_context.surface_id == "world" else None,
                 world_discussion=receipt.work_context.surface_id == "world",
                 revision_offers=format_version == 12,
                 task=task, current_draft=self.provider_work.get("current_draft"),

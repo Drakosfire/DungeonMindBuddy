@@ -14,6 +14,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, model_validator
 from generationengine.types import ChoiceDecisionAnswer, ChoiceDecisionQuestion, DecisionRequest, DecisionResult
 
+from .revision_objective import OPTIONS, QUESTION, RevisionObjective
 from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KEYWORD_KIND,
     RECOVERY_KEYWORD_GUIDANCE)
 
@@ -106,6 +107,7 @@ class NativeBuildRetrievalDecisionInputV3(NativeBuildRetrievalDecisionInputV2):
 
 class NativeRetrievalDecisionInputV2(NativeRetrievalDecisionInputV1):
     """Current Plan navigation; shared relevance wording appears once."""
+    revision_objective: RevisionObjective | None = Field(default=None, exclude_if=lambda value: value is None)
     schema_: Literal["dmb_native_retrieval_decision_input_v2"] = Field(
         default="dmb_native_retrieval_decision_input_v2", alias="schema")
 
@@ -294,6 +296,11 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                       "follow-ups. Dialogue helps identify the subject but is never evidence. Choose "
                       "finish_retrieval for ordinary conversation, clarification, or creative drafting "
                       "and rewriting that need no facts from the World. Always finish when asked to avoid lookup."))
+    if getattr(request, "revision_objective", None) is not None:
+        if (type(request) is not NativeRetrievalDecisionInputV2 or request.candidates or request.examined_candidates
+                or request.allowed_operations != ("discover_more", "finish_retrieval")):
+            raise ValueError("Revision response requires the initial World decision")
+        questions.append(ChoiceDecisionQuestion(name="revision_reply", options=OPTIONS, question=QUESTION))
     if _planned_input(request):
         questions.append(ChoiceDecisionQuestion(name='post_read_plan',
             options=('review_after_reads', 'finish_if_selected_reads_succeed'),
@@ -438,6 +445,8 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
         work=semantic_frame(request.play_work)
         del work['dialogue_reference']  # The parent supplies dialogue exactly once below.
         state['surface_work']=work
+    if getattr(request, "revision_objective", None) is not None:
+        state["pending_revision"] = request.revision_objective.proposal.text
     if request.dialogue:
         state["dialogue_reference"] = [row.model_dump() for row in request.dialogue]
     if controller_accounting is not None:
@@ -490,7 +499,12 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     expected = {"operation", *(f"candidate_{i}" for i in range(len(request.candidates)))}
     if _planned_input(request):
         expected.add('post_read_plan')
-    return _selection_from_choices(request, validated_choice_answers(result, expected))
+    if getattr(request, "revision_objective", None) is not None:
+        expected.add("revision_reply")
+    choices = validated_choice_answers(result, expected)
+    if "revision_reply" in choices and choices["revision_reply"] not in OPTIONS:
+        raise ValueError("Unknown reply to a revision offer")
+    return _selection_from_choices(request, choices)
 
 
 

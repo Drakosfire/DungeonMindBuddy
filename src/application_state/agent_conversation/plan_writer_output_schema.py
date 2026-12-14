@@ -302,7 +302,7 @@ def native_output_format(frame, rules, work_frame, *, build_local=False, format_
         raise ValueError('Shared output requires its actual supported work frame')
     if format_version == 12:
         from .revision_offer import RevisionOffer, enabled
-        if not enabled(work_frame, rules, frame):
+        if not enabled(work_frame, rules, frame, execution):
             raise ValueError("Revision offers require ordinary World discussion")
         variants.append(RevisionOffer.model_json_schema())
     schema=_answer_schema(variants,ASSERTION_POLICY,rules,prose,
