@@ -370,7 +370,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                         choices.update(requested_work="discuss", source_use="conversation_only", revision_reply="new_topic")
                 if run_accept:
                     choices.pop("source_use")
-                    choices["requested_work"] = "different_destination"
+                    choices["requested_work"] = "discuss" if reply_relation == "new_topic" else "different_destination"
                 answers = {name: dict(type="choice", choice=c, confidence=1,
                            probabilities={key: float(key == c) for key in body["questions"][name]["criteria"]})
                            for name, c in choices.items()}
@@ -448,12 +448,17 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if adventure_stale and reply_relation == "accept":
                 assert "Nothing was saved" in packet["instructions"]
                 assert packet["text"]["format"]["name"] != "revise_paragraph"
-            if prep_repeat and reply_relation in ("unclear", "new_topic"):
+            if (prep_repeat or run_accept) and reply_relation in ("unclear", "new_topic"):
                 from application_state.agent_conversation.native_plan_assertions import POLICY
                 guidance = "Never infer acceptance" if reply_relation == "unclear" else "Follow the new topic"
                 assert guidance in packet["instructions"]
                 if reply_relation == "unclear":
                     segment = dict(kind="discussion", text="Which change do you mean?")
+                elif run_accept:
+                    frames = [json.loads(row["content"]) for row in packet["input"] if row["content"].startswith("{")]
+                    work = next(frame for frame in frames if "current_play" in frame)
+                    note = next(source for source in work["current_play"] if source["source_kind"] == "scene_note")
+                    segment = dict(kind="authored_excerpt", selection_id=note["text_blocks"][0]["selection_id"])
                 else:
                     segment = dict(kind="authored_excerpt", selection_id="work1")
                 self.text = json.dumps(dict(schema=POLICY, answer_segments=[segment],
@@ -1192,8 +1197,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     assert messages[-1]["saved_passage"] == messages[-2]["saved_passage"] == link
                     assert (len(decisions.calls), len(wire.calls)) == (counts[0]+1, counts[1])
                     assert len(service.list_turns(world, conversation)) == len(reopened) + 1
-                if prep_repeat:
-                    for reply_relation, message in (("unclear", "That one?"), ("new_topic", "What does this Plan say about the tower?")):
+                if prep_repeat or evidence == "run_accept":
+                    topic = "What is the saved note on this scene?" if run_accept else "What does this Plan say about the tower?"
+                    for reply_relation, message in (("unclear", "That one?"), ("new_topic", topic)):
                         request = request.model_copy(update={"turn_id": str(uuid4()), "message": message})
                         baseline = capture_pointer()
                         answer = asyncio.run(post())
@@ -1203,6 +1209,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                         assert latest[-1].graph_context_execution.events[-1].revision_replay is None
                         _, objective = opening_dialogue(latest, world_id=world, conversation_id=conversation)
                         assert objective == (focus if reply_relation == "unclear" else None)
+                        if run_accept:
+                            assert current_run() == run_before
+                            if reply_relation == "new_topic":
+                                assert "Saved native note" in latest[-1].assistant_text
             else:
                 assert focus == (choice.objective if reply_relation == "explain" else None)
     if published:
