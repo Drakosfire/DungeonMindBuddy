@@ -96,7 +96,7 @@ function isLorePageDraft(value: unknown): boolean {
 }
 
 export function isSurfaceNativeCompletion(
-  v:unknown,r:SurfaceNativeContextReceiptV1|BuildPendingContextReceiptV1,membership?:unknown,
+  v:unknown,r:SurfaceNativeContextReceiptV1|BuildPendingContextReceiptV1,membership?:unknown,authorMessage?:unknown,
 ):v is SurfaceNativeCompletionV1 {
   if(!exact(v,['schema','surface_id','context_receipt_sha256','producing_provider_attempt_id','answer_basis','answer_context_status','answer_segments','collaboration','saved_source_citations','native_body_citations','native_clause_citations','native_assertion_citations',
     ...(v && typeof v === 'object' && Object.hasOwn(v,'contextual_choice_requests') ? ['contextual_choice_requests'] : [])])
@@ -151,7 +151,7 @@ export function isSurfaceNativeCompletion(
   // A Prep revision can end in discussion before Graph acquisition. Its link is validated separately.
   const prepDiscussion=work.surface_id==='plan' && authority && 'schema' in authority
     && authority.schema==='dmb_native_plan_source_pending_v1' && v.collaboration===null
-    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation');
+    && v.answer_segments.every(row=>row?.kind==='discussion'||row?.kind==='limitation'||row?.kind==='revision_offer');
   for(const [i,s] of v.answer_segments.entries()) {
     if(!s||typeof s!=='object'||!text(s.text))return false;
     if(s.kind==='source_passage_claim') {if(!exact(s,['kind','text']))return false;sources.add(i);}
@@ -182,8 +182,11 @@ export function isSurfaceNativeCompletion(
       if (!exact(s,['kind','text','author_quote','basis_quote']) || [...s.text].length > 2000
         || ![s.author_quote,s.basis_quote].every(q => text(q) && [...q].length <= 500)
         || v.answer_segments.slice(i+1).some(row => row?.kind !== 'limitation')) return false;
-      if (work.surface_id==='plan' && (!q || !('question' in q) || !text(q.question)
-        || !text(s.author_quote) || !q.question.includes(s.author_quote))) return false;
+      if (work.surface_id==='plan') {
+        const question=q?.schema==='dmb_native_plan_query_unavailable_v1' ? authorMessage
+          : q && 'question' in q ? q.question : null;
+        if (!text(question) || !text(s.author_quote) || !question.includes(s.author_quote)) return false;
+      }
       discussion=true;
     }
     else if((work.surface_id==='build'||work.surface_id==='world'||prepDiscussion)&&s.kind==='discussion') {if(!exact(s,['kind','text']))return false;discussion=true;}
@@ -373,7 +376,7 @@ export function isPlanGraphClarification(v:unknown,r:SurfaceNativeContextReceipt
 /** The shared response envelope is independent of the surface-owned work shape. */
 export function isSurfaceNativeContext(
   v:unknown, validateWork:(work:unknown)=>work is SurfaceNativeWorkContextV1,
-  validateExecution:(execution:unknown)=>boolean, history=false,
+  validateExecution:(execution:unknown)=>boolean, history=false, authorMessage?:unknown,
 ):v is import('../api/types').AgentSurfaceNativeContextResponseV1 {
   const buildMembership=typeof v==='object'&&v!==null&&'deferred_build_citations' in v;
   const settledWorld=typeof v==='object'&&v!==null&&'settled_world_graph' in v;
@@ -386,7 +389,7 @@ export function isSurfaceNativeContext(
     ||settledWorld&&v.receipt.native_query.schema!=='dmb_native_plan_graph_query_pending_v1'
       &&v.receipt.native_query.schema!=='dmb_native_play_world_pending_v1'
     ||v.execution!==null&&!validateExecution(v.execution)||typeof v.delivery_replay!=='boolean'
-    ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,settledWorld?v.settled_world_graph:v.deferred_build_citations)
+    ||(v.completion===null?membership:!(isSurfaceNativeCompletion(v.completion,v.receipt,settledWorld?v.settled_world_graph:v.deferred_build_citations,authorMessage)
       ||!membership&&isPlanGraphClarification(v.completion,v.receipt)
       ||!membership&&v.receipt.work_context.surface_id==='build'&&(isBuildAuthoringCompletion(v.completion,v.receipt.context_receipt_sha256)||isBuildImageCompletion(v.completion,v.receipt.context_receipt_sha256)
         ||isBuildGraphReferenceCompletion(v.completion,v.receipt.context_receipt_sha256)

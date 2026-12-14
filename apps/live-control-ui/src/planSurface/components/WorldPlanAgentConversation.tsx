@@ -1588,11 +1588,12 @@ function isWorldPlanContextProjection(
   value: unknown,
   request?: WorldPlanAgentTurnRequestV1,
   historyTurn = false,
+  authorMessage: unknown = request?.message,
 ): value is WorldPlanAgentPlanContextV2 {
   if(isRecord(value)&&value.schema==='dmb_agent_surface_native_context_response_v1') {
     return isSurfaceNativeContext(value,
       (work):work is Extract<import('../../api/types').SurfaceNativeWorkContextV1,{surface_id:'plan'}>=>isSharedPlanWork(work,request),
-      isWorldPlanGraphExecution,historyTurn)
+      isWorldPlanGraphExecution,historyTurn,authorMessage)
       &&(!request||value.receipt.native_query.schema==='dmb_native_plan_query_unavailable_v1'||value.receipt.native_query.question===request.message);
   }
   if(isRecord(value) && (value.schema==='dmb_agent_plan_source_context_response_v1' || value.schema==='dmb_agent_plan_native_context_response_v1')) {
@@ -2047,7 +2048,7 @@ function isHistoryTurn(
         && value.assistant_text === completion.answer_segments.map(segment => segment.text).join("\n")
       : completion === null;
   }
-  if (!isWorldPlanContextProjection(value.plan_context, undefined, true)
+  if (!isWorldPlanContextProjection(value.plan_context, undefined, true, value.user_text)
     || !isHistoryPlanReceiptBound(value.plan_context.receipt, provenance, worldId,value.user_text)) return false;
   const hasCompletion = value.plan_context.completion !== null;
   return value.lifecycle_status === "completed" ? hasCompletion && (value.plan_context.schema!=='dmb_agent_surface_native_context_response_v1' || value.assistant_text===value.plan_context.completion!.answer_segments.map(s=>s.text).join("\n")) : !hasCompletion;
@@ -2326,7 +2327,7 @@ async function isHistoryReceiptDigestBound(turn: unknown): Promise<boolean> {
   if (isRecord(turn.provenance) && typeof turn.provenance.world_id === "string"
       && isWorldDiscussionHistory(context, turn.provenance, turn.provenance.world_id, turn.user_text))
     return isReceiptDigestBound(context.receipt);
-  return isWorldPlanContextProjection(context, undefined, true)
+  return isWorldPlanContextProjection(context, undefined, true, turn.user_text)
     && isReceiptDigestBound(context.receipt);
 }
 

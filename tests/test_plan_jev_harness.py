@@ -350,8 +350,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if (prep_offer or prep_accept or prep_repeat) and body["state"].get("surface") == "plan":
                 self.calls.append(req)
                 if prep_offer:
-                    assert "pending_revision" not in body["state"]
                     choices = {"requested_work": "discuss", "source_use": "conversation_only"}
+                    if reply_relation == "amend":
+                        assert body["state"]["pending_revision"].endswith("three bells?")
+                        choices["revision_reply"] = "amend"
+                    else:
+                        assert "pending_revision" not in body["state"]
                 else:
                     if reply_relation == "accept":
                         if revoke:
@@ -397,7 +401,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 if reply_relation == "page_title":
                     assert pending["awaiting"] == "original_page_title"
                     pending = pending["offer"]
-                assert pending.endswith("three bells?")
+                assert pending.endswith("four bells?" if prep_offer else "three bells?")
                 if revoke and reply_relation == "accept":
                     revocations.append("after_vote")
                 answer["answers"]["revision_reply"].update(choice=reply_relation, probabilities={
@@ -429,11 +433,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     class Answer(WriterWire):
         async def handle_async_request(self, req):
             packet = json.loads(req.content)
-            if prep_offer and reply_relation == "offer":
+            if prep_offer and reply_relation in ("offer", "amend"):
                 assert "revision_offer" in packet["instructions"]
+                correction = "Éphanna heard four bells" if reply_relation == "amend" else "Éphanna heard three bells"
                 self.text = json.dumps(dict(schema="dmb_surface_evidence_answer_v8", answer_segments=[
-                    dict(kind="revision_offer", author_quote="Éphanna heard three bells",
-                         basis_quote="Éphanna heard the guard.", text="Shall I revise the account to say Éphanna heard three bells?")],
+                    dict(kind="revision_offer", author_quote=correction,
+                         basis_quote="Éphanna heard the guard.", text=f"Shall I revise the account to say {correction}?")],
                     limitations=[], requested_detail_gaps=[]))
                 return await super().handle_async_request(req)
             if prep_stale and reply_relation == "accept":
@@ -453,9 +458,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if packet["text"]["format"]["name"] == "revise_paragraph":
                 revision, rules = [json.loads(row["content"]) for row in packet["input"]]
                 assert revision["original_paragraph"] == "Éphanna heard the guard."
-                assert "Éphanna heard three bells" in revision["author_correction"]
+                expected = "Éphanna heard four bells" if prep_offer else "Éphanna heard three bells"
+                assert expected in revision["author_correction"]
                 assert not rules["lookups"]
-                self.text = json.dumps(dict(replacement="Éphanna heard three bells."))
+                self.text = json.dumps(dict(replacement=expected + "."))
                 return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")
@@ -953,6 +959,14 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         _, focus = opening_dialogue(turns, world_id=world, conversation_id=conversation)
         assert focus.citations[0].turn_id == turn.turn_id
         assert pages.snapshot_page(str(before.page.work_object_id), world_id=world).markdown == before.markdown
+        reply_relation = "amend"
+        request = request.model_copy(update={"turn_id": str(uuid4()), "message": "Actually, Éphanna heard four bells."})
+        baseline = capture_pointer()
+        amended = asyncio.run(post())
+        assert amended.status_code == 200, amended.text[:400]
+        latest = service.list_turns(world, conversation)
+        _, focus = opening_dialogue(latest, world_id=world, conversation_id=conversation)
+        assert focus.offer_turn_id == latest[-1].turn_id and focus.citations[0].turn_id == turn.turn_id
         reply_relation = "accept"
         request = blank.model_copy(update={"turn_id": str(uuid4()), "message": "Do it."})
         baseline = capture_pointer()
@@ -960,7 +974,7 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
         assert saved.status_code == 200, saved.text[:400]
         assert asyncio.run(post()).status_code == 200
         updated = pages.snapshot_page(str(before.page.work_object_id), world_id=world)
-        assert updated.markdown == before.markdown.replace("Éphanna heard the guard.", "Éphanna heard three bells.")
+        assert updated.markdown == before.markdown.replace("Éphanna heard the guard.", "Éphanna heard four bells.")
         assert updated.page.object_revision == before.page.object_revision + 1
         return
     if evidence == "offer":

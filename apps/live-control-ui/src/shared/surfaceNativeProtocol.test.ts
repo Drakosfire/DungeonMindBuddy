@@ -620,4 +620,11 @@ it('binds a Prep offer to the correction and keeps the proposal separate from a 
   expect(valid([{...offer,basis_quote:''}])).toBe(false);
   expect(valid([{...offer,document_id:'unknown'}])).toBe(false);
   expect(valid([offer,offer])).toBe(false);
+  expect(valid([{kind:'discussion',text:'I understand the correction.'},offer])).toBe(true);
+  const unavailable={...c,completion,receipt:{...c.receipt,native_query:{
+    schema:'dmb_native_plan_query_unavailable_v1',managed_world_id:c.receipt.work_context.plan_basis.world_id,
+    reason:'native_graph_head_unavailable'}}};
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true,receipt.native_query.question)).toBe(true);
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true,'A different request')).toBe(false);
+  expect(isSurfaceNativeContext(unavailable,work,()=>true,true)).toBe(false);
 });
