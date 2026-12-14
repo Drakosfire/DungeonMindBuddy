@@ -55,7 +55,8 @@ def lane(application_state_dsn, tmp_path, monkeypatch):
 
 
 def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
-              source_classification="dungeonbuddy.source:worldbuilding", publish_last_passage=False, workspace_origin=False):
+              source_classification="dungeonbuddy.source:worldbuilding", publish_last_passage=False, workspace_origin=False,
+              recap_session=None):
     monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", "statement-tests")
     repo = repo if repo is not None else InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(sources, "_repository", lambda: repo)
@@ -64,6 +65,12 @@ def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
     )
     world = create_world_container(name="Statement fixture " + uuid4().hex)
     world, record = _committed_source(tmp_path, markdown=BODY, world=world)
+    revision = record.revision
+    if recap_session is not None:
+        from application_state.content import pages
+        saved = pages.update_page(record.document_id, world_id=world.world_id, expected_revision=revision,
+                                  recap_campaign_id=world.world_id, recap_session=recap_session)
+        revision = saved.page.object_revision
     domain = dungeonbuddy_world_domain_contract()
     profile = dungeonbuddy_dnd5e_custom_predicate_profile()
     initialize_empty_knowledge_space(
@@ -103,7 +110,7 @@ def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
                 source_classification=source_classification,
                 authority="primary", visibility={"kind": "labels_any", "labels": [GM_LABEL]},
                 origin=({"namespace": "dungeonbuddy.workspace-document-registry", "object_id": record.document_id,
-                         "revision_id": f"registry-revision:{record.revision}"} if workspace_origin else
+                         "revision_id": f"registry-revision:{revision}"} if workspace_origin else
                         {"namespace": "test.document", "object_id": record.document_id, "revision_id": "1"}),
                 spans=spans,
             ),
