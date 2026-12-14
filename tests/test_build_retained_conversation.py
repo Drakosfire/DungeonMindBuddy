@@ -884,6 +884,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         if relation:
             assert opening.requested_work == "discuss"
             assert opening.revision_response.relation == relation
+            assert opening.revision_destination == ("discovery_required" if relation == "accept" else None)
             assert opening.revision_response.objective.offer_turn_id == offered
             if not data["build_authored_references"]:
                 assert "partial retrieval" not in turn.assistant_text
@@ -936,6 +937,13 @@ def test_saved_build_offer_support_in_same_and_previous_answer(lane, tmp_path, m
     assert offer.evidence[0].revision == f"{basis.registry_revision}:{basis.content_sha256}"
     _, focus = owner.list_build_dialogue(**scope, with_objective=True)
     assert focus.citations == offer.evidence
+    from application_state.content import pages
+    from application_state.agent_conversation.revision_destination import resolve_cited_page
+    current = NS(**scope, sequence=turn.sequence + 1)
+    with pages.page_read_snapshot() as conn:
+        target = resolve_cited_page(conn, current, focus, [])
+    # The writer cited the heading and paragraph together.
+    assert target == "passage_required"
 
 
 
@@ -960,6 +968,31 @@ def test_first_saved_offer_support_without_history(lane, tmp_path, monkeypatch):
     offer = offered_revisions([turn], world_id=turn.world_id, conversation_id=turn.conversation_id)[turn.turn_id]
     assert len(offer.evidence) == 1 and offer.evidence[0].turn_id == turn.turn_id
     assert offer.evidence[0].artifact.startswith("page:")
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.content import pages
+    from application_state.agent_conversation.revision_destination import resolve_cited_page
+    scope = dict(world_id=case.world, conversation_id=turn.conversation_id)
+    _, focus = AgentConversationService().list_build_dialogue(**scope, with_objective=True)
+    basis = turn.graph_context_receipt.work_context.source_basis
+    current = NS(**scope, sequence=turn.sequence + 1)
+    with pages.page_read_snapshot() as conn:
+        target = resolve_cited_page(conn, current, focus, [turn])
+        from dataclasses import replace
+        citation, = focus.citations
+        for invalid in (replace(citation, attempt=citation.attempt+1), replace(citation, segment_index=99)):
+            forged = focus.model_copy(update={"citations": (invalid,)})
+            assert resolve_cited_page(conn, current, forged, [turn]) == "unavailable"
+        competing = focus.model_copy(update={"citations": (citation, replace(citation, artifact="another"))})
+        assert resolve_cited_page(conn, current, competing, [turn]) == "competing"
+        foreign = NS(**vars(current))
+        foreign.conversation_id = uuid4()
+        with pytest.raises(ValueError, match="escaped"):
+            resolve_cited_page(conn, foreign, focus, [turn])
+        monkeypatch.setattr(pages, "saved_page_in_transaction", lambda *args, **kwargs: None)
+        assert resolve_cited_page(conn, current, focus, [turn]) == "unavailable"
+    assert str(target.document_id) == basis.document_id
+    source = pages.committed_page(basis.document_id, world_id=case.world).revision
+    assert source.markdown.encode()[target.start_byte:target.end_byte] == b"A proposed conversation."
 
 
 @pytest.mark.parametrize("written", [False, True])
@@ -1078,7 +1111,10 @@ def test_second_clarification_and_explicit_retry_retain_search(lane, tmp_path, m
     assert len(service.list_turns(case.world, case.turn.conversation_id)) == 4
 
 
-def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("change", [None, "dirty", "stale"])
+def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, change):
+    from application_state.content import pages
+    from tests.page_fixtures import save_page
     from application_state.agent_conversation import AgentConversationService
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation import offer_lineage
@@ -1109,3 +1145,53 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch):
     assert not list(offer_lineage.cited_claims(turn.model_copy(update={"assistant_text": "Unrelated."})))
     with pytest.raises(ValueError, match="escaped"):
         list(offer_lineage.cited_claims(turn.model_copy(update={"world_id": "other"})))
+
+    document_id = str(claim.page.document_id)
+    snapshot = pages.snapshot_page(document_id, world_id=case.world)
+    if change == "stale":
+        save_page(tmp_path, document_id, "A later correction.")
+    elif change == "dirty":
+        pages.save_draft(document_id, "A newer draft.", world_id=case.world,
+            expected_revision=snapshot.page.object_revision,
+            expected_working_copy_revision=snapshot.working_copy_revision)
+    before = pages.snapshot_page(document_id, world_id=case.world)
+    case.writer.revision_relation = "accept"
+    case.writer.saved_offer = None
+    request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    result = case.client.post("/api/live/agent/turn", json=request)
+    assert result.status_code == 200, result.text[:300]
+    accepted = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    opening, = [e for e in accepted.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
+    assert pages.snapshot_page(document_id, world_id=case.world) == before
+    target = opening.revision_destination
+    assert opening.requested_work == "discuss"
+    if change:
+        assert target == change
+        return
+    assert target.work_revision_id == before.committed_revision.work_revision_id
+    assert target.working_copy_revision == before.working_copy_revision
+    assert target.document_id == claim.page.document_id
+    assert target.object_revision == claim.page.registry_revision
+    assert target.content_sha256 == claim.page.content_sha256
+    assert target.start_byte == 0 and target.end_byte == len(read.markdown.rstrip().encode())
+
+
+@pytest.mark.parametrize("block", ["# Heading", "> Quote", "- A list", "![alt](art.png)",
+    "[link](https://example.org)", "::: note\nprivate\n:::", "| A |\n|---|\n| B |", "```\ncode\n```"])
+def test_cited_paragraph_protects_structured_markdown(block):
+    from application_state.agent_conversation.revision_destination import paragraph_span
+    assert paragraph_span(block, [(0, len(block.encode()))]) == "unsupported"
+
+
+def test_cited_paragraph_requires_one_exact_block():
+    from hashlib import sha256
+    from application_state.agent_conversation.revision_destination import paragraph_span
+    before = "# Préface\r\n\r\nSame café.\r\n\r\n"
+    text = "Same café."
+    source = before + text + "\r\n"
+    start = len(before.encode())
+    end = start + len(text.encode())
+    assert paragraph_span(source, [(start, start+4), (start+5, end)]) == (
+        start, end, sha256(text.encode()).hexdigest())
+    assert paragraph_span(source, []) == "passage_required"
+    assert paragraph_span(source, [(start-8, start-5), (start, end)]) == "passage_required"

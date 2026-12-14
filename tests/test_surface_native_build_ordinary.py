@@ -367,7 +367,8 @@ def test_optional_page_votes_respect_anchored_current_page_edit(lane, tmp_path, 
 
 @pytest.mark.parametrize("interrupted", [False, True], ids=["ordinary", "recovered"])
 def test_contextual_build_reopens_deferred_page_citation(lane, tmp_path, monkeypatch, interrupted):
-    from application_state.agent_conversation.build_related_pages import PagePointer
+    from application_state.agent_conversation.build_related_pages import PagePointer, RelatedPageRead
+    from application_state.agent_conversation.build_source_free import shared_build_page_selection
     from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
     from application_state.build_proposal.service import BuildProposalService
 
@@ -405,7 +406,12 @@ def test_contextual_build_reopens_deferred_page_citation(lane, tmp_path, monkeyp
     proposed, = BuildProposalService().list(case.world, case.turn.conversation_id)
     citation, = proposed.proposal.citations
     pointer = PagePointer.model_validate(citation.page.model_dump(exclude={"content_sha256"}))
-    assert pointer in ballot.discovered_pages
+    assert ballot.discovered_pages is None
+    read, = [event for event in execution.events if isinstance(event, RelatedPageRead)
+             and event.read_id == citation.read_id]
+    selected, selection = shared_build_page_selection(execution.events[:read.sequence], pointer.document_id)
+    assert selected == pointer and selection.event_id == read.selection_event_id
+    assert read.page == citation.page
     route = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages"
     opened = case.client.get(f"{route}/{citation.read_id}")
     assert opened.status_code == 200, opened.text
@@ -1854,6 +1860,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     return row['text']
                 assert row['body_ref'] == 'current_draft'
                 return work['current_draft']['markdown']
+            if failure == "saved_offer":
+                sections = [row for row in sections if "A proposed conversation." in source_text(row)]
             read_ids=[row['selection'] for row in sections]
             if saved:
                 assert (read_ids or using_prior_citations) and 'A proposed conversation.' in str(work)

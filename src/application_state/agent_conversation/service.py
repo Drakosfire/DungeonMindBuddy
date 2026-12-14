@@ -4477,6 +4477,7 @@ class AgentConversationService:
 
         world_id = _world_id(world_id)
         if (type(decision) is not BuildOpeningIntentSelectedV1
+                or decision.revision_destination is not None
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not isinstance(request_json, str) or not isinstance(response_json, str)
@@ -4502,7 +4503,7 @@ class AgentConversationService:
                 from .revision_objective import verify_focus_locked, build_response
                 objective = decision.revision_response.objective if decision.revision_response else None
                 if objective is not None:
-                    verify_focus_locked(conn, turn, objective)
+                    history = verify_focus_locked(conn, turn, objective)
                 if build_response(objective, wire, response) != decision.revision_response:
                     raise ValueError("Build revision differs from the actual vote")
                 if (work, scope) != (decision.requested_work, decision.discussion_scope):
@@ -4516,6 +4517,10 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the opening intent')
+            if objective is not None and decision.revision_response.relation == "accept":
+                from .revision_destination import resolve_cited_page
+                destination = resolve_cited_page(conn, turn, objective, history)
+                decision = decision.model_copy(update={"revision_destination": destination})
             if guarded_prefix is None:
                 return self._append_pending_checked(conn, turn, decision, expected_revision,
                     authorize_current_access=authorize_current_access, allow_native_build_intent=True)

@@ -101,6 +101,7 @@ def verify_focus_locked(conn, turn, objective):
     current = active_objective(prior, **scope, revisions=offered_revisions(prior, **scope))
     if current != objective:
         raise ValueError("Revision differs from the saved offer or supporting claims")
+    return prior
 
 
 def build_response(objective, wire, response):
