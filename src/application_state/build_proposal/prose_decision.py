@@ -183,8 +183,9 @@ def build_boundary_opening(
     }
     if history and (history[-1].get("proposed_work") or {}).get("kind") == "questions":
         placement_state["placement_policy"] += (
-            " If the current message answers the last clarification, use the corresponding user "
-            "request in history. Preserve the requested work, anchor, and before/after direction "
+            " For every placement choice, including insertion_location, the current request "
+            "includes the corresponding user request in history only if this message answers "
+            "the last clarification. Preserve the requested work, anchor, and before/after direction "
             "unless the author changes them. The question itself is not an instruction. "
             "A new request does not inherit earlier placement."
         )
