@@ -1322,6 +1322,22 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
     assert resolve(GM) == "unavailable"
 
 
+def _resolve_only_recap(turn, artifact, principal):
+    from apps.live_control_server.services.native_statement_clause_reads import revision_readers
+    from application_state.agent_conversation.offer_lineage import HistoricalOffer, cited_claims
+    from application_state.agent_conversation.revision_destination import resolve_cited_page
+    from application_state.agent_conversation.revision_objective import RevisionObjective
+
+    text, ref = next((text, ref) for text, ref in cited_claims(turn) if ref.artifact == artifact)
+    objective = RevisionObjective(world_id=turn.world_id, conversation_id=turn.conversation_id,
+        offer_turn_id=uuid4(), offer_sequence=turn.sequence+1, correction="The courier stayed.",
+        proposal=HistoricalOffer(kind="revision_offer", text="Correct the account?",
+            author_quote="The courier stayed.", basis_quote=text[:100], account_support="one cited source revision"),
+        citations=(ref,))
+    accepted = NS(world_id=turn.world_id, conversation_id=turn.conversation_id, sequence=turn.sequence+2)
+    return resolve_cited_page(None, accepted, objective, [turn], **revision_readers(principal))
+
+
 def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
     from application_state.agent_conversation.revision_destination import _native_body_claim
@@ -1338,12 +1354,14 @@ def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch
         return _native_body_claim(case.turn, ref,
             lambda world, catalog: native.cited_workspace_origin(world, GM, catalog), {})
     assert resolve() == "recap"
+    assert _resolve_only_recap(case.turn, ref.artifact, GM) == "discovery_required"
     lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=ref.artifact,
                                      source_revision_id=ref.revision)
     assert resolve() == "unavailable"
+    assert _resolve_only_recap(case.turn, ref.artifact, GM) == "unavailable"
 
 
-@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account"])
+@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap"])
 def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch, role):
     from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     from application_state.agent_conversation import AgentConversationService
@@ -1351,8 +1369,11 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     from tests.test_source_statements import make_lane, GM, BODY
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True)
-    if role:
+    sole_recap = role == "sole_recap"
+    graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True,
+                      recap_session=8 if sole_recap else None)
+    mixed = role is not None and not sole_recap
+    if mixed:
         from dataclasses import replace
         from tests.test_native_plan_assertions import admit_unrelated
         from tests.test_native_direct_source_selection import install_recap_passage_reader
@@ -1366,7 +1387,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     assert case.response.status_code == 200, case.response.text[:300]
     citations = case.turn.completion.native_assertion_citations
     assert citations
-    if role:
+    if mixed:
         history = [c for c in citations if c.source_artifact_id == recap.source_artifact_id]
         assert history and graph_workspace_claim(case.turn, history, GM) == "recap"
         citations = [c for c in citations if c.source_artifact_id != recap.source_artifact_id]
@@ -1388,13 +1409,19 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     send("B stayed. Offer to correct the original account.")
     case.writer.saved_offer = None
     case.writer.revision_relation = "accept"
-    if role:
+    if mixed:
         case.writer.tie_reply = role == "reply_tie"
         case.writer.revision_source = "original_account" if case.writer.tie_reply else role
     turn = send("Do it.")
     opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
     target = opening.revision_destination
-    if role:
+    if sole_recap:
+        assert opening.revision_response.relation == "accept"
+        assert not opening.revision_response.objective.multiple_sources
+        assert target == "discovery_required"
+        assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
+        return
+    if mixed:
         assert opening.revision_response.objective.proposal.account_support == "multiple cited source revisions"
         if role == "reply_tie":
             assert opening.revision_response.relation == "unclear"
@@ -1409,6 +1436,12 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     assert target.document_id == original.work_object_id
     assert target.paragraph_sha256 == sha256(BODY.strip().encode()).hexdigest()
     assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
+    if mixed:
+        assert _resolve_only_recap(case.turn, recap.source_artifact_id, GM) == "discovery_required"
+        graph.repo.withdraw_native_source(space_id=case.world, source_artifact_id=recap.source_artifact_id,
+            source_revision_id=history[0].source_revision_id)
+        assert _resolve_only_recap(case.turn, recap.source_artifact_id, GM) == "unavailable"
+        return
     graph.repo.withdraw_native_source(space_id=case.world, source_artifact_id=citations[0].source_artifact_id,
         source_revision_id=citations[0].source_revision_id)
     assert graph_workspace_claim(case.turn, citations, GM) == "unavailable"
@@ -1430,6 +1463,9 @@ def test_original_account_requires_one_current_nonrecap_page(monkeypatch):
         return _current_paragraph(None, "world", claims, original_account=True)
     assert resolve() == "competing"
     saved[second].recap_session = 3
+    assert _current_paragraph(None, "world", claims[:1], original_account=False) == "discovery_required"
+    assert _current_paragraph(None, "world", claims, original_account=False) == "competing"
+    assert _current_paragraph(None, "world", claims[1:], original_account=False).document_id == original
     assert resolve().document_id == original
     saved[original].dirty = True
     assert resolve() == "dirty"

@@ -216,18 +216,14 @@ def resolve_cited_page(conn, turn, objective, history, *, native_origin=None, gr
                 continue
         claim = _native_body_claim(prior, ref, native_origin, origins)
         if claim == "recap":
-            if original_account:
-                continue
-            return "unsupported"
+            continue
         if isinstance(claim, str):
             return claim
         claims.append(claim)
     for (turn_id, _, _), citations in graph_by_turn.items():
         claim = graph_claim(verified[turn_id][0], citations)
         if claim == "recap":
-            if original_account:
-                continue
-            return "unsupported"
+            continue
         if isinstance(claim, str):
             return claim
         claims.append(claim)
@@ -259,8 +255,11 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None):
         if saved.object_revision != basis.registry_revision:
             return "stale"
         witnesses.append(reads)
-    if original_account:
-        candidates = {key: pair for key, pair in candidates.items() if pair[0].recap_session is None}
+    # A retelling can be the only cited evidence. It never identifies the
+    # underlying account, even when the Graph origin is a workspace page.
+    if len(candidates) > 1 and not original_account:
+        return "competing"
+    candidates = {key: pair for key, pair in candidates.items() if pair[0].recap_session is None}
     if not candidates:
         return "discovery_required"
     if len(candidates) != 1:
