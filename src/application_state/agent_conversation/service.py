@@ -2861,8 +2861,8 @@ class AgentConversationService:
                              else "unvalidated-plan-jev-result")
                     captured = read_selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
                     verify_selection(turn, event, plan_jev_selection_proof, captured)
-                    response = getattr(event, "revision_response", None)
-                    if response is not None and response.relation in ("accept", "page_title"):
+                    from .revision_objective import requires_destination
+                    if requires_destination(getattr(event, "revision_response", None)):
                         from .revision_destination import bind_destination
                         if not callable(revision_access) or revision_access(conn, turn, None) is not True:
                             raise ApplicationStateConflictError("Current World access does not authorize this revision")

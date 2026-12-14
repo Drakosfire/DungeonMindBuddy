@@ -686,8 +686,9 @@ class PlanJevDispatch:
                     'record_pending_native_selection', 'selection', event, producer_proof=self.proof,
                     authorize_current_access=a.pending_build_access))
             else:
+                from application_state.agent_conversation.revision_objective import requires_destination
                 readers = {}
-                if getattr(getattr(event, "revision_response", None), "relation", None) == "accept":
+                if requires_destination(getattr(event, "revision_response", None)):
                     from .native_statement_clause_reads import revision_readers
                     readers["revision_readers"] = revision_readers(a.native_principal)
                     readers["revision_access"] = getattr(a, "revision_access", None)
