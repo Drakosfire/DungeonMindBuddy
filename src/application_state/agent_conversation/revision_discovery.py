@@ -1,0 +1,88 @@
+"""Follow the cited answer and the offer's authorized search, never the open page."""
+from hashlib import sha256
+from uuid import UUID
+
+from application_state.content import pages
+from application_state.content.markdown_source_blocks import matching_prose_spans
+from .corpus_source_search import terms
+from .revision_destination import MAX_REVISION_LEADS, RevisionLeads, paragraph_identity
+
+
+def prior_search_leads(conn, turn, objective, rows, native_origin):
+    from .dialogue_projection import prior_base
+    from .native_corpus import NativeBodySearchObservedV1, NativeCorpusCatalogV1
+    from .repository import get_turn
+
+    objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+    searches = {}
+    # A preview may have pushed the offer outside the opening history.
+    for key in dict.fromkeys([objective.offer_turn_id, *(ref.turn_id for ref in objective.citations)]):
+        stored = rows[key] if key in rows else get_turn(conn, turn.world_id, key)
+        if stored is None:
+            return "unavailable"
+        envelope, prior, _ = prior_base(stored)
+        if (prior is None or envelope.turn_id != key or envelope.world_id != turn.world_id
+                or envelope.conversation_id != turn.conversation_id or envelope.sequence > objective.offer_sequence
+                or (key == objective.offer_turn_id and envelope.sequence != objective.offer_sequence)):
+            return "unavailable"
+        for event in getattr(prior.graph_context_execution, "events", ()):
+            if not isinstance(event, NativeBodySearchObservedV1):
+                continue
+            catalogs = {c.catalog_sha256: c for c in event.catalogs if isinstance(c, NativeCorpusCatalogV1)}
+            for hit in event.matches:
+                catalog = catalogs.get(hit.catalog_sha256)
+                if catalog is None:
+                    continue  # Published recap passages have no editable workspace origin.
+                if catalog.authority.managed_world_id != turn.world_id:
+                    return "unavailable"
+                _, hits = searches.setdefault(hit.catalog_sha256, (catalog, {}))
+                hits.setdefault(hit.section_id, set()).update(hit.matched_terms)
+    return _passages(conn, turn.world_id, searches, native_origin)
+
+
+def _passages(conn, world_id, searches, native_origin):
+    # Allow one snapshot per source in each of the answer and offer searches.
+    # Check both grants if their epochs differ. Count actual pages after grouping.
+    if len(searches) > 2 * MAX_REVISION_LEADS:
+        return "discovery_limit"
+    sources = {}
+    for catalog, hits in searches.values():
+        try:
+            basis = native_origin(world_id, catalog)
+            if basis is None or basis == "recap":
+                continue
+            document_id = UUID(basis.document_id)
+        except ValueError:
+            return "unavailable"
+        if basis.content_sha256 != catalog.source.revision.content_sha256:
+            return "unavailable"
+        previous, sections = sources.setdefault(document_id, (basis, {}))
+        if previous != basis:
+            return "stale"
+        if not hits.keys() <= {section.section_id for section in catalog.sections}:
+            return "unavailable"
+        for section in catalog.sections:
+            if section.section_id in hits:
+                sections.setdefault((section.byte_start, section.byte_end), set()).update(hits[section.section_id])
+
+    if len(sources) > MAX_REVISION_LEADS:
+        return "discovery_limit"
+    leads = []
+    for document_id, (basis, sections) in sources.items():
+        saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
+        if saved is None:
+            return "unavailable"
+        if saved.object_revision != basis.registry_revision or saved.content_sha256 != basis.content_sha256:
+            return "stale"
+        if saved.recap_session is not None:
+            continue
+        if saved.dirty:
+            return "dirty"
+        raw = saved.markdown.encode()
+        ranges = [(a, b, words) for (a, b), words in sections.items()]
+        for start, end in matching_prose_spans(saved.markdown, ranges, terms):
+            if len(leads) == MAX_REVISION_LEADS:
+                return "discovery_limit"
+            digest = sha256(raw[start:end]).hexdigest()
+            leads.append(paragraph_identity(document_id, saved, start, end, digest))
+    return RevisionLeads(passages=tuple(leads)) if leads else "discovery_required"

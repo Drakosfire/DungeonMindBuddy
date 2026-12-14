@@ -941,7 +941,7 @@ def test_saved_build_offer_support_in_same_and_previous_answer(lane, tmp_path, m
     from application_state.agent_conversation.revision_destination import resolve_cited_page
     current = NS(**scope, sequence=turn.sequence + 1)
     with pages.page_read_snapshot() as conn:
-        target = resolve_cited_page(conn, current, focus, [])
+        target = resolve_cited_page(conn, current, focus, {})
     # The writer cited the heading and paragraph together.
     assert target == "unsupported"
 
@@ -976,20 +976,20 @@ def test_first_saved_offer_support_without_history(lane, tmp_path, monkeypatch):
     basis = turn.graph_context_receipt.work_context.source_basis
     current = NS(**scope, sequence=turn.sequence + 1)
     with pages.page_read_snapshot() as conn:
-        target = resolve_cited_page(conn, current, focus, [turn])
+        target = resolve_cited_page(conn, current, focus, {turn.turn_id: turn})
         from dataclasses import replace
         citation, = focus.citations
         for invalid in (replace(citation, attempt=citation.attempt+1), replace(citation, segment_index=99)):
             forged = focus.model_copy(update={"citations": (invalid,)})
-            assert resolve_cited_page(conn, current, forged, [turn]) == "unavailable"
+            assert resolve_cited_page(conn, current, forged, {turn.turn_id: turn}) == "unavailable"
         competing = focus.model_copy(update={"citations": (citation, replace(citation, artifact="another"))})
-        assert resolve_cited_page(conn, current, competing, [turn]) == "competing"
+        assert resolve_cited_page(conn, current, competing, {turn.turn_id: turn}) == "competing"
         foreign = NS(**vars(current))
         foreign.conversation_id = uuid4()
         with pytest.raises(ValueError, match="escaped"):
-            resolve_cited_page(conn, foreign, focus, [turn])
+            resolve_cited_page(conn, foreign, focus, {turn.turn_id: turn})
         monkeypatch.setattr(pages, "saved_prose_snapshot", lambda *args, **kwargs: None)
-        assert resolve_cited_page(conn, current, focus, [turn]) == "unavailable"
+        assert resolve_cited_page(conn, current, focus, {turn.turn_id: turn}) == "unavailable"
     assert str(target.document_id) == basis.document_id
     source = pages.committed_page(basis.document_id, world_id=case.world).revision
     assert source.markdown.encode()[target.start_byte:target.end_byte] == b"A proposed conversation."
@@ -1313,7 +1313,7 @@ def test_native_offer_uses_verified_workspace_origin(lane, tmp_path, monkeypatch
         assert target.end_byte == target.start_byte + len(episode.strip().encode())
     def resolve(principal):
         with pages.page_read_snapshot() as conn:
-            return resolve_cited_page(conn, turn, objective, [case.turn],
+            return resolve_cited_page(conn, turn, objective, {case.turn.turn_id: case.turn},
                 native_origin=lambda world, catalog: native.cited_workspace_origin(world, principal, catalog))
     assert resolve(GM) == target
     assert resolve(NS(role="player")) == "unavailable"
@@ -1335,7 +1335,7 @@ def _resolve_only_recap(turn, artifact, principal):
             author_quote="The courier stayed.", basis_quote=text[:100], account_support="one cited source revision"),
         citations=(ref,))
     accepted = NS(world_id=turn.world_id, conversation_id=turn.conversation_id, sequence=turn.sequence+2)
-    return resolve_cited_page(None, accepted, objective, [turn], **revision_readers(principal))
+    return resolve_cited_page(None, accepted, objective, {turn.turn_id: turn}, **revision_readers(principal))
 
 
 def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch):
@@ -1361,7 +1361,7 @@ def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch
     assert _resolve_only_recap(case.turn, ref.artifact, GM) == "unavailable"
 
 
-@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap"])
+@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap", "discover"])
 def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch, role):
     from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
     from application_state.agent_conversation import AgentConversationService
@@ -1369,10 +1369,21 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     from tests.test_source_statements import make_lane, GM, BODY
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    sole_recap = role == "sole_recap"
+    sole_recap = role in {"sole_recap", "discover"}
     graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True,
                       recap_session=8 if sole_recap else None)
     mixed = role is not None and not sole_recap
+    if sole_recap:
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
+        from apps.live_control_server.services import plan_source_turn
+        monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: graph.repo)
+        monkeypatch.setattr(plan_source_turn, "turn_source_repository", lambda **kwargs: graph.repo)
+    if role == "discover":
+        from tests.test_demo_j1_native_world_source_admission import _committed_source, _admit
+        paragraph = "B left the city aboard a ferry."
+        body = "The bell rang. 🌿\n\n" + paragraph + "\n\nThe gate closed."
+        _, record = _committed_source(tmp_path, markdown=body, world=graph.world, provisioned=True)
+        _admit(tmp_path, record.document_id)
     if mixed:
         from dataclasses import replace
         from tests.test_native_plan_assertions import admit_unrelated
@@ -1383,6 +1394,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         context = next(b.evidence_ref_id for b in recap.bindings if b.client_ref == "context")
         graph.meta = replace(graph.meta, evidence_ref_ids=(*graph.meta.evidence_ref_ids, context))
     case = _fresh_case(graph, tmp_path, monkeypatch, None, False, False, False,
+        direct_source="search-only" if role == "discover" else False,
         message="What do we know about B?", requested_work="discuss", capture_pending=True)
     assert case.response.status_code == 200, case.response.text[:300]
     citations = case.turn.completion.native_assertion_citations
@@ -1391,7 +1403,8 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         history = [c for c in citations if c.source_artifact_id == recap.source_artifact_id]
         assert history and graph_workspace_claim(case.turn, history, GM) == "recap"
         citations = [c for c in citations if c.source_artifact_id != recap.source_artifact_id]
-    original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Test Source"]
+    original, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Test Source"
+                 and (role != "discover" or str(s.page.work_object_id) != record.document_id)]
     claim = graph_workspace_claim(case.turn, citations, GM)
     assert not isinstance(claim, str), claim
     assert str(original.work_object_id) == claim[0].document_id
@@ -1418,7 +1431,14 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     if sole_recap:
         assert opening.revision_response.relation == "accept"
         assert not opening.revision_response.objective.multiple_sources
-        assert target == "discovery_required"
+        if role == "discover":
+            from application_state.agent_conversation.revision_destination import RevisionLeads
+            assert isinstance(target, RevisionLeads), (target, [e.kind for e in case.turn.graph_context_execution.events])
+            lead, = target.passages
+            assert str(lead.document_id) == record.document_id
+            assert body.encode()[lead.start_byte:lead.end_byte].decode() == paragraph
+        else:
+            assert target == "discovery_required"
         assert pages.snapshot_page(str(original.work_object_id), world_id=case.world) == before
         return
     if mixed:
