@@ -416,7 +416,9 @@ December 15, 2026, local backend tree based on `cab499be8fa`, reused UI built at
 | Prep | 136240552bd8 | 3361 / 6900 / 5908 | 17529/1844 | 9279/917 | GM note for the orchard. No source offer or save. |
 | Run | 87961071f85b | 3356 / 3860 / 3870 | 6206/711 | 3644/793 | Directed the GM to scene editing. No source offer or save. |
 
-Both saves had one linked revision, one receipt, one ingestion job for that revision and matching text after reload. All five preserved the other pages, page inventory, committed Plan and Run. All ten temporary databases were removed. No full pass. Earlier exploratory saved Build also saved once but lost the prevalence correction. Interrupted harness probes, including waits on streaming completion and a hidden transcript, do not count as product answers. Repeat both offer forms per origin, check post-publication retrieval independently and retain DO-IT-2 through DO-IT-4.
+Both saves had one linked revision, one receipt, one ingestion job for that revision and matching text after reload. All five preserved the other pages, page inventory, committed Plan and Run. All ten temporary databases were removed. This baseline predates the stricter working-copy and passage highlight assertions. It proves page text only. No full pass. Earlier exploratory saved Build also saved once but lost the prevalence correction. Interrupted harness probes, including waits on streaming completion and a hidden transcript, do not count as product answers. Repeat both offer forms per origin, check post-publication retrieval independently and retain DO-IT-2 through DO-IT-4.
+
+Stricter repeats verified the precise highlighted paragraph after reload and an unchanged Plan working copy. Both immediate lookups still missed the correction. Blank Build `6c6ca41cc4f6` took 3346 / 4856 / 3860 / 4350 ms (Jev 18076/2680, writer 4090/1380). World `3face4e02b83` took 3351 / 3846 / 3346 / 3845 ms (Jev 17956/2681, writer 4065/1113). Four more databases removed.
 
 #### Objective recovery
 

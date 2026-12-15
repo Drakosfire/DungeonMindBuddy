@@ -19,6 +19,7 @@ def exercise(out, bundle, surface):
         commit_plan,
         create_world_plan,
         current_committed_revision,
+        snapshot_plan,
     )
     from application_state.play.service import (
         create_world_play_run,
@@ -104,6 +105,7 @@ def exercise(out, bundle, surface):
                 for p in pages.list_pages(world_id=world, status=None)
             },
             current_committed_revision(pid),
+            snapshot_plan(pid),
             get_world_play_run_aggregate(run_id, world_id=world),
             *(pages.snapshot_page(doc, world_id=world) for doc in (recap, other)),
         )
@@ -220,6 +222,8 @@ def exercise(out, bundle, surface):
         "\n\n" + last
     )
     assert report["after"].split() == capture["reopened"].split()
+    changed = report["after"][len(first) + 2 : -len(last) - 2]
+    assert changed.strip() and changed.split() == capture["highlight"].split()
     print(
         "Mechanical checks passed. Assess the offered and saved meaning independently."
     )

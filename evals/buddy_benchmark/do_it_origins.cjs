@@ -95,6 +95,9 @@ async function run() {
       const editor = target.locator(".ProseMirror:visible").first();
       await editor.waitFor();
       result.reopened = await editor.innerText();
+      const highlight = target.locator(".build-source-evidence .markdown-reader-source-highlight");
+      await highlight.waitFor();
+      result.highlight = await highlight.innerText();
       await fresh("[TEST] DO-IT readback " + env.SURFACE);
       const answer = await send("What does the founding account say about the founders of Mirathorn and airships in Lundeyll?");
       assert.notEqual(answer.conversation_id,result.turns[0].saved.conversation_id);
