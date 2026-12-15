@@ -369,6 +369,21 @@ def _settled(conn, turn, *, lock=False):
     return "send_again" if send_again else "ready"
 
 
+def _same_prose_retry(previous, current):
+    """Re-evaluate paragraph boundaries only on the unchanged original draft."""
+    if previous is None or previous.boundary_editor_json is None or previous.reference_image_id is not None:
+        return False
+    return (
+        current.boundary_editor_json is not None
+        and current.reference_image_id is None
+        and current.basis.selection is None and previous.basis.selection is None
+        and current.idempotency_key != previous.idempotency_key
+        and current.conversation_id == previous.conversation_id
+        and current.basis.model_dump(exclude={"caret", "selection_generation", "draft_generation"})
+        == previous.basis.model_dump(exclude={"caret", "selection_generation", "draft_generation"})
+    )
+
+
 def author_interaction(surface_id, work_kind, status, failure_code):
     """Project a saved host decision, never provider text or an edit grant."""
     if (surface_id, work_kind, status) != ("build", "build", "interrupted"):
@@ -681,14 +696,21 @@ def validate_predecessor(conn, submission, capability=None):
 
         if (
             not isinstance(capability, BuildWriteCapability)
-            or capability.basis.selection is None
-            or not capability.basis.selection.text.strip()
+            or not (
+                capability.basis.selection is not None and capability.basis.selection.text.strip()
+                or native is not None and _same_prose_retry(native.write_capability, capability)
+            )
             or capability.page_body_offer is not None
             or capability.page_end_offer is not None
             or reference.retained_snapshot_sha256 is not None
             or intent.build_write_capability_sha256 != digest(capability.model_dump(mode="json"))
         ):
-            raise RetryUnavailableError("Select a passage on the original page before continuing this saved request.")
+            raise RetryUnavailableError("The original passage could not be verified. Describe the change again or select a passage.")
+        if capability.basis.selection is None and conn.execute(
+            "SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND sequence>%s LIMIT 1",
+            (parent.world_id, parent.conversation_id, parent.sequence),
+        ).fetchone():
+            raise RetryUnavailableError("The conversation has moved on. Describe the change in a new message.")
     if reference.retained_snapshot_sha256 is not None:
         from .build_draft_context import digest
         record = retained_discussion_capture(parent)

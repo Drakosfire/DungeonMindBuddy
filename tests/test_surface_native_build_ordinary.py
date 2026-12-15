@@ -480,6 +480,12 @@ def test_pending_build_resolves_paragraph_after_intent(lane, tmp_path, monkeypat
     assert proposal.state == "proposed"
 
 
+@pytest.mark.parametrize("retry_mutation", ["unchanged", "later_turn"])
+def test_build_paragraph_retry_after_unavailable_page_body(lane, tmp_path, monkeypatch, retry_mutation):
+    _fresh_case(lane, tmp_path, monkeypatch, "target_unavailable", True, False, True,
+                contextual="page_body", requested_work="write_current_page", retry_mutation=retry_mutation)
+
+
 def test_build_proposal_without_a_target_returns_selection_guidance(lane, tmp_path, monkeypatch):
     _fresh_case(lane, tmp_path, monkeypatch, "target_unavailable", True, False, True)
 
@@ -2819,7 +2825,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             assert response.status_code == 409, response.text
             assert response.json()['detail'] == {
                 'code': 'build_compose_target_unavailable',
-                'message': 'Select the passage you want Buddy to revise, then continue the saved request.',
+                'message': 'Buddy couldn’t identify the passage. Retry or describe which passage to revise.',
             }
             root = f'/api/live/agent/worlds/{world}/conversations'
             messages = client.get(root + '/active/messages')
@@ -2872,6 +2878,30 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             capability.update(idempotency_key=str(uuid4()), expected_pointer_revision=pointer)
             before_calls = len(decisions.calls), len(writer.calls)
             capability['basis'].pop('selection', None)
+            if contextual == "page_body":
+                contextual = "unique"
+                capability.pop("page_body_offer", None)
+                capability.pop("page_end_offer", None)
+                if retry_mutation == "later_turn":
+                    later = deepcopy(resumed)
+                    later.pop("retry_of")
+                    later["turn_id"] = str(uuid4())
+                    later["message"] = "Add a line about a different plant."
+                    later["build_write_capability"]["idempotency_key"] = str(uuid4())
+                    posted = client.post('/api/live/agent/turn', json=later)
+                    assert posted.status_code == 200, posted.text
+                    before_calls = len(decisions.calls), len(writer.calls)
+                result = client.post('/api/live/agent/turn', json=resumed)
+                if retry_mutation == "later_turn":
+                    assert result.status_code == 409, result.text
+                    assert (len(decisions.calls), len(writer.calls)) == before_calls
+                else:
+                    assert result.status_code == 200, result.text
+                    assert len(writer.calls) == 2
+                    retry_record = BuildProposalService().get(world, UUID(capability['idempotency_key']))
+                    assert retry_record.state == 'proposed' and not retry_record.inserted_in_draft
+                    assert retry_record.reservation.prose_target is not None
+                return
             no_selection = client.post('/api/live/agent/turn', json=resumed)
             assert no_selection.status_code == (422 if reference_image else 409), no_selection.status_code
             if not reference_image:

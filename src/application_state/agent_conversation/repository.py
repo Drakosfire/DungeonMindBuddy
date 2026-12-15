@@ -1628,7 +1628,7 @@ def _cached_build_dialogue_item(conn, row, references, proposals):
     return item
 
 
-def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None, with_objective=False):
+def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_sequence=None, with_objective=False, prose_retry_id=None):
     from .dialogue_projection import project_opening
     from .offer_lineage import BUILD_HISTORY_LIMIT
     rows, references, proposals, _ = _turn_page_inputs(
@@ -1640,8 +1640,12 @@ def list_build_dialogue(conn, world_id: str, conversation_id: UUID, *, before_se
             event.get("revision_response") for event in latest.get("events", ())):
         turns = [_turn_from_row(conn, row, references=references[row["turn_id"]], proposal_payloads=proposals)
                  for row in rows]
-        return project_opening(turns, world_id=world_id, conversation_id=conversation_id,
-                               limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item, objectives=with_objective)
+        result = project_opening(turns, world_id=world_id, conversation_id=conversation_id,
+                                 limit=BUILD_HISTORY_LIMIT, project=_build_dialogue_item, objectives=with_objective)
+        if with_objective and prose_retry_id:
+            from .revision_objective import retry_offer
+            return result[0], retry_offer(turns, prose_retry_id, world_id=world_id, conversation_id=conversation_id)
+        return result
     pairs = [item for row in rows if (item := _cached_build_dialogue_item(
         conn, row, references[row["turn_id"]], proposals,
     )) is not None]
