@@ -328,3 +328,58 @@ it("waits for the restored PDF page to render before enabling capture", async ()
   finish();
   await waitFor(() => expect(capture).toBeEnabled());
 });
+
+it("jumps between review regions without reopening the PDF or resetting zoom", async () => {
+  const { getDocument } = await import("pdfjs-dist");
+  const getPage = vi.fn(async () => ({
+    getViewport: () => ({ width: 100, height: 100 }),
+    render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+  }));
+  const destroy = vi.fn(async () => {});
+  const load = vi.mocked(getDocument).mockClear().mockReturnValueOnce({
+    promise: Promise.resolve({ numPages: 5, getPage }), destroy,
+  } as unknown as ReturnType<typeof getDocument>);
+  const file = new File(["%PDF-fixture"], "fixture.pdf");
+  const read = vi.fn(async () => new TextEncoder().encode("%PDF-fixture").buffer);
+  Object.defineProperty(file, "arrayBuffer", { value: read });
+  const view = render(<PdfPages file={file} restored={region} readOnly />);
+  const canvas = await screen.findByLabelText("PDF page 5");
+  fireEvent.change(screen.getByLabelText("Zoom"), { target: { value: "150" } });
+  view.rerender(<PdfPages file={file} restored={{ ...region, left: 0.2 }} readOnly />);
+  expect(screen.getByLabelText("PDF page 5")).toBe(canvas);
+  expect(canvas.nextElementSibling).toHaveStyle({ left: "20%" });
+  expect(getPage).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText("Previous page"));
+  expect(screen.getByLabelText("PDF page 4").nextElementSibling).toBeNull();
+  view.rerender(<PdfPages file={file} restored={{ ...region }} readOnly />);
+  expect(screen.getByLabelText("PDF page 5").nextElementSibling).toHaveStyle({ left: "0%" });
+  expect(screen.getByLabelText("Zoom")).toHaveValue("150");
+  expect(read).toHaveBeenCalledOnce();
+  expect(load).toHaveBeenCalledOnce();
+  expect(destroy).not.toHaveBeenCalled();
+  view.unmount();
+  expect(destroy).toHaveBeenCalledOnce();
+});
+
+it("retries a failed source when the reviewer reselects its region", async () => {
+  const { getDocument } = await import("pdfjs-dist");
+  const file = new File(["%PDF-fixture"], "fixture.pdf");
+  const read = vi.fn(async () => new TextEncoder().encode("%PDF-fixture").buffer)
+    .mockRejectedValueOnce(new Error("read failed"));
+  Object.defineProperty(file, "arrayBuffer", { value: read });
+  vi.mocked(getDocument).mockReturnValueOnce({
+    promise: Promise.resolve({
+      numPages: 5,
+      getPage: async () => ({
+        getViewport: () => ({ width: 100, height: 100 }),
+        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+      }),
+    }),
+    destroy: async () => {},
+  } as unknown as ReturnType<typeof getDocument>);
+  const view = render(<PdfPages file={file} restored={region} readOnly />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("could not be opened");
+  view.rerender(<PdfPages file={file} restored={{ ...region }} readOnly />);
+  expect(await screen.findByLabelText("PDF page 5")).toBeInTheDocument();
+  expect(read).toHaveBeenCalledTimes(2);
+});

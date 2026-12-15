@@ -1291,3 +1291,22 @@ replay. Verify concurrent withdrawal, sibling deletion eligibility and
 interrupted activation separately. Do not force v1 or extend the standalone
 prepare write. [Sent evidence to the owners](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7725896459).
 No hosted mutation or release change.
+
+### PDF statblock source navigation at 6e30573ed21
+
+Reviewed apps/live-control-ui/src/buildSurface/BuildPdfStatblockReview.tsx
+25–47, 301–358 and 531–563, BuildPdfPreview.tsx 162–175 and 214–326,
+BuildPdfStatblockReview.test.tsx 65–86 and BuildPdfCaptureReview.test.tsx
+310–end. The World and review already scope the editor. Within it the file
+is scoped by revision and digest. Keep that boundary for the PDF.js task.
+The picker previously remounted the viewer per jump, rereading the same
+File, recreating the document and resetting zoom. A fresh choice now restores
+the page and rectangle even after manual navigation. Same-page jumps also
+reuse the canvas. A failed document can retry on selection. Clear a failed
+source request when switching back to an already loaded file.
+
+Two regressions reproduced the remount and stale highlight independently.
+Initial display and two selections now use one file read and one document
+load instead of three. 40 focused tests passed including different revisions
+with identical hashes, failed reads and returning to the cached PDF.
+No additional file cache or change to authorization. No latency estimate.

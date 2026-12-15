@@ -159,6 +159,13 @@ function capturePage(source: PDFPageProxy, page: number, isCurrent: () => boolea
   };
 }
 
+function restoredSelection(locator?: PdfLocator) {
+  return locator && {
+    start: { x: locator.left, y: locator.top },
+    end: { x: locator.right, y: locator.bottom },
+  };
+}
+
 export function PdfPages({ file, worldId, restored, onRetained, readOnly = false, navigationHost, toolbarControls }: {
   file: File; worldId?: string; restored?: PdfLocator;
   onRetained?: (locator: PdfLocator) => void;
@@ -219,10 +226,20 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   const [error, setError] = useState("");
   const [renderedPage, setRenderedPage] = useState<ReturnType<typeof capturePage>>();
   const drag = useRef<{ pointerId: number; start: PagePoint } | undefined>(undefined);
-  const [region, setRegion] = useState<{ start: PagePoint; end: PagePoint } | undefined>(
-    restored && { start: { x: restored.left, y: restored.top },
-      end: { x: restored.right, y: restored.bottom } },
-  );
+  const [region, setRegion] = useState(() => restoredSelection(restored));
+  const [lastSelection, setLastSelection] = useState(restored);
+  const [retry, setRetry] = useState(0);
+  // The review picker supplies a fresh locator even when jumping back to the same region.
+  if (readOnly && restored && restored !== lastSelection) {
+    setLastSelection(restored);
+    setPage(restored.page);
+    setRegion(restoredSelection(restored));
+    if (error) {
+      setError("");
+      setDocument(undefined);
+      setRetry(current => current + 1);
+    }
+  }
   const captureSequence = useRef(0);
   const [capture, setCapture] = useState<{ id: number; canvas: HTMLCanvasElement; region: PageRectangle }>();
   const [capturedText, setCapturedText] = useState<string>();
@@ -295,7 +312,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
       cancelled = true;
       void destroy?.().catch(() => {});
     };
-  }, [file]);
+  }, [file, retry]);
 
   useEffect(() => {
     if (!document) return;
