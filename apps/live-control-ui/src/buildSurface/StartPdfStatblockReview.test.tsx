@@ -32,11 +32,22 @@ it("creates a review from multiple selected source regions and guidance", async 
   );
 });
 
-it("lets the author remove a selected region before extraction", () => {
+it("distinguishes same-page regions and moves focus to the remaining action", () => {
   const onRemoveRegion = vi.fn();
-  render(<StartPdfStatblockReview worldId="elderwyld" regions={[first, second]} onRemoveRegion={onRemoveRegion} />);
-  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+  const right = { ...second, page: first.page };
+  const view = (regions: typeof first[]) =>
+    <StartPdfStatblockReview worldId="elderwyld" prepareWholePdf={async () => [first]} regions={regions} onRemoveRegion={onRemoveRegion} />;
+  const { rerender } = render(view([first, right]));
+  const leftButton = screen.getByRole("button", { name: "Remove region 1 from page 1, left" });
+  const rightButton = screen.getByRole("button", { name: "Remove region 2 from page 1, right" });
+  fireEvent.click(leftButton);
   expect(onRemoveRegion).toHaveBeenCalledWith(first);
+  rerender(view([right]));
+  expect(rightButton).toHaveFocus();
+  fireEvent.click(rightButton);
+  expect(onRemoveRegion).toHaveBeenLastCalledWith(right);
+  rerender(view([]));
+  expect(screen.getByText("Extraction options")).toHaveFocus();
 });
 
 it("shows incomplete extraction details without opening or saving a review", async () => {
@@ -92,9 +103,14 @@ it("shows a safe unknown error code without exposing server detail", async () =>
 it("offers an existing review after a conflict", async () => {
   const fetch = vi.mocked(authenticatedApiFetch);
   fetch.mockResolvedValue({ response: new Response(null, { status: 409 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
-  render(<StartPdfStatblockReview worldId="elderwyld" regions={[first]} onRemoveRegion={vi.fn()} />);
+  const view = (regions: typeof first[]) =>
+    <StartPdfStatblockReview worldId="elderwyld" regions={regions} onRemoveRegion={vi.fn()} />;
+  const { rerender } = render(view([first]));
   fireEvent.click(screen.getByRole("button", { name: "Create statblock review" }));
-  expect(await screen.findByRole("link", { name: "Open existing statblock review" })).toBeInTheDocument();
+  const link = await screen.findByRole("link", { name: "Open existing statblock review" });
+  fireEvent.click(screen.getByRole("button", { name: /Remove region/ }));
+  rerender(view([]));
+  expect(link).toHaveFocus();
 });
 
 it("prepares the current crop and routes directly to the saved editor", async () => {
