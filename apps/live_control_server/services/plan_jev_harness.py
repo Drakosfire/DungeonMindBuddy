@@ -240,7 +240,7 @@ class PlanJevHarness(GovernedConversationRuntime):
                     code='plan_authoring_target_changed', status_code=409) from exc
             raise
         finally:
-            self.calls = author_scope_calls + ([semantic.call] if semantic is not None and semantic.call is not None else []) + (driver.calls if driver is not None else []) + list(getattr(adapter, "revision_calls", ())) + ([writer.call] if writer is not None and writer.call is not None else [])
+            self.calls = author_scope_calls + ([semantic.call] if semantic is not None and semantic.call is not None else []) + (driver.calls if driver is not None else []) + list(getattr(adapter, "revision_calls", ())) + (writer.calls if writer is not None else [])
             self.output_limit_exceeded = writer.output_limit_exceeded if writer is not None else False
             if adapter.fence is not None:
                 try:

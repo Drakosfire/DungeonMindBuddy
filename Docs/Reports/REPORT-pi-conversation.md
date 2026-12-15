@@ -1428,3 +1428,24 @@ source change. Seed and reader cleanup passed. Five captured writer calls
 (gpt-6-luna, 6,478 input / 1,247 output tokens) and six Jev calls
 (jev-1.14.0, 7,486 / 943) had median durations of 1,627 and 516 ms.
 Cost was unavailable. Exclude this incomplete run from comparisons.
+
+The frozen `af4cad1e456` sample `reviseproof2-a8918d8b` completed all
+seven mounted variants against the existing sc8 browser bundle. Coverage
+manifest SHA-256 `7196767eeb9d80d965d055ba2ebd74c854f73ad9faaa7ba518de205dad94d5cc`.
+Both PAGE-EDIT-3 variants passed. DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1
+remain unproven, unchanged from `disc1-b85d0aff`. Against the original
+baseline two cases gained coverage, three remained unproven and one
+was unchanged. Ninety matrix cases had no observations. Cleanup verified.
+Seven gpt-6-luna calls used 11,596 input / 1,572 output tokens and median
+1,922 ms. Thirteen jev-1.14.0 calls used 16,036 / 2,034 and median 507 ms.
+Cost unavailable. These samples do not force a null writer response.
+
+Review identified a separate claim check. Expire the Prep turn after the
+second authorization and before SDK entry. Resume through the endpoint
+and prove the original correction saves once. Cross-check both ledgers
+against altered request IDs, envelopes, byte counts and output hashes.
+Retain both calls for reporting and attribute failures to the current attempt.
+
+All 12 World, Prep and Run cases passed in 93.29 s after review, including
+the expired claim. All five Build outcomes passed again in 44.24 s. The
+additional Rules mismatch check passed in isolation. Clones removed.

@@ -63,6 +63,25 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
         return original(req, body, candidate)
 
     monkeypatch.setattr(case.writer, "output_response", respond)
+    if fault == "no_wording":
+        from application_state.agent_conversation import revision_output
+        from application_state.agent_conversation.rules_authority_events import RulesNativeProviderOutcomeV1
+        verify = revision_output.verified_reassessment
+        checks = []
+
+        def check_ledgers(execution, rules):
+            if not verify(execution, rules):
+                return False
+            prior = next(e for e in rules.events if type(e) is RulesNativeProviderOutcomeV1)
+            for field, wrong in (("api_request_id", "other"), ("output_sha256", "0" * 64),
+                                 ("output_utf8_bytes", 1), ("request_envelope_sha256", "1" * 64)):
+                events = list(rules.events)
+                events[prior.sequence] = prior.model_copy(update={field: wrong})
+                assert not verify(execution, rules.model_copy(update={"events": events}))
+            checks.append(True)
+            return True
+
+        monkeypatch.setattr(revision_output, "verified_reassessment", check_ledgers)
     request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
     initial_calls = len(case.writer.calls)
     response = send(case.client, case.world, request, case.decisions)
@@ -95,6 +114,7 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     assert receipt is not None, "Accepted objective ended without a verified save"
     assert len(attempts) == (2 if fault == "no_wording" else 1)
     if fault == "no_wording":
+        assert checks
         assert inputs[0] != inputs[1], "A second identical request is not recovery"
         from application_state.agent_conversation.revision_output import producing_writer
         execution = turn.graph_context_execution

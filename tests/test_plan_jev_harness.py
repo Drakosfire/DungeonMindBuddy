@@ -599,7 +599,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     app.include_router(conversation_library.router)
     monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
 
+    runtime = None
+
     def switch_to_adventure(message):
+        nonlocal runtime
         from application_state.content.service import create_world_plan, commit_plan
         from apps.live_control_server.services import plan_jev_harness
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
@@ -1069,8 +1072,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if revoke and reply_relation == "accept":
                 reader = Mock(wraps=native_corpus_source.cited_workspace_origin)
                 monkeypatch.setattr(native_corpus_source, "cited_workspace_origin", reader)
-            if adventure_accept and compare and reply_relation == "accept" and surface == "build":
-                # Lose the worker after the opening commits but before the comparison starts.
+            lose_second = empty_first and evidence == "prep_accept" and surface == "build"
+            if (adventure_accept and compare or lose_second) and reply_relation == "accept" and surface == "build":
+                # Stop after a durable handoff but before the next provider call.
                 from apps.live_control_server.services import agent_turn_service
                 from application_state.agent_conversation import library
                 import psycopg
@@ -1079,8 +1083,20 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     pass
 
                 with monkeypatch.context() as patch:
-                    patch.setattr(AgentConversationService, "revision_comparison",
-                                  Mock(side_effect=LostBeforeComparison()))
+                    if lose_second:
+                        from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+                        authorize = PlanJevWriter.authorize
+
+                        def lose_after_second(writer, prepared):
+                            allowed = authorize(writer, prepared)
+                            if allowed and writer.prior_empty_wording is not None:
+                                raise LostBeforeComparison()
+                            return allowed
+
+                        patch.setattr(PlanJevWriter, "authorize", lose_after_second)
+                    else:
+                        patch.setattr(AgentConversationService, "revision_comparison",
+                                      Mock(side_effect=LostBeforeComparison()))
                     patch.setattr(agent_turn_service, "_interrupt_policy_delivery",
                                   Mock(side_effect=LostBeforeComparison()))
                     with pytest.RaisesGroup(LostBeforeComparison, allow_unwrapped=True):
@@ -1123,6 +1139,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1 + extra)
             if extra:
                 assert len(set(wording_inputs)) == 2
+                if adventure_accept and not lose_second:
+                    assert len([c for c in runtime.calls if c.get("provider") == "openai"]) == 2
             from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
             writing = reply_relation == ("page_title" if naming else "accept")
             if adventure_stale and writing:

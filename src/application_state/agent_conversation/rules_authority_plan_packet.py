@@ -339,6 +339,10 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
             or expected_envelope_sha256 != writer.envelope_sha256):
         raise ValueError('Shared Rules scope differs from its actual native submission')
     auth, included = _validate_bound_native_packet_writer(execution,provider_attempt_id)
+    if writer.prior_empty_wording is not None:
+        from .revision_output import verified_reassessment
+        if not verified_reassessment(graph_execution, execution):
+            raise ValueError("Rules did not acknowledge the original empty wording")
     # Fresh locked admission only appends the writer declarations after proving
     # the exact request. Recovery and readback prove it against committed state.
     if fresh_packet_proof is None:

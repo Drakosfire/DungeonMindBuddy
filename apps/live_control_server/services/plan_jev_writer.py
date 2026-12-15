@@ -431,9 +431,10 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
 
 
 class PlanJevWriter:
-    def __init__(self, adapter, proof, rules, *, dialogue=(), prior_empty_wording=None):
+    def __init__(self, adapter, proof, rules, *, dialogue=()):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
-        self.prior_empty_wording = prior_empty_wording
+        self.prior_empty_wording = None
+        self.calls = []
         with measure("writer_packet_composition"):
             self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure)
 
@@ -938,6 +939,7 @@ class PlanJevWriter:
             self.call = {'provider':'openai','requested_model':self.model,
                 'runtime_api_request_id':f'generationengine:{self.prepared.attempt_id}',
                 'status':'error','usage':{'status':'unavailable'}}
+            self.calls.append(self.call)
         return acknowledged
 
     def capture(self, result, response, provider):
@@ -1098,10 +1100,13 @@ class PlanJevWriter:
             from .pi_world_loop import RevisionReassessment
 
             async def resume():
-                fresh = PlanJevWriter(self.adapter, self.proof, self.rules, prior_empty_wording=reply.text)
-                if fresh.provider_frame != self.provider_frame or fresh.output_format != self.output_format:
+                original = self.provider_frame, self.output_format
+                self.prior_empty_wording = reply.text
+                with measure("writer_packet_composition"):
+                    self._compose_packet(self.adapter, self.proof, self.rules, dialogue=(), measure=measure)
+                if (self.provider_frame, self.output_format) != original:
                     raise ValueError("Revision target changed during reassessment")
-                return await fresh.deliver(transport=original_transport, api_key=api_key)
+                return await self.deliver(transport=original_transport, api_key=api_key)
 
             return RevisionReassessment(resume)
         try:

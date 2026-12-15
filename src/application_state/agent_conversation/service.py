@@ -2126,10 +2126,16 @@ class AgentConversationService:
                     if rules is not None
                     else []
                 )
-                unstarted_writer = (resume_attempt and resume_handoff and len(dispatches) == 1
-                    and dispatches[0].provider_attempt_id == getattr(turn.graph_context_execution.events[-1],
-                                                                    'provider_attempt_id', None)
-                    and not any(isinstance(event, RulesProviderOutcomeV1) for event in rules.execution.events))
+                unstarted_writer = False
+                if resume_attempt and resume_handoff and dispatches:
+                    from .revision_output import verified_reassessment
+                    last = turn.graph_context_execution.events[-1]
+                    outcomes = [e for e in rules.execution.events if isinstance(e, RulesProviderOutcomeV1)]
+                    unstarted_writer = (
+                        dispatches[-1].provider_attempt_id == getattr(last, "provider_attempt_id", None)
+                        and not any(e.provider_attempt_id == dispatches[-1].provider_attempt_id for e in outcomes)
+                        and ((len(dispatches) == 1 and not outcomes and getattr(last, "prior_empty_wording", None) is None)
+                             or verified_reassessment(turn.graph_context_execution, rules.execution)))
                 if dispatches and not unstarted_writer:
                     if turn.status != "running":
                         raise ApplicationStateConflictError(

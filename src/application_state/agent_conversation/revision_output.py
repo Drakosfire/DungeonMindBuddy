@@ -98,6 +98,32 @@ def producing_writer(execution):
     return second
 
 
+def verified_reassessment(execution, rules):
+    """Bind the acknowledged non-effect across both ledgers, including on reclaim."""
+    from .rules_authority_events import (
+        RulesProviderAuthorizedV1, RulesProviderOutcomeV1, RulesNativeProviderOutcomeV1,
+    )
+    from .native_execution import NATIVE_WRITER_TYPES
+
+    second = producing_writer(execution)
+    if second is None or second.prior_empty_wording is None:
+        return False
+    first = next(e for e in execution.events if type(e) in NATIVE_WRITER_TYPES)
+    response = execution.events[second.sequence - 1]
+    attempts = [(e.provider_attempt_id, e.request_envelope_sha256) for e in rules.events
+                if isinstance(e, RulesProviderAuthorizedV1)]
+    previous = [e for e in rules.events if isinstance(e, RulesProviderOutcomeV1)
+                and e.provider_attempt_id != second.provider_attempt_id]
+    return (attempts == [(e.provider_attempt_id, e.envelope_sha256) for e in (first, second)]
+            and len(previous) == 1 and type(previous[0]) is RulesNativeProviderOutcomeV1
+            and previous[0].status == "answered"
+            and previous[0].provider_attempt_id == first.provider_attempt_id
+            and previous[0].request_envelope_sha256 == first.envelope_sha256
+            and previous[0].api_request_id == response.request_id
+            and previous[0].output_sha256 == response.response_sha256
+            and previous[0].output_utf8_bytes == len(second.prior_empty_wording.encode()))
+
+
 def verify_messages(execution, body):
     writer = producing_writer(execution)
     reassessing = writer is not None and writer.prior_empty_wording is not None
