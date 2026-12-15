@@ -43,10 +43,6 @@
   color: var(--accent, #7aa2f7);
 }
 
-.plan-agent-shell.open .index-agent-conversation header {
-  padding-right: 5.5rem;
-}
-
 body.surface-projection-open .plan-agent-shell {
   z-index: 840;
 }

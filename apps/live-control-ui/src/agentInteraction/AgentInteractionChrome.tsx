@@ -7,7 +7,7 @@ import { useAgentInteraction } from "./useAgentInteraction";
 import dungeonBuddyAgentImage from "../assets/dungeonbuddy-agent-launcher.webp";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-/** Document workspaces own the dock. Chrome supplies their launcher and hosts Run and Index. */
+/** Document workspaces own the dock. Chrome supplies their launcher and hosts Run. */
 export function AgentInteractionChrome() {
   const { paneState, setPaneOpen, activeThread, activeSurfaceContext } = useAgentInteraction();
   const { askPluginPresent, launcher: dock, launcherFocus } = useAskPluginSlot();

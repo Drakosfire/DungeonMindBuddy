@@ -48,7 +48,7 @@ import {
   putWorldPlayRunRebase,
   prepareWorldRunbookMarkdownWrite,
   postLiveQuery,
-  postIndexAgentTurn,
+  apiFetch,
   getWorldPlanDocumentEditActions,
   postThreatQueryHydration,
   postWorldGraphProjection,
@@ -128,6 +128,10 @@ it("requests only the Graph object index for the selected World", async () => {
   }
 });
 
+function postAgentTurn(send: typeof apiFetch, request: unknown) {
+  return send("/api/live/agent/turn", { method: "POST", body: JSON.stringify(request) });
+}
+
 describe("Index Agent turn transport", () => {
   afterEach(() => vi.restoreAllMocks());
 
@@ -147,7 +151,7 @@ describe("Index Agent turn transport", () => {
     };
     const response = { schema: "dmb_agent_turn_response_v1", turn_id: "turn-1" };
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse(response));
-    await expect(postIndexAgentTurn(request)).resolves.toEqual(response);
+    await expect(postAgentTurn(apiFetch, request)).resolves.toEqual(response);
     expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/agent/turn");
     expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe("POST");
     expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual(request);
@@ -158,7 +162,7 @@ describe("Index Agent turn transport", () => {
       { detail: "World ownership changed" },
       { ok: false, status: 409, statusText: "Conflict" },
     ));
-    await expect(postIndexAgentTurn({
+    await expect(postAgentTurn(apiFetch, {
       schema: "dmb_agent_turn_request_v1",
       client_thread_id: "thread-1",
       turn_id: "turn-1",
@@ -194,9 +198,9 @@ describe("Index Agent turn transport", () => {
       },
       graph_selection: null,
       message: "Read the graph.",
-    } as unknown as IndexAgentTurnRequestV1;
+    };
 
-    await postIndexAgentTurn(request);
+    await postAgentTurn(apiFetch, request);
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
       "Bearer test-only-local-operator-credential-value",
     );
@@ -461,9 +465,7 @@ describe("local operator API destination policy", () => {
       mockJsonResponse({ schema: "dmb_agent_turn_response_v1" }),
     );
 
-    await api.postIndexAgentTurn(
-      graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-    );
+    await postAgentTurn(api.apiFetch, graphTurnRequest());
 
     expect(String(fetchSpy.mock.calls[0]?.[0])).toBe("/api/live/agent/turn");
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
@@ -481,9 +483,7 @@ describe("local operator API destination policy", () => {
         mockJsonResponse({ schema: "dmb_agent_turn_response_v1" }),
       );
 
-      await api.postIndexAgentTurn(
-        graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-      );
+      await postAgentTurn(api.apiFetch, graphTurnRequest());
 
       expect(String(fetchSpy.mock.calls[0]?.[0])).toBe(`${baseUrl}/api/live/agent/turn`);
       expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get("Authorization")).toBe(
@@ -498,9 +498,7 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.postIndexAgentTurn(
-      graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-    )).rejects.toMatchObject({
+    await expect(postAgentTurn(api.apiFetch, graphTurnRequest())).rejects.toMatchObject({
       name: "LiveApiError",
       status: 0,
       message: expect.stringContaining("loopback"),
@@ -529,9 +527,7 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.postIndexAgentTurn(
-      graphTurnRequest("none") as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0],
-    )).rejects.toMatchObject({ name: "LiveApiError", status: 0, message: expect.stringContaining("loopback") });
+    await expect(postAgentTurn(api.apiFetch, graphTurnRequest("none"))).rejects.toMatchObject({ name: "LiveApiError", status: 0, message: expect.stringContaining("loopback") });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -692,7 +688,7 @@ describe("local operator API destination policy", () => {
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(Response.json({ status: "active", csrf_token: "fresh-csrf" }))
       .mockImplementationOnce(async () => { providerWork += 1; return mockJsonResponse({ schema: "dmb_agent_turn_response_v1" }); });
-    await api.postIndexAgentTurn(graphTurnRequest() as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0]);
+    await postAgentTurn(api.apiFetch, graphTurnRequest());
     const turns = fetchSpy.mock.calls.filter(([url]) => String(url) === "/api/live/agent/turn");
     expect(turns).toHaveLength(2);
     expect(turns[0][1]?.body).toBe(turns[1][1]?.body);
@@ -3142,7 +3138,7 @@ it("renews auth but never replays an uncorrelated unsafe turn", async () => {
     .mockResolvedValueOnce(Response.json({ detail: { code: "graph_auth_required" } }, { status: 401 }))
     .mockResolvedValueOnce(Response.json({ status: "active", csrf_token: "new" }));
   const request = { ...graphTurnRequest(), turn_id: "" };
-  await expect(api.postIndexAgentTurn(request as unknown as Parameters<DynamicLiveApi["postIndexAgentTurn"]>[0]))
+  await expect(postAgentTurn(api.apiFetch, request))
     .rejects.toMatchObject({ status: 401 });
   expect(fetchSpy.mock.calls.filter(([url]) => String(url) === "/api/live/agent/turn")).toHaveLength(1);
   expect(fetchSpy).toHaveBeenCalledTimes(3);
