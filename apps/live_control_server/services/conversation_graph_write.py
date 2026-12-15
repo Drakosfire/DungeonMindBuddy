@@ -11,7 +11,7 @@ from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerOperationRequest,
 )
 
-from . import native_graph_explorer as explorer
+from . import native_graph_explorer as explorer, pi_graph_connect
 
 # Match the entire user message. Context, quoted examples and model output
 # never enter this parser. Double quotes may delimit individual names.
@@ -44,8 +44,10 @@ def command_for_turn(request):
     if request.clarification_choice is not None:
         return None
     if request.world_question or request.surface.surface_id in {"build", "index"}:
-        return parse_command(request.message)
-    return None
+        existing = parse_command(request.message)
+        if existing is not None:
+            return existing
+    return pi_graph_connect.discover(request)
 
 
 def parse_command(message: str) -> CreateAndConnectCommand | str | None:
@@ -82,8 +84,10 @@ class CommittedGraphWrite:
     receipt: ConversationGraphWriteReceipt
 
 
-def execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn_id: str) -> str | CommittedGraphWrite:
+def execute(command, *, principal, world_id: str, turn_id: str, **context) -> str | CommittedGraphWrite:
     try:
+        if isinstance(command, pi_graph_connect.ConnectRequest):
+            return pi_graph_connect.execute(command, _identity(world_id, turn_id, step="connect:1"), principal, **context)
         return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
     except explorer.NativeGraphExplorerError as exc:
         if exc.status < 500:
@@ -98,7 +102,7 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
     if result["status"] == "not_found":
         envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=world_id), principal)
         graph = envelope["graph"]
-        if any(graph["completeness"].get(key) for key in ("omitted_entities", "unexamined_entities")):
+        if explorer.incomplete_identity_lookup(graph):
             return "The graph view is incomplete, so I can't identify the existing object safely."
         matches = [
             node for node in graph["nodes"]
@@ -121,7 +125,7 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
             predicate=command.predicate,
         ), principal)
     if result.get("recovery_action") == "retry_prepare":
-        result = explorer.retry_create_and_connect(identity, principal)
+        result = explorer.retry_relationship_prepare(identity, principal, kind="create_and_connect")
     if result["status"] == "prepared":
         result = explorer.confirm(identity, principal)
     if result["status"] == "unknown":
@@ -133,7 +137,9 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
     raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.")
 
 
-def _identity(world_id, turn_id):
+def _identity(world_id, turn_id, *, step=None):
+    if step:
+        turn_id = f"{turn_id}:{step}"
     operation_id = str(uuid5(NAMESPACE_URL, f"buddy:conversation-graph:{world_id}:{turn_id}"))
     return NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
 
@@ -141,14 +147,29 @@ def _identity(world_id, turn_id):
 def recover_committed(command, *, principal, world_id, turn_id):
     """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
     try:
-        result = explorer.operation(_identity(world_id, turn_id), principal, receipt_only=True)
+        connect = isinstance(command, pi_graph_connect.ConnectRequest)
+        identity = _identity(world_id, turn_id, step="connect:1" if connect else None)
+        result = explorer.operation(identity, principal, receipt_only=True)
     except explorer.NativeGraphExplorerError as exc:
         if exc.status >= 500 or exc.status in (408, 429):
             raise GraphReceiptUnavailable("Graph receipt lookup unavailable") from exc
         raise GraphWriteUnverified("No confirmed Graph receipt") from exc
     if result["status"] != "committed":
         raise GraphWriteUnverified("No confirmed Graph receipt")
-    return _committed_reply(command, result)
+    return connected_reply(result) if connect else _committed_reply(command, result)
+
+
+def connected_reply(result):
+    assertion = result.get("assertion_id")
+    if assertion:
+        graph = result["graph"]["graph"]
+        edge = next(e for e in graph["edges"] if e["id"] == assertion)
+        names = {node["id"]: node["name"] for node in graph["nodes"]}
+        source, target = edge["source_id"], edge["target_id"]
+        return CommittedGraphWrite(
+            f'Saved in Graph — {names[source]} → {edge["predicate"]} → {names[target]}.',
+            ConversationGraphWriteReceipt(node_id=source, assertion_id=assertion))
+    return "The connection was committed. It isn't visible in the current Graph view."
 
 
 def _committed_reply(command, result):

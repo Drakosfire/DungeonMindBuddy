@@ -217,6 +217,7 @@ interface ValidatedWorldPlanResponse {
   summary: WorldPlanAgentTurnResolvedSummary;
   conversationId: string | null;
   replayed: boolean;
+  directGraph: boolean;
   planReceiptBasis: WorldPlanGraphContextReceiptV1["plan_basis"] | null;
 }
 
@@ -327,6 +328,21 @@ function isSavedPlayGraphRequest(value: unknown, worldId: string): boolean {
 // entire current message and admits the write under the durable owner turn.
 function isDirectGraphCommand(message: string): boolean {
   return /^(?:please )?create (?:a )?(?:person|location) .+ and connect (?:it to|from) /i.test(message);
+}
+
+// The durable server result identifies the operation, including no-effect
+// clarifications. A retrieval answer or a proposal cannot stand in for it.
+function graphResultKeys(reply: unknown): string[] | null {
+  if (!isRecord(reply) || reply.schema !== "dmb_agent_turn_response_v1"
+    || !commandUuid(reply.graph_write_root_turn_id) || !isRecord(reply.conversation)
+    || !commandUuid(reply.conversation.conversation_id) || reply.conversation.pointer_status !== "reused"
+    || reply.conversation.pointer_id !== null || Object.hasOwn(reply, "plan_proposal")) return null;
+  const keys = ["graph_write_root_turn_id"];
+  if (Object.hasOwn(reply, "graph_write_receipt")) {
+    if (!isConversationGraphWriteReceipt(reply.graph_write_receipt)) return null;
+    keys.push("graph_write_receipt");
+  }
+  return keys;
 }
 
 function matchesPlayGraphResponse(value: unknown, request: WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1): boolean {
@@ -750,6 +766,10 @@ function parsePendingAsk(
         ||request.plan_authoring_capture.base_content_sha256!==primary.expected_content_sha256
         ||request.plan_authoring_capture.conversation_id!==origin.conversationId
         ||request.plan_authoring_capture.expected_pointer_revision!==origin.pointerRevision))
+      || (Object.hasOwn(request, "conversation_baseline")
+        && (!isRecord(request.conversation_baseline)
+          || request.conversation_baseline.expected_pointer_revision !== origin.pointerRevision
+          || request.conversation_baseline.expected_active_conversation_id !== origin.conversationId))
       || origin.worldId !== worldId || origin.documentId !== documentId
       || !Number.isSafeInteger(origin.objectRevision)
       || typeof origin.workRevisionId !== "string"
@@ -2407,7 +2427,8 @@ function completedHistoryTurnMatchesPendingAsk(
     || typeof request.surface.instance_id !== "string"
     || turn.provenance.surface_instance_id !== request.surface.instance_id) return false;
 
-  if (!request.plan_context_policy) return isGraphOffPlanHistoryBound(turn,request,origin);
+  if (!request.plan_context_policy || turn.provenance.direct_graph_write)
+    return isGraphOffPlanHistoryBound(turn,request,origin);
   const unclaimed = rulesContextForTurn(turn)?.unclaimed_context;
   if (unclaimed) {
     if (!isRulesUnclaimedContext(unclaimed, origin.worldId, request, turn.provenance,turn.user_text)
@@ -2492,7 +2513,8 @@ function failedHistoryTurnMatchesPendingAsk(
     || typeof request.surface.instance_id !== "string"
     || turn.provenance.surface_instance_id !== request.surface.instance_id) return false;
 
-  if (!request.plan_context_policy) return isGraphOffPlanHistoryBound(turn,request,origin);
+  if (!request.plan_context_policy || turn.provenance.direct_graph_write)
+    return isGraphOffPlanHistoryBound(turn,request,origin);
   const context = "plan_context" in turn ? turn.plan_context : undefined;
   if (!context
     || !isWorldPlanContextProjection(context, request, true)
@@ -2599,8 +2621,11 @@ async function validateWorldPlanResponse(
   value: unknown,
   request: WorldPlanAgentTurnRequestV1,
 ): Promise<ValidationResult> {
-  const hasPolicy = request.plan_context_policy !== undefined;
+  const graphKeys = graphResultKeys(value);
+  const directGraph = graphKeys !== null;
+  const hasPolicy = !directGraph && request.plan_context_policy !== undefined;
   const baseKeys = [
+    ...(graphKeys ?? []),
     "schema",
     "client_thread_id",
     "turn_id",
@@ -2688,7 +2713,7 @@ async function validateWorldPlanResponse(
     return { ok: false, message: "The selected World could not be verified for this Plan response." };
   }
 
-  const replayTrace = (isRecord(value.answer)
+  const replayTrace = directGraph || (isRecord(value.answer)
     && isDurableReceiptReplayTrace(value.answer.trace, request.turn_id))
     || planContext?.delivery_replay === true || unclaimed?.delivery_replay === true;
   const work = value.primary_work;
@@ -2810,7 +2835,7 @@ async function validateWorldPlanResponse(
     pointerStatus: conversation.pointer_status as WorldPlanAgentTurnResolvedSummary["pointerStatus"],
   };
   return { ok: true, value: { answer: answer.text, trace: answer.trace, summary, conversationId: typeof conversation.conversation_id === "string" ? conversation.conversation_id : null, replayed,
-    planReceiptBasis: isHistoryPlanReceiptKind(responseReceipt) ? planEvidenceWork(responseReceipt).plan_basis : null } };
+    directGraph, planReceiptBasis: isHistoryPlanReceiptKind(responseReceipt) ? planEvidenceWork(responseReceipt).plan_basis : null } };
 }
 
 function isScopedPlanThread(
@@ -4735,7 +4760,9 @@ export function WorldPlanAgentConversation({
           && validation.value.summary.contentBasis?.revisionN === origin.revisionN
           && validation.value.summary.contentBasis?.contentSha256 === origin.contentSha256;
       const receiptBasis = validation.value.planReceiptBasis;
-      const receiptMatchesOrigin = !envelope.request.plan_context_policy || receiptBasis !== null
+      const receiptMatchesOrigin = !envelope.request.plan_context_policy
+        || (validation.value.directGraph && (!origin.conversationId || origin.conversationId === validation.value.conversationId))
+        || receiptBasis !== null
         && receiptBasis.world_id === origin.worldId && receiptBasis.document_id === origin.documentId
         && receiptBasis.object_revision === origin.objectRevision && receiptBasis.work_revision_id === origin.workRevisionId
         && receiptBasis.revision_n === origin.revisionN && receiptBasis.content_sha256 === origin.contentSha256;
@@ -5000,6 +5027,10 @@ export function WorldPlanAgentConversation({
         authoringReady?.();
       }
       const request: WorldPlanAgentTurnRequestV1 = {
+        conversation_baseline: {
+          expected_active_conversation_id: pointerSnapshot.active_conversation_id,
+          expected_pointer_revision: pointerSnapshot.pointer_revision,
+        },
         ...(planOperation?{plan_requested_operation:planOperation}:{}),
         ...(planReferenceInput?{authored_references:planReferenceInput}:{}),
         schema: "dmb_agent_turn_request_v1",
@@ -5387,10 +5418,11 @@ export function WorldPlanAgentConversation({
       const pendingBuild=isRecord(observed)&&isSharedBuildReceipt(pendingReceipt,request.owner_scope.world_id)
         &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
-      const directGraphReply = !pendingBuild && request.primary_work.kind === "build" && !guestBuildActive()
-        && !("clarification_choice" in request && request.clarification_choice) && isDirectGraphCommand(request.message)
+      const graphKeys = graphResultKeys(response);
+      const directGraphReply = graphKeys !== null && !pendingBuild && request.primary_work.kind === "build" && !guestBuildActive()
+        && !("clarification_choice" in request && request.clarification_choice)
         && matchesPlayGraphResponse(response.graph, { ...request, graph_request: { mode: "none" } });
-      const contextKeys = [...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !directGraphReply ? ['knowledge_context'] : []),
+      const contextKeys = [...(directGraphReply ? graphKeys : []), ...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !directGraphReply ? ['knowledge_context'] : []),
         ...(sourcePlay ? ['play_source_context'] : [])];
       if (!hasExactKeys(response, ['schema', 'client_thread_id', 'turn_id', 'surface', 'owner_scope', 'primary_work',
         'client_work_state_reported', 'graph', 'conversation', 'answer', ...contextKeys]) || response.schema !== expectedSchema) {

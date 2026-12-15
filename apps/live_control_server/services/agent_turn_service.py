@@ -6281,6 +6281,7 @@ def _completed_turn_replay(
     turn: Turn | MixedCompletedTurnV1,
     trace_builder: AgentTurnTraceBuilder | None = None,
     native_model_calls=None,
+    graph_model_calls=None,
 ) -> AgentTurnResponse:
     """Project a completed durable receipt without loading runtime/current state."""
     mixed = isinstance(turn, MixedCompletedTurnV1)
@@ -6356,6 +6357,9 @@ def _completed_turn_replay(
     trace.runtime = "generationengine_native_statement" if native_model_calls is not None else "durable_receipt"
     trace.backend = "openai" if native_model_calls is not None else "application_state"
     trace.mode = "native_statement_writer" if native_model_calls is not None else "replay"
+    if graph_model_calls:
+        trace.runtime, trace.backend, trace.mode = "pi", "typesafe", "graph_connect"
+        native_model_calls = graph_model_calls
     trace.bind_durable_turn(turn_meta)
     final_trace = trace.finalize_and_log(
         status="ok",
@@ -6427,7 +6431,7 @@ def _completed_turn_replay(
         if primary.kind == "plan" and primary.object_revision is not None
         else primary.revision
     )
-    if lore_reference is not None:
+    if lore_reference is not None or (primary.kind == "build" and turn_meta.provenance.direct_graph_write):
         revision_used = int(primary.revision)
     if primary.kind == "run" and isinstance(turn_meta.play_context_receipt, PlayRunTurnContextReceiptV2):
         revision_used = turn_meta.play_context_receipt.run_revision
@@ -6459,7 +6463,7 @@ def _completed_turn_replay(
     response = AgentTurnResponse(
         **({"graph_write_root_turn_id": turn_meta.provenance.graph_write_root_turn_id,
             "graph_write_receipt": turn_meta.graph_write_receipt}
-           if direct_without_work and request.surface.surface_id in {"plan", "build"} else {}),
+           if turn_meta.provenance.direct_graph_write and request.surface.surface_id in {"plan", "build"} else {}),
         plan_proposal=None if request.world_question else project_plan_authoring_proposal(turn),
         lore_save_review=lore_reference,
         client_thread_id=request.client_thread_id,
@@ -7735,6 +7739,7 @@ def execute_agent_turn(
             )
         canonical_world_id = requested_world_id
 
+    submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
     graph_command = conversation_graph_write.command_for_turn(request)
@@ -7876,12 +7881,18 @@ def execute_agent_turn(
     if graph_command is not None:
         try:
             graph_command_work = (
-                work_resolver(request, owner) if durable_turn is None and request.primary_work is not None else None
+                work_resolver(submitted_request, owner) if durable_turn is None and request.primary_work is not None else None
             )
+            target = None
+            if graph_command_work is not None and request.playable_target is not None:
+                try:
+                    target = resolve_agent_plan_playable_target(request.playable_target, graph_command_work.plan_markdown)
+                except AgentPlanPlayableTargetError as exc:
+                    raise AgentTurnServiceError(str(exc), code="plan_playable_target_unavailable", status_code=422) from exc
             local_turn = durable_turn or _accept_world_turn(
                 conversation_service, request, world_id=canonical_world_id,
                 provenance=_conversation_provenance(
-                    request, world_id=canonical_world_id, work=graph_command_work,
+                    request, world_id=canonical_world_id, work=graph_command_work, playable_target=target,
                 ).model_copy(update={
                     "direct_graph_write": True,
                     "graph_write_root_turn_id": graph_write_root_turn_id,
@@ -7922,10 +7933,21 @@ def execute_agent_turn(
                 current.provenance.graph_write_root_turn_id
                 if isinstance(current, Turn) else None
             ) or graph_write_root_turn_id or local_turn.turn_id
+            graph_calls = []
+
+            def renew_graph_claim():
+                nonlocal current
+                current = conversation_service.renew_turn_claim(
+                    current.world_id, current.conversation_id, current.turn_id,
+                    expected_revision=current.revision, lease_seconds=120)
+
+            context = {}
+            if isinstance(graph_command, conversation_graph_write.pi_graph_connect.ConnectRequest):
+                context = dict(renew=renew_graph_claim, trace=trace, calls=graph_calls, transport=native_statement_transport)
             try:
                 reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
                     graph_command, principal=native_principal, world_id=canonical_world_id,
-                    turn_id=str(graph_action_turn_id),
+                    turn_id=str(graph_action_turn_id), **context,
                 )
             except conversation_graph_write.GraphWriteUnverified as exc:
                 conversation_service.fail_turn(TurnFailure(
@@ -7935,7 +7957,7 @@ def execute_agent_turn(
                 ))
                 raise AgentTurnServiceError(
                     str(exc), code="conversation_graph_write_unverified",
-                    status_code=503, provider_dispatched=False,
+                    status_code=503, provider_dispatched=bool(graph_calls),
                 ) from exc
             completed = conversation_service.complete_turn(TurnResult(
                 world_id=current.world_id, conversation_id=current.conversation_id,
@@ -7948,7 +7970,8 @@ def execute_agent_turn(
                 str(exc), code="conversation_graph_write_unavailable",
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
-        return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace)
+        return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace,
+                                      graph_model_calls=graph_calls)
 
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:

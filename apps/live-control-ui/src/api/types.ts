@@ -805,6 +805,7 @@ export interface WorldQuestionRequest {
 }
 
 export interface WorldPlanAgentTurnRequestV1 {
+  conversation_baseline?: WorldQuestionRequest["conversation_baseline"];
   plan_requested_operation?: "discuss" | "write_current_page";
   authored_references?: AuthoredReferencesV2;
   plan_authoring_capture?: import("./planAuthoringReviewApi").PlanOpeningCapture | null;

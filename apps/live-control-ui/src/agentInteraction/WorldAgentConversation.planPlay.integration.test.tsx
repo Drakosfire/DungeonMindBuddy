@@ -1447,6 +1447,31 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 
+  it.each([true, false])("binds a direct Graph result from unrelated Prep (valid receipt %s)", async valid => {
+    vi.mocked(postWorldPlanAgentTurn).mockImplementation(async request => {
+      const base = planResponse(request);
+      return { ...base, graph_write_root_turn_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        graph_write_receipt: {node_id: "person", assertion_id: valid ? "edge" : ""},
+        primary_work: {...base.primary_work, content_basis: null},
+        conversation: {...base.conversation, pointer_id: null, pointer_status: "reused" as const} };
+    });
+    render(<Harness/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Elira Vale leads the Northern Watch. Save that relationship.'}});
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+    const submitted = vi.mocked(postWorldPlanAgentTurn).mock.calls[0][0];
+    expect(submitted.plan_context_policy).toBeDefined();
+    expect(submitted.conversation_baseline).toEqual({
+      expected_active_conversation_id: history().active_conversation_id,
+      expected_pointer_revision: history().pointer_revision,
+    });
+    await waitFor(()=>expect(input).toBeEnabled());
+    await waitFor(()=>expect(Object.keys(localStorage).filter(k=>k.startsWith('dmb:world-plan-pending-ask:v1:'))).toHaveLength(valid ? 0 : 1));
+  });
+
   it('settles a completed Plan request without browser locks', async () => {
     Object.defineProperty(navigator,'locks',{configurable:true,value:undefined});
     vi.mocked(postWorldPlanAgentTurn).mockImplementation(async request=>({...planResponse(request),schema:'dmb_agent_turn_response_v2' as const,plan_context:await planGraphContext('plan_only_graph_unused',{request})}));

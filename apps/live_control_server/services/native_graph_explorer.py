@@ -58,6 +58,8 @@ from apps.live_control_server.integrations.worldkeeper import (
     registry_standing_consumer as transport,
 )
 from apps.live_control_server.models.native_graph_explorer import (
+    NativeGraphExplorerConnectRequest,
+    NativeGraphExplorerCreateAndConnectRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
@@ -471,6 +473,14 @@ def _project_graph(
             "The native Graph catalogue could not be safely projected.",
             503,
         ) from None
+
+
+def incomplete_identity_lookup(graph: dict[str, Any]) -> bool:
+    """A truncated listing can hide namesakes. Omitted non-graph facts cannot."""
+    coverage = graph["completeness"]
+    return "core_listing_incomplete" in coverage.get("reasons", ()) or any(
+        coverage.get(k) for k in ("omitted_entities", "unexamined_entities", "unexamined_assertions")
+    )
 
 
 def _graph_envelope(
@@ -1779,9 +1789,11 @@ def confirm(
                 )
 
 
-def retry_create_and_connect(
+def retry_relationship_prepare(
     identity: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
+    *,
+    kind: str,
 ) -> dict[str, Any]:
     """Resume an interrupted prepare using its admitted request and parent."""
     _require_gm(principal)
@@ -1790,11 +1802,16 @@ def retry_create_and_connect(
     with _open_store(principal, identity.managed_world_id) as store:
         with store.atomic():
             record = store.get_operation(identity.operation_id)
-            if record is None or record["request"]["kind"] != "create_and_connect":
-                raise NativeGraphExplorerError("operation_not_found", "No combined operation is available.", 404)
-            if record["prepared"] is not None or record["status"] == "rejected":
-                return _operation_lookup(record, bound, principal, store)
-            request = NativeGraphExplorerCreateAndConnectRequest.model_validate(record["request"])
+            model = {"connect": NativeGraphExplorerConnectRequest,
+                     "create_and_connect": NativeGraphExplorerCreateAndConnectRequest}.get(kind)
+            if model is None or record is None or record["request"]["kind"] != kind:
+                raise NativeGraphExplorerError("operation_not_found", "No matching relationship operation is available.", 404)
+            if (record["native_world_id"], record["binding_version"]) != (bound["native_world_id"], bound["binding_version"]):
+                return _status_response(record, "unknown", message="The original World binding changed.")
+            status = _operation_lookup(record, bound, principal, store)
+            if status.get("recovery_action") != "retry_prepare":
+                return status
+            request = model.model_validate(record["request"])
     return prepare(request, principal)
 
 

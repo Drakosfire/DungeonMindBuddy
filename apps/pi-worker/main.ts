@@ -1,6 +1,6 @@
 import { runAgentLoop, type AgentTool } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Message } from "@earendil-works/pi-ai";
-import { obj } from "@earendil-works/pi-schema";
+import { obj, oneOf } from "@earendil-works/pi-schema";
 import { createHash } from "node:crypto";
 
 // One host lease at a time. The host discards the process on broken framing,
@@ -51,7 +51,8 @@ class Cancelled extends Error {}
 class HostFailure extends Error {}
 
 async function invoke(start: unknown) {
-  fields(start, "phase", "messages");
+  const named = !!start && typeof start === "object" && "offer" in start;
+  fields(start, "phase", "messages", ...(named ? ["offer"] : []));
   if (start.phase !== "decide" && start.phase !== "write") throw Error();
   let phase = start.phase;
   if (!Array.isArray(start.messages) || !(start.messages.length % 2)) throw Error();
@@ -91,12 +92,43 @@ async function invoke(start: unknown) {
       }
     },
   };
+  // The host supplies the finite signature for this decision. Pi validates
+  // the selected aliases before the host checks the canonical call digest.
+  let observation: string | undefined;
+  function offeredTool(offer: unknown): AgentTool {
+    fields(offer, "name", "description", "choices");
+    const { name, description, choices } = offer;
+    if (phase !== "decide" || typeof name !== "string" || typeof description !== "string"
+      || !choices || typeof choices !== "object" || Array.isArray(choices)) throw Error();
+    const properties = Object.entries(choices).map(([field, values]) => {
+      if (!Array.isArray(values) || !values.length || values.some(v => typeof v !== "string")) throw Error();
+      return [field, oneOf(values)];
+    });
+    if (!properties.length) throw Error();
+    return {
+      name, label: name, description, parameters: obj(Object.fromEntries(properties)), replay: "never",
+      async execute(_, args) {
+        try {
+          const digest = createHash("sha256").update(JSON.stringify([name, args])).digest("hex");
+          const result = await ask("invoke", digest);
+          fields(result, "outcome");
+          if (typeof result.outcome !== "string") throw Error();
+          observation = result.outcome;
+          return { content: [{ type: "text", text: observation }], details: result };
+        } catch (error) {
+          controller.abort(error);
+          throw error;
+        }
+      },
+    };
+  }
+  const tool = named ? offeredTool(start.offer) : acquire;
   let written = false;
-  await runAgentLoop(prompts, { messages: [], tools: [acquire] }, {
+  await runAgentLoop(prompts, { messages: [], tools: [tool] }, {
     model, toolExecution: "sequential",
     // The host holds evidence and the authorized candidate set. Keep Pi's
     // synthetic tool declarations, local calls and results out of that dialogue.
-    transformContext: async messages => messages.filter(m => m.role === "user"
+    transformContext: async messages => named ? messages.filter(m => m.role !== "system") : messages.filter(m => m.role === "user"
       || (m.role === "assistant" && m.stopReason === "stop")),
     convertToLlm: messages => messages,
     finishTurn: async ({ toolResults }) => {
@@ -105,6 +137,13 @@ async function invoke(start: unknown) {
     },
   }, async () => {}, controller.signal, async (_, context) => {
     if (written) throw Error();
+    const stream = createAssistantMessageEventStream();
+    if (observation !== undefined) {
+      // A verified single-step outcome needs no writer or further decision.
+      written = true;
+      stream.push({ type: "done", reason: "stop", message: assistant([], "stop") });
+      return stream;
+    }
     const dialogue = context.messages.map(m => {
       if (m.role === "user" && typeof m.content === "string") return [m.role, m.content];
       if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
@@ -113,14 +152,21 @@ async function invoke(start: unknown) {
     });
     const digest = createHash("sha256").update(JSON.stringify(dialogue)).digest("hex");
     const result = await ask(phase, digest);
-    if (phase === "write" && result === "reassess" && !reassessing) {
+    let args = {};
+    if (named && result !== "declined") {
+      fields(result, "name", "arguments");
+      if (result.name !== tool.name || !result.arguments || typeof result.arguments !== "object"
+        || Array.isArray(result.arguments)) throw Error();
+      args = result.arguments;
+    } else if (named) {
+      written = true;
+    } else if (phase === "write" && result === "reassess" && !reassessing) {
       reassessing = true;
     } else if (result !== (phase === "decide" ? "selected" : "written")) throw Error();
-    written = result === "written";
-    const stream = createAssistantMessageEventStream();
+    written ||= result === "written";
     const reason = written ? "stop" : "toolUse";
     const message = assistant(written ? [] :
-      [{ type: "toolCall", id: String(sequence), name: acquire.name, arguments: {} }], reason);
+      [{ type: "toolCall", id: String(sequence), name: tool.name, arguments: args }], reason);
     stream.push({ type: "done", reason, message });
     return stream;
   });

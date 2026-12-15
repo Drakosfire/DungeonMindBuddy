@@ -1,6 +1,6 @@
 # Jev-first Pi delivery
 
-**Planned · December 15, 2026 · 0/32 newly qualified · Next J01**
+**In progress · December 15, 2026 · 0/32 newly qualified · J01 in verification**
 [Architecture](../Design/DESIGN-jev-first-pi.md) · [GM requests](../Reports/REPORT-agent-actions.md) · [Starting matrix](https://github.com/Drakosfire/DungeonMindBuddy/blob/c95476c2160/Docs/Reports/agent-actions.csv) · [Current runtime audit](../Reports/REPORT-pi-operation-access.md)
 
 Give Buddy the 32 existing application outcomes where App was Yes and Chat was No. Preserve the 18 available and 14 partial workflows. Keep the other eight gaps separately tracked. Reuse the shipped retrieval and recovery systems. This roadmap leaves the retired conversation roadmap closed.
@@ -26,6 +26,11 @@ Every row starts **planned**. On merge update the row with PR, deleted path, evi
 5. **Release.** Follow the [deployment runbook](../Runbooks/RUNBOOK-buddy-production-deployment.md). Verify through ordinary signed-in Send, then inspect the rendered owner and fresh chat where applicable. Record serving revision and evidence, remove owned test data and verify cleanup. Mark outstanding qualifications explicitly.
 
 ## 1. Prove the loop on real Graph work
+
+**J01 evidence.** [#7278](https://github.com/Drakosfire/DungeonMindBuddy/pull/7278) merged at `230ee3d870d`. Connect now returns the verified visible assertion on commit and replay. The [OM03 controls](../../tests/test_pi_graph_connect.py) exercise a named Pi tool and the same prepare and confirm operations used by Graph. Saved Prep can settle a direct Graph receipt without a retrieval answer. Build stops re-parsing the message to identify the response. The existing atomic creation shortcut still owns its original operation keys until J02.
+
+The seven-variant mounted baseline used the `e95129c11ca` UI and `7e93d751a2b` server. PAGE-EDIT-3 passed. DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1 remain unproven. Jev 1.14.0 made 13 calls (16,036 input and 2,034 output tokens, 518 ms median). GPT-6 Luna made seven (11,596 and 1,775, 2,768 ms median). Cost unavailable. Two separate real Jev decisions reached Pi for the direct and reversed requests (399/42 tokens at 690 ms and 398/42 at 284 ms). Those probes stopped before mutation. The [worker loss test](../../tests/test_graph_worker_loss.py) uses a synthetic decision. Keep G03 unqualified pending matched results and signed-in OM03 readback, ambiguity and recovery.
+
 
 | Slice · prerequisites | Outcome and reuse | Remove in this slice | Additional benchmark and exit proof |
 | --- | --- | --- | --- |

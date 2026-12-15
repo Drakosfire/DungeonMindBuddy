@@ -16,9 +16,14 @@ from tests.test_saved_turn_recovery import world_chat, TURN_URL, _outcome, _stat
 from tests.turn_worker_loss import kill_worker_at
 
 
-def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, monkeypatch):
+@pytest.mark.parametrize("existing", [False, True], ids=["atomic-create", "pi-connect"])
+def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, monkeypatch, existing):
     chat = world_chat
-    _seed_objects(explorer)
+    if existing:
+        from tests.test_pi_graph_connect import SAVE, Wire
+        monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+        chat.app.state.native_statement_writer_transport = Wire()
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
 
@@ -40,7 +45,10 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
         "message": f'Create a person named Witness and connect it to "{target["name"]}" as located in.',
     }
-    assert isinstance(commands.parse_command(payload["message"]), commands.CreateAndConnectCommand)
+    if existing:
+        payload.update(message=SAVE, surface={"surface_id": "plan", "instance_id": key})
+    else:
+        assert isinstance(commands.parse_command(payload["message"]), commands.CreateAndConnectCommand)
     parent, worker = multiprocessing.Pipe()
     execute = commands.execute
 
@@ -49,7 +57,12 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         worker.recv()  # The supervisor deliberately withholds acknowledgement.
 
     def send():
-        commands.execute = ask_owner
+        if existing:
+            # Run the real worker and decision in the child. Only the native
+            # Graph store survives in the supervisor.
+            graph.prepare = lambda request, principal: ask_owner(request, principal=principal)
+        else:
+            commands.execute = ask_owner
         response = chat.client.post(TURN_URL, json=payload)
         pytest.fail(response.text[:300])
 
@@ -57,8 +70,13 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         worker.close()
         assert parent.poll(10)
         command, kwargs = parent.recv()
-        result = execute(command, **kwargs)
-        assert isinstance(result, commands.CommittedGraphWrite), result
+        if existing:
+            assert graph.prepare(command, **kwargs)["status"] == "prepared"
+            op = commands._identity(chat.world, _status(chat.client, chat.world, key).json()["turn_id"], step="connect:1")
+            assert graph.confirm(op, principal)["status"] == "committed"
+        else:
+            result = execute(command, **kwargs)
+            assert isinstance(result, commands.CommittedGraphWrite), result
         child.kill()
 
     with parent, worker:
@@ -80,12 +98,15 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
         assert response.json()["graph_write_root_turn_id"] == identity["turn_id"]
     saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
     after = graph.graph(read, principal)["graph"]
-    node, = (node for node in after["nodes"] if node["name"] == "Witness")
+    node, = (node for node in after["nodes"] if node["name"] == ("Elira Vale" if existing else "Witness"))
     edge, = (edge for edge in after["edges"] if edge["source_id"] == node["id"] and edge["target_id"] == target["id"])
+    if existing:
+        assert after["nodes"] == before["nodes"] and edge["predicate"] == "leads"
+        assert chat.app.state.native_statement_writer_transport.calls == 0
     assert saved["graph_write_receipt"] == {"node_id": node["id"], "assertion_id": edge["id"]}
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT turn_id::text,status,attempt FROM agent.turn WHERE conversation_id=%s",
                             (identity["conversation_id"],)).fetchall() == [(identity["turn_id"], "completed", 2)]
         assert conn.execute("SELECT operation_id::text, status FROM application_state.native_graph_explorer_operations "
                             "WHERE managed_world_id=%s", (chat.world,)).fetchall() == [
-            (str(commands._identity(chat.world, identity["turn_id"]).operation_id), "committed")]
+            (str(commands._identity(chat.world, identity["turn_id"], step="connect:1" if existing else None).operation_id), "committed")]
