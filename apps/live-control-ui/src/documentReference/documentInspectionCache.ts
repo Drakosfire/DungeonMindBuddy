@@ -3,9 +3,7 @@ import type { DocumentInspection, resolveDocumentReference } from './resolveDocu
 
 const latestReuseMs = 15_000;
 const maxDocuments = 16;
-const maxMarkdownCharacters = 1_000_000;
 
-type CacheEntry = { data: DocumentInspection; readAt: number };
 const keyFor = (target: DocumentReference, generation: number) => JSON.stringify([
   target.worldId, target.surface, target.documentId,
   target.registryRevision, target.revisionN, target.digest, generation,
@@ -13,17 +11,18 @@ const keyFor = (target: DocumentReference, generation: number) => JSON.stringify
 
 /** One authorized reader scope. Callers discard the instance on account or World change. */
 export function createDocumentInspectionCache(load: typeof resolveDocumentReference) {
-  const recent = new Map<string, CacheEntry>();
+  // Reopen telemetry only. A settled read must never retain or supply content.
+  const recent = new Map<string, number>();
   const pending = new Map<string, Promise<DocumentInspection>>();
 
   return {
-    peek(target: DocumentReference, worldId: string, generation = 0) {
-      if (target.worldId !== worldId) return;
+    isReopen(target: DocumentReference, worldId: string, generation = 0) {
+      if (target.worldId !== worldId) return false;
       const key = keyFor(target, generation);
-      const saved = recent.get(key);
-      if (!saved) return;
+      const readAt = recent.get(key);
+      if (readAt === undefined) return false;
       const pinned = target.registryRevision !== undefined || target.revisionN !== undefined || !!target.digest;
-      if (pinned || Date.now() - saved.readAt < latestReuseMs) return saved.data;
+      return pinned || Date.now() - readAt < latestReuseMs;
     },
     read(target: DocumentReference, worldId: string, generation = 0) {
       if (target.worldId !== worldId) return Promise.reject(new Error('This reference belongs to another World.'));
@@ -31,14 +30,9 @@ export function createDocumentInspectionCache(load: typeof resolveDocumentRefere
       const existing = pending.get(key);
       if (existing) return existing;
       const request = load(target, worldId).then(data => {
-        if (pending.get(key) === request && data.markdown.length <= maxMarkdownCharacters) {
+        if (pending.get(key) === request) {
           recent.delete(key);
-          recent.set(key, { data, readAt: Date.now() });
-          let remaining = maxMarkdownCharacters;
-          for (const [older, entry] of [...recent].reverse()) {
-            remaining -= entry.data.markdown.length;
-            if (remaining < 0) recent.delete(older);
-          }
+          recent.set(key, Date.now());
           while (recent.size > maxDocuments) {
             const oldest = recent.keys().next();
             if (!oldest.done) recent.delete(oldest.value);
