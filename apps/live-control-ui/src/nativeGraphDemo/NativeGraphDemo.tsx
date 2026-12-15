@@ -374,7 +374,11 @@ interface NativeGraphDemoContextProps {
   readonly onRefresh: () => void;
   readonly onExport: () => void;
   readonly canRefresh: boolean;
-  readonly searchContent: () => ReactNode;
+  readonly canvasSnapshot: ReturnType<typeof toCanvasSnapshot> | null;
+  readonly nodesById: ReadonlyMap<string, NativeGraph["nodes"][number]>;
+  readonly searchMentions?: NativeGraphDemoApi["searchMentions"];
+  readonly openBuildHref?: string;
+  readonly onExplore: (id: LocalObjectId) => void;
   readonly neighborhoodContent: ReactNode;
   readonly onControlsHost: (host: HTMLDivElement | null) => void;
 }
@@ -393,10 +397,64 @@ function NativeGraphDemoContext({
   onRefresh,
   onExport,
   canRefresh,
-  searchContent,
+  canvasSnapshot, nodesById, searchMentions, openBuildHref, onExplore,
   neighborhoodContent,
   onControlsHost,
 }: NativeGraphDemoContextProps) {
+  // Keep Find mounted across menu closes, but discard its position on snapshot replacement.
+  const searchId = useId();
+  const [find, setFind] = useState({ graph, query: "", page: 0 });
+  if (find.graph !== graph) setFind({ graph, query: "", page: 0 });
+  const { query: objectQuery, page: objectPage } = find;
+  const hasQuery = Boolean(objectQuery.trim());
+  const objectSearchIndex = useMemo(() => {
+    if (!hasQuery || !canvasSnapshot) return [];
+    return canvasSnapshot.objects.map(node => {
+      const raw = nodesById.get(node.id)!;
+      const { recordedNames } = node.properties;
+      return {
+        node,
+        names: [raw.name, node.name, ...recordedNames].map(name => name.trim().toLocaleLowerCase()),
+        text: `${raw.name} ${raw.kind} ${node.id} ${node.name} ${node.kind} ${recordedNames.join(" ")}`.toLocaleLowerCase(),
+      };
+    });
+  }, [hasQuery, canvasSnapshot, nodesById]);
+  const matchingObjects = useMemo(() => {
+    const query = objectQuery.trim().toLocaleLowerCase();
+    if (!query) return canvasSnapshot?.objects ?? [];
+    const exact = [];
+    const partial = [];
+    for (const { node, names, text } of objectSearchIndex) {
+      if (names.includes(query)) exact.push(node);
+      else if (text.includes(query)) partial.push(node);
+    }
+    return exact.concat(partial);
+  }, [objectQuery, objectSearchIndex, canvasSnapshot]);
+  const searchPageSize = 20;
+  const lastObjectPage = Math.max(0, Math.ceil(matchingObjects.length / searchPageSize) - 1);
+  const currentObjectPage = Math.min(objectPage, lastObjectPage);
+  const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
+  const searchContent = () => <div className="native-demo-context__search">
+    <label htmlFor={searchId}>Search loaded objects</label>
+    <input autoFocus id={searchId} type="search" value={objectQuery} placeholder="Name, type or ID"
+      disabled={hasPendingOperation} onChange={(event) => { setFind({ graph, query: event.target.value, page: 0 }); }} />
+    <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
+    <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
+      <button type="button" data-graph-search-result disabled={hasPendingOperation} aria-label={`Explore ${node.name} (${node.id})`}
+        onClick={() => onExplore(node.id as LocalObjectId)}>
+        {node.name} <small>{node.kind} · {node.id}</small>
+      </button>
+    </li>)}</ul>
+    {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
+    {mode === "managed" && openBuildHref && searchMentions
+      ? <GraphUnresolvedMentions query={objectQuery} search={searchMentions} buildHref={openBuildHref} /> : null}
+    {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
+      <button type="button" disabled={currentObjectPage === 0 || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage - 1 })}>Previous objects</button>
+      <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>
+      <button type="button" disabled={currentObjectPage === lastObjectPage || hasPendingOperation} onClick={() => setFind({ ...find, page: currentObjectPage + 1 })}>Next objects</button>
+    </div> : null}
+  </div>;
+
   const controlsRowRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<"find" | "more" | "focus" | null>(null);
   const dismissMenu = useCallback(() => {
@@ -540,9 +598,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const detailRequestGenerationRef = useRef(0);
   const detailAbortRef = useRef<AbortController | null>(null);
   const detailGraphRef = useRef<NativeGraph | null>(null);
-  const searchId = useId();
-  const [objectQuery, setObjectQuery] = useState("");
-  const [objectPage, setObjectPage] = useState(0);
   const compactPreferenceKey = mode === "managed" && stateScopeId
     ? `dungeonmind-native-demo:compact-overview:${encodeURIComponent(stateScopeId)}`
     : undefined;
@@ -631,8 +686,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setFocusedNodeId(null);
     setViewFocusId(null);
     setNeighborhoodDepth(1);
-    setObjectQuery("");
-    setObjectPage(0);
     setCameraFocusRequest(undefined);
     cameraFocusRequestIdRef.current += 1;
     setCameraFocusResetRequest({requestId: cameraFocusRequestIdRef.current, fitView: viewFocusId !== null});
@@ -1480,34 +1533,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     <option key={id} value={id}>{name} · {kind}</option>
   ), [showConnections, canvasSnapshot]);
 
-  const hasQuery = Boolean(objectQuery.trim());
-  const objectSearchIndex = useMemo(() => {
-    if (!hasQuery || !canvasSnapshot) return [];
-    return canvasSnapshot.objects.map(node => {
-      const raw = nodesById.get(node.id)!;
-      const { recordedNames } = node.properties;
-      return {
-        node,
-        names: [raw.name, node.name, ...recordedNames].map(name => name.trim().toLocaleLowerCase()),
-        text: `${raw.name} ${raw.kind} ${node.id} ${node.name} ${node.kind} ${recordedNames.join(" ")}`.toLocaleLowerCase(),
-      };
-    });
-  }, [hasQuery, canvasSnapshot, nodesById]);
-  const matchingObjects = useMemo(() => {
-    const query = objectQuery.trim().toLocaleLowerCase();
-    if (!query) return canvasSnapshot?.objects ?? [];
-    const exact = [];
-    const partial = [];
-    for (const { node, names, text } of objectSearchIndex) {
-      if (names.includes(query)) exact.push(node);
-      else if (text.includes(query)) partial.push(node);
-    }
-    return exact.concat(partial);
-  }, [objectQuery, objectSearchIndex, canvasSnapshot]);
-  const searchPageSize = 20;
-  const lastObjectPage = Math.max(0, Math.ceil(matchingObjects.length / searchPageSize) - 1);
-  const currentObjectPage = Math.min(objectPage, lastObjectPage);
-  const visibleSearchObjects = matchingObjects.slice(currentObjectPage * searchPageSize, (currentObjectPage + 1) * searchPageSize);
   const limitations = graph ? detailLimitations(graph) : [];
 
   const saveLayout = useCallback(async (_record: LocalWorldRecord, changedPositions: Readonly<Record<string, { readonly x: number; readonly y: number }>>): Promise<WriteLayoutResult> => {
@@ -1621,26 +1646,6 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   }, [graph, layout, mode, worldTitle]);
   const refreshFromContext = useCallback(() => { void refreshGraph(); }, [refreshGraph]);
 
-  const searchContent = () => <div className="native-demo-context__search">
-              <label htmlFor={searchId}>Search loaded objects</label>
-              <input autoFocus id={searchId} type="search" value={objectQuery} placeholder="Name, type or ID"
-                disabled={Boolean(pendingOperation)} onChange={(event) => { setObjectQuery(event.target.value); setObjectPage(0); }} />
-              <p>{matchingObjects.length} matching objects. Search includes every loaded object.</p>
-              <ul aria-label="Matching graph objects">{visibleSearchObjects.map((node) => <li key={node.id}>
-                <button type="button" data-graph-search-result disabled={Boolean(pendingOperation)} aria-label={`Explore ${node.name} (${node.id})`}
-                  onClick={() => { handleCanvasSelectionChange(node.id as LocalObjectId); requestCameraFocus(node.id); }}>
-                  {node.name} <small>{node.kind} · {node.id}</small>
-                </button>
-              </li>)}</ul>
-              {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
-              {mode === "managed" && openBuildHref && api.searchMentions
-                ? <GraphUnresolvedMentions query={objectQuery} search={api.searchMentions} buildHref={openBuildHref} /> : null}
-              {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
-                <button type="button" disabled={currentObjectPage === 0 || Boolean(pendingOperation)} onClick={() => setObjectPage(currentObjectPage - 1)}>Previous objects</button>
-                <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>
-                <button type="button" disabled={currentObjectPage === lastObjectPage || Boolean(pendingOperation)} onClick={() => setObjectPage(currentObjectPage + 1)}>Next objects</button>
-              </div> : null}
-  </div>;
   const neighborhoodContent = viewFocusId && graph ? <div className="world-graph-canvas__neighborhood" role="group" aria-label="Neighborhood controls">
               <span>Neighborhood: {neighborhoodDepth} {neighborhoodDepth === 1 ? "step" : "steps"} from {nodesById.get(viewFocusId)?.name}. Focused view limit: 512 objects. The overview shows connected objects; objects without listed connections remain available in search or with the reveal control.</span>
               <button type="button" disabled={neighborhoodDepth >= graph.nodes.length || Boolean(pendingOperation)} onClick={() => setNeighborhoodDepth((depth) => depth + 1)}>Expand neighborhood</button>
@@ -1662,7 +1667,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       onRefresh={refreshFromContext}
       onExport={exportSnapshot}
       canRefresh={mode !== "guest" && (mode !== "managed" || Boolean(stateScopeId))}
-      searchContent={searchContent}
+      canvasSnapshot={canvasSnapshot}
+      nodesById={nodesById}
+      searchMentions={api.searchMentions}
+      openBuildHref={openBuildHref}
+      onExplore={(id) => { handleCanvasSelectionChange(id); requestCameraFocus(id); }}
       neighborhoodContent={neighborhoodContent}
       onControlsHost={setCanvasControlsHost}
     />

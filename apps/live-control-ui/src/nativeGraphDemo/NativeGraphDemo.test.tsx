@@ -244,6 +244,10 @@ describe("NativeGraphDemo", () => {
     expect(present).toHaveBeenCalledTimes(corpus.nodes.length);
     expect(label).not.toHaveBeenCalled();
     expect(screen.getByText("Page 2 of 71")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByLabelText("Search loaded objects"), { key: "Escape" });
+    expect(screen.queryByLabelText("Search loaded objects")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Find an object · 1404 loaded" }));
+    expect(screen.getByText("Page 2 of 71")).toBeInTheDocument();
     expect(screen.getByRole("button", {name: "Explore Object 0020 (entity:20)"})).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search loaded objects"), {target: {value: "entity:1000"}});
     fireEvent.click(screen.getByRole("button", {name: "Explore Object 1000 (entity:1000)"}));
@@ -655,7 +659,7 @@ describe("NativeGraphDemo", () => {
     expect(screen.queryByRole("heading", { name: "Mara" })).not.toBeInTheDocument();
   });
 
-  it("shows a partial native read separately from canvas projection limits", async () => {
+  it.each(["managed", "playground"] as const)("shows a partial native read separately from canvas projection limits in %s", async (mode) => {
     const partialGraph = {
       ...graph,
       completeness: {
@@ -671,18 +675,19 @@ describe("NativeGraphDemo", () => {
     } as NativeGraph;
     const api = makeApi({ readGraph: vi.fn().mockResolvedValue(partialGraph) });
     const user = userEvent.setup();
-    renderEmbeddedDemo({ api, mode: "managed", worldTitle: "Elderwyld", stateScopeId: "managed:world-17" });
+    renderEmbeddedDemo({ api, mode, ...(mode === "managed" ? { worldTitle: "Elderwyld", stateScopeId: "managed:world-17" } : {}) });
 
     expect(await screen.findByRole("button", { name: /Mara, npc/i })).toBeInTheDocument();
     const navbar = within(screen.getByTestId("surface-context-host"));
     expect(navbar.getByText("Partial native read")).toBeInTheDocument();
-    expect(navbar.getByText("2/3 objects shown · 1 relationships")).toBeInTheDocument();
+    expect(navbar.getByText(mode === "managed" ? "3/3 objects shown · 1 relationships" : "2/3 objects shown · 1 relationships")).toBeInTheDocument();
     expect(document.querySelector(".native-demo-graph-meta")).toBeNull();
     expect(document.querySelector(".native-demo-completeness")).toBeInTheDocument();
     await user.click(navbar.getByRole("button", { name: "Partial native read" }));
     expect(screen.getByText(/2 entities omitted, 0 unexamined; 1 assertions omitted, 0 unexamined/)).toBeInTheDocument();
     expect(screen.getAllByText("Some entities have no usable name").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Some assertions could not be represented as graph edges").length).toBeGreaterThan(0);
+    if (mode === "managed") return; // Only playground offers a separate prepare and review step.
     await user.click(graphAction("Add object"));
     await user.type(screen.getByLabelText("Name"), "Partial graph object");
     await user.click(screen.getByRole("button", { name: "Prepare object" }));
