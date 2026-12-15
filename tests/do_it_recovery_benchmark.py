@@ -154,7 +154,7 @@ def prepare(lane, tmp_path, monkeypatch, *, competing=False):
     return case, send, snapshot, before, offer_id, source, old, new, correction
 
 
-@pytest.mark.parametrize("answer", ["detail", "unclear", "misclassified", "other_title", "changed", "other_changed", "single"])
+@pytest.mark.parametrize("answer", ["detail", "unclear", "misclassified", "other_title", "changed", "other_changed", "single", "inline", "after_unclear", "title_accept"])
 def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     from application_state.agent_conversation.revision_objective import response_guidance
 
@@ -178,6 +178,26 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
 
     # Replay the wrong unique original vote from Crossing 7186.
     case.writer.mistaken_first = True
+    if answer == "title_accept":
+        case.writer.replacement = new
+        votes = len(case.decisions.calls)
+        submit("Treaty")
+        assert len(case.decisions.calls) == votes + 1  # Opening decision only, no passage ballot.
+        assert snapshot() == before and not hasattr(case.writer, "revision_input")
+        return
+    if answer in ("inline", "after_unclear"):
+        if answer == "after_unclear":
+            case.writer.revision_relation = "unclear"
+            submit("Do it.")
+            assert snapshot() == before
+        case.writer.revision_relation = "accept"
+        case.writer.replacement = new
+        turn = submit("The one at dusk." if answer == "after_unclear" else "Do it, the one at dusk.")
+        receipt = revision_commit.receipt(turn)
+        assert receipt.offer_turn_id == offer_id and receipt.accepting_turn_id == turn.turn_id
+        assert snapshot().revision.markdown == source.replace(old, new)
+        assert snapshot().page.object_revision == before.page.object_revision + 1
+        return
     first = submit("Do it.")
     from application_state.agent_conversation.revision_selection import RevisionSelection
     selection, = [e for e in first.graph_context_execution.events if type(e) is RevisionSelection]

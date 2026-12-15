@@ -7,7 +7,7 @@ assessment local.
 
 ## Action catalog
 
-**Distinguish passages on one page.** [Compare both accounts](../tests/do_it_recovery_benchmark.py) against the accepted correction. When dawn and dusk remain plausible, ask for one distinguishing detail even if an internal quote or original-account vote favors dawn. Reverse the passage order and require the same result. Add an incidental mention on another page. Revalidate both pages while asking only which passage to change. “The one at dusk” must save only that paragraph once, including after replay. A page title alone or changed candidates cannot authorize a write.
+**Distinguish passages on one page.** [Compare both accounts](../tests/do_it_recovery_benchmark.py) against the accepted correction. When dawn and dusk remain plausible, ask for one distinguishing detail even if an internal quote or original-account vote favors dawn. Reverse the passage order and require the same result. Add an incidental mention on another page. Revalidate both pages while asking only which passage to change. “Do it, the one at dusk” or “The one at dusk” after an unclear reply must save only that paragraph once, including after replay. A page title alone or changed candidates cannot authorize a write.
 
 **Show the saved revision.** After “Do it”, check the open clean Build page before reload and again after reload. Require the corrected sentence, unchanged neighbors and a working passage link. Switching pages, editing during the read or replaying history must leave the editor untouched.
 
