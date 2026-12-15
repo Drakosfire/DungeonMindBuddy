@@ -709,7 +709,7 @@ def test_agent_conversation_migration_is_single_current_head(
     application_state_dsn: str,
 ) -> None:
     current, head = _current_and_head(application_state_dsn)
-    assert current == head == "20261022_0052"
+    assert current == head
 
 
 def test_completion_validation_codes_are_closed_safe_and_valueerror_compatible() -> (
@@ -1009,8 +1009,9 @@ def test_execution_answer_status_derives_from_validated_producing_evidence() -> 
     )
 
 
+@pytest.mark.parametrize("retain_execution", [True, False], ids=["v1-execution", "receipt-only"])
 def test_graph_receipt_and_completion_round_trip_through_fresh_service(
-    application_state_dsn: str,
+    application_state_dsn: str, application_state_database, retain_execution,
 ) -> None:
     import psycopg
     from alembic import command
@@ -1024,6 +1025,7 @@ def test_graph_receipt_and_completion_round_trip_through_fresh_service(
         ProviderOutcomeEventV1,
     )
     from application_state.cli import alembic_config
+    from tests.application_state.database_fixture import empty_app_state
 
     service = AgentConversationService()
     world_id = "graph-receipt-roundtrip-world"
@@ -1245,72 +1247,73 @@ def test_graph_receipt_and_completion_round_trip_through_fresh_service(
         expected_revision=accepted.revision,
     ).turn == completed
 
-    # A populated V1 execution row must satisfy the V1 check while 0018 is
-    # removed and restored; this exercises the 0017 -> 0018 upgrade path.
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        v1_execution_before = conn.execute(
-            "SELECT graph_context_execution FROM agent.turn WHERE turn_id = %s",
-            (accepted.turn_id,),
-        ).fetchone()[0]
-    assert v1_execution_before is not None
-    command.downgrade(alembic_config(), "20261005_0017")
-    assert _current_and_head(application_state_dsn) == (
-        "20261005_0017", "20261022_0052"
-    )
-    command.upgrade(alembic_config(), "head")
-    assert _current_and_head(application_state_dsn) == (
-        "20261022_0052", "20261022_0052"
-    )
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        assert conn.execute(
-            "SELECT graph_context_execution FROM agent.turn WHERE turn_id = %s",
-            (accepted.turn_id,),
-        ).fetchone()[0] == v1_execution_before
-
-    # Model a populated 0016 row: receipt/completion and legacy fingerprints
-    # exist, while the newly introduced execution column is still NULL.
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        conn.execute(
-            "UPDATE agent.turn SET graph_context_execution = NULL WHERE turn_id = %s",
-            (accepted.turn_id,),
-        )
-        graph_state_before = conn.execute(
-            """SELECT request_fingerprint, idempotency_fingerprint,
-                      graph_context_receipt, completion, graph_context_execution
-               FROM agent.turn WHERE turn_id = %s""",
-            (accepted.turn_id,),
+    # Carry only this synthetic case into the historical schema. Never try
+    # to downgrade the current database through forward-only migrations.
+    with psycopg.connect(application_state_dsn) as conn:
+        conversation_row, turn_row, references = conn.execute(
+            """SELECT to_jsonb(c)::text, to_jsonb(t)::text,
+                      (SELECT jsonb_agg(r)::text FROM agent.turn_reference r WHERE r.turn_id=t.turn_id)
+               FROM agent.turn t JOIN agent.conversation c USING (conversation_id, world_id)
+               WHERE t.turn_id=%s""", (accepted.turn_id,),
         ).fetchone()
-    command.downgrade(alembic_config(), "20261004_0016")
-    command.upgrade(alembic_config(), "head")
-    assert _current_and_head(application_state_dsn) == (
-        "20261022_0052", "20261022_0052"
-    )
-    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
-        assert conn.execute(
-            """SELECT request_fingerprint, idempotency_fingerprint,
-                      graph_context_receipt, completion, graph_context_execution
-               FROM agent.turn WHERE turn_id = %s""",
-            (accepted.turn_id,),
-        ).fetchone() == graph_state_before
-    migrated = AgentConversationService().list_turns(world_id, conversation.conversation_id)[0]
-    assert migrated.graph_context_execution is None
-    assert migrated.graph_context_receipt == completed.graph_context_receipt
-    assert migrated.completion == completed.completion
-    legacy_receipt_replay = submission.model_copy(update={"graph_context_execution": None})
-    assert AgentConversationService().accept_turn(legacy_receipt_replay) == migrated
-
-    with pytest.raises(psycopg.errors.CheckViolation):
-        with psycopg.connect(application_state_dsn) as conn:
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        command.upgrade(config, "20261007_0018")
+        with psycopg.connect(dsn) as conn:
             conn.execute(
-                "UPDATE agent.turn SET graph_context_receipt = '{}'::jsonb WHERE turn_id = %s",
-                (accepted.turn_id,),
+                "INSERT INTO agent.conversation SELECT * FROM jsonb_populate_record(NULL::agent.conversation, %s)",
+                (conversation_row,),
             )
-    with pytest.raises(RuntimeError, match="refusing to drop non-null Agent Graph context"):
-        command.downgrade(alembic_config(), "20261004_0015")
-    assert _current_and_head(application_state_dsn) == (
-        "20261022_0052",
-        "20261022_0052",
-    )
+            conn.execute(
+                "INSERT INTO agent.turn SELECT * FROM jsonb_populate_record(NULL::agent.turn, %s)",
+                (turn_row,),
+            )
+            conn.execute(
+                "INSERT INTO agent.turn_reference SELECT * FROM jsonb_populate_recordset(NULL::agent.turn_reference, %s)",
+                (references,),
+            )
+
+        def graph_state():
+            with psycopg.connect(dsn) as conn:
+                return conn.execute(
+                    """SELECT request_fingerprint, idempotency_fingerprint,
+                              graph_context_receipt, completion, graph_context_execution
+                       FROM agent.turn WHERE turn_id = %s""",
+                    (accepted.turn_id,),
+                ).fetchone()
+
+        before = graph_state()
+        assert before[-1] is not None
+        if retain_execution:
+            command.downgrade(config, "20261005_0017")
+            assert _current_and_head(dsn)[0] == "20261005_0017"
+        else:
+            with psycopg.connect(dsn) as conn:
+                conn.execute(
+                    "UPDATE agent.turn SET graph_context_execution=NULL WHERE turn_id=%s",
+                    (accepted.turn_id,),
+                )
+            command.downgrade(config, "20261004_0016")
+            with pytest.raises(RuntimeError, match="refusing to drop non-null Agent Graph context"):
+                command.downgrade(config, "20261004_0015")
+            assert _current_and_head(dsn)[0] == "20261004_0016"
+        command.upgrade(config, "head")
+        current, head = _current_and_head(dsn)
+        assert current == head
+        assert graph_state() == (before if retain_execution else (*before[:-1], None))
+        migrated = AgentConversationService().list_turns(world_id, conversation.conversation_id)[0]
+        assert migrated.graph_context_execution == (completed.graph_context_execution if retain_execution else None)
+        assert migrated.graph_context_receipt == completed.graph_context_receipt
+        assert migrated.completion == completed.completion
+        replay = submission if retain_execution else submission.model_copy(update={"graph_context_execution": None})
+        assert AgentConversationService().accept_turn(replay) == migrated
+
+        with pytest.raises(psycopg.errors.CheckViolation):
+            with psycopg.connect(dsn) as conn:
+                conn.execute(
+                    "UPDATE agent.turn SET graph_context_receipt = '{}'::jsonb WHERE turn_id = %s",
+                    (accepted.turn_id,),
+                )
 
 
 def test_execution_partial_citations_require_sufficient_evidence(
