@@ -382,50 +382,14 @@ def test_cas_conflict_one_success(application_state_dsn: str) -> None:
     assert replay.object_revision == first.object_revision
 
 
-def _measure_prepare_commit_load(
-    *,
-    root: Path,
-    document_id: str,
-    expected_revision: int,
-    markdown: str,
-) -> tuple[float, float, float, str]:
-    started = time.perf_counter()
-    prepared = prepare_tiptap_markdown_write(
-        root=root,
-        request=TiptapMarkdownWritePrepareRequest(
-            document_id=document_id,
-            markdown=markdown,
-            expected_revision=expected_revision,
-        ),
-    )
-    autosave_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    commit_tiptap_markdown_write(
-        root=root,
-        request=TiptapMarkdownWriteCommitRequest(
-            document_id=document_id,
-            markdown=markdown,
-            writer_confirm_token=prepared.writer_confirm_token or "",
-            expected_revision=expected_revision,
-        ),
-    )
-    commit_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    snapshot = get_workspace_document_snapshot(root, document_id)
-    load_ms = (time.perf_counter() - started) * 1000
-    return autosave_ms, commit_ms, load_ms, snapshot.markdown
-
-
-def test_runbook_playable_latency_against_current_durable_page(
-    tmp_path: Path, application_state_dsn: str
-) -> None:
+def test_postgres_document_and_run_latency(tmp_path: Path, application_state_dsn: str) -> None:
     from application_state.world_catalog.service import create_world
 
     world_id = create_world(name="Storage latency witness").record.world_id
     markdown = "# latency witness\n"
-    durable_page = create_workspace_document(
+    page = create_workspace_document(
         tmp_path,
-        title="latency durable page analog",
+        title="Durable Page",
         campaign_id=None,
         world_id=world_id,
         kind="worldbuilding_source",
@@ -434,64 +398,72 @@ def test_runbook_playable_latency_against_current_durable_page(
         authority_state="draft",
         visibility_state="internal",
     )
+    plan = create_workspace_document(
+        tmp_path, title="Plan", campaign_id="longmont-c2", kind="plan"
+    )
     runbook = create_workspace_document(
-        tmp_path, title="latency runbook", campaign_id="longmont-c2", kind="runbook"
+        tmp_path, title="Runbook", campaign_id="longmont-c2", kind="runbook"
     )
-    page_autosave_ms, page_commit_ms, page_load_ms, page_markdown = _measure_prepare_commit_load(
-        root=tmp_path,
-        document_id=durable_page.document_id,
-        expected_revision=durable_page.revision,
-        markdown=markdown,
-    )
-    pg_autosave_ms, pg_commit_ms, pg_load_ms, pg_markdown = _measure_prepare_commit_load(
-        root=tmp_path,
-        document_id=runbook.document_id,
-        expected_revision=runbook.revision,
-        markdown=markdown,
-    )
+    for document in (page, plan, runbook):
+        prepare = TiptapMarkdownWritePrepareRequest(
+            document_id=document.document_id,
+            markdown=markdown,
+            expected_revision=document.revision,
+        )
+        started = time.perf_counter()
+        prepared = prepare_tiptap_markdown_write(root=tmp_path, request=prepare)
+        prepared_at = time.perf_counter()
+        assert prepared.writer_confirm_token
+        commit = TiptapMarkdownWriteCommitRequest(
+            document_id=document.document_id,
+            markdown=markdown,
+            writer_confirm_token=prepared.writer_confirm_token,
+            expected_revision=document.revision,
+        )
+        committing = time.perf_counter()
+        committed = commit_tiptap_markdown_write(root=tmp_path, request=commit)
+        committed_at = time.perf_counter()
+        snapshot = get_workspace_document_snapshot(tmp_path, document.document_id)
+        loaded_at = time.perf_counter()
+        assert snapshot.markdown == markdown
+        assert snapshot.content_sha256 == committed.normalized_content_sha256
+        print(
+            f"postgres {document.kind} prepare_ms={(prepared_at - started) * 1000:.1f} "
+            f"commit_ms={(committed_at - committing) * 1000:.1f} "
+            f"load_ms={(loaded_at - committed_at) * 1000:.1f}"
+        )
+
     started = time.perf_counter()
     current = get_committed_playable_revision(runbook.document_id)
-    current_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
+    current_at = time.perf_counter()
     historical = get_committed_playable_revision(
         runbook.document_id, revision_n=current.revision_n
     )
-    historical_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    create_or_replay_play_run(
-        run_id=RUN_ID_A,
-        playable_artifact_id=runbook.document_id,
-        expected_playable_revision=current.revision_n,
-        expected_playable_content_sha256=current.content_sha256,
-    )
-    existing_run_ms = (time.perf_counter() - started) * 1000
+    historical_at = time.perf_counter()
+    assert historical.markdown == current.markdown == markdown
+
+    def admit_run():
+        return create_or_replay_play_run(
+            run_id=RUN_ID_A,
+            playable_artifact_id=runbook.document_id,
+            expected_playable_revision=current.revision_n,
+            expected_playable_content_sha256=current.content_sha256,
+        )
+
+    creating = time.perf_counter()
+    created = admit_run()
+    created_at = time.perf_counter()
+    replayed = admit_run()
+    replayed_at = time.perf_counter()
+    assert replayed == created
+    assert created.playable_artifact_id == runbook.document_id
+    assert created.playable_revision == current.revision_n
+    assert created.playable_content_sha256 == current.content_sha256
     print(
-        "Current storage latency witness "
-        "current_postgres_worldbuilding_page "
-        f"autosave_ms={page_autosave_ms:.1f} "
-        f"commit_ms={page_commit_ms:.1f} "
-        f"load_ms={page_load_ms:.1f} "
-        "current_postgres_runbook "
-        f"autosave_ms={pg_autosave_ms:.1f} "
-        f"commit_ms={pg_commit_ms:.1f} "
-        f"load_ms={pg_load_ms:.1f} "
-        f"current_committed_ms={current_ms:.1f} "
-        f"historical_committed_ms={historical_ms:.1f} "
-        f"existing_run_admit_ms={existing_run_ms:.1f}"
-    )
-    assert page_markdown == markdown
-    assert pg_markdown == markdown
-    assert historical.markdown == markdown
-    assert (
-        page_autosave_ms >= 0
-        and page_commit_ms >= 0
-        and page_load_ms >= 0
-        and pg_autosave_ms >= 0
-        and pg_commit_ms >= 0
-        and pg_load_ms >= 0
-        and current_ms >= 0
-        and historical_ms >= 0
-        and existing_run_ms >= 0
+        f"postgres runbook current_revision_ms={(current_at - started) * 1000:.1f} "
+        f"exact_revision_ms={(historical_at - current_at) * 1000:.1f} "
+        f"create_run_ms={(created_at - creating) * 1000:.1f} "
+        f"replay_run_ms={(replayed_at - created_at) * 1000:.1f}"
     )
 
 
