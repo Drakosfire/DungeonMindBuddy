@@ -69,25 +69,63 @@ def plan_work_options(operation, *, write_choices=None, connected_page=True):
     return (discuss, clarify, *local)
 
 
-def opening_action_menu(surface, *, plan_operation=None):
+GRAPH_ADVICE = "how_to_connect"
+GRAPH_LOOKUP = "inspect_relationship"
+GRAPH_CONNECT = "graph_connect"
+WORLD_RELATIONSHIPS = MappingProxyType({
+    GRAPH_LOOKUP: "Look up an existing connection or check whether a relationship is recorded. Answer from evidence.",
+    GRAPH_ADVICE: "Explain how a person could make a connection. The user wants guidance without performing the change.",
+    GRAPH_CONNECT: (
+        "Make a persistent change now. The user directs Buddy to record a relationship between "
+        "two existing World objects. They may be named earlier or referred to by pronouns. "
+        "Save a fact in the Graph unless another destination is requested. "
+        "Introducing a topic or naming people and places for discussion requests no change."
+    ),
+})
+
+
+def conversation_work(choice, probabilities):
+    """Only the selected effect can advance. A split vote stays in conversation.
+
+    A menu splits non-Connect work across discussion, guidance, reading and
+    local edits. Winning a plurality among them does not settle a write.
+    Never infer another effect from the distribution or change the raw vote.
+    """
+    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP):
+        return "discuss"
+    if choice == GRAPH_CONNECT:
+        if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
+            return "discuss"
+    return choice
+
+
+def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):
     """Project the offered intent labels and definitions from the owning contract."""
     if surface == "build":
-        from .build_intentional_response import SCOPED_BUILD_MENU_DIGEST, _menu_work, question
+        from .build_intentional_response import SCOPED_BUILD_MENU_DIGEST, WORLD_MENU, _menu_work, question
 
-        return question(work_options=_menu_work(SCOPED_BUILD_MENU_DIGEST))["criteria"]
-    if surface == "plan":
-        return {name: _PLAN_DESCRIPTIONS[name] for name in plan_work_options(plan_operation)}
+        return question(work_options=_menu_work(WORLD_MENU if offer_connect else SCOPED_BUILD_MENU_DIGEST))["criteria"]
+    if surface in ("plan", "world"):
+        menu = ({
+            "discuss": "Discuss, clarify, draft or rewrite without looking anything up. Respect requests to avoid lookup.",
+            "read_source": "The user needs World evidence about lore, people, events, sources, rules or their connections.",
+        } if surface == "world" else {
+            name: _PLAN_DESCRIPTIONS[name] for name in plan_work_options(plan_operation)
+        })
+        if offer_connect and plan_operation is None:
+            menu.update(WORLD_RELATIONSHIPS)
+        return menu
     if surface == "play":
         return dict(_PLAY_DESCRIPTIONS)
     raise ValueError(f"No opening action catalog registered for {surface!r}")
 
 
-def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False):
+def prepare_opening_intent(surface, state, *, plan_operation=None, retained_plan_menu=False, offer_connect=False):
     """Build one source-blind action question from the owning surface catalog."""
     from generationengine.types import ChoiceDecisionQuestion, DecisionRequest
     from .jev_retrieval_contract import MODEL, PROVIDER
 
-    menu = opening_action_menu(surface, plan_operation=plan_operation)
+    menu = opening_action_menu(surface, plan_operation=plan_operation, offer_connect=offer_connect)
     if retained_plan_menu and surface == "plan":
         menu = {name: _RETAINED_PLAN_DESCRIPTIONS[name] for name in menu}
     if state.get("surface") != surface:
@@ -117,3 +155,35 @@ def validate_opening_action_wire(expected, raw: bytes) -> None:
     }
     if actual != {"model": expected.model, "state": expected.state, "questions": questions}:
         raise ValueError("Opening action wire differs from its offered semantic choices")
+
+
+def require_connect_selection(turn, observation_id):
+    """Only the admitted opening of this claim may transfer to the World writer."""
+    from application_state.errors import ApplicationStateValidationError
+    from .build_intentional_response import WORLD_MENU
+    from .native_context import NativePlanSourcePendingV1, NativePlayWorldPendingV1
+    from .native_retrieval import NativeRetrievalSelectedV1
+    from .native_execution import NativeWorldActionV1
+    from .native_plan_graph_need import validate_graph_need_intent_prefix
+    from .types import BuildOpeningIntentSelectedV1
+
+    execution = turn.graph_context_execution
+    receipt = turn.graph_context_receipt
+    events = getattr(execution, "events", ())
+    if (turn.provenance.direct_graph_write or not events or events[-1].event_id != observation_id):
+        raise ApplicationStateValidationError("Connect requires the current opening decision")
+    action = execution.policy.action
+    decision = events[-1]
+    if (type(decision) is NativeRetrievalSelectedV1 and type(action) is NativeWorldActionV1
+            and type(receipt.native_query) is NativePlayWorldPendingV1):
+        valid = decision.operation == "finish_retrieval" and decision.world_action == GRAPH_CONNECT
+    elif type(decision) is BuildOpeningIntentSelectedV1:
+        valid = action.requested_work_menu_sha256 == WORLD_MENU and decision.requested_work == GRAPH_CONNECT
+    elif (isinstance(getattr(receipt, "source_authority", None), NativePlanSourcePendingV1)
+          and len(events) == 4 and getattr(action.intent, "plan_requested_operation", None) is None):
+        observed = validate_graph_need_intent_prefix(execution, events, require_source_use=False)
+        valid = observed == decision and observed.scope_observation.requested_work == GRAPH_CONNECT
+    else:
+        valid = False
+    if not valid:
+        raise ApplicationStateValidationError("The opening did not select Connect")

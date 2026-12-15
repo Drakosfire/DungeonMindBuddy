@@ -59,6 +59,7 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
+    world_action: Literal["graph_connect"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_response: RevisionResponse | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_destination: Destination | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"
@@ -516,6 +517,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result, parent.revision_objective):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
+    from .jev_retrieval_contract import selected_world_action
+    if event.world_action != selected_world_action(parent, result):
+        raise ValueError("World action differs from the controller choice")
     if event.revision_response != revision_response(parent, result):
         raise ValueError("Revision response differs from the admitted controller decision")
     validate_eligible_offer(event, parent)

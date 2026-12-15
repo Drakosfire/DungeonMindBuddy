@@ -244,6 +244,11 @@ class PlanJevDispatch:
         elif adapter.request.world_question and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import NativeRetrievalDecisionInputV2
             from application_state.agent_conversation.native_retrieval import _source_pins
+            from .conversation_graph_write import can_connect
+            from application_state.agent_conversation.native_context import NativePlayWorldPendingV1
+            if (type(adapter.native_query) is NativePlayWorldPendingV1 and not candidates and not examined_candidates
+                    and can_connect(adapter.request, getattr(adapter, "native_principal", None))):
+                fields["offer_connect"] = True
             self.parent = NativeRetrievalDecisionInputV2(**fields, **_source_pins(authority, adapter.native_query))
         elif authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
@@ -372,6 +377,8 @@ class PlanJevDispatch:
                 and callable(getattr(adapter, "revision_access", None))
                 and type(turn.graph_context_receipt.source_authority) is NativePlanSourcePendingV1):
             objective = None
+        from .conversation_graph_write import can_connect
+        offer_connect = intent_opening and source_version and can_connect(adapter.request, adapter.native_principal)
         dispatch.parent = NativePlanAuthorScopeParentV1(
             question=turn.user_text, dialogue=tuple(dialogue), quote_context=prior_scope is not None,
             assess_page_edit=not review,
@@ -387,7 +394,7 @@ class PlanJevDispatch:
             scope_review=review or None,
             revision_objective=objective,
             intent_opening=plan_intent_input(turn.graph_context_execution.policy.action, dialogue,
-                source_use_version=source_version) if intent_opening else None)
+                source_use_version=source_version, offer_connect=offer_connect or None) if intent_opening else None)
         return dispatch
 
     def _host_phase(self):
@@ -684,6 +691,8 @@ class PlanJevDispatch:
             elif native:
                 from application_state.agent_conversation.native_retrieval import revision_response
                 selected_fields["revision_response"] = revision_response(self.parent, result)
+                from application_state.agent_conversation.jev_retrieval_contract import selected_world_action
+                selected_fields["world_action"] = selected_world_action(self.parent, result)
                 event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'

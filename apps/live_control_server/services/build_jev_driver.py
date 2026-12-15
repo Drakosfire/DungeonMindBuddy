@@ -547,10 +547,9 @@ class BuildJevDriver:
         from application_state.agent_conversation.build_intentional_response import POLICY, MENU_DIGEST, SCOPED_BUILD_MENU_DIGEST, opening_work_question
         a = self._adapter
         fresh = a.submitted_intent.reviewed_step is None
-        work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST if fresh else MENU_DIGEST)
+
         self._interaction = freeze_interaction(a)
-        state = dict(user_question=a.request.message, interaction=self._interaction,
-            rules=work_question['instructions'], requested_work_policy=POLICY)
+
         from application_state.build_proposal.prose_catalog import catalog_for_build_capability
         from application_state.build_proposal.prose_decision import build_boundary_opening
 
@@ -572,6 +571,14 @@ class BuildJevDriver:
         split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
         focus = getattr(a, "revision_objective", None) if fresh else None
         self.split_opening = fresh and (pending or split_reference or split_image or focus is not None)
+        from application_state.agent_conversation.build_intentional_response import WORLD_MENU
+        from .conversation_graph_write import can_connect
+        menu = SCOPED_BUILD_MENU_DIGEST if fresh else MENU_DIGEST
+        if self.split_opening and can_connect(a.request, getattr(a, "native_principal", None)):
+            menu = WORLD_MENU
+        work_question = opening_work_question(menu)
+        state = dict(user_question=a.request.message, interaction=self._interaction,
+            rules=work_question['instructions'], requested_work_policy=POLICY)
         if fresh:
             from application_state.agent_conversation.build_intentional_response import contextual_opening_state, semantic_routing_state
             from .build_contextual_reasoning import contextual_opening_eligible
@@ -585,7 +592,7 @@ class BuildJevDriver:
                 and getattr(getattr(a, "native_principal", None), "role", None) == "gm"
                 and contextual_opening_eligible(a.request, self._interaction["history"]))
             if contextual_followup and contextual_opening_state(state):
-                work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=True)
+                work_question = opening_work_question(menu, contextual=True)
         questions = (DecisionQuestion(name='requested_work',kind='choice',question=work_question["instructions"],options=tuple(work_question["criteria"])),)
         if fresh and focus is not None:
             from application_state.agent_conversation.revision_objective import reply_questions

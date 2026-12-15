@@ -1975,7 +1975,7 @@ class _ClaimFence:
                 # A revision selection binds the live document under the service's access lock.
                 revision_command = ("revision_access" in fields or method_name in (
                     "revision_comparison", "prepare_revision", "complete_revision_replay"))
-                if session is not None and (revision_command or (
+                if session is not None and (method_name == "claim_opening_connect" or revision_command or (
                         session.explicit_build_opening and not session.accepts_explicit_build_command(method_name))):
                     try:
                         self.renewer._turn = current = session.finish()
@@ -6305,6 +6305,10 @@ def _completed_turn_replay(
             raise AgentTurnServiceError("The stored mixed answer is invalid.",
                 code="turn_receipt_unverifiable", status_code=409) from exc
     turn_meta = turn.envelope if mixed else turn
+    if turn_meta.provenance.direct_graph_write:
+        from apps.live_control_server.models.agent_turn import AgentTurnGraphNone
+        request = request.model_copy(update={"graph_request": AgentTurnGraphNone(mode="none"),
+                                             "plan_context_policy": None, "graph_selection": None})
     _require_playable_target_receipt_matches_request(request, turn_meta.provenance)
     _require_play_run_receipt_matches_request(request, turn_meta.provenance, turn_meta.play_context_receipt)
     stored_context = (turn.base_projection.turn if turn.base_projection.kind=='approved' else
@@ -7751,8 +7755,11 @@ def execute_agent_turn(
     submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
-    graph_command = conversation_graph_write.command_for_turn(request)
-    if (graph_command is not None and request.retry_of is not None
+    # A question-only retry stays under ordinary Build retry validation,
+    # even if the original message used a Graph command.
+    read_only_retry = conversation_graph_write.question_only_retry(request)
+    graph_command = None if read_only_retry else conversation_graph_write.command_for_turn(request)
+    if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
         try:
             original = conversation_service.inspect_turn(
@@ -7768,24 +7775,19 @@ def execute_agent_turn(
                 graph_command = None
             else:
                 original_graph_turn = original
+                # A conversational Connect has no command syntax. Its durable
+                # predecessor owns the operation even on a retry of a retry.
+                if graph_command is None:
+                    graph_command = conversation_graph_write.pi_graph_connect.ConnectRequest(original.user_text)
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(
                 str(exc), code="conversation_graph_write_retry_invalid",
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
     if graph_command is not None:
-        if (conversation_service is None or native_principal is None or native_principal.role != "gm"
-                or request.owner_scope is None or request.owner_scope.kind != "world"
-                or native_principal.auth_method != "hosted_owner"):
+        if conversation_service is None or not conversation_graph_write.has_write_authority(request, native_principal):
             raise AgentTurnServiceError(
-                "A signed-in World owner is required to write to Graph.",
-                code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
-            )
-        requested_graph_world = getattr(request.graph_request, "world_id", None)
-        if (requested_graph_world is not None
-                and (request.owner_scope is None or requested_graph_world != request.owner_scope.world_id)):
-            raise AgentTurnServiceError(
-                "Graph writes use the active World.",
+                "A signed-in owner of the active World is required to write to Graph.",
                 code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
             )
         request = request.model_copy(update={
@@ -7886,6 +7888,13 @@ def execute_agent_turn(
                 return _completed_turn_replay(
                     request, owner=owner, turn=durable_turn, trace_builder=trace
                 )
+            if (durable_turn is not None and durable_turn.provenance.direct_graph_write
+                    and graph_command is None):
+                if not conversation_graph_write.can_connect(request, native_principal):
+                    raise AgentTurnServiceError("The original Graph owner is required.",
+                        code="conversation_graph_write_denied", status_code=403)
+                graph_command = conversation_graph_write.pi_graph_connect.ConnectRequest(request.message)
+
 
     if graph_command is not None:
         try:
@@ -7937,51 +7946,12 @@ def execute_agent_turn(
                 return _completed_turn_replay(request, owner=owner, turn=claim.turn, trace_builder=trace)
             if claim.disposition == "pending":
                 raise ApplicationStateConflictError("This Graph save is already running")
-            current = claim.turn
-            graph_action_turn_id = (
-                current.provenance.graph_write_root_turn_id
-                if isinstance(current, Turn) else None
-            ) or graph_write_root_turn_id or local_turn.turn_id
             graph_calls = []
-
-            fence = _ClaimFence(conversation_service, current, trace=trace)
-            try:
-                try:
-                    capture = ContextTraceCollector(fence)
-                    context = dict(renew=fence.renewer.renew_now, trace=trace, calls=graph_calls,
-                                   transport=native_statement_transport, observe=capture.observe)
-                    if verified_reply is not None:
-                        identity = conversation_graph_write._identity(
-                            canonical_world_id, str(graph_action_turn_id), step=graph_command.step)
-                        conversation_graph_write.pi_graph_connect.record_action(
-                            capture.observe, identity, "recovered", verified_reply, tool=graph_command.tool)
-                    if verified_reply is not None and getattr(graph_command, "link", None):
-                        context["verified"] = verified_reply
-                        verified_reply = None
-                    reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
-                        graph_command, principal=native_principal, world_id=canonical_world_id,
-                        turn_id=str(graph_action_turn_id), **context,
-                    )
-                finally:
-                    current, renewal_error = fence.stop()
-                    if renewal_error is not None:
-                        raise ApplicationStateError("Graph turn claim expired") from renewal_error
-            except conversation_graph_write.GraphWriteUnverified as exc:
-                conversation_service.fail_turn(TurnFailure(
-                    world_id=current.world_id, conversation_id=current.conversation_id,
-                    turn_id=current.turn_id, expected_revision=current.revision,
-                    failure_code="conversation_graph_write_unverified",
-                ))
-                raise AgentTurnServiceError(
-                    str(exc), code="conversation_graph_write_unverified",
-                    status_code=503, provider_dispatched=bool(graph_calls),
-                ) from exc
-            completed = conversation_service.complete_turn(TurnResult(
-                world_id=current.world_id, conversation_id=current.conversation_id,
-                turn_id=current.turn_id, expected_revision=current.revision,
-                assistant_text=reply.text if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else reply,
-                graph_write_receipt=reply.receipt if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else None,
-            ))
+            completed = conversation_graph_write.complete_claim(
+                _ClaimFence(conversation_service, claim.turn, trace=trace), graph_command,
+                principal=native_principal, calls=graph_calls, transport=native_statement_transport,
+                verified_reply=verified_reply,
+            )
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(
                 str(exc), code="conversation_graph_write_unavailable",

@@ -232,6 +232,8 @@ class BuildJevHarness:
                 unclaimed_context["delivery_replay"] = False
             with reply_projection_phase("fresh_reply_response_validation"):
                 return AgentRulesTurnResponseV1.model_validate_json(json.dumps(payload))
+        if not isinstance(completed, MixedCompletedTurnV1) and completed.provenance.direct_graph_write:
+            return type(response).model_validate(payload)
         payload["knowledge_context"]["delivery_replay"] = False
         with reply_projection_phase("fresh_reply_response_validation"):
             return AgentBuildGraphTurnResponseV1.model_validate(payload)
@@ -277,7 +279,12 @@ class BuildJevHarness:
                 capture_draft_context(adapter)
                 return self._native_completion(adapter, driver)
             if driver._selection_intent is not None:
-                asyncio.run(self._decide(adapter, driver))
+                opening = asyncio.run(self._decide(adapter, driver))
+                if opening is not None:
+                    from application_state.agent_conversation.dialogue_projection import dialogue_messages
+                    from .conversation_graph_write import connect_from_opening
+                    return connect_from_opening(adapter, opening, list(dialogue_messages(adapter.build_frozen_history)),
+                                                self.calls, self.decision_transport)
             if adapter.turn is not None and adapter.turn.status == "completed":
                 return adapter.turn
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
@@ -824,6 +831,9 @@ class BuildJevHarness:
                 intent = adapter._broker_execution().events[-1]
                 if type(intent) is not ledger.BuildOpeningIntentSelectedV1:
                     raise ValueError("Build source handling requires its saved intent")
+                from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
+                if intent.requested_work == GRAPH_CONNECT:
+                    return intent
                 from application_state.agent_conversation.revision_replay import recalled
                 if recalled(intent):
                     from .revision_selection import complete_replay

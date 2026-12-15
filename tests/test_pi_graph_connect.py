@@ -28,6 +28,15 @@ class Wire(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request):
         self.calls += 1
         body = json.loads(request.content)
+        if "action" not in body["questions"]:
+            choices = {"operation": "graph_connect", "requested_work": "graph_connect",
+                       "source_use": "conversation_only", "source_need": "anchored"}
+            assert "graph_connect" in body["questions"].get("requested_work", body["questions"].get("operation"))["criteria"]
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 132, "output_tokens": 14},
+                "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
+                    "probabilities": {k: float(k == choices[name]) for k in question["criteria"]}}
+                    for name, question in body["questions"].items()}})
         labels = body["questions"]["action"]["criteria"]
         if "graph_create_and_connect" in labels:
             fields = {"request", "new_name", "new_kind", "relationship", "new_object_end"}
@@ -73,6 +82,52 @@ def test_discussion_never_enters_mutation_path(message):
     assert command(message) is None
 
 
+@pytest.mark.parametrize("choice,scope", [
+    ("inspect_relationship", "other_source_lookup"), ("how_to_connect", "anchored"),
+])
+def test_saved_build_relationship_scope_ignores_inactive_source_vote(choice, scope):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_intentional_response as build
+
+    action = SimpleNamespace(
+        shared_saved_page_ballot=True, intent=SimpleNamespace(build_draft_context_sha256="a"*64),
+        requested_work_menu_sha256=build.WORLD_MENU, image_move_capture=None, related_page_catalog=None,
+    )
+    execution = SimpleNamespace(policy=SimpleNamespace(action=action), events=())
+    question = build.opening_discussion_source_question(saved_page_scope=True)
+    request = {"questions": {"source_need": question}}
+    response = {"answers": {
+        "requested_work": {"selected": choice},
+        "source_need": {"selected": "anchored",
+                        "probabilities": {k: float(k == "anchored") for k in question["criteria"]}},
+    }}
+    assert build.opening_discussion_scope(execution, request, response, "discuss") == scope
+
+
+@pytest.mark.parametrize("share,expected", [(0.31, "discuss"), (0.5, "discuss"), (0.81, "graph_connect")])
+def test_shared_opening_split_vote_never_creates_another_effect(share, expected):
+    from application_state.agent_conversation.surface_action_catalog import conversation_work
+    votes = {"graph_connect": share, "discuss": (1-share)/3,
+             "how_to_connect": (1-share)/3, "inspect_relationship": (1-share)/3}
+    assert conversation_work("graph_connect", votes) == expected
+    assert conversation_work("discuss", votes) == "discuss"
+    assert conversation_work("graph_connect", None) == "discuss"
+
+
+def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    prior = "Please give me a short overview of the political situation across all three coastal provinces."
+    request = connect.ConnectRequest(SAVE, (
+        dict(role="user", content=prior), dict(role="assistant", content="The provinces are at peace."),
+    ))
+    wire = Wire()
+    result = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                          trace=None, transport=wire, calls=[], renew=lambda: None)
+    assert isinstance(result, chat.CommittedGraphWrite)
+    assert result.receipt.assertion_id and wire.calls == 2
+
+
 @pytest.mark.parametrize("choice", ["graph_connect", "clarify", "discuss", "page", "advice"])
 def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
@@ -81,7 +136,7 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
     wire, calls, renewed = Wire(choice), [], []
     context = dict(trace=None, transport=wire, calls=calls, renew=lambda: renewed.append(True))
-    request = command()
+    request = connect.ConnectRequest(SAVE)
     assert isinstance(request, connect.ConnectRequest)
     if choice != "graph_connect":
         assert chat.execute(request, **turn, **context) == connect.GraphConnect.declined
@@ -122,7 +177,7 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
     key = str(uuid4())
     for _ in range(2):
         with pytest.raises(chat.GraphWriteUnverified):
-            chat.execute(command(), principal=explorer.principal, world_id="managed", turn_id=key,
+            chat.execute(connect.ConnectRequest(SAVE), principal=explorer.principal, world_id="managed", turn_id=key,
                          trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
     assert len(confirmations) == 1 and wire.calls == 2
     actions = [event for event in events if event["kind"] == "pi_action"]
@@ -290,6 +345,9 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
         monkeypatch.setattr(graph, "prepare", stale)
     chat.app.state.native_statement_writer_transport = wire = Wire(choice)
+    if message != ADD:
+        from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+        chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=wire)
     key = str(uuid4())
     payload = {
         **chat.payload, "turn_id": key, "client_thread_id": key,
@@ -305,7 +363,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == int(expected != "unbound") + int(message == SAVE and choice != "discuss")
+        assert wire.calls == int(message != ADD) + int(expected != "unbound") + int(message == SAVE and choice != "discuss")
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
@@ -321,7 +379,8 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         *providers, decision, invocation, result = attempt["observations"]
-        assert len(providers) == wire.calls
+        providers = [item for item in providers if item["kind"] == "provider_call" and item["outcome"] == "response_received"]
+        assert len({call["provider_attempt_id"] for call in providers}) == wire.calls
         assert all(call["kind"] == "provider_call" and call["outcome"] == "response_received" for call in providers)
         assert [item["stage"] for item in (decision, invocation, result)] == [
             "selected", "invoked", "committed"]
@@ -377,9 +436,13 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         assert defer_plan_sources(body)
         return work
 
+    from apps.live_control_server.services.plan_jev_harness import PlanJevHarness
+    from apps.live_control_server.services.hermes_session_store import HermesSessionPointerStore
+
     def send():
-        return execute_agent_turn(request, root=tmp_path, pointer_store=None, native_principal=principal,
+        return execute_agent_turn(request, runtime=PlanJevHarness(decision_transport=wire), root=tmp_path, pointer_store=HermesSessionPointerStore(tmp_path / "pointers"), native_principal=principal,
             owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=resolve,
+            native_graph_query_resolver=lambda *_: pytest.fail("unexpected query"),
             graph_resolver=lambda *_: pytest.fail("unrelated graph"), native_statement_transport=wire,
             conversation_service=a.service)
 
@@ -394,7 +457,7 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         assert response.answer.status == "ok"
         assert response.graph_write_root_turn_id
         assert response.graph_write_receipt.node_id == ids["alice"]
-        assert wire.calls == 2
+        assert wire.calls == 3
     from types import SimpleNamespace
     fixture = SimpleNamespace(world_id=world, work=work, service=a.service)
     before = _read(explorer).json()["graph"]
@@ -483,7 +546,7 @@ def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, mo
 
     monkeypatch.setattr(graph, "action_candidates", competing)
     wire = Wire()
-    answer = chat.execute(command(message), principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+    answer = chat.execute(connect.ConnectRequest(message), principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
                           renew=lambda: pytest.fail("unexpected claim renewal"), trace=None, calls=[], transport=wire)
     assert "several" in answer and not wire.calls
 
@@ -496,7 +559,7 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
     wire = Wire("add_person" if operation == "add" else "graph_connect")
     events = []
     context = dict(trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
-    request = command(ADD if operation == "add" else SAVE)
+    request = command(ADD) if operation == "add" else connect.ConnectRequest(SAVE)
     if operation == "atomic":
         request = command("Create a person named Witness and connect it to Northern Watch as located in.")
         wire.selected = request.tool
@@ -538,11 +601,13 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
     request = request.model_copy(update=dict(message=SAVE))
     wire = Wire()
     for _ in range(2):
-        response = execute((source, request, bootstrap), tmp_path, None,
-                           native_principal=principal, native_statement_transport=wire)
+        from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+        from tests.test_build_jev_estimated_continuations import counter
+        response = execute((source, request, bootstrap), tmp_path, BuildJevHarness(decision_transport=wire, accounting=counter(), world_context=True, named_citations=True, related_pages=True),
+                           authorize_build_world=lambda *_: None, native_principal=principal, native_statement_transport=wire)
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
-        assert wire.calls == 2
+        assert wire.calls == 3
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",

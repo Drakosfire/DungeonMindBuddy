@@ -359,6 +359,10 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
             raise ValueError('Native semantic Build requires its actual prepared projection')
         body=json.loads(view['payloadJson'])
         raw=view['payloadJson'].encode()
+        from application_state.agent_conversation.surface_action_catalog import GRAPH_CONNECT
+        if GRAPH_CONNECT in body["questions"].get("requested_work", {}).get("criteria", {}):
+            from application_state.agent_conversation.build_intentional_response import WORLD_MENU, WORLD_RESOLVER
+            menu, resolver = WORLD_MENU, WORLD_RESOLVER
         contextual = RESOLVE_FROM_DIALOGUE in body['questions'].get('requested_work', {}).get('criteria', {})
         if contextual:
             from .build_contextual_reasoning import contextual_opening_eligible
