@@ -1507,3 +1507,9 @@ proof. Ninety cases had no observations. Across all seven captures,
 and seven gpt-6-luna calls used 11,596 / 1,535 (median 1,844 ms).
 Cost unavailable. Seed and reader cleanup verified. The new controlled
 Build cases separately exercise detail, ambiguity and intervening change.
+
+Sixteen focused Build recovery, retained conversation and shared vote
+checks passed. Review added a forced misclassification of the bare title.
+All four passage cases passed in 33.08 s with duplicate submissions and
+disposable database cleanup. The bare title did not reach comparison or
+the edit writer, even when classified as a passage answer.

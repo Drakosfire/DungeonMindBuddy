@@ -105,9 +105,13 @@ def request_for(opening, passages, *, clarification=None):
     goal = opening.revision_response.objective
     passage_answer = opening.revision_response.relation == "passage"
     if passage_answer:
+        from .revision_destination import exact_title
         from .revision_objective import competing_passages
         if not clarification or not competing_passages(opening):
             return "unavailable"
+        document = opening.revision_destination.passages[0].document_id
+        if exact_title(clarification, {document: passages["passage1"]["title"]}) is not None:
+            return "competing"
     elif clarification is not None:
         passages = named_passages(opening.revision_destination, passages, clarification,
                                   exact=opening.revision_response.relation == "unclear")
