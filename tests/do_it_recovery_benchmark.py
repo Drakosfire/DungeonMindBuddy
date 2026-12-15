@@ -3,6 +3,7 @@
 Uses the ordinary Build endpoint, a disposable App database and controlled
 provider transports. This isolates execution from live action selection.
 """
+import json
 from uuid import uuid4
 
 import httpx
@@ -240,6 +241,9 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
         if answer == "after_unclear":
             case.writer.revision_relation = "unclear"
             submit("Do it.")
+            prompt = json.loads(case.writer.calls[-1].content)["instructions"]
+            assert "Return only one short question" in prompt and "Name the alternatives" in prompt
+            assert "Omit capability claims" in prompt
             assert snapshot() == before
         case.writer.revision_relation = "accept"
         case.writer.replacement = new
@@ -404,6 +408,8 @@ def test_detail_after_empty(lane, tmp_path, monkeypatch, answer):
         if answer == "cancel":
             assert focus() is None
             return
+        prompt = json.loads(case.writer.calls[-1].content)["instructions"]
+        assert "The passage is known" in prompt and "Omit capability claims" in prompt
     case.writer.revision_relation = "passage"
     turn = submit("The oath itself.")
     if answer in ("dirty", "revoked", "changed"):

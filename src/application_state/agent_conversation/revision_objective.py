@@ -455,9 +455,6 @@ def response_guidance(execution):
     decision = recorded_response(execution)
     if decision is None:
         return None
-    if decision.objective.detail_replies and decision.relation == "unclear":
-        return ("The passage is already known. Ask only which wording to change within it. "
-                "Do not request a page, selection or confirmation. Nothing was saved.")
     if requires_destination(decision):
         destination = settled_destination(execution)
         if resolved_title(execution):
@@ -487,10 +484,16 @@ def response_guidance(execution):
         if decision.objective.awaiting_source:
             return ("Explain that the passage could not be verified. Nothing was saved. "
                     "Do not ask for the same title again or claim selection.")
+    if decision.relation == "unclear":
+        scope = ("The passage is known. Ask which wording to change within it."
+                 if decision.objective.detail_replies else
+                 "Name the alternatives from the offer when available.")
+        return ("Return only one short question resolving the missing choice. " + scope +
+                " Never infer acceptance. "
+                "Omit capability claims, save status and instructions to select text or switch pages.")
     return {
         "explain": "Explain the proposed change from dialogue. Preserve all qualifications.",
         "preview": "Show only a preview of the proposed wording. Leave the decision open.",
-        "unclear": "Resolve only the material ambiguity. Never infer acceptance.",
         "accept": "Use the author's correction over any paraphrase in the offer. Keep identities, memberships "
                   "and qualifications exact. The offered change was requested. Describe the specific unresolved step and what remains unsaved. Never infer a general inability to edit.",
         "cancel": "Acknowledge the cancellation. Do not repeat or revive the offer.",

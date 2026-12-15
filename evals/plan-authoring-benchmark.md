@@ -400,7 +400,7 @@ Run `python -m pytest -q -s tests/do_it_recovery_benchmark.py` explicitly with a
 | Timeout after first dispatch | One attempted call, no second dispatch, no receipt and no page change |
 | Timeout after reassessment | Two attempts, no third dispatch, no receipt and no page change |
 | Two acknowledged nulls | Two attempts, explicit reason, no receipt, no page change and the same recorded outcome after replay |
-| Offer lists alternatives | General assent leaves the choice open. Inject a copied question on each pass independently. Require zero saves and the same pending edit after replay. Preserve legitimate authored questions. |
+| Offer lists alternatives | General assent leaves the choice open. Ask only for the missing choice, without a discussion-only disclaimer or manual selection request. Inject a copied question on each pass independently. Require zero saves and the same pending edit after replay. Preserve legitimate authored questions. |
 | Missing wording detail | Answer with one distinguishing detail, including after an inconclusive reply or another wording question. Require the same offer, one receipt, one revision, one ingestion job and no calls on replay. |
 | Repeated assent, cancellation or intervening change | No save. Keep the question open on uncertainty, close it on cancellation and never silently switch passages. |
 | Contradictory reassessment | Reject both a replacement coupled with a no-change reason and an empty result labelled revised |
