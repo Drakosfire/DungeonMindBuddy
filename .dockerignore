@@ -43,3 +43,11 @@ apps/live-control-ui/**/*.local
 apps/live-control-ui/src/**/*.test.ts
 apps/live-control-ui/src/**/*.test.tsx
 apps/live-control-ui/src/test/
+
+# Keep Ladle, browser verification, benchmarks and the standalone demo local.
+apps/live-control-ui/src/**/*.stories.tsx
+apps/live-control-ui/src/home/verifyHome.browser.mjs
+apps/live-control-ui/src/localWorld/**/*.browserHarness.*
+apps/live-control-ui/src/localWorld/worldGraphCanvas/fullGraphOverview.benchmark.tsx
+apps/live-control-ui/src/nativeGraphDemo/nativeGraphDemoEntry.tsx
+apps/live-control-ui/src/planSurface/graphReviewWorkbench/graphReviewLiveStateTestHarness.tsx
