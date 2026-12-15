@@ -4053,11 +4053,15 @@ def test_terminal_resolution_authorization_blocks_write_and_replay(application_s
 
 
 @pytest.mark.parametrize("outcome", ["confirmed", "retired", "submitted_binding_blocked"])
-def test_terminal_records_fresh_readback_immutable_and_downgrade_refused(application_state_dsn, outcome):
+def test_terminal_records_fresh_readback_immutable_and_downgrade_refused(
+    application_state_dsn, application_state_database, outcome,
+):
     import psycopg
     from alembic import command as migration
     from application_state.cli import alembic_config
     from pydantic import ValidationError
+    from sqlalchemy.exc import DBAPIError
+    from tests.application_state.database_fixture import empty_app_state
     service = AgentConversationService()
     original = ConversationCommand(world_id="terminal-record-world", command_id=uuid4(), expected_pointer_revision=0, expected_active_conversation_id=None)
     occupied = None
@@ -4084,16 +4088,47 @@ def test_terminal_records_fresh_readback_immutable_and_downgrade_refused(applica
         with pytest.raises(psycopg.Error, match="immutable"):
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute(statement)
-    with pytest.raises(Exception, match="downgrade refused"):
-        migration.downgrade(alembic_config(), "20261007_0018")
-    assert _current_and_head(application_state_dsn) == ("20261022_0052", "20261022_0052")
-    assert service.get_command_resolution(request) == record
+
+    # Exercise the ledger's own refusal before later forward-only migrations.
+    # Copy this synthetic World in foreign-key order using the 0019 row shapes.
+    tables = ("conversation", "world_state", "command_receipt", "command_resolution")
+    with psycopg.connect(application_state_dsn) as conn:
+        snapshot = {
+            table: conn.execute(
+                f"SELECT jsonb_agg(r)::text FROM agent.{table} r WHERE world_id=%s",
+                (original.world_id,),
+            ).fetchone()[0]
+            for table in tables
+        }
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        migration.upgrade(config, "20261008_0019")
+        with psycopg.connect(dsn) as conn:
+            for table, rows in snapshot.items():
+                if rows is not None:
+                    conn.execute(
+                        f"INSERT INTO agent.{table} SELECT * FROM jsonb_populate_recordset(NULL::agent.{table}, %s)",
+                        (rows,),
+                    )
+        with pytest.raises(DBAPIError) as refused:
+            migration.downgrade(config, "20261007_0018")
+        assert refused.value.orig.sqlstate == "P0001"
+        assert refused.value.orig.diag.message_primary == (
+            "terminal command resolution records must be retained; downgrade refused"
+        )
+        assert _current_and_head(dsn)[0] == "20261008_0019"
+        migration.upgrade(config, "head")
+        assert service.get_command_resolution(request) == record
 
 
-def test_terminal_empty_ledger_downgrade_and_nonterminal_cas_rolls_back(application_state_dsn):
+def test_terminal_empty_ledger_downgrade_and_nonterminal_cas_rolls_back(
+    application_state_dsn, application_state_database,
+):
     import psycopg
     from alembic import command as migration
     from application_state.cli import alembic_config
+    from tests.application_state.database_fixture import empty_app_state
+
     original = ConversationCommand(world_id="terminal-missing-world", command_id=uuid4(), expected_pointer_revision=0, expected_active_conversation_id=None)
     request = _resolution_request(original, revision=1)
     with pytest.raises(ApplicationStateConflictError, match="changed"):
@@ -4101,10 +4136,18 @@ def test_terminal_empty_ledger_downgrade_and_nonterminal_cas_rolls_back(applicat
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT count(*) FROM agent.world_state WHERE world_id=%s", (original.world_id,)).fetchone()[0] == 0
         assert conn.execute("SELECT count(*) FROM agent.command_resolution").fetchone()[0] == 0
-    migration.downgrade(alembic_config(), "20261007_0018")
-    assert _current_and_head(application_state_dsn) == ("20261007_0018", "20261022_0052")
-    migration.upgrade(alembic_config(), "head")
-    assert _current_and_head(application_state_dsn) == ("20261022_0052", "20261022_0052")
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        migration.upgrade(config, "20261008_0019")
+        migration.downgrade(config, "20261007_0018")
+        assert _current_and_head(dsn)[0] == "20261007_0018"
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT to_regclass('agent.command_resolution')").fetchone() == (None,)
+        migration.upgrade(config, "head")
+        current, head = _current_and_head(dsn)
+        assert current == head
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT count(*) FROM agent.command_resolution").fetchone() == (0,)
 
 
 def test_terminal_resolution_actual_http_binding_readback_and_auth(application_state_dsn, monkeypatch):
