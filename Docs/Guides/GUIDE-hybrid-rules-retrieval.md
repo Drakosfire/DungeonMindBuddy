@@ -1,5 +1,33 @@
 # Hybrid rules retrieval in Buddy
 
+## 3B · 113-question full SRD retrieval regression
+
+**Hold adoption.** The automatic projection completed 39 questions, but returned only 225 of 440 required groups. The reference projection also missed the 95% gate. No Writer ran.
+
+| Workstation arm | Groups | Complete | Evidence tokens p50 / p95 | Warm ms p50 / p95 |
+|---|---:|---:|---:|---:|
+| Eight shared seeds | 164 | 20 | — | — |
+| Gold | 234 | 36 | 1,891 / 3,406 | 306 / 500 |
+| Automatic | 225 | 39 | 1,568 / 2,125 | 306 / 507 |
+
+The 60 table questions contributed 127/205 gold and 122/205 automatic. The original 19 contributed 37/97 and 25/97. Regrading the archived integrated precision packets against these keys produced 436/440 and 110/113. That configuration had additional follow-ups and different source packaging. This run cannot isolate their effects.
+
+### Replay contract
+
+Use the frozen 3B-full-srd kit. The retrieval code at Buddy `db77ab5322bc867b9c1a836ad9d8f0b109282885` indexed 13,861 common passages from all 364 pages. Join same-page fragments by native item, keep headings local and reconstruct grids in row and column order. Share MPNet vectors and run query encoding, BM25, reciprocal rank fusion, Ettin and traversal independently. Use 64 candidates, eight seeds, two hops and 24 additions. No token cap.
+
+Link co-cited passages in both directions. Project explicit reference edges in gold. In automatic retrieval, follow exact normalized object and reference matches to subjects. The arms isolate the resulting link indexes. Source search can bypass an incomplete graph. No semantic correctness inference follows from a packet hit.
+
+Require the whole passage set of at least one alternative per group, including every mapped source item. All 378 keyed passage IDs aligned. Across the book, 23 single-page reference passages failed mapping and one multi-page entry was outside the adapter. Retain this limitation. Score physical pages, rows and headers separately from graph coverage. The row and header presence diagnostic found 53/99 automatic and 50/99 gold. This does not qualify exact cell selection or governing ownership.
+
+Use one warm-up pass and four measured passes, alternating arms on two workstation cores. Count o200k_base tokens in page-labelled evidence. The isolated production test loaded saved vectors, ran one warm-up, three serial measured passes and one two-client pass on 1.5 CPUs and 3 GiB. Automatic warm p50/p95 was 1.78/3.89 seconds, versus 1.74/3.70 for gold. At two clients automatic reached 3.76/7.61 seconds. Shared process peak RSS was 1.68 GiB. Host results were stable across five passes but differed from the workstation. Automatic recovered 223/440 and 38/113, gold 233/440 and 37/113. Retain separate host records.
+
+### First loss
+
+179 groups failed in both arms, 36 in automatic alone and 27 in gold alone. Of 215 automatic misses, 110 first lacked a complete alternative in search, 20 lost it in fusion and 85 fell outside the seeds. Traversal failed to recover those same groups for three reasons. 175 lacked a two-hop path despite incoming links, 21 lacked an incoming link and 19 hit the follow-up limit.
+
+Next, hold the graph fixed and measure source packaging and follow-up selection independently against the archived precision flow. Track group recall, complete cases, wrong owners, packet size and latency. Keep evaluation keys out of retrieval.
+
 Use the Python entry point to run retrieval against a corpus you are authorized
 to read. It returns source passages and a trace for inspection. It is currently
 a callable Buddy component. Existing UI and Agent routes retain their current
