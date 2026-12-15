@@ -330,6 +330,12 @@ class SessionSummary(BaseModel):
 SESSION_PAGE_SIZE = 40
 
 
+class ResumeSession(BaseModel):
+    world_id: str
+    playable_artifact_id: uuid.UUID
+    run_id: uuid.UUID | None
+
+
 class GuestExample(BaseModel):
     world_id: str
     document_id: uuid.UUID | None
@@ -852,9 +858,9 @@ def list_world_play_runs(
     world_id: str,
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
-    view: Literal["library", "guest-example", "chooser"] | None = None,
+    view: Literal["library", "guest-example", "chooser", "resume"] | None = None,
     before: tuple[datetime, uuid.UUID] | None = None,
-) -> WorldPlayRunsListResponse | SessionPage | GuestExample:
+) -> WorldPlayRunsListResponse | SessionPage | GuestExample | ResumeSession:
     from application_state.errors import ApplicationStateError
     from application_state.play.service import guest_example, list_world_play_run_aggregates
 
@@ -871,22 +877,31 @@ def list_world_play_runs(
         aggregates = list_world_play_run_aggregates(
             world_id=canonical_world_id,
             playable_artifact_id=resolved_artifact_id,
-            latest_only=latest_only,
+            latest_only=latest_only or view == "resume",
             before=before,
             include_review_status=view == "chooser",
             limit=SESSION_PAGE_SIZE + 1 if view == "library" else None,
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc
-    if view == "library":
+    if view in {"library", "resume"}:
         # The aggregate reader already verified ownership, source pins, manifests and progress.
-        summaries = []
-        for item in aggregates[:SESSION_PAGE_SIZE]:
+        visible = aggregates[:SESSION_PAGE_SIZE]
+        for item in visible:
             run = item.run
             if run.run_revision < 1 or (
                 run.rebased_from_run_revision is not None and run.rebased_from_run_revision < 1
             ):
                 raise PlayRunRegistryError("Invalid saved session revision")
+        if view == "resume":
+            return ResumeSession(
+                world_id=canonical_world_id,
+                playable_artifact_id=uuid.UUID(resolved_artifact_id),
+                run_id=visible[0].run.run_id if visible else None,
+            )
+        summaries = []
+        for item in visible:
+            run = item.run
             summaries.append(SessionSummary(
                 world_id=item.world_id, run_id=str(run.run_id), run_revision=run.run_revision,
                 playable_artifact_id=str(run.playable_work_object_id), created_at=_iso_z(run.created_at),

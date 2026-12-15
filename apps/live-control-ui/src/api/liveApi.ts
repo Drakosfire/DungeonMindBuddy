@@ -3616,6 +3616,17 @@ export async function getGuestExamplePlan(worldId: string, signal: AbortSignal) 
   throw new TypeError("Example Plan does not match the selected World.");
 }
 
+export async function getAdventureResumeId(worldId: string, planId: string): Promise<string | null> {
+  const result = await apiFetch<{ world_id: string; playable_artifact_id: string; run_id: string | null }>(
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}&view=resume&playable_artifact_id=${encodeURIComponent(planId)}`,
+  );
+  if (result.world_id !== worldId || result.playable_artifact_id !== planId
+    || (result.run_id !== null && (typeof result.run_id !== "string" || !CANONICAL_API_UUID.test(result.run_id)))) {
+    throw new TypeError("Adventure resume response does not match the selected World and Plan.");
+  }
+  return result.run_id;
+}
+
 export async function listWorldPlayRuns(
   worldId: string,
   { artifactId, signal, latestOnly, chooser }: { chooser?: boolean; artifactId?: string | null; signal?: AbortSignal; latestOnly?: boolean } = {},

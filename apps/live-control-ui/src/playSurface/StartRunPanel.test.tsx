@@ -28,7 +28,7 @@ vi.mock("../api/liveApi", async (importOriginal) => {
     getWorldOwnedRunbookCommittedRevision: vi.fn(),
     getWorldOwnedPlanSnapshot: vi.fn(),
     listWorldOwnedRunbooks: vi.fn(),
-    listWorldPlayRuns: vi.fn(),
+    getAdventureResumeId: vi.fn(),
     putWorldPlayRun: vi.fn(),
     getWorldPlayRun: vi.fn(),
     putPlayRun: vi.fn(),
@@ -623,7 +623,7 @@ describe("StartRunPanel", () => {
 
   it("starts only from the exact saved World Plan selected on the Plan surface", async () => {
     const onStarted = vi.fn();
-    vi.mocked(liveApi.listWorldPlayRuns).mockResolvedValue({schema_version: "dmb_world_play_runs_list_v2", records: []});
+    vi.mocked(liveApi.getAdventureResumeId).mockResolvedValue(null);
     vi.mocked(liveApi.putWorldPlayRun).mockResolvedValue(createdSession());
     render(
       <StartRunPanel
@@ -656,16 +656,14 @@ describe("StartRunPanel", () => {
   it("reuses the run created while this Adventure was still preparing", async () => {
     const onStarted = vi.fn();
     const existing = { ...createdSession().run, run_id: "77777777-7777-4777-8777-777777777777" };
-    vi.mocked(liveApi.listWorldPlayRuns).mockResolvedValue({
-      schema_version: "dmb_world_play_runs_list_v2", records: [existing],
-    });
+    vi.mocked(liveApi.getAdventureResumeId).mockResolvedValue(existing.run_id);
     render(<StartRunPanel direct reuseExistingRun onStarted={onStarted} verifiedWorldId={WORLD_ID}
       initialPlanId={DOC_A} initialPlanRevisionPin={{
         revisionN: 7, workRevisionId: WORLD_WORK_REVISION_ID, contentSha256: SHA_A,
       }} />);
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledExactlyOnceWith(existing.run_id));
-    expect(liveApi.listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith(WORLD_ID, { artifactId: DOC_A, latestOnly: true });
+    expect(liveApi.getAdventureResumeId).toHaveBeenCalledExactlyOnceWith(WORLD_ID, DOC_A);
     expect(liveApi.putWorldPlayRun).not.toHaveBeenCalled();
     expect(localStorage.getItem(`dmb.session.creation:${WORLD_ID}`)).toBeNull();
   });

@@ -686,6 +686,8 @@ async def resolve_hosted_play_read(request: Request) -> str:
     if request.url.path == "/api/live/world-play-runs/v2":
         if request.query_params.get("view") == "library":
             return await _resolve_hosted_play_world(request, optional_keys={"view", "before_created_at", "before_run_id"})
+        if request.query_params.get("view") == "resume":
+            return await _resolve_hosted_play_world(request, optional_keys={"view", "playable_artifact_id"})
         keys = {"playable_artifact_id", "latest_only"}
         if request.query_params.get("view") == "chooser":
             keys.add("view")

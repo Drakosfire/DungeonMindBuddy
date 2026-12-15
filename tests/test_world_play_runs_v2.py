@@ -1272,6 +1272,12 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
 
     with patch.object(repository, "ended_run_ids", side_effect=AssertionError("unexpected review lookup")):
         assert client.get(path, params={**plan_filter, "latest_only": True}).status_code == 200
+    resume = {**plan_filter, "view": "resume"}
+    assert client.get(path, params={"world_id": world, "view": "resume"}).status_code == 422
+    assert client.get(path, params={**resume, "latest_only": False}).status_code == 422
+    assert client.get(path, params={**resume, "world_id": "demo-world-b"}).json()["run_id"] is None
+    with patch.object(registry, "_world_record", side_effect=AssertionError("unexpected full record")):
+        assert client.get(path, params=resume).json() == {**plan_filter, "run_id": WORLD_RUN_ID_2}
     plan_filter["view"] = "chooser"
     assert client.get(path, params={"world_id": world, "view": "chooser"}).status_code == 422
     ended = client.get(path, params=plan_filter)
@@ -1298,17 +1304,22 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
     with psycopg.connect(application_state_dsn, autocommit=True) as conn:
         conn.execute("UPDATE play.run SET updated_at=now() WHERE world_id=%s", (world,))
         assert runs() == [WORLD_RUN_ID]
+        assert client.get(path, params=resume).json()["run_id"] == WORLD_RUN_ID
         assert runs(latest_only=False) == [WORLD_RUN_ID_2, WORLD_RUN_ID]
         conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (WORLD_RUN_ID,))
         assert runs() == [WORLD_RUN_ID_2]
+        assert client.get(path, params=resume).json()["run_id"] == WORLD_RUN_ID_2
         assert [row["run_id"] for row in client.get(path, params=library).json()["items"]] == [WORLD_RUN_ID_2]
         conn.execute("UPDATE play.run SET rebased_from_run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
         assert client.get(path, params=library).status_code == 500
+        assert client.get(path, params=resume).status_code == 500
         conn.execute("UPDATE play.run SET rebased_from_run_revision=NULL, run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
         assert client.get(path, params=library).status_code == 500
+        assert client.get(path, params=resume).status_code == 500
         conn.execute("UPDATE play.run SET run_revision=1 WHERE run_id=%s", (WORLD_RUN_ID_2,))
         conn.execute("DELETE FROM play.run_manifest WHERE run_id=%s", (WORLD_RUN_ID_2,))
         assert client.get(path, params=library).status_code == 500
+        assert client.get(path, params=resume).status_code == 500
         assert client.get(path, params={
             "world_id": world, "playable_artifact_id": str(plan.work_object_id), "latest_only": True,
         }).status_code == 500
