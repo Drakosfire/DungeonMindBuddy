@@ -5504,29 +5504,6 @@ export interface ThreatPublicationSourceSnapshotV1 {
   accepted_mechanics_ref: AcceptedMechanicsRefV1;
 }
 
-export interface BeginThreatPublicationOperationRequestV1 {
-  schema: "dmb_begin_threat_publication_operation_request_v1";
-  operation_id: string;
-  expected_draft_version: number;
-  expected_parent_revision_id: string;
-  actor: string;
-  operator_note?: string | null;
-}
-
-export interface CancelThreatPublicationOperationRequestV1 {
-  schema: "dmb_cancel_threat_publication_operation_request_v1";
-  actor: string;
-  note?: string | null;
-}
-
-export interface RetryThreatPublicationOperationRequestV1 {
-  schema: "dmb_retry_threat_publication_operation_request_v1";
-  new_operation_id: string;
-  expected_parent_revision_id: string;
-  actor: string;
-  operator_note?: string | null;
-}
-
 export interface ThreatPublicationOperationV1 {
   schema: "dmb_threat_publication_operation_v1";
   operation_id: string;
@@ -5579,11 +5556,6 @@ export type ThreatPublicationIdentityResultLabel =
   | "publication_identity_storage_unavailable"
   | "publication_identity_integrity_failure";
 
-export interface PrepareThreatIdentityCandidatesRequestV1 {
-  schema: "dmb_prepare_threat_identity_candidates_request_v1";
-  query_text?: string | null;
-}
-
 export interface ThreatIdentityCandidateV1 {
   node_id: string;
   label: string;
@@ -5613,20 +5585,6 @@ export interface ThreatIdentityCandidateSetV1 {
   truncated: boolean;
   candidates: ThreatIdentityCandidateV1[];
   candidate_set_digest: string;
-}
-
-export interface CreateThreatIdentityResolutionRequestV1 {
-  schema: "dmb_create_threat_identity_resolution_request_v1";
-  resolution_id: string;
-  matching_profile: "dmb_threat_identity_match_v1";
-  candidate_query: string;
-  candidate_set_digest: string;
-  decision: ThreatIdentityDecision;
-  target_node_id?: string | null;
-  rejected_candidate_node_ids: string[];
-  actor: string;
-  reason: string;
-  supersedes_resolution_id?: string | null;
 }
 
 export interface ThreatPublicationIdentityResolutionV1 {
@@ -5687,14 +5645,6 @@ export type ThreatPublicationProposalResultLabel =
   | "publication_proposal_graph_unavailable"
   | "publication_proposal_storage_unavailable"
   | "publication_proposal_integrity_failure";
-
-export interface PrepareThreatPublicationProposalRequestV1 {
-  schema: "dmb_prepare_threat_publication_proposal_request_v1";
-  proposal_id: string;
-  actor: string;
-  operator_note?: string | null;
-  supersedes_proposal_id?: string | null;
-}
 
 export interface ThreatPublicationEffectSummaryV1 {
   decision: ThreatPublicationProposalDecision;
@@ -5779,15 +5729,6 @@ export type ThreatPublicationCommitResultLabel =
   | "publication_commit_graph_unavailable"
   | "publication_commit_storage_unavailable"
   | "publication_commit_integrity_failure";
-
-export interface ConfirmThreatPublicationRequestV1 {
-  schema: "dmb_confirm_threat_publication_request_v1";
-  commit_id: string;
-  sealed_proposal_digest: string;
-  expected_parent_revision_id: string;
-  actor: string;
-  operator_note?: string | null;
-}
 
 export interface ThreatPublicationCommitV1 {
   schema: "dmb_threat_publication_commit_v1";

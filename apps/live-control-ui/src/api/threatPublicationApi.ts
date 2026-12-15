@@ -1,12 +1,5 @@
 import { isRecord, publicationFetch } from "./liveApi";
 import type {
-  BeginThreatPublicationOperationRequestV1,
-  CancelThreatPublicationOperationRequestV1,
-  ConfirmThreatPublicationRequestV1,
-  CreateThreatIdentityResolutionRequestV1,
-  PrepareThreatIdentityCandidatesRequestV1,
-  PrepareThreatPublicationProposalRequestV1,
-  RetryThreatPublicationOperationRequestV1,
   ThreatPublicationCommitResponseV1,
   ThreatPublicationIdentityResponseV1,
   ThreatPublicationOperationResponseV1,
@@ -331,17 +324,6 @@ function threatPublicationOperationsPrefix(draftId: string): string {
   return `/api/live/threat-drafts/${encodeURIComponent(draftId)}/publication-operations`;
 }
 
-export async function beginThreatPublicationOperation(
-  draftId: string,
-  request: BeginThreatPublicationOperationRequestV1,
-): Promise<ThreatPublicationOperationResponseV1> {
-  return publicationFetch(
-    threatPublicationOperationsPrefix(draftId),
-    { method: "POST", body: JSON.stringify(request) },
-    validateOperationPublicationEnvelope,
-  );
-}
-
 export async function getThreatPublicationOperation(
   draftId: string,
   operationId: string,
@@ -350,65 +332,6 @@ export async function getThreatPublicationOperation(
     `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}`,
     undefined,
     validateOperationPublicationEnvelope,
-  );
-}
-
-export async function refreshThreatPublicationOperation(
-  draftId: string,
-  operationId: string,
-): Promise<ThreatPublicationOperationResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/refresh`,
-    { method: "POST" },
-    validateOperationPublicationEnvelope,
-  );
-}
-
-export async function cancelThreatPublicationOperation(
-  draftId: string,
-  operationId: string,
-  request: CancelThreatPublicationOperationRequestV1,
-): Promise<ThreatPublicationOperationResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/cancel`,
-    { method: "POST", body: JSON.stringify(request) },
-    validateOperationPublicationEnvelope,
-  );
-}
-
-export async function retryThreatPublicationOperation(
-  draftId: string,
-  operationId: string,
-  request: RetryThreatPublicationOperationRequestV1,
-): Promise<ThreatPublicationOperationResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/retry`,
-    { method: "POST", body: JSON.stringify(request) },
-    validateOperationPublicationEnvelope,
-  );
-}
-
-export async function prepareThreatIdentityCandidates(
-  draftId: string,
-  operationId: string,
-  request?: PrepareThreatIdentityCandidatesRequestV1,
-): Promise<ThreatPublicationIdentityResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/identity-candidates/prepare`,
-    { method: "POST", body: JSON.stringify(request ?? {}) },
-    validateIdentityPublicationEnvelope,
-  );
-}
-
-export async function createThreatIdentityResolution(
-  draftId: string,
-  operationId: string,
-  request: CreateThreatIdentityResolutionRequestV1,
-): Promise<ThreatPublicationIdentityResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/identity-resolutions`,
-    { method: "POST", body: JSON.stringify(request) },
-    validateIdentityPublicationEnvelope,
   );
 }
 
@@ -424,19 +347,6 @@ export async function getThreatIdentityResolution(
   );
 }
 
-export async function prepareThreatPublicationProposal(
-  draftId: string,
-  operationId: string,
-  resolutionId: string,
-  request: PrepareThreatPublicationProposalRequestV1,
-): Promise<ThreatPublicationProposalResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/identity-resolutions/${encodeURIComponent(resolutionId)}/proposals`,
-    { method: "POST", body: JSON.stringify(request) },
-    validateProposalPublicationEnvelope,
-  );
-}
-
 export async function getThreatPublicationProposal(
   draftId: string,
   operationId: string,
@@ -446,19 +356,6 @@ export async function getThreatPublicationProposal(
     `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/proposals/${encodeURIComponent(proposalId)}`,
     undefined,
     validateProposalPublicationEnvelope,
-  );
-}
-
-export async function confirmThreatPublicationCommit(
-  draftId: string,
-  operationId: string,
-  proposalId: string,
-  request: ConfirmThreatPublicationRequestV1,
-): Promise<ThreatPublicationCommitResponseV1> {
-  return publicationFetch(
-    `${threatPublicationOperationsPrefix(draftId)}/${encodeURIComponent(operationId)}/proposals/${encodeURIComponent(proposalId)}/commits`,
-    { method: "POST", body: JSON.stringify(request) },
-    validateCommitPublicationEnvelope,
   );
 }
 
