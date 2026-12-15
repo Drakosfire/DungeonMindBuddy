@@ -83,8 +83,12 @@ async function run() {
     const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
     const trace = (id) => read(api + "/conversation/turns/" + id + "/context-trace");
     let started;
-    const compound = env.DMB_BENCHMARK_CASE === "OM04-3";
-    if (compound || env.DMB_BENCHMARK_CASE === "OM04-restart") {
+    const joined = env.DMB_BENCHMARK_CASE === "J03";
+    const compound = joined || env.DMB_BENCHMARK_CASE === "OM04-3";
+    if (!joined && (compound || env.DMB_BENCHMARK_CASE === "OM04-restart")) {
+      return await interrupted(before, result, posts);
+    }
+    async function interrupted(before, result, posts) {
       const prompt = "Create Corvin Vale, Elira's younger brother, and connect him to her." +
         (compound ? " Also link him to the Old Mill as a smuggler there." : "");
       page.on("request", (request) => {
@@ -93,10 +97,50 @@ async function run() {
           posts.push({turn_id, continuation});
         }
       });
+      const lost = joined && page.waitForEvent("requestfailed", {
+        predicate: r => r.url() === turn, timeout: 90000,
+      });
       await send(prompt);
+      const initialSend = started;
+      if (joined) {
+        await lost;
+        // Wait for the replacement server to answer before starting a different chat.
+        const partial = result.partial = await graph();
+        assert.equal(partial.completeness.status, "complete");
+        const corvin = partial.nodes.find(n => n.name === "Corvin Vale");
+        assert.equal(corvin.kind, "person");
+        assert.deepEqual(partial.nodes.filter(n => n.id !== corvin.id), before.nodes);
+        const sibling = partial.edges.find(e => e.predicate === "sibling_of");
+        assert.equal(sibling.source_id, corvin.id);
+        assert.equal(sibling.target_id, before.nodes.find(n => n.name === "Elira Vale").id);
+        assert.deepEqual(partial.edges.filter(e => e !== sibling), before.edges);
+        await fresh("[TEST] Old Mill concurrent");
+        await send(lookup);
+        const facts = page.getByRole("region", {name: "World Graph fact"});
+        await facts.first().waitFor({timeout: 60000});
+        assert.match((await facts.allInnerTexts()).join(" "), /Elira Vale leads (the )?Northern Watch/i);
+        assert.equal(posts.length, 2);
+        const [other] = posts.splice(1, 1);
+        result.concurrentPost = other;
+        result.concurrent = await outcome(other.turn_id);
+        const answer = result.concurrent.saved_turn;
+        checkPrep(answer);
+        assert.equal(answer.client_turn_id, other.turn_id);
+        assert.equal(answer.status, "completed");
+        assert.equal(answer.sequence, 1);
+        assert.equal(answer.user_text, lookup);
+        assert(!answer.graph_write_receipt && !other.continuation);
+        result.concurrentTrace = await trace(answer.turn_id);
+        assert(result.concurrentTrace.attempts[0].native_assertion_steps.some(
+          step => step.revision_id === partial.revision_id && step.assertion_ids.includes(before.edges[0].id)));
+        assert.deepEqual(await graph(), partial);
+        await button("Conversation history").click();
+        await page.getByTitle("[TEST] Old Mill compound", {exact:true}).first().click();
+        await button("Continue conversation").click();
+      }
       const nodeLink = page.getByRole("link", { name: "Open saved node" });
-      await nodeLink.waitFor({timeout: 60000});
-      result.recoveredMs = performance.now() - started;
+      await nodeLink.waitFor({timeout: joined ? 180000 : 60000});
+      result.recoveredMs = performance.now() - initialSend;
       assert.equal(posts.length, 2);
       result.write = await outcome(posts[0].turn_id);
       const saved = result.write.saved_turn;
@@ -117,9 +161,16 @@ async function run() {
       assert.equal(corvin.name, "Corvin Vale");
       assert.equal(corvin.kind, "person");
       assert.deepEqual(after.nodes.filter(n => n.id !== corvin.id), before.nodes);
+      if (joined) {
+        assert.deepEqual(corvin, result.partial.nodes.find(n => n.name === "Corvin Vale"));
+        assert.deepEqual(after.edges.find(e => e.predicate === "sibling_of"),
+          result.partial.edges.find(e => e.predicate === "sibling_of"));
+      }
       const expected = [["sibling_of", "Elira Vale"]];
       if (compound) expected.push(["smuggler_at", "Old Mill"]);
-      assert.equal(after.edges.length, expected.length);
+      const added = after.edges.filter(e => !before.edges.some(old => old.id === e.id));
+      assert.equal(added.length, expected.length);
+      assert.deepEqual(after.edges.filter(e => !added.includes(e)), before.edges);
       const links = page.getByRole("link", {name: /^Open saved relationship/});
       const checkLinks = async () => {
         await nodeLink.waitFor();
@@ -133,7 +184,8 @@ async function run() {
           const edge = after.edges.find(e => e.predicate === predicate);
           assert.equal(edge.source_id, corvin.id);
           assert.equal(edge.target_id, before.nodes.find(n => n.name === name).id);
-          if (i === 0) assert.equal(edge.id, saved.graph_write_receipt.assertion_id);
+          assert.equal(edge.id, i === 0 ? saved.graph_write_receipt.assertion_id
+            : saved.graph_write_receipt.additional_assertion_id);
           const url = new URL(await links.nth(i).getAttribute("href"), origin);
           assert.equal(url.origin, origin);
           assert.equal(url.pathname, "/graph");
@@ -189,7 +241,7 @@ async function run() {
         assert(!found.graph_write_receipt && found.assistant_text.trim());
         result.lookupTrace = await trace(found.turn_id);
         const steps = result.lookupTrace.attempts[0].native_assertion_steps;
-        for (const edge of after.edges) {
+        for (const edge of added) {
           assert(steps.some(s => s.revision_id === after.revision_id && s.assertion_ids.includes(edge.id)));
         }
       }
@@ -440,6 +492,14 @@ async function run() {
     assert.deepEqual(await graph(), result.after);
     assert.equal(posts.length, 2);
     result.verified = "OM03-3";
+    if (joined) {
+      await page.unroute(turn);
+      await fresh("[TEST] Old Mill compound");
+      const next = result.composition = { posts: [] };
+      await interrupted(result.after, next, next.posts);
+      assert.equal(next.verified, "J03");
+      result.verified = "J03";
+    }
   } catch (e) {
     console.log((await page.locator("body").ariaSnapshot()).slice(-950));
     throw e;

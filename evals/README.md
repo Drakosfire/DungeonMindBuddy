@@ -175,7 +175,7 @@ and `a918a4481d9f90e3af537e1825626722b10b91f47bb6acbfef9a76ae9c461d8e`.
 
 | ID | Status | Protocol |
 | --- | --- | --- |
-| `buddy.old-mill.v1` | [OM03-3 isolated replay](old-mill.md#isolated-om03-3-replay), no continuous baseline | [The Old Mill](old-mill.md) |
+| `buddy.old-mill.v1` | [Joined OM03 and OM04](old-mill.md#joined-om03-and-om04), no continuous baseline | [The Old Mill](old-mill.md) |
 | `buddy.right-action-intent.v1` | Jev baseline captured | [Right Action intent benchmark](right-action-intent.md) |
 | `buddy.right-action-intent.v2` | Jev baseline captured | [Supported-action cohort](right-action-intent.md#v2-supported-action-cohort) |
 | `buddy.jev-short-followup.v1` | Full-context 54-case baseline captured | [Jev short follow-up routing](right-action-short-followup.md) |

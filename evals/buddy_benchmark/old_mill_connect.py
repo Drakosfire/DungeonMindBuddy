@@ -186,14 +186,15 @@ def exercise(out, bundle, case):
         operations = "SELECT operation_id::text,status FROM application_state.native_graph_explorer_operations WHERE managed_world_id=%s"
         before = dict(conn.execute(operations, (world,)).fetchall())
         assert len(before) == 3
-    restart = case in {"OM04-restart", "OM04-3"}
+    joined = case == "J03"
+    restart = joined or case in {"OM04-restart", "OM04-3"}
     args = bundle, sock, world, principal
     browser = out, origin, token, world, pid, case
     if restart:
         with worker(*args, crash=True) as first, drive(*browser) as client:
-            checkpoint = restart_point(first, client, world, before, operations)
+            checkpoint = restart_point(first, client, world, before, operations, joined)
             with worker(*args, crash=False):
-                assert client.wait(timeout=200) == 0
+                assert client.wait(timeout=500 if joined else 200) == 0
     else:
         with mount(*args), drive(*browser) as client:
             assert client.wait(timeout=280) == 0
@@ -202,6 +203,25 @@ def exercise(out, bundle, case):
     assert result["verified"] == case
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         after = dict(conn.execute(operations, (world,)).fetchall())
+        prior = []
+        if joined:
+            assert result["composition"]["verified"] == case
+            lead = next(o["operation_id"] for o in result["trace"]["attempts"][0]["observations"]
+                        if o["kind"] == "pi_action")
+            assert lead not in before
+            before[lead] = "committed"
+            prior = [result[key]["saved_turn"] for key in ("write", "lookup")]
+            result = result["composition"]
+            prior.append(result["concurrent"]["saved_turn"])
+            assert len({turn["conversation_id"] for turn in prior + [
+                result["write"]["saved_turn"], result["lookup"]["saved_turn"]]}) == 5
+            # Bracket the unmodified lease with the independent answer and takeover.
+            resumed = datetime.fromisoformat(result["trace"]["attempts"][1]["started_at"])
+            assert resumed >= checkpoint["expiry"]
+            assert conn.execute(
+                "SELECT completed_at < %s FROM agent.turn WHERE turn_id=%s",
+                (checkpoint["expiry"], prior[-1]["turn_id"]),
+            ).fetchone() == (True,)
         if restart:
             actions = [
                 [o for o in a["observations"] if o["kind"] == "pi_action"]
@@ -212,9 +232,9 @@ def exercise(out, bundle, case):
                 o["tool"] == "graph_create_and_connect" for o in [*first, second[0]]
             )
             assert [o["stage"] for o in first] == ["selected", "invoked"]
-            assert {o["operation_id"] for o in first} == {checkpoint["operation"]}
+            assert {o["operation_id"] for o in first} == checkpoint["operations"] - before.keys()
             assert second[0]["stage"] == "recovered"
-            assert second[0]["operation_id"] == checkpoint["operation"]
+            assert second[0]["operation_id"] == first[0]["operation_id"]
             assert result["write"]["saved_turn"]["turn_id"] == checkpoint["turn"]
             proof = result["write"]["saved_turn"]["graph_write_receipt"]
             assert second[0]["node_id"] == proof["node_id"]
@@ -224,20 +244,17 @@ def exercise(out, bundle, case):
                 for attempt in result["trace"]["attempts"]
             ]
             assert len(providers[0]) == 1 and providers[0][0]["provider"] == "typesafe"
-            if case == "OM04-3":
+            if joined or case == "OM04-3":
                 assert all(o["tool"] == "graph_connect" for o in second[1:])
                 assert {o["operation_id"] for o in second[1:]} == {
                     second[-1]["operation_id"]
                 }
-                assert second[-1]["operation_id"] != checkpoint["operation"]
-                (extra,) = set(e["id"] for e in result["after"]["edges"]) - {
-                    proof["assertion_id"]
-                }
-                assert second[-1]["assertion_id"] == extra
-                assert len(providers[1]) <= 1
+                assert second[-1]["operation_id"] != first[0]["operation_id"]
+                assert second[-1]["assertion_id"] == proof["additional_assertion_id"]
+                assert not providers[1]
             else:
                 assert not providers[1]
-            expected_steps = 2 if case == "OM04-3" else 1
+            expected_steps = 2 if joined or case == "OM04-3" else 1
             assert len(set(after) - set(before)) == expected_steps
             assert after == {
                 **before,
@@ -261,8 +278,9 @@ def exercise(out, bundle, case):
         turns = conn.execute(
             "SELECT conversation_id::text,turn_id::text,status,attempt FROM agent.turn"
         ).fetchall()
-        expected = []
+        expected = [(t["conversation_id"], t["turn_id"], "completed", 1) for t in prior]
         required = {
+            "J03": ("write", "followup", "lookup"),
             "OM04-3": ("write", "followup", "lookup"),
             "OM03-3": ("write", "lookup"),
         }
@@ -362,7 +380,7 @@ def server_process(bundle, sock, world, principal, ready, stop, crash):
 
     def interrupt(*args, **kwargs):
         result = confirm(*args, **kwargs)
-        if result["status"] == "committed":
+        if result["status"] == "committed" and result.get("created_node_id"):
             # Exit the disposable HTTP worker before its caller can use the
             # receipt. The browser and the two databases outlive the process.
             os._exit(86)
@@ -374,9 +392,9 @@ def server_process(bundle, sock, world, principal, ready, stop, crash):
         ready.set()
         if crash:
             # A process which exits abruptly must not leave an event waiter.
-            time.sleep(300)
+            time.sleep(600)
         else:
-            stop.wait(300)
+            stop.wait(600)
 
 
 @contextmanager
@@ -401,22 +419,30 @@ def worker(bundle, sock, world, principal, *, crash):
         process.close()
 
 
-def restart_point(first, client, world, before, operations):
-    deadline = time.monotonic() + 100
+def restart_point(first, client, world, before, operations, joined):
+    deadline = time.monotonic() + (380 if joined else 100)
     while first.is_alive() and client.poll() is None and time.monotonic() < deadline:
         first.join(0.1)
     assert first.exitcode == 86, "No committed operation observed before interruption"
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         after = dict(conn.execute(operations, (world,)).fetchall())
-        (operation,) = set(after) - set(before)
-        assert after == {**before, operation: "committed"}
-        # Advance only the dead worker's lease in the owned test DB.
-        ((turn,),) = conn.execute(
-            "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
-            "WHERE world_id=%s AND status='running' RETURNING turn_id::text",
-            (world,),
-        ).fetchall()
-    return dict(operation=operation, turn=turn)
+        new = set(after) - set(before)
+        assert len(new) == (2 if joined else 1)
+        assert after == {**before, **dict.fromkeys(new, "committed")}
+        if joined:
+            ((turn, expiry),) = conn.execute(
+                "SELECT turn_id::text,claim_expires_at FROM agent.turn "
+                "WHERE world_id=%s AND status='running' AND claim_expires_at>clock_timestamp()",
+                (world,),
+            ).fetchall()
+        else:
+            # Advance only the dead worker's lease in the short controls.
+            ((turn, expiry),) = conn.execute(
+                "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+                "WHERE world_id=%s AND status='running' RETURNING turn_id::text,claim_expires_at",
+                (world,),
+            ).fetchall()
+    return dict(operations=new, turn=turn, expiry=expiry)
 
 
 @contextmanager
@@ -456,6 +482,7 @@ if __name__ == "__main__":
         "--case",
         choices=(
             "OM03-3",
+            "J03",
             "OM04-add",
             "OM04-1",
             "OM04-2",
