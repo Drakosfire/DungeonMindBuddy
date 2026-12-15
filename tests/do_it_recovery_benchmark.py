@@ -581,14 +581,14 @@ def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state
     assert revision_id == receipt.after.work_revision_id
 
 
-@pytest.mark.parametrize("answer", ["title", "cancel", "duplicate", "passage", "changed", "uncertain_title", "directive", "negated"])
+@pytest.mark.parametrize("answer", ["title", "cancel", "duplicate", "passage", "changed", "uncertain_title", "directive", "negated", "collision"])
 def test_narrow_large_search(lane, tmp_path, monkeypatch, answer):
     from application_state.agent_conversation.revision_destination import MAX_REVISION_LEADS
     from application_state.agent_conversation.revision_objective import response_guidance
     case, send, snapshot, before, offer_id, source, old, new, _ = prepare(
         lane, tmp_path, monkeypatch, competing=answer in ("passage", "changed"))
     other = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
-        title="Treaty" if answer == "duplicate" else "Poems", kind="worldbuilding_source",
+        title={"duplicate": "Treaty", "collision": "Use Treaty."}.get(answer, "Poems"), kind="worldbuilding_source",
         source_domain="worldbuilding", document_class="lore", authority_state="draft", visibility_state="internal")
     save_page(tmp_path, other.document_id, "\n\n".join(f"Oath number {i}." for i in range(MAX_REVISION_LEADS + 1)))
 
@@ -617,8 +617,8 @@ def test_narrow_large_search(lane, tmp_path, monkeypatch, answer):
         submit("Do not use Treaty.", "page_title")
         assert snapshot() == before
         return
-    result = submit("Use Treaty." if answer == "directive" else "Treaty", "page_title")
-    if answer == "duplicate":
+    result = submit("Use Treaty." if answer in ("directive", "collision") else "Treaty", "page_title")
+    if answer in ("duplicate", "collision"):
         assert "exact title" in response_guidance(result.graph_context_execution)
         assert snapshot() == before
         return
