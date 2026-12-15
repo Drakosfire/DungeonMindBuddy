@@ -117,9 +117,9 @@ def repeated_page(refs):
     return len({r.document_id for r in refs.values()}) < len(refs)
 
 
-def target_options(refs):
-    """Compare visible intent whenever more than one passage could be edited."""
-    if len(refs) > 1:
+def target_options(refs, *, passage_answer):
+    """Verify every descriptive answer, including one inconclusive search hit."""
+    if passage_answer or len(refs) > 1:
         return ("unresolved", *refs)
     return ()
 
@@ -153,7 +153,7 @@ def request_for(opening, passages, *, reply):
                                   exact=opening.revision_response.relation == "unclear")
         if not passages:
             return "competing"
-    options = target_options({key: refs[key] for key in passages})
+    options = target_options(passages, passage_answer=passage_answer)
     questions = ()
     if options:
         intent = ("Which one passage does the latest author reply identify by description or quotation? "
@@ -223,7 +223,7 @@ def named_passages(leads, passages, answer, *, exact=False):
     return {key: passages[key] for key, ref in refs.items() if ref.document_id == chosen}
 
 
-def decide(result, leads, *, named_document_id=None) -> CitedParagraph | UUID | Literal["competing", "discovery_required"]:
+def decide(result, leads, *, named_document_id=None, passage_answer=False) -> CitedParagraph | UUID | Literal["competing", "discovery_required"]:
     """Return one writable candidate, a page for clarification only, or an unresolved outcome."""
     from .jev_retrieval_contract import validated_choice_answers
     from .build_intentional_response import _selected_choice
@@ -232,7 +232,7 @@ def decide(result, leads, *, named_document_id=None) -> CitedParagraph | UUID | 
     names = set(refs)
     if not names:
         raise ValueError("Comparison requires verified passage aliases")
-    options = target_options(refs)
+    options = target_options(refs, passage_answer=passage_answer)
     validated_choice_answers(result, names | {"intended_passage"} if options else names)
     intended = None
     if options:
@@ -303,7 +303,8 @@ def settle(conn, turn, opening, raw, request):
     item = f"unvalidated-revision-result:{ballot.provider_attempt_id}"
     verify_response_capture(turn, read_selection_response_trace(conn, turn, item), item, raw)
     result = DecisionResult.model_validate(strict_json(raw))
-    destination = decide(result, opening.revision_destination, named_document_id=ballot.named_document_id)
+    destination = decide(result, opening.revision_destination, named_document_id=ballot.named_document_id,
+                         passage_answer=opening.revision_response.relation == "passage")
     if isinstance(request, str):
         destination = request
     elif ballot.named_document_id != ballot_document(opening, request):

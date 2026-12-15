@@ -262,6 +262,16 @@ def test_two_pages_one_passage_each(lane, tmp_path, monkeypatch, detail):
         assert send(case.client, case.world, answer, case.decisions).status_code == 200
         assert counts == (len(case.writer.calls), len(case.decisions.calls))
         assert pages.committed_page(other.document_id, world_id=case.world) == dawn
+    if detail == "follow_up":
+        from application_state.agent_conversation.revision_selection import RevisionBallot, validate_selection_history
+        execution = AgentConversationService().inspect_turn(
+            world_id=case.world, turn_id=case.writer.adapter.turn.turn_id).graph_context_execution
+        events = list(execution.events)
+        ballot, = [e for e in events if type(e) is RevisionBallot]
+        assert ballot.named_document_id is None
+        events[ballot.sequence] = ballot.model_copy(update={"named_document_id": before.page.work_object_id})
+        with pytest.raises(ValueError, match="Named comparison"):
+            validate_selection_history(execution.model_copy(update={"events": events}))
     if detail in ("inline", "follow_up"):
         assert case.writer.revision_input["latest_author_reply"] == (data["message"] if detail == "inline" else reply)
         assert snapshot().revision.markdown == source.replace(old, new)
