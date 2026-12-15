@@ -242,7 +242,7 @@ def test_settled_progress_appends_in_order_with_one_trace_write(application_stat
 
 
 @pytest.mark.parametrize("terminal", ["completed", "failed", "interrupted"])
-def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(application_state_dsn, terminal):
+def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(application_state_dsn, terminal, monkeypatch):
     service, turn, identity, trace = _setup_turn()
     event = TraceContextSnapshot(sequence=0, elapsed_ms=0, stage="before", materials=[
         TraceContextMaterial(item_id="question", state="model_context", role="user", text=""),
@@ -260,13 +260,21 @@ def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(applicat
     assert limited.capture_status == "incomplete"
     assert limited.capture_failure_code == "trace_size_limit"
     assert limited.observations == [event]
-    if terminal == "completed":
-        final = service.complete_turn(TurnResult(world_id=turn.world_id, conversation_id=turn.conversation_id,
-            turn_id=turn.turn_id, expected_revision=turn.revision, assistant_text="answer"))
-    else:
-        final = service.fail_turn(TurnFailure(world_id=turn.world_id, conversation_id=turn.conversation_id,
-            turn_id=turn.turn_id, expected_revision=turn.revision, failure_code="synthetic_failure"),
-            interrupted=terminal == "interrupted")
+    execute = psycopg.Connection.execute
+
+    def check_terminal_reads(conn, query, *args, **kwargs):
+        assert not str(query).startswith("SELECT agent.reconstruct_plan_execution(")
+        return execute(conn, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Connection, "execute", check_terminal_reads)
+        if terminal == "completed":
+            final = service.complete_turn(TurnResult(world_id=turn.world_id, conversation_id=turn.conversation_id,
+                turn_id=turn.turn_id, expected_revision=turn.revision, assistant_text="answer"))
+        else:
+            final = service.fail_turn(TurnFailure(world_id=turn.world_id, conversation_id=turn.conversation_id,
+                turn_id=turn.turn_id, expected_revision=turn.revision, failure_code="synthetic_failure"),
+                interrupted=terminal == "interrupted")
     assert final.status == terminal
     closed = AgentConversationService().list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[0]
     assert closed.terminal_status == terminal
@@ -274,6 +282,30 @@ def test_near_capacity_trace_preserves_core_terminal_and_marks_overflow(applicat
     assert closed.observations[0].materials[0].text == text
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT octet_length(payload::text) FROM agent.turn_context_trace WHERE turn_id=%s", (turn.turn_id,)).fetchone()[0] <= MAX_CONTEXT_TRACE_BYTES
+
+
+@pytest.mark.parametrize(("kind", "failure"), [
+    ("validated_graph_operation_v3", "graph_result_projection_missing"),
+    ("validated_source_read_v2", "source_passage_snapshot_missing"),
+])
+def test_terminal_trace_checks_returned_execution_for_missing_evidence(application_state_dsn, kind, failure):
+    from application_state.agent_conversation.context_trace_store import close_context_trace_locked
+
+    _, turn, _, _ = _setup_turn()
+    event = {"kind": kind, "sequence": 0, "event_id": str(uuid4()),
+             "receipts": [{"content_sha256": "a" * 64, "source_read_id": "missing"}]}
+    with psycopg.connect(application_state_dsn) as conn:
+        close_context_trace_locked(
+            conn, world_id=turn.world_id, turn_id=turn.turn_id, attempt=turn.attempt,
+            status="failed", closed_at=datetime.now(UTC),
+            terminal_row={"graph_context_execution": {"events": [event]}},
+        )
+        payload, = conn.execute(
+            "SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s",
+            (turn.turn_id, turn.attempt),
+        ).fetchone()
+        assert payload["capture_status"] == "incomplete"
+        assert payload["capture_failure_code"] == failure
 
 
 @pytest.mark.parametrize("state", ["recording", "incomplete", "closed"])

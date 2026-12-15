@@ -2380,7 +2380,7 @@ def complete_claimed_turn(
                 raise ApplicationStateIntegrityError("Graph write receipt lost its admitted turn")
             row["graph_write_receipt"] = receipt
         close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+            conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status="completed", closed_at=row["completed_at"],
         )
     return None if row is None else _turn_from_row(conn, row)
@@ -2440,7 +2440,7 @@ def complete_prepared_build_turn(
         ).fetchone()
         if trace_row is None or trace_row[0] is None:
             close_context_trace_locked(
-                conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+                conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
                 status="completed", closed_at=row["completed_at"],
             )
     return None if row is None else _turn_from_row(conn, row)
@@ -2584,7 +2584,7 @@ def interrupt_expired_graph_execution(
     if row is not None:
         _retire_plan_checkpoint(conn, turn_id, expected_revision, expected_attempt)
         close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+            conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status="interrupted", closed_at=row["completed_at"],
         )
     return None if row is None else _turn_from_row(conn, row)
@@ -2621,7 +2621,7 @@ def fail_claimed_turn(
     if row is not None:
         _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=expected_attempt)
         close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+            conn, terminal_row=row, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
             status=status, closed_at=row["completed_at"],
         )
     return None if row is None else _turn_from_row(conn, row)
@@ -3017,7 +3017,7 @@ def complete_mixed_claimed_turn(
         return None
     completed = _turn_from_row(conn, row)
     close_context_trace_locked(
-        conn,
+        conn, terminal_row=row,
         world_id=world_id,
         turn_id=turn_id,
         attempt=expected_attempt,
@@ -3046,7 +3046,7 @@ def interrupt_expired_rules_claim(
         conn, row, prior_revision=expected_revision, prior_attempt=expected_attempt,
     )
     close_context_trace_locked(
-        conn,
+        conn, terminal_row=row,
         world_id=world_id,
         turn_id=turn_id,
         attempt=expected_attempt,
