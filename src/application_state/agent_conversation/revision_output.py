@@ -69,11 +69,10 @@ def resolve_wording(candidate, writer, packet):
         return result.outcome
     offer = packet["accepted_offer"].strip()
     # Only a newly inserted copy of the conversational question is suspect.
-    # Preserve quoted dialogue already in the source or expressly supplied by the author.
-    if (offer.endswith(("?", "？")) and offer in result.replacement
-            and offer not in packet["original_paragraph"]
-            and not any(offer in text for text in (packet["author_correction"], packet["latest_author_reply"],
-                                                   *packet.get("prior_author_replies", ())))):
+    # Preserve existing dialogue and questions supplied as part of the original correction.
+    # A later reply may quote the offer merely to identify a choice.
+    if (offer.endswith(("?", "？")) and offer not in packet["author_correction"]
+            and result.replacement.count(offer) > packet["original_paragraph"].count(offer)):
         return "echoed_offer"
     return result
 

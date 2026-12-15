@@ -439,3 +439,9 @@ def test_question_in_prose_is_not_necessarily_an_echo():
                    dict(author_correction=f'Have the miller ask “{question}”'),
                    dict(accepted_offer="Should I make the miller ask about the gates?")):
         assert resolve_wording(candidate, writer, packet | change).replacement == candidate["replacement"]
+    for change in (dict(original_paragraph=f'The miller asked, “{question}”'),
+                   dict(latest_author_reply=f'You asked “{question}” The south gate.'),
+                   dict(prior_author_replies=[f'You asked “{question}” The south gate.'])):
+        context = packet | change
+        appended = dict(replacement=context["original_paragraph"] + " " + question)
+        assert resolve_wording(appended, writer, context) == "echoed_offer"
