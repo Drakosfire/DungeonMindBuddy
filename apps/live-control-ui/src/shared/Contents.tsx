@@ -1,6 +1,6 @@
 import { RailResizeHandle } from "./RailResizeHandle";
 import { isReadableBodyContent } from "../markdownReader/ReadOnlyBodyContent";
-import { useEffect, useId, useRef, useState } from "react";
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { useSavedMediaImage } from "../media/useSavedMediaImage";
@@ -53,6 +53,19 @@ export type ContentsEntry = {
   paths?: readonly { optionId: string; targetId: string; label: string; sceneId: string; sceneTitle: string }[];
 };
 
+const ScenePreview = memo(function ScenePreview({ title, bodyContent, bodyText, visible }:
+  Pick<ContentsEntry, "title" | "bodyContent" | "bodyText"> & { visible: boolean }) {
+  const admitted = bodyContent === undefined || isReadableBodyContent(bodyContent);
+  const media = admitted && visible ? firstMedia(bodyContent ?? []) : undefined;
+  const preview = !admitted ? "Preview unavailable" : (bodyContent !== undefined
+    ? textOf(bodyContent) : bodyText ?? "").slice(0, 240);
+  return <span className="surface-contents__page" aria-hidden="true">
+    <strong>{title || "Untitled scene"}</strong>
+    {typeof media?.attrs?.assetId === "string" ? <ThumbnailImage assetId={media.attrs.assetId} /> : null}
+    <span className="surface-contents__preview">{preview || "Open scene to read its content"}</span>
+  </span>;
+});
+
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
   onInsertOnPath, onOpenFlowScene, flowMemoryKey, showPathsInList = true, onExpandedChange, toggleRef: externalToggleRef,
   toggleTestId, bodyId, bodyTestId, compact, resizeOwner, dismissFocusRef, fallbackDismissFocusRef }: {
@@ -98,6 +111,10 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
     if (compact ?? window.matchMedia?.("(max-width: 700px)").matches) dismiss();
   };
   const listRef = useRef<HTMLUListElement>(null);
+  const scrollTop = useRef(0);
+  useLayoutEffect(() => {
+    if (expanded && listRef.current) listRef.current.scrollTop = scrollTop.current;
+  }, [expanded]);
   useEffect(() => {
     if (controlledExpanded !== undefined) return;
     const media = window.matchMedia?.("(max-width: 700px)");
@@ -133,23 +150,16 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
         memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
     </div>
     <div id={contentsId} data-testid={bodyTestId} hidden={!expanded} className="surface-contents__contents">
-      {entries.length === 0 ? <p>No scenes</p> : null}
-      <ul ref={listRef} className="surface-contents__list">
+      {expanded && entries.length === 0 ? <p>No scenes</p> : null}
+      {expanded && <ul ref={listRef} className="surface-contents__list"
+        onScroll={event => { scrollTop.current = event.currentTarget.scrollTop; }}>
         {entries.map((scene, index) => {
-          const admitted = scene.bodyContent === undefined || isReadableBodyContent(scene.bodyContent);
-          const media = admitted ? firstMedia(scene.bodyContent ?? []) : undefined;
-          const preview = !admitted ? "Preview unavailable" : (scene.bodyContent !== undefined
-            ? textOf(scene.bodyContent) : scene.bodyText ?? "").slice(0, 240);
           return <li key={scene.id}>
             <button type="button" className="surface-contents__card" data-current={scene.current ? "true" : undefined} aria-label={`Show scene: ${scene.title || "Untitled scene"}`}
               aria-current={scene.id === selectedId ? "true" : undefined} onClick={() => {
                 select(() => onSelect(scene.id));
               }}>
-              <span className="surface-contents__page" aria-hidden="true">
-                <strong>{scene.title || "Untitled scene"}</strong>
-                {visible && expanded && media && typeof media.attrs?.assetId === "string" ? <ThumbnailImage assetId={media.attrs.assetId} /> : null}
-                <span className="surface-contents__preview">{preview || "Open scene to read its content"}</span>
-              </span>
+              <ScenePreview title={scene.title} bodyContent={scene.bodyContent} bodyText={scene.bodyText} visible={visible} />
               <span className="surface-contents__label">{index + 1}. {scene.title || "Untitled scene"}</span>
               {scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
               {scene.current ? <span className="surface-contents__beat">Current scene</span> : null}
@@ -165,7 +175,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
             </ul> : null}
           </li>;
         })}
-      </ul>
+      </ul>}
     </div>
   </nav>;
 }
