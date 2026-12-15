@@ -1117,3 +1117,29 @@ pin. The shared native Turn check now compares session excerpts and summary
 supports to run, revision and digest from either admission or the catalog.
 The source-required fixture quotes a reflection through the real writer
 contract, reloads the answer and rejects missing or altered pins.
+
+### Prep release 7147
+
+[PR #7147](https://github.com/Drakosfire/DungeonMindBuddy/pull/7147) shipped
+at [879c16273a2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49445403978).
+Nine focused checks passed after the citation repair and independent re-review.
+Final mounted run `late8-649f2542` at 4edf7d0dd6d repeated zero observed
+source attempts and selection-only writer input. PAGE-EDIT-3 passed both
+variants. PLAN-CARDS-1 still needs independent source isolation proof.
+CLARIFY-1 and CLARIFY-2 still need meaning and side-effect checks. The
+sample leaves 92 cases unobserved. The seed was removed. Median elapsed
+time was 2,909 ms versus 2,830 pre-Pi. Prep took 5,270 ms versus 5,383.
+These samples do not establish a speed improvement. Five gpt-6-luna calls
+used 9,419 input and 668 output tokens. Eleven Jev 1.14.0 calls used 13,291
+input and 1,672 output tokens. Complete cost unavailable.
+
+Signed-in Adventure Prep proposed a past-tense rewrite of the selected ferry
+sentence. One completed turn `b0f72274-b9f0-4bb0-8c5d-b664503066b7`
+had one writer authorization with zero native read IDs. The verified request
+included the sentence once, no unrelated kite or watchtower text, no committed
+Plan blocks and no session evidence. Dismissing preserved both paragraphs.
+The disposable Plan went to recoverable Trash. After a transient session
+check failed, Retry restored history. Buddy reported one deletion, zero failures
+and zero skips. Readback found zero conversations and turns for
+`0ddcac2d-c85a-495f-afdd-5e2ab5b7c384`. This verifies selection handling.
+Review changes and citation recovery were exercised locally.

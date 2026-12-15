@@ -780,3 +780,7 @@ saved Plan revision check remains separate.
 For ordinary Prep, a saved-page or selected-only turn must skip recent
 sessions. On a source-needed turn verify that recovery after a newer review
 still uses the originally captured revision and digest.
+
+[Prep release #7147](../Docs/Reports/REPORT-pi-conversation.md#prep-release-7147)
+verified selected writer input live and retained review ownership locally.
+Zero observed reader starts leave `selected_source_only` unproven.
