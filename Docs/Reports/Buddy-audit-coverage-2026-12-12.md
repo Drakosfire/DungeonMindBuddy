@@ -1811,3 +1811,9 @@ Median microseconds per request across seven batches of 100, old to new, 400 ASC
 ### Session edit recovery at ba812427e03
 
 Reviewed tests/application_state/test_play_run_editions_postgres.py 51–103 and 557–567, plus migration 20261018_0035 in full. Keep deferred head and predecessor keys, per-run command uniqueness and locked refusal to drop history. Replace the impossible downgrade from current head with an empty disposable database upgraded to 0034. Project a real current test fixture onto historical columns, restore its cyclic revision pointer last, check that 0035 preserves existing records without eagerly copying a session, then restore an edit. Assert downgrade refusal at 0035 and compare document, Run, manifest, effective edition and exact replay receipt after upgrading forward. This exercises historical schemas with synthetic data, not an archived production database. Three focused PostgreSQL cases passed.
+
+### Adventure session history memory (base d9af4dcba97)
+
+Reviewed src/application_state/play/edition_repository.py 45–53, edition_service.py 99–376 and session_review.py 39–86 in the resulting tree. Stream ordered revisions under the run lock. Retain only the requested content and matching replay row. Every revision still contributes to integrity verification, so bytes transferred and hashing remain linear. Keep the session review caller unchanged.
+
+Disposable PostgreSQL, 40 edits ending at 66,548 UTF-8 bytes. Median of 15 warm content reads 13.13 → 11.87 ms. One additional equal-result read peaked at 9,701,372 → 610,102 bytes in tracemalloc. This excludes native allocations and browser costs. The edition and session review modules passed 44 tests, including test_play_run_editions_postgres.py 339–359 and 530–554 for later corruption blocking pinned and historical reads, command lookup and replay.
