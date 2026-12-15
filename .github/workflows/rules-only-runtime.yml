@@ -50,7 +50,6 @@ jobs:
     env:
       DMB_APPLICATION_STATE_TEST_DATABASE_URL: postgresql://dungeonmind@127.0.0.1:54329/postgres
       DMB_CI_APP_TEMPLATE_DATABASE: dungeonbuddy_app_state_test_seed
-      DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,6 +63,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Full owning regression and lint
+        env:
+          DMB_CI_WORKSTREAM_ROOT: ${{ runner.temp }}/buddy-ci-app
         run: |
           uv run --locked python scripts/ci_contract.py run rules-only-runtime
           uv run --locked ruff check apps/live_control_server/services/rules_only_runtime.py tests/test_rules_only_parent.py
