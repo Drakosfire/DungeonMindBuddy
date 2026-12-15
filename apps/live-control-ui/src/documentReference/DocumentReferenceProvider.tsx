@@ -28,7 +28,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     [load, sourceIdentity, worldId, enabled]);
   const [searchWorld, setSearchWorld] = useState<{ id: string; name: string }>();
   const effectiveWorldId = worldId ?? searchWorld?.id ?? null;
-  const [query, setQuery] = useState("");
+  const titleInput = useRef<HTMLInputElement>(null);
   const [history, setHistory] = useState<Entry[]>([]);
   const [editing, setEditing] = useState<{ entry: Entry; target: Extract<ReferenceParse, { kind: 'document' }>['target']; title: string; digest?: string; scroll: number }>();
   const [editHold, setEditHold] = useState(false);
@@ -175,6 +175,12 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     if (active?.kind !== "search") closeButton.current?.focus({ preventScroll: true });
     return () => { if (element.open) element.close?.(); };
   }, [open]);
+  useLayoutEffect(() => {
+    // Native modal opening moves focus. Only take it back for a new search.
+    if (active?.kind === 'search' && active.scroll === null) {
+      titleInput.current?.focus({ preventScroll: true });
+    }
+  }, [active, effectiveWorldId]);
   useEffect(() => {
     if (!toolbar || !enabled || open) return;
     const shortcut = (event: globalThis.KeyboardEvent) => {
@@ -308,7 +314,6 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         aria-keyshortcuts="Alt+Shift+O" title="Open document (Alt+Shift+O)"
         onClick={event => {
           rememberOrigin(event.currentTarget);
-          setQuery("");
           setHistory([{ kind: "search", scroll: null }]);
         }}><span aria-hidden="true">📖</span></button>, toolbar)}
     {active && createPortal(
@@ -341,8 +346,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         <div hidden={Boolean(inspected || currentEdit)}>
         {history[0]?.kind === 'search' && effectiveWorldId && <>
           {searchWorld && active.kind === 'search' && <p>Searching {searchWorld.name}</p>}
-          <DocumentTitleSearch worldId={effectiveWorldId} query={query} visible={active.kind === 'search'}
-            onQueryChange={setQuery} onResultsReady={restoreBodyScroll} />
+          <DocumentTitleSearch key={effectiveWorldId} worldId={effectiveWorldId} inputRef={titleInput}
+            visible={active.kind === 'search'} onResultsReady={restoreBodyScroll} />
         </>}
         {active.kind === 'search' ? effectiveWorldId ? null
           : <SurfaceWorldPicker onSelect={world => setSearchWorld({ id: world.world_id, name: world.name })} /> : error ? <p role="alert">{error}</p> : data ? <>
