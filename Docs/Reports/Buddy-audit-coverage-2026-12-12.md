@@ -1507,3 +1507,9 @@ Local Vite production index CSS 54,834 → 47,175 bytes, Python gzip 10,892 → 
 Reviewed apps/live-control-ui/src/styles.css 823–1006, 1569–1582 and 2069–2149 against modules/IngestionModule.tsx 1413 and 1510–1511, modules/PartyRegistryModule.tsx 397–419 and ingestSurface/MemoryIngestPage.tsx 311–344. Elderwyld recap and party panels own their deferred styles. Retained the replace-row margin in the base sheet because the equal-specificity local nav margin must still win. Dropped obsolete toast variants and the absent warning button. The wizard chip is outside this move.
 
 Vite production manifest comparison with #7225 shows index CSS 47,175 → 43,328 bytes (Python gzip 9,576 → 8,903). Recap CSS grows from 563 to 1,985 bytes and Party gains a 2,235-byte stylesheet on demand. No elapsed-time claim. 68 focused MemoryIngestPage, IngestionModule, savedRuns, IngestionUsage and PartyRegistryModule cases passed.
+
+### Elderwyld Ingest startup at eed14d1defe
+
+Reviewed apps/live-control-ui/src/BuddyApp.tsx 207–340, ingestSurface/MemoryIngestPage.tsx 1–25, 85–205 and 311–345, planSurface/graphReviewWorkbench/graphReviewRunSelection.ts 1–52 and ui/deferredComponent.tsx 1–82. Live Elderwyld selection showed World workspace then recap ingestion. The editor request previously waited for the workspace, Ingest page and controller. Start it alongside the workspace for admitted recap entries. Keep all data reads and exact-run validation in their original owners. Share identity names across review detection and controller remounting.
+
+A test holds LocalWorkspace unresolved and observes the editor import. Other Worlds, mismatched campaigns and every exact-run parameter are excluded. 64 focused tests passed. Vite static JavaScript union for index and BuddyApp remains six files, 551,006 → 551,751 bytes. Sharing only identity detection avoids moving the full review parser to startup. No wall-clock estimate.
