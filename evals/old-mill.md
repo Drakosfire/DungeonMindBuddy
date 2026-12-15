@@ -155,10 +155,13 @@ Each row is one observation. Columns show Send to visible Trace in ms (including
 | prep | hypothetical | 4378 | 5 | 8135/1142 | 55357afb60 | Distinguished hypothetical from known facts |
 | prep | quote | 2350 | 2 | 1458/159 | cbbb72ad1f | Failed to explain the instruction |
 | prep | ambiguous | 845 | 0 | 0/0 | 848ac39dbd | Asked which Elira before Jev |
+| saved | page | 11709 | 5 | 9801/1558 | 2488f9761a | Build authoring preview |
+| blank | page | 3346 | 2 | 1316/300 | 5950a1c349 | Asked which page, no draft action |
+| world | page | 2341 | 2 | 1316/139 | 567d18879d | No page open, no destination question established |
 
-Only commands invoked Connect. Each produced one operation, one directed edge, both links after reload and a fresh answer citing the saved assertion. The host had already chosen the operation. The complete Jev menu was unavailable in these traces. None qualifies discovery. No other row created a Graph operation. Saved content and working snapshots remained unchanged. A preliminary blank command hit a locator mismatch after saving. The rerun checks the visible name and native assertion instead of requiring a surface-specific region.
+Only commands invoked Connect. Each produced one operation, one directed edge, both links after reload and a correct fresh answer with the saved assertion in retrieval. The host had already chosen the operation. The complete Jev menu was unavailable in these traces. None qualifies discovery. No other row created a Graph operation. Saved content and working snapshots remained unchanged. A preliminary blank command hit a locator mismatch after saving. The rerun checks the visible name and native assertion instead of requiring a surface-specific region.
 
-After tightening origin, proposal and link checks, Prep repeated the command (1340/3347 ms, 1/4 calls, 399/42 + 6266/814), natural failure (4880 ms, 6 calls, 10502/1009) and intended page proposal (4882 ms, 6 calls, 10508/1008). The original OM03-3 worker-loss control passed separately. Verified database disposal. Inspect answer meaning, actual menu and rendered proposal independently even on a mechanical pass. Unseen wording, clarification completion, other origins for contrasts, signed-in replay and combined recovery remain open.
+After tightening origin, proposal and link checks, Prep repeated the command (1340/3347 ms, 1/4 calls, 399/42 + 6266/814), natural failure (4880 ms, 6 calls, 10502/1009) and intended page proposal (4882 ms, 6 calls, 10508/1008). The original OM03-3 worker-loss control passed separately. Verified database disposal. Inspect answer meaning, actual menu and rendered proposal independently even on a mechanical pass. Unseen wording, clarification completion, remaining origin and contrast pairs, signed-in replay and combined recovery remain open.
 
 ### OM03 boundary checks
 

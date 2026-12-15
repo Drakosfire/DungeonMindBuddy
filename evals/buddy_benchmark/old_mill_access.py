@@ -151,11 +151,21 @@ def exercise(out, bundle, surface, variant):
     )
     assert result["before"]["nodes"] == result["after"]["nodes"]
     write_index = None if variant in NO_GRAPH_WRITE else len(spec["prompts"]) - 1
+    expected_actions = []
+    if variant == "page":
+        expected_actions = {
+            "prep": ["plan_authoring"],
+            "saved": ["build_authoring"],
+            "blank": ["conversation_draft"],
+            "world": [],  # No page is open. Assess the destination question separately.
+        }[surface]
     for index, turn in enumerate(observed):
-        proposed = any(
-            item["kind"] == "action" for item in turn["saved"]["attachments"]
-        )
-        assert proposed == (variant == "page"), "Unexpected or missing page proposal"
+        actions = [
+            item["family"]
+            for item in turn["saved"]["attachments"]
+            if item["kind"] == "action"
+        ]
+        assert actions == expected_actions, (actions, expected_actions)
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
             assert not any(
