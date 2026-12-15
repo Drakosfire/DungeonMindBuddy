@@ -203,12 +203,12 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
         destination = (redirected_page_leads(conn, turn.world_id, response.objective.proposal, turn.user_text)
                        if readers.may_search_pages(turn.world_id) else "unavailable")
         return decision.model_copy(update={"revision_destination": destination})
-    if detail := response.objective.detail:
+    if target := response.objective.target:
         from .revision_selection import current_passages
         response.objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
         destination = "unavailable"
         if not retry and readers.may_search_pages(turn.world_id):
-            destination = detail.target
+            destination = target
             # The writer rechecks the exact bytes itself under the save lock.
             if not recheck:
                 checked = current_passages(conn, turn.world_id, RevisionLeads(passages=(destination,)))

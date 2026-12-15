@@ -128,13 +128,9 @@ def with_revision_questions(decision, objective):
     })
 
 
-class WordingDetail(Closed):
-    target: CitedParagraph
-    replies: tuple[str, ...] = Field(min_length=1)
-
-
 class RevisionObjective(Closed):
-    detail: WordingDetail | None = Field(default=None, exclude_if=lambda value: value is None)
+    target: CitedParagraph | None = Field(default=None, exclude_if=lambda value: value is None)
+    detail_replies: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     world_id: str
     conversation_id: UUID
     offer_turn_id: UUID
@@ -150,7 +146,9 @@ class RevisionObjective(Closed):
 
     @model_validator(mode="after")
     def witnesses(self):
-        if self.detail and (self.completed or self.awaiting_source):
+        if self.detail_replies and not self.target:
+            raise ValueError("A wording reply requires a pinned paragraph")
+        if self.target and (self.completed or self.awaiting_source):
             raise ValueError("A wording question requires a single unresolved paragraph")
         if self.passage_document_id and not self.awaiting_passage:
             raise ValueError("Only a pending passage can narrow the candidate set")
@@ -176,9 +174,9 @@ class RevisionObjective(Closed):
     def pending_prompt(self):
         if self.completed:
             return {"status": "saved", "offer": self.proposal.text, "correction": self.correction}
-        if self.detail:
+        if self.detail_replies:
             return {"correction": self.correction, "offer": self.proposal.text, "awaiting": "wording_detail",
-                    "prior_author_replies": list(self.detail.replies)}
+                    "prior_author_replies": list(self.detail_replies)}
         if self.awaiting_source:
             return {"correction": self.correction, "offer": self.proposal.text,
                     "awaiting": ("original_passage" if self.awaiting_passage else
@@ -204,9 +202,9 @@ class RevisionResponse(Closed):
                 raise ValueError("A saved revision cannot authorize another edit")
         elif self.relation == "repeat":
             raise ValueError("Only a saved revision can be recalled")
-        if self.objective.detail and self.relation not in PASSAGE_OPTIONS:
+        if self.objective.detail_replies and self.relation not in PASSAGE_OPTIONS:
             raise ValueError("A wording question requires a detail reply")
-        if self.relation == "passage" and not self.objective.detail and self.objective.awaiting_source in (None, "cited"):
+        if self.relation == "passage" and not self.objective.detail_replies and self.objective.awaiting_source in (None, "cited"):
             raise ValueError("A passage answer requires a pending passage question")
         if self.relation == "page_title" and (not self.objective.awaiting_source or self.objective.awaiting_passage):
             raise ValueError("A title answer requires a previously accepted unresolved revision")
@@ -267,7 +265,7 @@ def settled_destination(execution):
 
 
 def names_source(response):
-    return bool(response.objective.detail or response.objective.awaiting_source or response.relation == "redirect")
+    return bool(response.objective.detail_replies or response.objective.awaiting_source or response.relation == "redirect")
 
 
 def resolved_title(execution):
@@ -305,7 +303,10 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
         return None
     revision = revisions.get(envelope.turn_id)
     if revision is not None:
-        return RevisionObjective(world_id=world_id, conversation_id=conversation_id,
+        decision = recorded_response(getattr(prior, "graph_context_execution", None))
+        # An amended offer still needs acceptance, but cannot drift back to earlier citations.
+        target = decision.objective.target if decision and decision.relation == "amend" else None
+        return RevisionObjective(target=target, world_id=world_id, conversation_id=conversation_id,
             offer_turn_id=revision.turn_id, offer_sequence=envelope.sequence, correction=revision.correction,
             proposal=HistoricalOffer(**revision.offer.model_dump(), account_support=revision.account_support),
             citations=revision.evidence)
@@ -321,16 +322,15 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     reason = getattr(binding, "revision_no_change", None)
     saved = receipt(prior) if reason or getattr(binding, "revision_receipt", None) else None
     if reason == "needs_detail":
-        previous = response.objective.detail
-        replies = previous.replies if previous else ()
         return response.objective.model_copy(update={
             "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
-            "detail": WordingDetail(target=settled_destination(execution), replies=(*replies, envelope.user_text)),
+            "target": settled_destination(execution),
+            "detail_replies": (*response.objective.detail_replies, envelope.user_text),
         })
     if saved:
         return response.objective.model_copy(update={
             "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
-            "detail": None,
+            "target": None, "detail_replies": (),
             "completed": CompletedRevision(accepting_turn_id=saved.accepting_turn_id,
                 document_id=saved.after.document_id, title=saved.document_title,
                 receipt_sha256=saved.receipt_sha256),
@@ -443,7 +443,7 @@ def decide_response(objective, result):
         return RevisionResponse(objective=objective, relation=vote("revision_reply", REPEAT_OPTIONS, "unclear"))
     (_, _, options), *_ = reply_questions(objective.pending_prompt())
     relation = vote("revision_reply", options, "unclear")
-    if objective.multiple_sources and not objective.awaiting_source and not objective.detail:
+    if objective.multiple_sources and not objective.awaiting_source and not objective.detail_replies:
         source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")
         if relation == "accept" and source == "original_account":
             return RevisionResponse(objective=objective, relation=relation, original_account=True)
@@ -455,7 +455,7 @@ def response_guidance(execution):
     decision = recorded_response(execution)
     if decision is None:
         return None
-    if decision.objective.detail and decision.relation == "unclear":
+    if decision.objective.detail_replies and decision.relation == "unclear":
         return ("The passage is already known. Ask only which wording to change within it. "
                 "Do not request a page, selection or confirmation. Nothing was saved.")
     if requires_destination(decision):

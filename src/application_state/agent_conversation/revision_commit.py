@@ -146,7 +146,7 @@ def writer_input(conn, turn, readers):
     objective = response.objective
     return RevisionInput(turn.turn_id, objective.offer_turn_id, target, original,
                          objective.correction, objective.proposal.text, turn.user_text,
-                         objective.detail.replies if objective.detail else ())
+                         objective.detail_replies)
 
 
 def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_write, write_paragraph):

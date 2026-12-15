@@ -180,7 +180,7 @@ def verify_messages(execution, body):
             or len(original.encode()) != target.end_byte - target.start_byte
             or packet != dict(original_paragraph=original, author_correction=objective.correction,
                               accepted_offer=objective.proposal.text, latest_author_reply=execution.policy.action.intent.message,
-                              **({"prior_author_replies": list(objective.detail.replies)} if objective.detail else {}))
+                              **({"prior_author_replies": list(objective.detail_replies)} if objective.detail_replies else {}))
             or rows != messages(packet, rules)):
         raise ValueError("Writer changed the selected passage or correction")
     return packet
