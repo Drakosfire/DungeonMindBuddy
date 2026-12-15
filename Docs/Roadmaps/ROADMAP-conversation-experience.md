@@ -1,6 +1,12 @@
 # Conversation experience roadmap
 
-**Open · 2026-12-15.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) closed through D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
+**Retired · 2026-12-15.** This document preserves delivery history. Its sequence and next steps are no longer active. [Pi remains the selected runtime](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Retirement does not certify capability parity, complete P12 or change any benchmark result.
+
+The [December 15 checkpoint](#december-15-checkpoint) records the last verified scope. Signed-in proof for #7253, passage precision, fixture cleanup, deployment recovery during an admitted turn, Longmont, full benchmark qualification and Hermes retirement remained open. [Conversation recovery through D12](ROADMAP-conversation-recovery.md) and [Play streaming](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838) have separate records.
+
+**Question for the next discussion.** Which existing Buddy capabilities can a user reliably exercise through Pi today? Start with the [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog), [Right Action coverage](../../evals/right-action-coverage.md) and [pre-Pi inventory](../../evals/pre-pi-inventory.md). Distinguish agent actions from operator controls. Keep intended behavior, historical evidence and observed Pi results separate.
+
+---
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 

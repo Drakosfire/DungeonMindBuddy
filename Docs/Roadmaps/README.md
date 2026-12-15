@@ -9,7 +9,6 @@ before dispatching work and use its recorded release evidence for hosted claims.
 | --- | --- |
 | [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
 | [Automatic conversation recovery](ROADMAP-conversation-recovery.md#recovery-goal) | Closed through D12. Verified new chats and newer replies across refresh and deployment. |
-| [Conversation experience](ROADMAP-conversation-experience.md) | Pi selected. All existing benchmarks and the new DO-IT cross-document workflow must pass. Signed-in Play prose streaming remains a separate gate. |
 | [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
 | [First-World onboarding](ROADMAP-first-world-onboarding.md) | The desktop path was demonstrated. Broader new-user qualification and teaching materials remain. |
 | [Document window](ROADMAP-document-window.md) | Reading, search, media, editing and recovery shipped. Final uncoached desktop and narrow rehearsal and entry-point disposition remain. |
@@ -30,6 +29,8 @@ before dispatching work and use its recorded release evidence for hosted claims.
 - The [presentation substrate plan](../Plans/PLAN-ui-presentation-substrate-sidequest-v1.md) owns independent Canvas F5/F6 convergence. The connected demo owns the basic-presentation pass and its bounded product polish.
 
 ## Historical roadmaps
+
+- [Conversation experience](ROADMAP-conversation-experience.md) retired on 2026-12-15 with partial Pi verification. The delivery record preserves outstanding evidence and the original acceptance criteria.
 
 - The [Campaign Supergraph roadmap](ROADMAP-campaign-supergraph.md) retired on 2026-11-19. Its forwarding record points to the original program and settlement.
 - The [surface integration roadmap](ROADMAP-surface-integration.md) closed after SI-6 acceptance.

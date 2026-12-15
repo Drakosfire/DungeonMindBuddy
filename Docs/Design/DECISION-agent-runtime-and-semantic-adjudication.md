@@ -27,7 +27,7 @@ selected_components:
 **Selected, pending implementation · 2026-12-13.** Adopt Pi Agent Core for
 Buddy conversation execution. Keep Jev for structured decisions and GenerationEngine
 for inference. The [conversation roadmap](../Roadmaps/ROADMAP-conversation-experience.md#pi-and-cross-document-editing)
-owns rollout and removal of superseded paths. Framework selection is closed.
+records rollout evidence through its retirement on 2026-12-15. Framework selection is closed.
 
 Today the [turn service](../../apps/live_control_server/services/agent_turn_service.py)
 dispatches directly to specific Jev harnesses for ordinary governed turns. Hermes
