@@ -1237,3 +1237,9 @@ Mounted open, collapse and equivalent locator rerender went from four parses to 
 Reviewed apps/live-control-ui/src/buildSurface/PdfStatblockCandidate.tsx and its test in full and BuildPdfPreview.tsx 40–89 and 411–415. PDF text can offer an incomplete preview. Manual OCR requires recognizable structure before showing the button. Keep those distinct entry rules but share one field parser. For a complete native capture, mounting and opening previously normalized once on mount and four times on open. Now normalize once per text and defer field extraction until opening. OCR reuses its preflight fields on open. Counts from call paths, no latency claim.
 
 Repeated decoding removed an escaped uncertainty marker from a score row. New regression failed before and passed after. Allow one residual blank line for formatted OCR cells, reject a distant numeric row. 47 focused tests passed including mixed creatures, split digits, HTML, rules and capture review. Synthetic browser preview rendered page 3, armor 14, HP 59 and all six expected scores.
+
+### Repeated PDF crop geometry at 6dfd486d223
+
+Reviewed apps/live-control-ui/src/buildSurface/BuildPdfPreview.tsx 116–126, 186–231 and 264–350, completePdfTextLines.ts and its test in full, BuildPdfCaptureReview.test.tsx 89–213. Partial-line warnings concern any touched line, independently of which fields parse. Preserve strict overlap, inclusive containment, advance, original transformed midpoint and clipping checks. Cache projected text instead of raw PDF.js results only for the displayed page. Keep on-demand reads, retry after failure, page retirement and stale selection cancellation.
+
+Moving a crop off a heading previously increased the conversion spy count from five to ten. It now stays at five and the second capture correctly shows no selected text. All three mounted variants failed before and passed after. 45 focused tests passed across capture, World switches, clipping and candidates.

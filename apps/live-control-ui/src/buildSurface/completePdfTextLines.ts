@@ -19,13 +19,11 @@ export function completePdfTextLines(runs: PdfRun[]): string {
 }
 
 export function pdfTextBoundsOverlap(
-  corners: readonly (readonly [number, number])[],
+  bounds: { left: number; right: number; top: number; bottom: number },
   region: { left: number; top: number; width: number; height: number },
 ): boolean {
-  const xs = corners.map(([x]) => x);
-  const ys = corners.map(([, y]) => y);
-  return Math.max(...xs) > region.left && Math.min(...xs) < region.left + region.width
-    && Math.max(...ys) > region.top && Math.min(...ys) < region.top + region.height;
+  return bounds.right > region.left && bounds.left < region.left + region.width
+    && bounds.bottom > region.top && bounds.top < region.top + region.height;
 }
 
 export function hasClippedPdfTextLine(runs: (PdfRun & { overlaps: boolean })[]): boolean {
