@@ -1,6 +1,6 @@
 import type { NativeAssertion, NativeGraphChronology } from "../api/nativeGraphInspection";
 import type { NativeGraph } from "./nativeGraphDemoApi";
-import { nativeGraphPresentation } from "./nativeGraphPresentation";
+import { nativeGraphDisplayKind } from "./nativeGraphPresentation";
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" ? value as Record<string, unknown> : {};
@@ -37,7 +37,7 @@ export function buildGraphChronology(graph: NativeGraph, catalogue: NativeGraphC
       && node.presentation.classification_terms[0] === "dungeonbuddy:campaign")
     .map(node => node.id));
 
-  return graph.nodes.filter(node => nativeGraphPresentation(node).displayKind === "event").map(node => {
+  return graph.nodes.filter(node => nativeGraphDisplayKind(node) === "event").map(node => {
     const assertions = assertionsByEntity.get(node.id) ?? [];
     const occurrences = new Set<string>();
     const sourceSessions = new Set<string>();
