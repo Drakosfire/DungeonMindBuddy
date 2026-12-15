@@ -1445,3 +1445,9 @@ Both Chromium cases passed twice and both TypeScript checks passed. Test-only ch
 Reviewed apps/live-control-ui/src/playSurface/currentMoment/PlayCurrentMomentCockpit.tsx 244–290, 1247–1263 and 1336–1347, worldContext/worldContextReferences.ts 14–84 and playSurface/PlaySurfacePage.test.tsx 1141–1169. Keep explicit context removal and blank fallback text to avoid duplicating panel entries. Reuse the prose projection for the same scene object. Replacing a scene, even under the same ID, invalidates it.
 
 The first unsaved note edit in the page fixture called sceneProse twice before and zero times after. The old assertion checked only Hall while editing Gate. Both focused files passed (161 cases including inspection, note recovery and pinned changes), as did both TypeScript checks. This measures work avoided, not elapsed time.
+
+### Adventure inspection and Party lookups at d44a57fd2dd
+
+Reviewed apps/live-control-ui/src/playSurface/currentMoment/PlayCockpitPanels.tsx 12–22, 86 and 138 and PlayCurrentMomentCockpit.tsx 601–617, 888–902, 974–1016 and 1136–1175. Return the inspected scene and parent together, reuse until the beats or requested ID change, and defer group destinations until the menu opens. Keep current membership validation and lookup on explicit selection. No additional deck index.
+
+An unchanged render with two saved groups and Courtyard inspected made four find calls and one some call on the beat's scenes before, one find after. PlayCurrentMomentCockpit.test.tsx checks the closed menu, both destinations after opening and changed prose under the same ID. 162 focused tests and both TypeScript checks passed. This counts searches only.

@@ -718,6 +718,31 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("skips closed Party destinations and reuses the inspected scene on rerender", () => {
+    const run = currentWorldRun({
+      current_scene_id: "scene:tunnel",
+      group_scene_ids: { Exchange: "scene:tunnel", Bath: "scene:courtyard" },
+    });
+    const deck = readyWorldDeck(run);
+    const scenes = deck.beats[0].scenes;
+    const find = vi.spyOn(scenes, "find");
+    const some = vi.spyOn(scenes, "some");
+    const props = { deck, mutationStatus: "idle" as const, onMutationStatus: vi.fn(),
+      onAuthoritativeRun: vi.fn(), initialInspectedSceneId: "scene:courtyard" };
+    const view = render(<PlayCurrentMomentCockpit {...props} />);
+    find.mockClear();
+    some.mockClear();
+    view.rerender(<PlayCurrentMomentCockpit {...props} />);
+    // Only the current scene membership check should remain.
+    expect(find.mock.calls.length + some.mock.calls.length).toBeLessThanOrEqual(1);
+    fireEvent.click(screen.getByRole("button", { name: "Party groups" }));
+    expect(screen.getByRole("button", { name: "Resume Bath" })).toHaveTextContent("Courtyard");
+    expect(screen.getByRole("button", { name: "Resume Exchange" })).toHaveTextContent("Tunnel Breach");
+    const revised = readyWorldDeck(run, "plan", MARKDOWN.replace("Courtyard unique body.", "Updated yard."));
+    view.rerender(<PlayCurrentMomentCockpit {...props} deck={revised} />);
+    expect(screen.getByTestId("play-workspace-inspect")).toHaveTextContent("Updated yard.");
+  });
+
   it("shows a handed-off card without advancing the live Run", () => {
     const onAuthoritativeRun = vi.fn();
     const deck = readyWorldDeck(worldRunRecord());

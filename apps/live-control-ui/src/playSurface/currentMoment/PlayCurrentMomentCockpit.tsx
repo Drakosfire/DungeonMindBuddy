@@ -44,7 +44,7 @@ import {
   resolveCurrentMoment,
   type PlayWorkspace,
 } from "./currentMomentModel";
-import { beatForScene, PlayRecordedOutcomes, PlaySceneOutline, sceneInAnyBeat } from "./PlayCockpitPanels";
+import { locateScene, PlayRecordedOutcomes, PlaySceneOutline, sceneInAnyBeat } from "./PlayCockpitPanels";
 import {
   choiceBranchRelevance,
   operableDecisions,
@@ -604,12 +604,11 @@ export function PlayCurrentMomentCockpit({
   const activeFork = run.progress.session_forks?.find(fork => fork.fork_id === run.progress.active_fork_id);
   const preparedScenes = useMemo(() => deck.beats.flatMap(beat => beat.scenes), [deck.beats]);
   const surfaceIdentity = playSurfaceContextIdentity(run, run.run_id);
-  const inspectedScene = workspace.kind === "scene-inspect"
-    ? sceneInAnyBeat(deck, workspace.sceneId)
-    : null;
-  const inspectedBeat = workspace.kind === "scene-inspect"
-    ? beatForScene(deck, workspace.sceneId)
-    : null;
+  const inspectionId = workspace.kind === "scene-inspect" ? workspace.sceneId : null;
+  const inspected = useMemo(() => inspectionId === null ? null : locateScene(deck.beats, inspectionId),
+    [deck.beats, inspectionId]);
+  const inspectedScene = inspected?.scene ?? null;
+  const inspectedBeat = inspected?.beat ?? null;
   const inspectedSceneId = inspectedScene?.id ?? null;
   useEffect(() => {
     onInspectedSceneChange?.(inspectedSceneId);
@@ -885,7 +884,7 @@ export function PlayCurrentMomentCockpit({
   }, [sceneNoteScope, activeSceneNoteDraft?.state, activeSceneNoteDraft?.text,
     sceneNoteChangedOnServer, externalMutationBlocked, mutationStatus, run.run_revision]);
 
-  const groupCheckpoints = Object.entries(run.progress.group_scene_ids ?? {});
+  const groupCheckpoints = partyOpen ? Object.entries(run.progress.group_scene_ids ?? {}) : [];
   const switchGroup = (name: string, scene: NativeRunbookSceneV2) => {
     if (!mutationsOpen || mutationStatus === "saving" || activeFork) return;
     const trigger = partyTrigger.current;
