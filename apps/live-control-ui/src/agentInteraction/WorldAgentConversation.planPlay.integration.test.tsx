@@ -2436,7 +2436,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(["plan", "play", "build"] as const)("continues %s pending-turn reconciliation with Buddy closed", async initial => {
+  it.each([
+    ["plan", pendingSurfaceTurn], ["play", pendingSurfaceTurn], ["build", pendingSurfaceTurn],
+    ["build", "77777777-7777-4777-8777-777777777777"],
+  ] as const)("continues %s pending-turn reconciliation with Buddy closed, durable ID %s", async (initial, durableId) => {
     render(<Harness initial={initial} />);
     // A same-tab pending turn originates from an already activated controller.
     fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
@@ -2445,7 +2448,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(readActiveConversationMessages).toHaveBeenCalledTimes(1);
     const reply = turn(initial === "plan" ? "plan" : "play", 2, "Background answer");
     const terminal = {
-      ...reply, turn_id: pendingSurfaceTurn,
+      ...reply, turn_id: durableId,
       idempotency_key: await expectedHistoryCorrelationKey(WORLD, pendingSurfaceTurn),
       provenance: initial === "build" ? {...reply.provenance, surface_id: "build" as const,
         surface_instance_id: "build-instance", primary_work: {...reply.provenance.primary_work,
@@ -2455,8 +2458,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       schema: "dmb_agent_conversation_history_v3", turns: [terminal]});
     fireEvent.click(screen.getByRole("button", { name: "Seed current surface request" }));
     const shared = screen.getByRole("button", { name: "Refresh shared history fixture" });
-    await waitFor(() => expect(shared).toHaveAttribute("data-verified-turn", pendingSurfaceTurn));
-    expect(readActiveConversationMessages).toHaveBeenCalledTimes(initial === "build" ? 3 : 2);
+    await waitFor(() => expect(shared).toHaveAttribute("data-verified-turn", durableId));
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(initial === "build" && durableId === pendingSurfaceTurn ? 3 : 2);
     expect(screen.getByRole("button", { name:"Open", exact:true })).toBeInTheDocument();
     expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
