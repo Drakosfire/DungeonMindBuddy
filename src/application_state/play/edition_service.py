@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import hashlib
 import json
 from threading import Lock
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
 
 from application_state.errors import (
@@ -31,6 +31,10 @@ from application_state.play.service import (
     require_persisted_aggregate_integrity,
 )
 from application_state.unit_of_work import checked_unit_of_work
+
+
+if TYPE_CHECKING:
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructure
 
 
 def sha(markdown: str) -> str:
@@ -58,37 +62,35 @@ def _origin(run) -> EditionOrigin:
     )
 
 
-def _validate_structure(structure, candidate, *, persisted=False):
-    from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
-
-    try:
-        structure.validate(candidate)
-    except EditionStructureError as exc:
-        error = (
-            ApplicationStateIntegrityError
-            if persisted
-            else ApplicationStateValidationError
-        )
-        raise error(str(exc)) from exc
-
-
-# Process-local successes only. No Markdown, Run identity or access decision is retained.
-_verified_structures: OrderedDict[tuple[str, str], None] = OrderedDict()
+# Only content and structural digests. Ownership, pins and membership are checked on every read.
+_verified_structures: OrderedDict[str, "EditionStructure"] = OrderedDict()
 _structure_lock = Lock()
 _STRUCTURE_LIMIT = 2048
 
 
-def _check_stored_structure(structure, markdown: str, verified_sha: str) -> None:
-    key = (structure.digest, verified_sha)
+def _stored_structure(markdown: str, verified_sha: str) -> "EditionStructure":
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructure, EditionStructureError
+
     with _structure_lock:
-        if key in _verified_structures:
-            _verified_structures.move_to_end(key)
-            return
-    _validate_structure(structure, markdown, persisted=True)
+        if verified_sha in _verified_structures:
+            _verified_structures.move_to_end(verified_sha)
+            return _verified_structures[verified_sha]
+    try:
+        structure = EditionStructure.from_markdown(markdown)
+    except EditionStructureError as exc:
+        raise ApplicationStateIntegrityError(str(exc)) from exc
     with _structure_lock:
-        _verified_structures[key] = None
-        if len(_verified_structures) > _STRUCTURE_LIMIT:
+        _verified_structures[verified_sha] = structure
+        while len(_verified_structures) > _STRUCTURE_LIMIT:
             _verified_structures.popitem(last=False)
+    return structure
+
+
+def _check_stored_structure(structure: "EditionStructure", markdown: str, verified_sha: str) -> None:
+    if _stored_structure(markdown, verified_sha) != structure:
+        raise ApplicationStateIntegrityError(
+            "Run edition must preserve origin structure, order and attachment boundaries"
+        )
 
 
 def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
@@ -104,13 +106,11 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         raise ApplicationStateValidationError(
             "Run content editions support World grammar v2 only"
         )
-    from apps.live_control_server.services.play_run_edition_structure import (
-        EditionStructureError,
-        seal_edition_structure,
-    )
+    from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
 
+    structure = _stored_structure(pinned.markdown, pinned.content_sha256)
     try:
-        structure = seal_edition_structure(pinned.markdown, manifest.manifest)
+        structure.check_manifest(manifest.manifest)
     except EditionStructureError as exc:
         raise ApplicationStateIntegrityError(str(exc)) from exc
     edition = editions.get_edition(conn, run_id, lock=True)
@@ -307,7 +307,12 @@ def commit_content(
         content_hash = sha(request.markdown)
         if content_hash == current.content_sha256:
             raise ApplicationStateValidationError("Run content edit has no changes")
-        _validate_structure(structure, request.markdown)
+        from apps.live_control_server.services.play_run_edition_structure import EditionStructureError
+
+        try:
+            structure.validate(request.markdown)
+        except EditionStructureError as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
         if validate_media is not None:
             validate_media(request.markdown)
         if authorize_world is not None:

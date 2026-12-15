@@ -744,6 +744,8 @@ def test_session_read_checks_schema_once_on_its_own_connection(application_state
 
 def test_verified_history_reuses_only_matching_structure_and_content(application_state_dsn, monkeypatch):
     from collections import OrderedDict
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateIntegrityError
     from application_state.play import edition_service as service
     from apps.live_control_server.services import play_run_edition_structure as proof
 
@@ -768,17 +770,31 @@ def test_verified_history_reuses_only_matching_structure_and_content(application
 
     parsed.clear()
     assert read(run_id, revision_n=1) == first
-    assert parsed == [origin.markdown]
+    assert parsed == []
 
-    # The same bytes cannot stand in for validation against a different structure.
-    from application_state.errors import ApplicationStateIntegrityError
-    other = proof.EditionStructure({}, "f" * 64)
-    for _ in range(2):
-        with pytest.raises(ApplicationStateIntegrityError):
-            service._check_stored_structure(other, first.markdown, first.content_sha256)
-    assert parsed == [origin.markdown, first.markdown, first.markdown]
+    # The same pinned Markdown cannot authorize a changed manifest.
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        stored = conn.execute("SELECT manifest FROM play.run_manifest WHERE run_id=%s", (run_id,)).fetchone()[0]
+        changed = {**stored, "beats": [{**beat, "beat_kind": "optional"} for beat in stored["beats"]]}
+        conn.execute("UPDATE play.run_manifest SET manifest=%s WHERE run_id=%s", (Jsonb(changed), run_id))
+        with pytest.raises(ApplicationStateIntegrityError, match="Origin structure disagrees"):
+            read(run_id)
+        conn.execute("UPDATE play.run_manifest SET manifest=%s WHERE run_id=%s", (Jsonb(stored), run_id))
+    assert read(run_id).markdown == request.markdown
+    assert parsed == []
+
+    # A warm digest must still be compared with the exact origin.
+    other = proof.EditionStructure.from_markdown(origin.markdown + "\n## Another boundary\n")
+    parsed.clear()
+    with pytest.raises(ApplicationStateIntegrityError, match="preserve origin structure"):
+        service._check_stored_structure(other, first.markdown, first.content_sha256)
+    assert parsed == []
 
     monkeypatch.setattr(service, "_STRUCTURE_LIMIT", 2)
     save(run_id, request_for(read(run_id), "Third"))
     assert read(run_id).edition_revision == 3
     assert len(service._verified_structures) == 2
+    assert origin.content_sha256 not in service._verified_structures
+    parsed.clear()
+    assert read(run_id, revision_n=1) == first
+    assert parsed[0] == origin.markdown
