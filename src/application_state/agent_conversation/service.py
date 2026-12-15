@@ -1823,17 +1823,19 @@ class AgentConversationService:
                     before_sequence=before_sequence, lookahead=lookahead, opening=opening,
                     connection=conn,
                 )
-        conn = connection
-        if repo.get_conversation(conn, world_id, conversation_id) is None:
-            raise ApplicationStateNotFoundError("conversation not found in verified World")
-        return repo.list_turn_page(
-            conn,
+        turns, more = repo.list_turn_page(
+            connection,
             world_id,
             conversation_id,
             limit=limit,
             before_sequence=before_sequence,
             lookahead=lookahead, opening=opening,
         )
+        # Each returned turn has a composite foreign key to this conversation
+        # and World. Only an empty page needs to distinguish absent from empty.
+        if not turns and repo.get_conversation(connection, world_id, conversation_id) is None:
+            raise ApplicationStateNotFoundError("conversation not found in verified World")
+        return turns, more
 
     def retained_graph_navigation(self, *, world_id, conversation_id, authority, previous_turns):
         """Read a metadata projection of the caller's one canonical history page."""
