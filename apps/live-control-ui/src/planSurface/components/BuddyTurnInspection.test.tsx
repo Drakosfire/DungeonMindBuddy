@@ -78,7 +78,9 @@ describe('one captured observation for an inspected turn', () => {
 
   it('keeps one poller between closed attempts until the owning turn ends', async () => {
     vi.useFakeTimers()
-    const load = vi.fn().mockResolvedValueOnce(response('closed-first')).mockResolvedValue(response('next-attempt'))
+    const serialize = vi.fn(() => response('next-attempt'))
+    const next = { ...response('next-attempt'), toJSON: serialize }
+    const load = vi.fn().mockResolvedValueOnce(response('closed-first')).mockResolvedValue(next)
     const view=render(<BuddyTurnInspection {...binding} lifecycle="running" load={load}><Probe name="Debug" enabled /><Probe name="Prompt" enabled /></BuddyTurnInspection>)
     await act(async () => {})
     expect(load).toHaveBeenCalledTimes(1)
@@ -90,6 +92,13 @@ describe('one captured observation for an inspected turn', () => {
     await act(async () => {})
     await act(async () => vi.advanceTimersByTimeAsync(10000))
     expect(load).toHaveBeenCalledTimes(4)
+    expect(serialize).not.toHaveBeenCalled()
+    view.rerender(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled={false} /></BuddyTurnInspection>)
+    expect(serialize).toHaveBeenCalledTimes(1)
+    view.rerender(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled /></BuddyTurnInspection>)
+    expect(screen.getByText('Debug: next-attempt')).toBeInTheDocument()
+    view.rerender(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled={false} /></BuddyTurnInspection>)
+    expect(serialize).toHaveBeenCalledTimes(1)
   })
 
   it.each(['empty', 'unclosed', 'incomplete'] as const)('does not poll a terminal %s capture and reacquires after close', async mode => {
@@ -159,7 +168,7 @@ describe('one captured observation for an inspected turn', () => {
   it('releases oversized closed snapshots while preserving active display and truthful refresh failure', async () => {
     const large = response('large')
     large.attempts[0].observations = [{ kind: 'context_snapshot', sequence: 0, elapsed_ms: 0, stage: 'before',
-      materials: [{ item_id: 'large', state: 'model_context', role: 'user', text: 'x'.repeat(270000) }] }]
+      materials: [{ item_id: 'large', state: 'model_context', role: 'user', text: '界'.repeat(90000) }] }]
     const load = vi.fn().mockResolvedValueOnce(large).mockResolvedValueOnce(response('reopened'))
       .mockRejectedValueOnce(new Error('offline')).mockResolvedValue(response('retried'))
     const view = render(<BuddyTurnInspection {...binding} load={load}><Probe name="Debug" enabled /></BuddyTurnInspection>)

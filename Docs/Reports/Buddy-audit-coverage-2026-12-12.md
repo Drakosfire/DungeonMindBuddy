@@ -1881,3 +1881,9 @@ Inventory 9,995 paths, 2,756,719 text lines, 116 binary candidates and 21 remove
 Parsed each artifact, resolved the filename revision to its stored serving commit and checked report references, receipt hash format and distinct retained input hashes. Joined all 132 arms by case, pair and diagnostics flag. Every pair had equal product digests and both arms reopened. Recomputed all five Send deltas per pair within 0.001 ms of recorded values. Terminal finalization medians from arm durations were +8.437 ms anchored and +23.059 ms source. Match counts use recorded flags. Private inputs, host receipts and confidence intervals were not independently reconstructed. Five matched pairs out of twenty under ordinary polling cannot isolate current end-to-end latency.
 
 Follow-up from apps/live-control-ui/src/planSurface/components/BuddyTurnInspection.tsx 1–98 and BuddyActivity.tsx 76. Keep demand, abort, read-wave, ownership and terminal checks. Measure the repeated JSON and UTF-8 work during active observation separately from closed snapshot retention.
+
+### Activity trace retention at 4ff028b6ddd6
+
+Inventory 9,995 paths, 2,756,737 text lines and 116 binary candidates. Reviewed apps/live-control-ui/src/planSurface/components/BuddyTurnInspection.tsx 1–144 and BuddyTurnInspection.test.tsx 1–36, 79–99 and 159–179. Share observation by turn, preserve prompt binding checks, refresh on lifecycle change and retire reads on owner change. The byte budget only decides closed retention. Defer encoding until the last consumer leaves a complete terminal observation and reuse that decision. If sizing fails, discard the cache entry.
+
+The running-to-terminal test counted three serializations of the later attempt while visible before and zero after. Closing twice with a reopen sizes that response once. Verified UTF-8 eviction with 90,000 three-byte characters. All 19 inspection cases and TypeScript passed. Poll schedule and request volume are unchanged.
