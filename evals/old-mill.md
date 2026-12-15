@@ -204,3 +204,11 @@ Billing unavailable. A single observation per case cannot establish a latency tr
 | OM04-add | 1,126 / 1,156 | Jev 461/50 | `d9b33ac520e3af6d` |
 | OM04-1 | 1,112 / 1,142 | Jev 436/46 | `9d1df11aa4ea1e34` |
 | OM04-2 | 349 to clarification | None | `552a8ab3b75ff273` |
+
+### Signed-in atomic save
+
+[Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49625972317) of `d73230693f2` succeeded on the fourth attempt. Three connection timeouts preceded staging. The hosted World already contained Corvin and two Eliras, so the signed-in variant asked “Create Rowan Vale, Elira Vale’s younger brother, and connect him to her.” The isolated run above covers the exact Corvin prompt.
+
+Jev 1.14.0 selected the combined action at 1.8 s (437/46 tokens). Pi invoked it at 2.1 s. Graph verified both identities at 4.8 s under that same operation. The node reopened as an NPC and the relationship reopened as Rowan Vale → sibling of → Elira Vale after separate reloads. The selected neighborhood showed two of seven objects and one relationship. Returning to Prep retained the two links, orchard paragraph and original save time.
+
+A new empty conversation asked “How is Rowan Vale related to Elira Vale?” The displayed asserted fact answered “Rowan Vale is Elira Vale’s sibling.” Diagnostics contained the same assertion ID. Jev used 6,704/1,109 tokens across three metered calls and GPT-6 Luna 1,217/76. The final provider response event was at 22.8 s. The composer still said “Getting things ready” while answer text was streaming. This is a slow lookup observation, with no matched pre-release timing or billing. No production interruption was injected.
