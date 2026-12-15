@@ -354,12 +354,11 @@ describe("App inspector integration", () => {
     window.history.pushState({}, "", "/surface");
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.queryByRole("button", { name: "Tools" })).not.toBeInTheDocument();
-    });
+    const inspector = await screen.findByRole("button", { name: /inspector/i });
+    expect(screen.queryByRole("button", { name: "Tools" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(liveApi.getSurfaceSessionViews).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: /inspector/i }));
+    await user.click(inspector);
     expect(await screen.findByText(/Select a timeline ref or record event to inspect/i)).toBeInTheDocument();
   });
 
@@ -571,14 +570,7 @@ describe("App inspector integration", () => {
       markdown: planMarkdown, content_sha256: planDigest, file_fingerprint: "present",
       file_exists: true, loaded_revision: 1,
     });
-    const committed = vi.spyOn(liveApi, "getWorldOwnedPlanCommittedRevision").mockResolvedValue({
-      schema_version: "dmb_workspace_committed_revision_v2", scope_mode: "world",
-      world_id: "eldyrwild", campaign_id: null, document_id: planId, kind: "plan",
-      title: planRecord.title, status: "active", object_revision: 1,
-      work_revision_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", revision_n: 1,
-      markdown: planMarkdown, content_sha256: planDigest, has_divergent_working_copy: false,
-      target_relpath: planRecord.target_relpath,
-    });
+    const committed = vi.spyOn(liveApi, "getWorldOwnedPlanCommittedRevision").mockRejectedValue(new Error("Unexpected revision read on chat open"));
     const history = vi.spyOn(liveApi, "getWorldAgentConversationHistory").mockResolvedValue({
       schema: "dmb_agent_conversation_history_v1", world_id: "eldyrwild",
       conversation_state: "absent", conversation_id: null, active_conversation_id: null,
@@ -610,8 +602,8 @@ describe("App inspector integration", () => {
       expect(editor).toBeInTheDocument();
       expect(editor).toHaveTextContent("A quiet gate.");
     });
-    expect(planSnapshot).toHaveBeenCalledWith(planId);
-    expect(context).toHaveBeenCalledWith("eldyrwild");
+    expect(planSnapshot).toHaveBeenCalledWith(planId, expect.any(AbortSignal));
+    expect(context).toHaveBeenCalledWith("eldyrwild", expect.any(AbortSignal));
     expect(plans).toHaveBeenCalledWith("eldyrwild");
     await userEvent.setup().click(await screen.findByRole("button", { name: "Open", exact: true }));
     expect(await screen.findByPlaceholderText("Ask Buddy, or tell it what to change…")).toBeInTheDocument();
@@ -623,7 +615,7 @@ describe("App inspector integration", () => {
       expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
     });
 
-    await waitFor(() => expect(committed).toHaveBeenCalledWith(planId));
+    expect(committed).not.toHaveBeenCalled();
     unmountPlan();
     expect(document.querySelectorAll('[data-testid="surface-tool-host"], [data-testid="surface-edit-host"], [data-testid="agent-interaction-chrome"], .plan-conversation-dock')).toHaveLength(0);
 

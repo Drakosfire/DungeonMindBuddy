@@ -1,7 +1,6 @@
 // Capture the entry URL before workspace navigation can change the timing mode.
 import "./nativeGraphDemo/graphStartupTiming";
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { ManagedNativeGraphApiClient } from "./nativeGraphDemo/managedNativeGraphApi";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
@@ -38,12 +37,10 @@ export function ManagedWorldGraph({ worldId, worldTitle, stateScopeId, openBuild
 
 export function IsolatedEntry({ children }: { readonly children: ReactNode }) {
   return (
-    <AgentInteractionProvider>
-      <SurfaceContextProvider>
-        <PeekRegionProvider>
-          {children}
-        </PeekRegionProvider>
-      </SurfaceContextProvider>
-    </AgentInteractionProvider>
+    <SurfaceContextProvider>
+      <PeekRegionProvider>
+        {children}
+      </PeekRegionProvider>
+    </SurfaceContextProvider>
   );
 }

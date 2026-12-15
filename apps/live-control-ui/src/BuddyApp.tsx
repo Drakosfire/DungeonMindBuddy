@@ -53,8 +53,8 @@ const LiveControlApp = deferredComponent(
   "Live Control",
   { reloadAfterLoadFailure: true },
 );
-const LocalWorldSurface = deferredComponent(
-  () => import("./localWorld/localWorldSurface/LocalWorldSurface").then(module => ({ default: module.LocalWorldSurface })),
+const BrowserWorldEntry = deferredComponent(
+  () => import("./localWorld/localWorldSurface/LocalWorldSurface").then(module => ({ default: module.BrowserWorldEntry })),
   "local World",
   { reloadAfterLoadFailure: true },
 );
@@ -171,7 +171,7 @@ function BuddyGraphPage({
         <summary>Existing browser-only Worlds and notes</summary>
         <p>These older Worlds stay in this browser and remain separate from the private DungeonMind graph above. Opening them does not migrate or publish them.</p>
         {legacyWorldsOpen
-          ? <LocalWorldSurface />
+          ? <BrowserWorldEntry />
           : null}
       </details>}
     </AppChrome>
