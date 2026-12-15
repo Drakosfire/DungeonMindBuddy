@@ -1243,3 +1243,9 @@ Repeated decoding removed an escaped uncertainty marker from a score row. New re
 Reviewed apps/live-control-ui/src/buildSurface/BuildPdfPreview.tsx 116–126, 186–231 and 264–350, completePdfTextLines.ts and its test in full, BuildPdfCaptureReview.test.tsx 89–213. Partial-line warnings concern any touched line, independently of which fields parse. Preserve strict overlap, inclusive containment, advance, original transformed midpoint and clipping checks. Cache projected text instead of raw PDF.js results only for the displayed page. Keep on-demand reads, retry after failure, page retirement and stale selection cancellation.
 
 Moving a crop off a heading previously increased the conversion spy count from five to ten. It now stays at five and the second capture correctly shows no selected text. All three mounted variants failed before and passed after. 45 focused tests passed across capture, World switches, clipping and candidates.
+
+### PDF crop classification at 344ac2197e1
+
+Reviewed BuildPdfPreview.tsx 328–358 and completePdfTextLines.ts and its test in full. Each crop built a page-sized classification array, filtered and remapped it, mapped transcription, collected whole lines and scanned for clipping. One traversal now produces all four results without the intermediate page arrays. Keep midpoint transcription separate from line completeness because a clipped digit can change a score. The production page 5 left creature warning persisted across margin changes despite correct fields. Exact triggering run unknown, so preserve overlap semantics.
+
+Compared all four outputs against the previous implementation on 10,000 seeded generated cases (seed 125, 0–49 runs, whitespace, edge contact and unterminated lines). All matched. 45 focused tests and both TypeScript checks passed. Traversal reduction only, no latency estimate.
