@@ -1,0 +1,32 @@
+# Historical Precision · Goal 3D control
+
+Offline diagnostic, frozen before automatic substitution. The control has access to reviewed knowledge. Never qualify automatic ingestion from this result. No Writer, live service, extraction or archived Python execution.
+
+## Reproduce
+
+Use a fresh process in Buddy. Set DUNGEON_RESEARCH_ROOT to the trusted DungeonOverMind checkout. Set FIXTURE to the historical server-bundle directory containing inputs.json, both NPY files, mpnet and ettin. BENCHMARK is the saved 3B-full-srd folder. EVIDENCE is precision-integrated-candidate-local.json. OUT must be new. Keep private mounts, receipts and packets under Projects.
+
+Copy reproduction.json to PLAN and supply a substantive repeat_reason for any repeat. The shared research gate checks all nine inherited capabilities, evidence, queries, scoring and physical crosswalk. A control replay needs no automatic graph. The CPU environment needs the archived torch, transformers, numpy, safetensors, tokenizers and ONNX Runtime dependencies. Run the separate evaluator with tiktoken and its cached o200k_base encoding.
+
+```sh
+export PYTHONHASHSEED=0 HF_HUB_OFFLINE=1 TOKENIZERS_PARALLELISM=false
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1
+python -m unittest evals.precision.test_verify
+python -m evals.precision "$PLAN" "$FIXTURE" "$BENCHMARK" "$EVIDENCE" "$OUT"
+python -m evals.precision.verify "$FIXTURE" "$BENCHMARK" "$EVIDENCE" "$OUT"
+```
+
+The evaluator writes parity.json only on exact success. Recheck the packets digest before using the result. The query worker receives question text only. The evaluator joins opaque keys to expected groups after retrieval. Each alternative requires every passage in it. Stage outputs, order, cells and routes must agree where recorded. Only elapsed and scorer times are excluded. Final IDs are sorted for serialization, so equality does not establish parity for unrecorded ranking scores.
+
+## Review map
+
+1. __main__.py pins model files, inputs, vectors and admission. snapshot.py isolates process state. mpnet.py and ettin_scorer.py run offline. passage.py and hybrid.py preserve the archived precision and ordering.
+2. core.py protects source and claim search, graph walks and residual Ettin selections. srd_dependency_index.py includes the named-section bridges formerly injected during replay. discovery.py holds query decomposition and fusion.
+3. pipeline.py fixes follow-up order, including the owner, qualifier, support and table passes. Inspect each imported module at its point of use. These stages form one coupled historical control. Removing an intermediate stage changes the packet given to later stages.
+4. verify.py is evaluation only. Never give evaluation.json, the archival rows or the crosswalk to a candidate search function.
+
+## Decision record
+
+The 3C registry (SHA-256 e66ef2ea39b9e23b92f47a47719efd3ff5de3cc4cf7b71e8e0927df34ad936f4) and all 172 saved result hashes were checked before replay. Preserve the earlier finding that the smaller 3B architecture confounds knowledge substitution with search changes. The first reconstruction lacked section bridges and changed 112 packets even though the protected evidence and Ettin selections matched. Restoring the existing bridge step recovered all 113 recorded traces. Regraded 436/440 groups, 110/113 complete and median 16,839 evidence tokens. Two pinned workstation CPUs, 4.0 s setup, 89.9 s total, retrieval p50/p95 696/1431 ms. No provider cost. This is a single local pass.
+
+Curated claim IDs, object aliases, typed edges, hand-authored class and condition lookups and reviewed evidence bindings are control dependencies. Keep mixed arms diagnostic. An automatic candidate must construct its own identities, links and supports from saved source evidence, with no expected passage IDs, answer keys or case dispatch.
