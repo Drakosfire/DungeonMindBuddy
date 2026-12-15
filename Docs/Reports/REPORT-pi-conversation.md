@@ -1668,3 +1668,9 @@ Search suppresses a section covering an entire page. Keep its matched terms on t
 ## Recheck a clean related page before acceptance
 
 An autosave advances the page counter even when the working copy is identical. The old related-page test required Buddy to refuse that edit. For one cited related page, compare the current World, page identity, title, visibility, full content digest, clean working copy and non-recap status. Bind the exact current paragraph and both revision counters before generation. Any further drift fails validation under the existing commit lock. The old reference alone cannot authorize writing. The same check also permits other forward counter changes with these identical fields. A changed paragraph, an unresolved source set or an uncertain prior effect still cannot be retried this way.
+
+## Elmstead citation
+
+On #7217, signed-in Build read the separate register at revision 2 and offered to change seven bowls to nine. The writer quoted the sentence exactly in both the citation and the offer. Completion searched the visible paraphrase, discarded the answer and reported an interruption before acceptance. No edit occurred. This invalidated the live setup for the clean autosave check.
+
+Use the existing related-page passage byte length and SHA-256 to recognize an exact offer quote alongside the visible claim, both at completion and when reopening the citation. Keep every matching citation. No additional read, generation or change to save authority. The retained conversation test accepts after a clean autosave and checks replay. Dirty and changed text remain protected.

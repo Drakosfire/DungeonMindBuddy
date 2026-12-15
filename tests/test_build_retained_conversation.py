@@ -1383,7 +1383,8 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     from application_state.agent_conversation.dialogue_projection import semantic_pairs
 
     missing = change == "missing_choice"
-    case = _fresh_case(lane, tmp_path, monkeypatch, "related_offer", True, False, False,
+    mode = "quoted_related_offer" if change == "same_text" else "related_offer"
+    case = _fresh_case(lane, tmp_path, monkeypatch, mode, True, False, False,
         message="The note needs a correction. Check the optional page and offer to revise it.",
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
         extra_optional_pages={"Optional lore": "At dawn the linen inventory lists six towels."} if missing else {},
@@ -1394,10 +1395,26 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     read, = [e for e in turn.graph_context_execution.events if isinstance(e, t.RelatedPageRead)]
     passage, = claim.passages
     assert read.page == claim.page
+    if mode == "quoted_related_offer":
+        offer = turn.completion.revision_offer
+        assert offer.basis_quote == read.markdown and offer.basis_quote not in claim.text
+        for other in ("six towels.", "The linen inventory lists ten towels."):
+            assert list(claim.account_texts(offer.model_copy(update={"basis_quote": other}))) == [claim.text]
     assert read.markdown.encode()[passage.start_byte:passage.end_byte] == read.markdown.encode()
     scope = dict(world_id=case.world, conversation_id=turn.conversation_id)
     history, focus = AgentConversationService().list_build_dialogue(**scope, with_objective=True)
     ref, = focus.citations
+    if mode == "quoted_related_offer":
+        fragment = "six towels"
+        assert not offer_lineage.matches_account(turn, claim.text, ref, fragment)
+        second = claim.model_copy(update={"text": "The other page mentions six towels.",
+            "page": claim.page.model_copy(update={"document_id": uuid4()}), "passages": []})
+        later_offer = offer.model_copy(update={"basis_quote": fragment})
+        later = turn.model_copy(update={"turn_id": uuid4(), "sequence": turn.sequence + 1,
+            "assistant_text": second.text + " " + later_offer.text,
+            "completion": turn.completion.model_copy(update={"answer_segments": [second, later_offer]})})
+        later_ref, = offer_lineage.offered_revisions([turn, later], **scope)[later.turn_id].evidence
+        assert later_ref.turn_id == later.turn_id and later_ref.artifact != ref.artifact
     assert ref.turn_id == turn.turn_id and ref.attempt == turn.attempt
     assert turn.completion.answer_segments[ref.segment_index] == claim
     assert ref.artifact == f"page:{claim.page.document_id}"

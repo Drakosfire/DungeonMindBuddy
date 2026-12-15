@@ -7,7 +7,7 @@ assessment local.
 
 ## Action catalog
 
-**Accept after a clean autosave.** Cite one related page and offer a correction. Advance its working copy without changing text. Accept, verify the new basis and replay the request. Require one replacement and one receipt. Contrast a dirty draft, changed prose, different title or visibility, recap, competing candidates and later changes under the write lock.
+**Accept after a clean autosave.** Cite one related page and offer a correction. Include a paraphrased claim with the exact cited passage as the offer basis. Neither a fragment nor an altered quote qualifies through that passage. Advance its working copy without changing text. Accept, verify the new basis and replay the request. Require one replacement and one receipt. Contrast a dirty draft, changed prose, different title or visibility, recap, competing candidates and later changes under the write lock.
 
 **Preserve the accepting reply.** Put dawn and dusk in one paragraph. Verify the writer receives the original correction and exact choice. Reject a forged reply at verification. With only dawn available a dusk request must leave the source unchanged. Repeat after a confirmed empty writer result.
 

@@ -57,8 +57,9 @@ def cited_claims(turn):
         page = segment.page
         if page.world_id != turn.world_id:
             raise ValueError("Related claim escaped its World")
-        yield segment.text, AccountCitation(turn.turn_id, turn.attempt, index,
+        ref = AccountCitation(turn.turn_id, turn.attempt, index,
             f"page:{page.document_id}", f"{page.registry_revision}:{page.content_sha256}")
+        yield segment.text, ref
     for cite in getattr(completion, "saved_source_citations", ()):
         segment = completion.answer_segments[cite.segment_index]
         if segment.kind != "saved_source_claim" or segment.text not in (turn.assistant_text or ""):
@@ -82,6 +83,19 @@ def cited_claims(turn):
                 turn.turn_id, turn.attempt, cite.segment_index, cite.source_artifact_id, revision)
 
 
+def matches_account(turn, text, ref, quote):
+    """Only visible wording supports a substring match across turns."""
+    from .build_related_pages import RelatedPageClaim
+
+    if quote in text:
+        return True
+    offer = getattr(turn.completion, "revision_offer", None)
+    if offer is None or offer.basis_quote != quote:
+        return False
+    segment = turn.completion.answer_segments[ref.segment_index]
+    return isinstance(segment, RelatedPageClaim) and quote in segment.account_texts(offer)
+
+
 def offered_revisions(turns, *, world_id, conversation_id):
     """Derive support from the authorized prefix ending at each offer, in order."""
     from .dialogue_projection import prior_base
@@ -98,12 +112,13 @@ def offered_revisions(turns, *, world_id, conversation_id):
         sequence = envelope.sequence
         if prior is None:
             continue
-        claims.extend((sequence, text, ref) for text, ref in cited_claims(prior))
+        claims.extend((sequence, prior, text, ref) for text, ref in cited_claims(prior))
         if isinstance(card, RevisionOffer):
             if card.author_quote not in envelope.user_text:
                 raise ValueError("Offer changed the original correction")
-            matches = dict.fromkeys(ref for position, text, ref in claims
-                                    if position >= sequence - WORLD_HISTORY_LIMIT and card.basis_quote in text)
+            matches = dict.fromkeys(ref for position, source, text, ref in claims
+                                    if position >= sequence - WORLD_HISTORY_LIMIT
+                                    and matches_account(source, text, ref, card.basis_quote))
             # A typed amendment may quote the whole pending question instead of
             # repeating the underlying account. Keep its original quoted basis
             # for destination verification, never as permission to write.

@@ -241,7 +241,7 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
     from .build_related_pages import RelatedPageClaim, validate_claims
     from . import repository
     from .dialogue_projection import prior_base
-    from .offer_lineage import cited_claims
+    from .offer_lineage import cited_claims, matches_account
 
     objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
     if not objective.citations:
@@ -267,7 +267,7 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
                     or envelope.sequence > objective.offer_sequence):
                 return "unavailable"
             bindings = {bound for text, bound in cited_claims(prior)
-                        if objective.proposal.basis_quote in text}
+                        if matches_account(prior, text, bound, objective.proposal.basis_quote)}
             if any(isinstance(s, RelatedPageClaim) for s in prior.completion.answer_segments):
                 validate_claims(prior.completion, prior.graph_context_execution)
             verified[ref.turn_id] = prior, bindings

@@ -552,8 +552,9 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
             cited = {c.segment_index for c in (*body_cites, *statement_cites, *assertion_cites, *saved_cites)}
             quote = offer.bind(instruction=execution.policy.action.intent.message,
                 dialogue=evidence.output_work_frame.get("dialogue_reference", evidence.offer_dialogue),
-                supported=(s.text for i, s in enumerate(segments)
-                           if i in cited or isinstance(s, t.RelatedPageClaim)),
+                supported=(text for i, s in enumerate(segments)
+                           if i in cited or isinstance(s, t.RelatedPageClaim)
+                           for text in (s.account_texts(offer) if isinstance(s, t.RelatedPageClaim) else (s.text,))),
                 excerpts=_offer_excerpts(evidence))
             if quote is not None:
                 segment, body, _, _ = native_fact_segment(quote, policy=candidate["schema"],
