@@ -301,6 +301,7 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
 @pytest.mark.parametrize("other,answer,expected", [
     ("Elira", "Elira Vale.", ("Elira Vale", "Northern Watch")),
     ("Elira Reed", "Elira Vale rather than Elira Reed.", None),
+    ("Elira Reed", "Instead connect Elira Vale to Elira Reed as sibling.", ("Elira Reed", "Elira Vale")),
     (None, "Elira Vale.", None),
     ("Elira Reed", "Connect Other to Northern Watch as guards.", ("Northern Watch", "Other")),
 ])
@@ -317,13 +318,22 @@ def test_clarification_execution_offer(monkeypatch, other, answer, expected):
     offers = []
 
     async def inspect(action, **kwargs):
+        if action.binding.competing_question:
+            opening = action.decision(answer).questions[0]
+            assert {"clarify", "connect"} <= set(opening.options)
+            assert action.previous_user_messages == (prior,)
+            if expected is None:
+                assert await action.selection(answer, dict(action="clarify")) is None
+                assert "Which" in action.declined
+                offers.append(None)
+                return
         offers.append(action.binding.ids)
         assert "elira" not in action.binding.predicates
 
     monkeypatch.setattr(connect.pi_world_loop, "run_loop", inspect)
     connect.execute(command, SimpleNamespace(managed_world_id="world"), None,
                     renew=lambda: None, trace=None, calls=[], transport=None)
-    assert offers == ([expected] if expected else [])
+    assert offers == ([expected] if other else [])
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):

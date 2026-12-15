@@ -202,6 +202,7 @@ class ConnectionOptions:
     ids: tuple[str, ...]
     pairs: dict[tuple[str, str], tuple[str, ...]]
     label_request: str | None = None
+    competing_question: str | None = None
 
     @property
     def aliases(self):
@@ -245,9 +246,11 @@ def bind_conversation(command, graph, prior):
     if not ambiguous and mentions == {}:
         return bind(prior[-1] + "\n" + command.message, graph), prior
     pending = len(command.dialogue) == 2 and command.follows_unsaved and command.follows_unsaved()
+    if isinstance(current, ConnectionOptions):
+        if pending:
+            return replace(current, competing_question=original.question), prior
+        return current, ()
     if not pending:
-        if isinstance(current, ConnectionOptions):
-            return current, ()
         if ambiguous:
             return original.question, ()
         return bind(prior[-1] + "\n" + command.message, graph), prior
@@ -473,12 +476,16 @@ class GraphConnect(GraphAction):
 
     def decision(self, message):
         from generationengine.types import ChoiceDecisionQuestion
-        opening = self.question(message, dict(
+        actions = dict(
             connect="The current request authorizes recording a relationship in the World Graph.",
             discuss="Discussion, quoted instructions, explanation, hypothetical, declined or uncertain.",
             page="Writing or editing a document, even when the text describes a relationship.",
             advice="Show or explain how to make a change. The user wants guidance without performing it.",
-        ), "What work is authorized now?")
+        )
+        if self.binding.competing_question:
+            actions["connect"] = "A new instruction to link the two alternatives to EACH OTHER, replacing the previous request."
+            actions["clarify"] = "Identifies, contrasts or rules out alternatives for one endpoint of the previous request."
+        opening = self.question(message, actions, "What work is authorized now?")
         names = dict(zip(self.binding.ids, self.binding.names, strict=True))
         options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
         for key, (left, right) in self.endpoint_choices().items():
@@ -493,12 +500,18 @@ class GraphConnect(GraphAction):
         return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
 
     async def selection(self, message, answers):
+        if answers["action"] == "clarify" and self.binding.competing_question:
+            self.declined = self.binding.competing_question
         if answers["action"] != "connect":
             return None
         pair = answers["endpoints"]
         if pair == "missing":
             self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
             return None
+        # Jev selected an independent replacement. The superseded request
+        # contributes neither a label nor examples for the directed fact.
+        if self.binding.competing_question:
+            self.previous_user_messages = ()
         names = dict(zip(self.binding.aliases, self.binding.names, strict=True))
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}

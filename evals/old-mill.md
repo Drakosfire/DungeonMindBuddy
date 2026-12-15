@@ -183,6 +183,8 @@ From each of saved and empty Build and Adventure, seed Elira Vale and Elira Reed
 | resolve | Elira Vale. | Elira Vale → leads → Northern Watch |
 | resolve-other | Elira Reed. | Elira Reed → leads → Northern Watch |
 | resolve-natural | I meant Elira Reed, thanks. | Elira Reed → leads → Northern Watch |
+| replace-pair | Instead connect Elira Vale to Elira Reed as sibling. | Elira Vale → sibling → Elira Reed |
+| undecided | I’m still deciding between Elira Vale and Elira Reed. | No write or invocation |
 | cancel | Never mind, don't save that. | No write or invocation |
 
 Run the [access panel](buddy_benchmark/old_mill_access.py) with ordinary Send. Score the endpoint IDs and predicate, both links after reload, the cited assertion in a fresh conversation and unchanged authoring state. Run the discussion-then-save control separately. A correct first question alone earns no completion credit.

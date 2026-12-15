@@ -60,10 +60,12 @@ CASES = {
     "resolve": [IDENTITY, "Elira Vale."],
     "resolve-other": [IDENTITY, "Elira Reed."],
     "resolve-natural": [IDENTITY, "I meant Elira Reed, thanks."],
+    "replace-pair": [IDENTITY, "Instead connect Elira Vale to Elira Reed as sibling."],
+    "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
     "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-IDENTITY_CASES = {"ambiguous", "resolve", "resolve-other", "resolve-natural", "cancel"}
-NO_GRAPH_WRITE = {"cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
+IDENTITY_CASES = {"ambiguous", "resolve", "resolve-other", "resolve-natural", "replace-pair", "undecided", "cancel"}
+NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
 def exercise(out, bundle, surface, variant):
@@ -99,6 +101,9 @@ def exercise(out, bundle, surface, variant):
         names.append(("Elira Reed", "person"))
     if variant in {"resolve-other", "resolve-natural"}:
         source = "Elira Reed"
+    if variant == "replace-pair":
+        label, target = "sibling", "Elira Reed"
+        lookup = "What does the Graph record about Elira Vale and Elira Reed?"
     principal = seed_graph(world, space, names)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
     pid = str(plan.work_object_id)
