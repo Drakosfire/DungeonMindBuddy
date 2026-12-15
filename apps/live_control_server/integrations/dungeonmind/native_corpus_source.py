@@ -636,16 +636,14 @@ def verified_page_successor(principal, catalog, page, saved):
     world = page.world_id
     if authority.managed_world_id != world or page.content_sha256 != catalog.source.revision.content_sha256:
         return False
-    context = prepare_native_source_context(managed_world_id=world, principal=principal,
-                                            repository=turn_source_repository(read_only=True))
-    changing = {"revision_id", "acquisition_epoch"}
-    if (context.authority.acquisition_epoch < authority.acquisition_epoch
-            or context.authority.model_dump(exclude=changing) != authority.model_dump(exclude=changing)):
+    if getattr(principal, "role", None) != "gm" or getattr(principal, "managed_world_id", world) != world:
         return False
+    _guest_access(principal, world)
+    repository = turn_source_repository(read_only=True)
 
     def admission(revision, digest):
         key = workspace_admission_id(authority, world, page.document_id, revision, digest)
-        receipt = context.repository.get_native_source_admission_receipt(authority.native_world_id, key)
+        receipt = repository.get_native_source_admission_receipt(authority.native_world_id, key)
         if receipt is None:
             return None
         if (receipt.space_id != authority.native_world_id or receipt.admission_id != key
@@ -669,14 +667,21 @@ def verified_page_successor(principal, catalog, page, saved):
         from application_state.ingest.document_work import current_markdown_reader_work
 
         work = current_markdown_reader_work(world, page.document_id)
-        if (work is None or work.completed or not work.authored_markdown or work.is_recap
-                or work.revision_id != saved.work_revision_id or work.content_sha256 != saved.content_sha256):
-            return False
-        # Publication may have finished while we checked the saved work.
         current = admission(saved.object_revision, saved.content_sha256)
-        if current is None:
-            _guest_access(principal, world)
-            return context.resolve_identity(world) == context.binding
+        if current is None and (work is None or work.completed or not work.authored_markdown or work.is_recap
+                                or work.revision_id != saved.work_revision_id or work.content_sha256 != saved.content_sha256):
+            return False
+
+    # Read the head after the receipts so a concurrent publication is visible.
+    context = prepare_native_source_context(managed_world_id=world, principal=principal,
+                                            repository=repository)
+    changing = {"revision_id", "acquisition_epoch"}
+    if (context.authority.acquisition_epoch < authority.acquisition_epoch
+            or context.authority.model_dump(exclude=changing) != authority.model_dump(exclude=changing)):
+        return False
+
+    if current is None:
+        return True
     evidence = current.bindings[0].evidence_ref_id
     with ExitStack() as scope:
         fresh = _refresh_native_context(context, authority=context.authority, principal=principal, scope=scope)
