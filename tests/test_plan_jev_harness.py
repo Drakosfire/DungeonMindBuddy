@@ -1345,6 +1345,19 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     assert decide(.5, 1).original_account is None
 
 
+@pytest.mark.parametrize("surface", ["world", "build", "plan", "run"])
+def test_revision_choice_stays_in_the_offer(surface):
+    from application_state.agent_conversation.response_prompt import compose_response_prompt
+    prompt = compose_response_prompt(task="build_discussion" if surface == "build" else "answer",
+        world_discussion=surface == "world", plan_discussion=surface == "plan",
+        run_discussion=surface == "run", revision_offers=True)
+    offer, = [c for c in prompt.components if c.name == "revision_offer"]
+    assert "ask which one to revise in that same revision_offer" in offer.text
+    assert "Never promise or report a save" in offer.text
+    assert "tell the user where to apply it" not in prompt.instructions
+    assert "cannot edit or save" not in prompt.instructions
+
+
 def test_revision_offer_needs_literal_author_and_account_witnesses():
     from application_state.agent_conversation.revision_offer import RevisionOffer, enabled
     from types import SimpleNamespace

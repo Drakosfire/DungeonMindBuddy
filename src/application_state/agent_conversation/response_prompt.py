@@ -207,19 +207,18 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "Distinguish earlier dialogue and cite saved evidence separately, especially on conflict. "
             "A truncated excerpt may omit details. Never claim an edit, save or played event from a draft."),)
     if world_discussion and not (current_draft and current_draft.get("requested_change")):
-        components += (ResponsePromptComponent("world_discussion", "1",
-            "This turn can discuss sources but cannot edit or save them. A citation does not select "
-            "an edit target. For a revision or a follow-up approving one, preserve the intended source, "
-            "passage and proposed meaning from the conversation. Give paste-ready wording when requested "
-            "and tell the user where to apply it. If the destination is unclear, ask. Never promise or "
-            "report an edit, even if an earlier reply offered one."),)
+        components += (ResponsePromptComponent("world_discussion", "2",
+            "A citation does not select an edit target. Preserve the intended source, passage "
+            "and meaning from dialogue. Give preview wording when requested. Only a verified receipt "
+            "establishes a save. Do not infer that Buddy lacks editing capability from this discussion "
+            "or tell the author to perform the edit manually."),)
     if revision_reply:
         components += (ResponsePromptComponent("revision_reply", "1", revision_reply),)
     if revision_offers:
         from .revision_offer import GUIDANCE
         if (not world_discussion and not plan_discussion and not run_discussion and task != "build_discussion") or rules_instructions or (current_draft and current_draft.get("requested_change")):
             raise ValueError("Revision offers require ordinary discussion")
-        components += (ResponsePromptComponent("revision_offer", "1", GUIDANCE),)
+        components += (ResponsePromptComponent("revision_offer", "2", GUIDANCE),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if build_source_status:

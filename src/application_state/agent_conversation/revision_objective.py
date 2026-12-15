@@ -18,7 +18,9 @@ QUESTION_TEMPLATE = (
     "when the author directs this revision to a different named page instead, new_topic for unrelated work. "
     "Choose unclear for competing offers "
     "or uncertain intent. Choose accept ONLY when the author personally and unconditionally directs "
-    "execution of this exact proposal now without changing the destination."
+    "execution of this exact proposal now. Choosing between alternatives explicitly offered for "
+    "this edit completes the instruction. Choosing one is not a change of destination. "
+    "A factual answer without an offered edit is not acceptance."
 )
 
 
@@ -440,7 +442,7 @@ def response_guidance(execution):
         "preview": "Show only a preview of the proposed wording. Leave the decision open.",
         "unclear": "Resolve only the material ambiguity. Never infer acceptance.",
         "accept": "Use the author's correction over any paraphrase in the offer. Keep identities, memberships "
-                  "and qualifications exact. The offered change was requested. This discussion cannot save it. Be explicit about what remains unsaved.",
+                  "and qualifications exact. The offered change was requested. Describe the specific unresolved step and what remains unsaved. Never infer a general inability to edit.",
         "cancel": "Acknowledge the cancellation. Do not repeat or revive the offer.",
         "amend": "Use the new correction. Preserve earlier details the author did not change.",
         "new_topic": "Follow the new topic. Leave the earlier revision closed.",

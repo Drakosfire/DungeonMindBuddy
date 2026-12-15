@@ -1594,3 +1594,28 @@ call. Six jev-1.14.0 probes across two pages (5,150 input, 759 output,
 price unavailable) selected dusk in both orders with either form of detail.
 Bare acceptance remained unresolved in both orders, including one where
 the account classifier alone would have selected the first page.
+
+### Larkmere offer continuity
+
+[Signed-in 7199](https://github.com/Drakosfire/DungeonMindBuddy/pull/7199#issuecomment-7727572068)
+separated three failures. Switching as soon as a title appeared left two local texts
+without server revisions. Wait for Saved and verify both originals. After both saves,
+the World answer found only dawn. With a supplied premise the writer guessed dawn,
+then asked which crossing to change in ordinary prose. The reply choosing dusk produced
+the first executable offer alongside “I can’t edit the source here.” Another acceptance
+selected the correct ledger among six passages and saved only dusk. This is a failed
+one-action workflow. Keep retrieval coverage and first-save timing distinct.
+
+World discussion told Buddy to direct the user to apply the wording manually.
+Remove that instruction. Ask for the remaining choice in the revision offer itself.
+An answer choosing one explicitly offered alternative can complete the instruction.
+It cannot grant access or bypass comparison. The receiving writer still needs the
+original account, correction and verified destination.
+
+Direct jev-1.14.0 probes with synthetic dialogue, cost unavailable. Ten World reply
+probes before (10,052 input / 1,155 output) and after (10,332 / 1,155) changed
+“The one at dawn” from explain to accept and a bare “Do it” from accept to unclear
+when two alternatives remained. The other eight retained their classifications.
+Sixteen existing contrasts passed for each of World (22,267 / 1,839) and Build
+(33,691 / 4,110). These are classifier checks only. Live acceptance requires
+the question itself to carry the offer and the next answer to save exactly once.
