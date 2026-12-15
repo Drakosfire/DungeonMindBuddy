@@ -352,6 +352,9 @@ def test_missing_metadata_and_tampered_revision_fail_closed(
         )
     with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
         pages.get_page(ident(page), world_id=world)
+    for listing in (pages.page_inventory, pages.list_pages):
+        with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
+            listing(world_id=world)
     for read in (pages.workspace_record_state, pages.workspace_editor_snapshot, pages.workspace_committed_page):
         with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
             read(ident(page))
@@ -591,6 +594,33 @@ def test_connected_page_reservation_cannot_change_campaign_tag(world):
             document_id=ident(page),
         )
     assert pages.get_page(ident(page), world_id=world) == page
+
+
+def test_page_lists_read_metadata_once_and_only_full_states_load_profiles(world, composed_page, monkeypatch):
+    pages.create_page(world_id=world, title="Draft")
+    page = composed_page
+    saved, _ = pages.commit_page(
+        ident(page), page.markdown, world_id=world, expected_revision=page.page.object_revision,
+        expected_working_copy_revision=page.working_copy_revision, layout_writer_profile=pages.PAGE_LAYOUT_WRITER_PROFILE,
+        page_presentation=_presentation(page.markdown, first_width=8),
+    )
+    execute = psycopg.Cursor.execute
+    queries = []
+
+    def count(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and "content." in query:
+            queries.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    full = pages.list_pages(world_id=world)
+    assert len(full) == 2 and full[0] == saved
+    assert full[0].layout_writer_profile == pages.PAGE_LAYOUT_WRITER_PROFILE
+    assert len(queries) == 1
+    queries.clear()
+    summary, = pages.page_inventory(world_id=world, title_query=page.page.title, limit=24)
+    assert summary.page == saved.page and summary.metadata == saved.metadata
+    assert len(queries) == 1 and "page_layout_writer_profile" not in queries[0]
 
 
 def test_page_inventory_keyset_preserves_world_scope_and_timestamp_ties(world, application_state_dsn):
@@ -1476,7 +1506,7 @@ def test_page_inventory_limits_label_reads_to_requested_world_pages(world, monke
     assert pages.page_inventory(
         world_id=world, status=None,
         page_ids={selected.page.work_object_id, foreign.page.work_object_id},
-    ) == [selected]
+    ) == [pages.PageInventoryEntry(page=selected.page, metadata=selected.metadata)]
     assert len(checked) == 1
     assert pages.page_inventory(world_id=world, page_ids=set()) == []
 

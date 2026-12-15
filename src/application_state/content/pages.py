@@ -54,9 +54,12 @@ PAGE_LAYOUT_WRITER_PROFILE = "dmb_page_layout_writer_v1"
 PageLayoutWriterProfile = Literal["dmb_page_layout_writer_v1"]
 
 
-class PageState(BaseModel):
+class PageInventoryEntry(BaseModel):
     page: AuthoredPageObject
     metadata: PageMetadata
+
+
+class PageState(PageInventoryEntry):
     layout_writer_profile: PageLayoutWriterProfile | None = None
 
 
@@ -234,11 +237,14 @@ def list_pages(
         raise ApplicationStateValidationError(
             "exact World and valid page status are required"
         )
-    with page_read_snapshot() as conn:
-        rows = repo.list_work_objects(
-            conn, kind="worldbuilding_source", world_id=world_id, status=status
-        )
-        return [_state(conn, str(row.work_object_id), world_id) for row in rows]
+    query = _PAGE_SELECT + " AND w.world_id = %s"
+    params = [world_id]
+    if status is not None:
+        query += " AND w.status = %s"
+        params.append(status)
+    with page_read_snapshot() as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(query + " ORDER BY w.updated_at DESC, w.work_object_id DESC", params)
+        return [_page_from_row(row) for row in cur]
 
 
 def _editor_snapshot(conn, state: PageState) -> PageSnapshot:
@@ -575,25 +581,34 @@ def read_revision(
         return revision
 
 
-_WORKSPACE_SELECT = """
+_PAGE_FIELDS = """
     SELECT w.*, m.document_class, m.authority_state, m.visibility_state,
-           m.connected_page_operation_id, m.recap_campaign_id, m.recap_session, p.profile
+           m.connected_page_operation_id, m.recap_campaign_id, m.recap_session
+"""
+_PAGE_TABLES = """
     FROM content.work_object w
     LEFT JOIN content.page_metadata m USING (work_object_id)
+"""
+_WORKSPACE_SELECT = _PAGE_FIELDS + ", p.profile" + _PAGE_TABLES + """
     LEFT JOIN content.page_layout_writer_profile p USING (work_object_id)
 """
-_PAGE_SELECT = _WORKSPACE_SELECT + " WHERE w.kind = 'worldbuilding_source'"
+_PAGE_KIND = " WHERE w.kind = 'worldbuilding_source'"
+_PAGE_SELECT = _WORKSPACE_SELECT + _PAGE_KIND
+_INVENTORY_SELECT = _PAGE_FIELDS + _PAGE_TABLES + _PAGE_KIND
+
+
+def _page_metadata(row: dict) -> PageMetadata:
+    meta = {key: row[key] for key in PageMetadata.model_fields}
+    if meta["authority_state"] is None:
+        raise ApplicationStateIntegrityError("authored page metadata is missing")
+    return PageMetadata.model_validate(meta)
 
 
 def _page_from_row(row: dict) -> PageState:
-    profile = row.pop("profile")
-    meta = {key: row.pop(key) for key in PageMetadata.model_fields}
-    if meta["authority_state"] is None:
-        raise ApplicationStateIntegrityError("authored page metadata is missing")
     return PageState(
         page=AuthoredPageObject.model_validate(row),
-        metadata=PageMetadata.model_validate(meta),
-        layout_writer_profile=profile,
+        metadata=_page_metadata(row),
+        layout_writer_profile=row["profile"],
     )
 
 
@@ -622,8 +637,8 @@ def page_inventory(
     limit: int | None = None,
     before: tuple[datetime, UUID] | None = None,
     title_query: str | None = None,
-) -> list[PageState]:
-    """Workspace inventory over the same Page owner; campaign is only a tag."""
+) -> list[PageInventoryEntry]:
+    """Listing metadata only. Read full Page state before authoring."""
     if status not in {None, "active", "discarded"}:
         raise ApplicationStateValidationError("invalid page status")
     if page_ids is not None and not page_ids:
@@ -656,8 +671,11 @@ def page_inventory(
             params.append(limit)
         filters = " AND " + " AND ".join(clauses) if clauses else ""
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(_PAGE_SELECT + filters + order, params)
-            return [_page_from_row(row) for row in cur]
+            cur.execute(_INVENTORY_SELECT + filters + order, params)
+            return [
+                PageInventoryEntry(page=AuthoredPageObject.model_validate(row), metadata=_page_metadata(row))
+                for row in cur
+            ]
 
 
 def page_inventory_campaign_tags(
