@@ -1031,3 +1031,7 @@ Deployment 49424120961 exposed a dead end in Build. After a retained page-two cr
 ### Captured PDF text at 3694458a480
 
 Reviewed buildSurface/BuildPdfPreview.css in full, BuildPdfPreview.tsx 288–345 and 361–420 and BuildPdfCaptureReview.test.tsx 89–180. In signed-in Build the warning ran directly into the label and wrapped around a narrow inline textarea. Use a named full-width field with a separate accessible description. Keep the toolbar height cap and vertical resizing. Both local and hosted fixtures recover text after a failed layer read and verify name and description independently. Fifteen focused capture tests passed.
+
+### Retained crop actions at 918573d08ae
+
+Reviewed buildSurface/BuildSurfacePage.tsx 105–134, BuildDocumentCreateControl.tsx 577–598, BuildPdfPreview.tsx 128–230, 387–396 and 488–584, BuildPdfCaptureReview.test.tsx 89–184 and server routes/agent.py 2920–2923 and 3617–3625. Reopen retained region validated an already open crop then invoked a callback which ignored the result when shortcuts were disabled. Remove that action and its one validation POST from this path. Keep first admission and keep validation before saving a shortcut where enabled, independently of OCR availability. Retain focus while busy, reject duplicate clicks and scope feedback to the initiating capture. Sixteen capture and two focused transport tests passed. No change to server access or retention.

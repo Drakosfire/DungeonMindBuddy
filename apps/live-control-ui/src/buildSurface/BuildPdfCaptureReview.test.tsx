@@ -86,7 +86,8 @@ it("keeps image-only OCR as an image result without a statblock candidate", asyn
 
 vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }));
 
-it.each([true, false])("validates a repeat capture without reloading PDF.js (loopback %s)", async local => {
+it.each([[true, true], [false, true], [false, false]])(
+  "retains a capture without reloading PDF.js (loopback %s, shortcuts %s)", async (local, shortcuts) => {
   vi.mocked(usesLoopbackLiveApi).mockReturnValue(local);
   const {getDocument} = await import("pdfjs-dist");
   const load = vi.mocked(getDocument).mockClear();
@@ -106,8 +107,7 @@ it.each([true, false])("validates a repeat capture without reloading PDF.js (loo
   const fetch = vi.mocked(authenticatedApiFetch);
   fetch.mockClear();
   const result = (response: Response) => ({response}) as Awaited<ReturnType<typeof authenticatedApiFetch>>;
-  fetch.mockResolvedValueOnce(result(Response.json(region)))
-    .mockResolvedValueOnce(result(new Response(null, {status: 204})));
+  fetch.mockResolvedValueOnce(result(Response.json(region)));
   const file = new File(["%PDF-fixture"], "fixture.pdf");
   Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-fixture").buffer});
   const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({drawImage: vi.fn()} as unknown as CanvasRenderingContext2D);
@@ -124,7 +124,7 @@ it.each([true, false])("validates a repeat capture without reloading PDF.js (loo
     static revokeObjectURL = revokeUrl;
   });
   try {
-    const view = render(<BuildPdfPreview worldId="repeat-fixture" initialFile={file} />);
+    const view = render(<BuildPdfPreview worldId="repeat-fixture" initialFile={file} persistShortcuts={shortcuts} />);
     async function selectCrop(page: number) {
       const canvas = await screen.findByLabelText(`PDF page ${page}`);
       canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
@@ -143,16 +143,34 @@ it.each([true, false])("validates a repeat capture without reloading PDF.js (loo
     await selectCrop(1);
     expect(getTextContent).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
-    fireEvent.click(screen.getByRole("button", {name: "Retain PDF source", hidden: true}));
-    const validate = await screen.findByRole("button", {name: "Reopen retained region", hidden: true});
-    fireEvent.click(validate);
-    await waitFor(() => expect(validate).toBeEnabled());
-    expect(fetch.mock.calls[1][0]).toContain("/region:validate");
+    const tools = screen.getByText("Crop tools");
+    fireEvent.click(tools);
+    const retain = screen.getByRole("button", {name: "Retain PDF source"});
+    retain.focus();
+    fireEvent.click(retain);
+    await screen.findByText(shortcuts ? "Region shortcut added." : "PDF retained.");
+    const validate = screen.queryByRole("button", {name: "Save region shortcut", hidden: true});
+    if (shortcuts) {
+      fetch.mockResolvedValueOnce(result(new Response(null, {status: 204})));
+      validate!.focus();
+      fireEvent.click(validate!);
+      expect(validate).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(validate!);
+      await screen.findByText("Region shortcut added.");
+      expect(validate).toHaveFocus();
+      expect(fetch.mock.calls[1][0]).toContain("/region:validate");
+    } else {
+      expect(tools).toHaveFocus();
+      expect(validate).toBeNull();
+      expect(screen.queryByRole("button", {name: "Retain PDF source", hidden: true})).toBeNull();
+    }
+    expect(fetch).toHaveBeenCalledTimes(shortcuts ? 2 : 1);
     expect(load).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole("img", {name: "Captured region of page 1"})).toHaveAttribute("src", "blob:fixture");
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
     expect(await screen.findByRole("img", {name: "Captured region of page 1"})).toHaveAttribute("src", "blob:recapture");
     expect(revokeUrl).toHaveBeenCalledWith("blob:fixture");
+    expect(screen.queryByText(/Region shortcut added|PDF retained/)).toBeNull();
     await screen.findByText(/No PDF text runs were selected/);
     expect(getTextContent).toHaveBeenCalledTimes(1);
     const localActions = ["Read capture with OCR", "Ask Buddy about this capture"].map(
