@@ -226,7 +226,7 @@ def get_world_play_runs_v2(
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    if view:
+    if view or playable_artifact_id is not None:
         require_hosted_plan_world_context(request, world_id)
     return result
 

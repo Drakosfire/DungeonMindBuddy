@@ -347,6 +347,7 @@ class WorldPlayRunsListResponse(BaseModel):
     schema_version: Literal["dmb_world_play_runs_list_v2"] = WORLD_PLAY_RUNS_LIST_SCHEMA
     records: list[WorldPlayRunRecord] = Field(default_factory=list)
     source_titles: dict[str, str] = Field(default_factory=dict)
+    ended_run_ids: list[str] = Field(default_factory=list)
 
 
 def _world_record_from_aggregate(aggregate: object) -> WorldPlayRunRecord:
@@ -893,6 +894,7 @@ def list_world_play_runs(
         return SessionPage(items=summaries, has_more=len(aggregates) > SESSION_PAGE_SIZE)
     return WorldPlayRunsListResponse(
         records=[_world_record_from_aggregate(aggregate) for aggregate in aggregates],
+        ended_run_ids=[str(item.run.run_id) for item in aggregates if item.review_ended],
         source_titles={
             str(item.run.playable_work_object_id): item.active_source_title
             for item in aggregates

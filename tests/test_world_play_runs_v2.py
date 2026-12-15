@@ -831,6 +831,7 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     assert listed.json() == {
         "schema_version": "dmb_world_play_runs_list_v2",
         "records": [created],
+        "ended_run_ids": [],
         "source_titles": {created["playable_artifact_id"]: "Runbook demo-world-a"},
     }
     assert client.get(
@@ -1252,6 +1253,28 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         response = client.get(path, params=params | changes)
         assert response.status_code == 200, response.text
         return [item["run_id"] for item in response.json()["records"]]
+
+    from application_state.play.session_review import ReviewCommand, commit_review
+    from uuid import uuid4
+
+    def review(action, version):
+        commit_review(
+            world_id=world, run_id=WORLD_RUN_ID, command_id=str(uuid4()),
+            request=ReviewCommand(
+                action=action, expected_revision=version, expected_run_revision=1,
+                expected_content_sha256=revision.content_sha256, final_thoughts="Private closing text",
+            ),
+        )
+
+    plan_filter = {"world_id": world, "playable_artifact_id": str(plan.work_object_id)}
+    review("end", 0)
+    ended = client.get(path, params=plan_filter)
+    assert ended.json()["ended_run_ids"] == [WORLD_RUN_ID]
+    assert "Private closing text" not in ended.text
+    assert client.get(path, params={**plan_filter, "world_id": "demo-world-b"}).json()["ended_run_ids"] == []
+    assert client.get(path, params={**plan_filter, "latest_only": True}).json()["ended_run_ids"] == []
+    review("reopen", 1)
+    assert client.get(path, params=plan_filter).json()["ended_run_ids"] == []
 
     library = {"world_id": world, "view": "library"}
     with patch.object(registry, "_world_record", wraps=registry._world_record) as full_record:

@@ -279,6 +279,7 @@ describe("Play selected-World admission", () => {
     };
     vi.mocked(listWorldPlayRuns).mockResolvedValue({
       schema_version: "dmb_world_play_runs_list_v2",
+      ended_run_ids: [runId],
       records: [worldRun(), worldRun({ run_id: secondRunId, updated_at: "2026-10-18T18:10:00Z" })],
     });
     render(<TourNavigationProvider registry={new TourNavigationRegistry(() => scope)}>
@@ -286,7 +287,10 @@ describe("Play selected-World admission", () => {
     </TourNavigationProvider>);
     fireEvent.click(await screen.findByRole("button", { name: "Open saved Run recovery" }));
 
-    expect(await screen.findByTestId(`play-session-${runId}`)).toBeInTheDocument();
+    const reflections = await screen.findByRole("link", { name: /Session reflections/ });
+    const params = new URL((reflections as HTMLAnchorElement).href).searchParams;
+    expect(params.get("run")).toBe(runId);
+    expect(params.get("review")).toBe("1");
     expect(screen.queryByTestId(`play-session-${secondRunId}`)).not.toBeInTheDocument();
     expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId, latestOnly: false, signal: expect.any(AbortSignal) });
   });
@@ -530,6 +534,7 @@ describe("Play selected-World admission", () => {
     render(<PlaySurfacePage />);
     expect(await screen.findByRole("heading", { name: "Approach to Edge" })).toBeInTheDocument();
     const resume = await screen.findByRole("link", { name: /Resume session · Approach to Edge/ });
+    expect((await import("./review/sessionReviewApi")).readSessionReview).not.toHaveBeenCalled();
     expect(resume).toHaveAttribute("href", expect.stringContaining(runId));
     expect(listWorldOwnedPlans).not.toHaveBeenCalled();
     expect(listWorldOwnedRunbooks).not.toHaveBeenCalled();

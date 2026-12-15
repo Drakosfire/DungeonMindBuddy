@@ -3651,20 +3651,21 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     from apps.live_control_server.routes import play_runs
     from apps.live_control_server.services import hosted_native_graph_access as access
 
-    with monkeypatch.context() as patch:
-        read_runs = play_runs.list_world_play_runs
-
-        def revoke_after_read(**kwargs):
-            result = read_runs(**kwargs)
-            patch.setattr(access.hosted_auth, "hosted_world_access", lambda: {})
-            return result
-
-        patch.setattr(play_runs, "list_world_play_runs", revoke_after_read)
-        denied = hosted.client.request("GET", library)
-        assert denied.status_code == 403
-        assert run_id not in denied.text and "Play source" not in denied.text
-
     selected = f"{runs}?world_id=managed&playable_artifact_id={plan.document_id}"
+    for target in (library, selected):
+        with monkeypatch.context() as patch:
+            read_runs = play_runs.list_world_play_runs
+
+            def revoke_after_read(**kwargs):
+                result = read_runs(**kwargs)
+                patch.setattr(access.hosted_auth, "hosted_world_access", lambda: {})
+                return result
+
+            patch.setattr(play_runs, "list_world_play_runs", revoke_after_read)
+            denied = hosted.client.request("GET", target)
+            assert denied.status_code == 403
+            assert run_id not in denied.text and "Play source" not in denied.text
+
     assert hosted.client.request("GET", selected).json() == listed
     assert hosted.client.request("GET", selected + "&latest_only=true").json() == listed
     assert hosted.client.request("GET", selected + "&latest_only=true&latest_only=false").status_code == 403
