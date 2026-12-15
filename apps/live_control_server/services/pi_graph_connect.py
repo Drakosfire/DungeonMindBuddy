@@ -219,8 +219,16 @@ def bind(message, graph):
                 names.setdefault(name.casefold(), set()).add(node["id"])
     mentions = {}
     remaining = list(text)
+    occupied = []
     for name in sorted(names, key=lambda n: (-len(n), n)):
-        spans = list(re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text))
+        spans = []
+        for match in re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text):
+            start, end = match.span()
+            if any(left <= start and end <= right for left, right in occupied):
+                continue
+            if any(start < right and end > left for left, right in occupied):
+                return "Which two objects do you mean? Their names overlap."
+            spans.append((start, end))
         if not spans:
             continue
         candidates = names[name].copy()
@@ -230,8 +238,9 @@ def bind(message, graph):
         if len(candidates) != 1:
             return f"Which “{name}” do you mean? I found several objects with that name."
         mentions.setdefault(next(iter(candidates)), name)
-        for span in spans:
-            remaining[span.start():span.end()] = "|" * len(name)
+        occupied.extend(spans)
+        for start, end in spans:
+            remaining[start:end] = "|" * len(name)
     if len(mentions) != 2:
         for word in re.findall(r"\w+", "".join(remaining)):
             matches = {i for n, ids in names.items() if word in n.split() for i in ids}
@@ -246,8 +255,11 @@ def bind(message, graph):
         words = run.split()
         for i, word in enumerate(words):
             predicates.add(word + "_of")
-            for j in range(i + 1, min(len(words), i + 4) + 1):
-                predicates.add("_".join(words[i:j]))
+            for j in range(i + 1, len(words) + 1):
+                phrase = "_".join(words[i:j])
+                if len(phrase) > 64:
+                    break
+                predicates.add(phrase)
     labels = tuple(sorted(p for p in predicates if valid_label(caps, p)))
     if not labels or len(labels) > 96:
         return "Which relationship should I save between those objects?"

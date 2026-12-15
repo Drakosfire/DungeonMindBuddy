@@ -165,6 +165,19 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, phrase, n
     assert len(attempts) == len(calls)
 
 
+def test_binding_requires_independent_mentions_and_keeps_long_labels():
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Mary Jane", "Jane", "Tower", "Jane Smith")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    assert isinstance(connect.bind("Connect Mary Jane to Missing as led by.", view), str)
+    assert "overlap" in connect.bind("Connect Mary Jane Smith to Tower as leader.", view)
+    binding = connect.bind("Connect Mary Jane to Tower as acting head of security for.", view)
+    assert binding.ids == ("Mary Jane", "Tower")
+    assert "acting_head_of_security_for" in binding.predicates
+    view["nodes"].pop()
+    assert connect.bind("Jane leads Mary Jane. Save that relationship.", view).ids == ("Jane", "Mary Jane")
+
+
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     view = _read(explorer).json()["graph"]
