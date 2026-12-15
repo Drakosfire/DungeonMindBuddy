@@ -1726,3 +1726,17 @@ Seven isolated gpt-6-luna calls (requested and returned) used 3,112 uncached inp
 [Signed-in #7236](https://github.com/Drakosfire/DungeonMindBuddy/pull/7236#issuecomment-7734284640) found both alternatives before writing. After “Do it” and reload, “The south ferry” revised just that departure. A second reload and the saved link showed north at noon and south at sunrise. “The inn gate” likewise left the mill gate oak and changed the inn gate to iron. Each source gained exactly one revision, receipt and completed ingestion job. The unrelated bakery remained unchanged. Northbay used 7 calls and 26,759 input / 4,723 output tokens. Oakbank used 8 calls and 38,488 input / 7,058 output tokens. Partial reported estimates were $0.000870 and $0.001336 respectively. Complete pricing was unavailable. The later writer clarification path has controlled endpoint and isolated model evidence only.
 
 Oakbank exposed a false capability claim during the choice question. The author could edit immediately by answering. In shared revision guidance, request just the concrete choice. Preserve separate explanations of real access and revision conflicts. Check the rendered question alongside the save.
+
+[Release #7239](https://github.com/Drakosfire/DungeonMindBuddy/pull/7239#issuecomment-7734740129) verified early and late choices on signed-in Build. Northbay asked only which ferry to move. “The north ferry” changed that departure to dusk and preserved sunrise on the south. Oakbank reached a verified second-pass request for detail. Reload followed by “The mill gate” changed only that gate to bronze. The late prompt still asks generically for wording. Both links survived reload, both sources gained one revision, receipt and completed ingestion job, and the unrelated bakery stayed unchanged. The six turns used 17 calls and 75,325 input / 13,497 output tokens. Estimated cost for priced calls was $0.002646. Five owned pages were moved to recoverable Trash and verified absent from the picker. Conversation cleanup is tracked separately.
+
+### Worker loss during reassessment
+
+The [DO-IT benchmark](../../tests/do_it_recovery_benchmark.py) kills a Linux HTTP worker on the streaming Build route with disposable PostgreSQL and synthetic transports. A file records actual decision and writer entries across processes. Each case entered two decisions, one initial writer returning null and one reassessment, with a single product attempt. Only the expired claim clock is advanced.
+
+| Kill point | Replacement action | New revision / receipt / ingestion job |
+| --- | --- | --- |
+| Reassessment authorized before dispatch | Continue the original turn and dispatch the second writer once | 1 / 1 / 1 |
+| Reassessment transport entered | Report unconfirmed and deny continuation | 0 / 0 / 0 |
+| Commit complete before acknowledgement | Read the original outcome without dispatch | 1 / 1 / 1 |
+
+The active message feed and full conversation each showed one matching turn and the same saved passage link on success. Two outcome reads agreed. The separate text-only history intentionally omits links. These checks exercise real process loss locally. They do not replace the signed-in deployment gate.

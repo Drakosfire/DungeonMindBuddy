@@ -451,3 +451,123 @@ def test_question_in_prose_is_not_necessarily_an_echo():
         context = packet | change
         appended = dict(replacement=context["original_paragraph"] + " " + question)
         assert resolve_wording(appended, writer, context) == "echoed_offer"
+
+
+@pytest.mark.parametrize("stage", ["handoff", "dispatch", "commit"])
+def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state_dsn, stage):
+    """Kill the HTTP worker. Only the transport ledger and the database survive."""
+    import os
+    import signal
+
+    import psycopg
+    from application_state.agent_conversation import library
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from tests.turn_worker_loss import kill_worker_at
+
+    case, _, snapshot, before, offer_id, source, old, new, _ = prepare(lane, tmp_path, monkeypatch)
+    request = case.request | dict(turn_id=str(uuid4()), message="Do it.", build_authored_references=None)
+    ledger = tmp_path / "dispatches.log"
+    supervisor = os.getpid()
+
+    def record(event):
+        with ledger.open("a") as log:
+            print(event, file=log)
+        if event == stage and os.getpid() != supervisor:
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    decide = case.decisions.handle_async_request
+    write = case.writer.handle_async_request
+
+    async def decision(req):
+        record("decision")
+        return await decide(req)
+
+    async def writer(req):
+        packet = json.loads(req.content)
+        assert packet["text"]["format"]["name"] == "revise_paragraph"
+        second = "outcome" in packet["text"]["format"]["schema"]["properties"]
+        record("dispatch" if second else "first")
+        case.writer.replacement = new if second else None
+        return await write(req)
+
+    monkeypatch.setattr(case.decisions, "handle_async_request", decision)
+    monkeypatch.setattr(case.writer, "handle_async_request", writer)
+
+    def post(**extra):
+        return case.client.post("/api/live/agent/turn", json=request | extra,
+            headers={"Accept": "text/event-stream", "X-Buddy-Retrieval-Stream": "1", "X-Buddy-Reply-Stream": "1"})
+
+    def execute():
+        authorize = PlanJevWriter.authorize
+        complete = AgentConversationService._complete_turn
+
+        def authorized(owner, prepared):
+            allowed = authorize(owner, prepared)
+            if allowed and owner.prior_empty_wording is not None:
+                record("handoff")
+            return allowed
+
+        def committed(*args, **kwargs):
+            turn = complete(*args, **kwargs)
+            assert revision_commit.receipt(turn)
+            record("commit")
+            return turn
+
+        PlanJevWriter.authorize = authorized
+        AgentConversationService._complete_turn = committed
+        post()
+
+    kill_worker_at(execute)
+    assert ledger.read_text().splitlines()[-1] == stage
+    status = library.read_turn_status(case.world, request["turn_id"])
+    identity = status["turn_id"]
+    assert status["conversation_id"] == case.turn.conversation_id
+    if stage != "commit":
+        assert status["status"] == "running" and snapshot() == before
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+                                "WHERE turn_id=%s AND status='running'", (identity,)).rowcount == 1
+        expired = library.read_turn_status(case.world, request["turn_id"])
+        assert bool(expired.get("continuation")) == (stage == "handoff")
+        response = post(continuation=dict(conversation_id=str(case.turn.conversation_id),
+                        turn_id=str(identity), revision=expired["revision"]))
+        frames = [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+        assert response.status_code == 200 and frames, response.text[:400]
+        if stage == "dispatch":
+            assert frames[-1]["kind"] == "error" and frames[-1]["detail"]["code"] == "turn_continuation_unavailable"
+        else:
+            assert frames[-1]["kind"] == "result", response.text[-400:]
+    from application_state.agent_conversation.revision_output import SAVED
+
+    root = f"/api/live/agent/worlds/{case.world}"
+    for endpoint, key in (("/conversations/active/messages", "messages"),
+                          ("/conversation?include_turn_correlation=true", "turns")):
+        history = case.client.get(root + endpoint)
+        assert history.status_code == 200, history.text[:400]
+        saved = case.client.get(root + "/conversations/turn-outcome",
+            params={"client_turn_id": request["turn_id"], "expected_conversation_id": str(case.turn.conversation_id)})
+        assert saved.status_code == 200, saved.text[:400]
+        row = saved.json()["saved_turn"]
+        assert row["turn_id"] == str(identity)
+        assert row["status"] == ("unconfirmed" if stage == "dispatch" else "completed")
+        message, = [item for item in history.json()[key] if item["turn_id"] == str(identity)]
+        if stage == "dispatch":
+            assert not row["assistant_text"] and not message.get("saved_passage")
+        else:
+            assert row["assistant_text"] == SAVED + new
+            assert message["saved_passage"] == dict(turn_id=str(identity),
+                document_id=str(before.page.work_object_id), title="Treaty")
+    turns = AgentConversationService().list_turns(case.world, case.turn.conversation_id)
+    assert len(turns) == 3 and turns[-1].turn_id == identity and turns[-1].attempt == 1
+    calls = ledger.read_text().splitlines()
+    assert calls == ["decision", "decision", "first", "handoff", "dispatch"] + (["commit"] if stage == "commit" else [])
+    receipt = revision_commit.receipt(turns[-1])
+    if stage == "dispatch":
+        assert receipt is None and snapshot() == before
+        return
+    assert receipt.offer_turn_id == offer_id and receipt.accepting_turn_id == identity
+    assert snapshot().revision.markdown == source.replace(old, new)
+    assert snapshot().page.object_revision == before.page.object_revision + 1
+    with pages.page_read_snapshot() as conn:
+        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
+            (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
