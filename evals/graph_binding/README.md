@@ -38,11 +38,11 @@ After each advice pass run `python -m evals.graph_binding.verify PATH_TO_RECEIPT
 
 ## Reproduction
 
-Use the pinned Buddy comparison commit and the OverMind research checkout containing `buddy-connect`. The gate pins the control code, historical evidence, cases, scoring and comparison adapter. Later product edits intentionally invalidate this replay in a moving checkout. Set `DUNGEON_RESEARCH_ROOT` to the absolute OverMind checkout and use the Buddy server environment.
+Use Buddy comparison commit `b49b56d8048` and the OverMind research checkout containing `buddy-connect`. The gate pins the control code, historical evidence, cases, scoring and comparison adapter. Later product edits intentionally invalidate this replay in a moving checkout. Set `DUNGEON_RESEARCH_ROOT` to the absolute OverMind checkout and use the Buddy server environment.
 
 ```sh
 python -m unittest evals.graph_binding.test_gate
 python -m evals.graph_binding.run finite
 ```
 
-The first command runs offline tests. The second is an intentional negative check. All four policies are registered as known work, so even preflight raises `Existing experiment` by default. For a justified repeat, add a fresh `repeat_reason` explaining the unresolved decision in the corresponding local plan (for example `finite.json`). Run the same command without flags for successful preflight before adding `--live-providers`. The runner stores per-case observations beside the local receipt. Audit the final status before using a result. A failed dispatch leaves an incomplete receipt. Never use expected arguments to generate a menu.
+The first command runs offline tests. Later checkouts require that commit in local history and reject live replay when the control digest changes. The second is an intentional negative check. All four policies are registered as known work, so even preflight raises `Existing experiment` by default. For a justified repeat, add a fresh `repeat_reason` explaining the unresolved decision in the corresponding local plan (for example `finite.json`). Run the same command without flags for successful preflight before adding `--live-providers`. The runner stores per-case observations beside the local receipt. Audit the final status before using a result. A failed dispatch leaves an incomplete receipt. Never use expected arguments to generate a menu.

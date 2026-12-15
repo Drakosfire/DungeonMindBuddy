@@ -40,12 +40,27 @@ class Wire(httpx2.AsyncBaseTransport):
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
-            assert body["state"] == {"request": SAVE, "relationship": "leads"}
-            assert set(labels) == {"graph_connect", "discuss", "clarify"}
+            assert body["state"] == dict(request=SAVE, objects={"a":"Elira Vale","b":"Northern Watch"},
+                                         previous_user_messages=[])
+            if "connect" in labels:
+                assert set(labels) == {"connect", "discuss", "page", "advice"}
+            else:
+                assert "Elira Vale → leads → Northern Watch" in labels.values()
+                assert "Northern Watch → leads → Elira Vale" in labels.values()
+        selected = self.selected
+        if body["state"]["request"] == SAVE and selected in {"graph_connect", "clarify"}:
+            if "connect" in labels:
+                selected = "connect"
+            elif selected == "graph_connect":
+                selected = next(k for k, text in labels.items() if text == "Elira Vale → leads → Northern Watch")
+            else:
+                selected = "none"
+        choices = {"action": selected, "endpoints": "ab", "wording": "describe"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
-            "answers": {"action": {"type": "choice", "choice": self.selected, "confidence": 1,
-                "probabilities": {k: float(k == self.selected) for k in labels}}}})
+            "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
+                "probabilities": {k: float(k == choices[name]) for k in question["criteria"]}}
+                for name, question in body["questions"].items()}})
 
 
 def command(message=SAVE):
@@ -58,7 +73,7 @@ def test_discussion_never_enters_mutation_path(message):
     assert command(message) is None
 
 
-@pytest.mark.parametrize("choice", ["graph_connect", "clarify", "discuss"])
+@pytest.mark.parametrize("choice", ["graph_connect", "clarify", "discuss", "page", "advice"])
 def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
@@ -71,7 +86,7 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     if choice != "graph_connect":
         assert chat.execute(request, **turn, **context) == connect.GraphConnect.declined
         assert _read(explorer).json()["graph"] == before
-        assert wire.calls == 1
+        assert wire.calls == (2 if choice == "clarify" else 1)
         return
     confirm = graph.confirm
 
@@ -84,7 +99,7 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
         chat.execute(request, **turn, **context)
     reply = chat.recover_committed(request, **turn)
     assert reply == chat.execute(request, **turn, **context)
-    assert wire.calls == len(calls) == 1 and len(renewed) == 3
+    assert wire.calls == len(calls) == 2 and len(renewed) == 4
     after = _read(explorer).json()["graph"]
     assert after["nodes"] == before["nodes"]
     edge, = after["edges"]
@@ -109,20 +124,128 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
         with pytest.raises(chat.GraphWriteUnverified):
             chat.execute(command(), principal=explorer.principal, world_id="managed", turn_id=key,
                          trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
-    assert len(confirmations) == wire.calls == 1
+    assert len(confirmations) == 1 and wire.calls == 2
     actions = [event for event in events if event["kind"] == "pi_action"]
     assert [event["stage"] for event in actions] == ["selected", "invoked", "unknown", "unknown"]
     assert all(event["assertion_id"] is None for event in actions)
 
 
+@pytest.mark.parametrize("fact", ["b_patron_of", "none", "missing"])
+def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
+    """Exercise the effect boundary directly. Discovery is a separate browser gate."""
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Zara", location="Harbor")
+    message = "Add a connection between Harbor and Zara that Zara is Harbor’s patron."
+    if fact == "missing":
+        message = "Connect Zara to Missing Watch as harbor."
+
+    class Select(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            body = json.loads(request.content)
+            assert body["state"] == dict(request=message, objects={"a":"Harbor","b":"Zara"},previous_user_messages=[])
+            criteria = body["questions"]["action"]["criteria"]
+            if "connect" in criteria:
+                selected = {"action": "connect", "wording": "describe", "endpoints": "missing" if fact == "missing" else "ab"}
+            else:
+                assert fact != "missing"
+                key = next(k for k, text in criteria.items() if text == "Zara → patron of → Harbor")
+                selected = {"action": key if fact == "b_patron_of" else "none"}
+            assert set(body["questions"]) == set(selected)
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 132, "output_tokens": 14},
+                "answers": {name: {"type": "choice", "choice": selected[name], "confidence": 1,
+                    "probabilities": {k: float(k == selected[name]) for k in question["criteria"]}}
+                    for name, question in body["questions"].items()}})
+
+    before = _read(explorer).json()["graph"]
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    calls, events = [], []
+    context = dict(trace=None, transport=Select(), calls=calls, renew=lambda: None, observe=events.append)
+    request = connect.ConnectRequest(message)
+    reply = chat.execute(request, **turn, **context)
+    after = _read(explorer).json()["graph"]
+    if fact == "missing":
+        assert "couldn't match both names" in reply and before == after
+        assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
+    elif fact == "none":
+        assert reply == connect.GraphConnect.declined and before == after
+        assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
+    else:
+        assert chat.execute(request, **turn, **context) == reply
+        edge, = after["edges"]
+        assert edge == dict(source_id=ids["alice"], target_id=ids["tower"],
+                            predicate="patron_of", id=reply.receipt.assertion_id)
+        assert before["nodes"] == after["nodes"]
+    assert len(calls) == (1 if fact == "missing" else 2)
+    attempts = {e["provider_attempt_id"] for e in events if e["kind"] == "provider_call"}
+    assert len(attempts) == len(calls)
+
+
+def test_binding_requires_independent_mentions_and_keeps_long_labels():
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Mary Jane", "Jane", "Tower", "Jane Smith")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    assert isinstance(connect.bind("Connect Mary Jane to Missing as led by.", view), str)
+    assert "overlap" in connect.bind("Connect Mary Jane Smith to Tower as leader.", view)
+    binding = connect.bind("Connect Mary Jane to Tower as acting head of security for.", view)
+    assert binding.ids == ("Mary Jane", "Tower")
+    assert "acting_head_of_security_for" in binding.predicates
+    view["nodes"].pop()
+    assert connect.bind("Jane leads Mary Jane. Save that relationship.", view).ids == ("Jane", "Mary Jane")
+
+
+@pytest.mark.parametrize("dash", ["-", "‐", "‑", "–"])
+def test_hyphenated_identity_is_not_two_names(dash):
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Mira", "Jane", "Tower")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    compound = f"Mira{dash}Jane"
+    message = f"Connect {compound} to Tower as led by."
+    assert isinstance(connect.bind(message, view), str)
+    view["nodes"].append(dict(id="full", presentation=dict(recorded_names=[compound])))
+    assert connect.bind(message, view).ids == ("full", "Tower")
+
+
+def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=key, presentation=dict(recorded_names=[name]))
+                       for key, name in (("person", "Elira Vale"), ("role", "Captain"), ("watch", "Northern Watch"))],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    message = "Connect Elira Vale to Northern Watch as captain of the royal city guard."
+    binding = connect.bind(message, view)
+    label = "captain_of_the_royal_city_guard"
+    assert label in binding.pairs["person", "watch"]
+    assert label not in binding.pairs["role", "person"]
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
+
+    async def decide(request):
+        question, = request.questions
+        options = question.option_descriptions
+        assert all(not key.startswith("a") for key in options)
+        expected = "Elira Vale → captain of the royal city guard → Northern Watch"
+        return {"action": next(k for k, text in options.items() if text == expected)}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(message, dict(action="connect", endpoints="bc", wording="literal")))
+    common = dict(managed_world_id="managed", native_world_id="world", binding_version=1,
+                  expected_revision_id="rev", operation_id=str(uuid4()))
+    request = action.request(args, **common)
+    assert (request.source_id, request.target_id, request.predicate) == ("person", "watch", label)
+    with pytest.raises(ValueError, match="Unbound directed relationship"):
+        action.request(dict(args, target="a"), **common)
+
+
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     view = _read(explorer).json()["graph"]
-    assert connect.bind("Connect Northern Watch to Elira Vale as led by.", view) == (ids["tower"], ids["alice"], "led_by")
-    assert connect.bind("Connect Northern Watch to Elira Vale as reports to.", view) == (ids["tower"], ids["alice"], "reports_to")
+    for label in ("led_by", "reports_to"):
+        result = connect.bind("Connect Northern Watch to Elira Vale as " + label.replace("_", " ") + ".", view)
+        assert result.ids == (ids["alice"], ids["tower"])
+        assert label in result.predicates
     assert isinstance(connect.bind(SAVE.replace("Elira Vale", "Elira"), view), str)
     view["completeness"].update(status="partial", reasons=["non_graph_assertions"], omitted_assertions=1)
-    assert connect.bind(SAVE, view) == (ids["alice"], ids["tower"], "leads")
+    assert connect.bind(SAVE, view).ids == (ids["alice"], ids["tower"])
     view["completeness"]["reasons"].append("core_listing_incomplete")
     assert "incomplete" in connect.bind(SAVE, view)
     view["completeness"]["reasons"].pop()
@@ -182,7 +305,7 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
         attempt, = graph_attempts(chat, saved["turn_id"])
         assert attempt["terminal_status"] == "completed"
-        assert wire.calls == int(expected != "unbound")
+        assert wire.calls == int(expected != "unbound") + int(message == SAVE and choice != "discuss")
         if expected != "committed":
             assert not saved.get("graph_write_receipt")
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
@@ -197,8 +320,9 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             assert attempt["observations"][-1]["node_id"] == node["id"]
         else:
             assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
-        call, decision, invocation, result = attempt["observations"]
-        assert call["kind"] == "provider_call" and call["outcome"] == "response_received"
+        *providers, decision, invocation, result = attempt["observations"]
+        assert len(providers) == wire.calls
+        assert all(call["kind"] == "provider_call" and call["outcome"] == "response_received" for call in providers)
         assert [item["stage"] for item in (decision, invocation, result)] == [
             "selected", "invoked", "committed"]
         assert result.get("assertion_id") == saved["graph_write_receipt"]["assertion_id"]
@@ -270,7 +394,7 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         assert response.answer.status == "ok"
         assert response.graph_write_root_turn_id
         assert response.graph_write_receipt.node_id == ids["alice"]
-        assert wire.calls == 1
+        assert wire.calls == 2
     from types import SimpleNamespace
     fixture = SimpleNamespace(world_id=world, work=work, service=a.service)
     before = _read(explorer).json()["graph"]
@@ -391,7 +515,7 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
     result = chat.execute(request, **turn, **context)
     assert isinstance(result, chat.CommittedGraphWrite)
     assert chat.recover_committed(request, **turn) == result
-    assert wire.calls == 1
+    assert wire.calls == (2 if operation == "connect" else 1)
     after = _read(explorer).json()["graph"]
     assert len(after["edges"]) == int(operation != "add")
     if operation == "add":
@@ -418,7 +542,7 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
                            native_principal=principal, native_statement_transport=wire)
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
-        assert wire.calls == 1
+        assert wire.calls == 2
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",

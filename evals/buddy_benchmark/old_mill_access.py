@@ -16,6 +16,11 @@ from .old_mill_connect import (
 
 CASES = {
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
+    "role": ["Connect Elira Vale to Northern Watch as captain."],
+    "long-role": ["Connect Elira Vale to Northern Watch as captain of the royal city guard."],
+    "missing-role": ["Connect Elira Vale to Missing Watch as captain."],
+    "reverse": ["Connect Northern Watch to Elira Vale as led by."],
+    "reports": ["Connect Northern Watch to Elira Vale as reports to."],
     "natural": [
         "Add a connection between the Northern Watch and Elira Vale that Elira Vale leads the Watch."
     ],
@@ -35,7 +40,7 @@ CASES = {
     ],
     "ambiguous": ["Connect Elira to Northern Watch as leads."],
 }
-NO_GRAPH_WRITE = {"hypothetical", "quote", "ambiguous", "page"}
+NO_GRAPH_WRITE = {"missing-role", "hypothetical", "quote", "ambiguous", "page"}
 
 
 def exercise(out, bundle, surface, variant):
@@ -51,6 +56,14 @@ def exercise(out, bundle, surface, variant):
     names = list(MILL_OBJECTS)
     source, label, target = "Elira Vale", "leads", "Northern Watch"
     lookup = "Who leads the Northern Watch?"
+    if variant in {"role", "long-role", "missing-role"}:
+        names.append(("Captain", "person"))
+        label = "captain_of_the_royal_city_guard" if variant == "long-role" else "captain"
+        lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
+    if variant in {"reverse", "reports"}:
+        source, target = target, source
+        label = "led_by" if variant == "reverse" else "reports_to"
+        lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
     if variant == "patron":
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"

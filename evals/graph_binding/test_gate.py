@@ -1,5 +1,7 @@
 """Checks for the isolated Graph comparison. No inference or database."""
 
+import hashlib
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -7,6 +9,20 @@ from . import run
 
 
 class BindingGate(unittest.TestCase):
+    def historical_inputs(self, gate, frozen):
+        # Only tests read history. The live runner must reject a changed checkout.
+        record = gate.load(gate.ROOT / "catalog.json")[run.FAMILY]
+        ref = "b49b56d8048e0f362681737331e78be79a695faf"
+
+        def digest(path):
+            data = subprocess.check_output(
+                ["git", "show", f"{ref}:{path.relative_to(run.ROOT)}"], cwd=run.ROOT
+            )
+            return hashlib.sha256(data).hexdigest()
+
+        self.assertEqual(digest(run.EVIDENCE), record["evidence_sha256"])
+        return dict(frozen, control=digest(run.PRODUCT))
+
     def test_no_expected_values_or_other_metadata(self):
         state = run.request_state(["Ada", "Bay"], ["Earlier", "Now"])
         self.assertEqual(
@@ -30,7 +46,7 @@ class BindingGate(unittest.TestCase):
             actual, frozen = run.facts(gate, arm)
             manifest = run.HERE / (arm + ".json")
             record = gate.load(gate.ROOT / "catalog.json")[run.FAMILY]
-            self.assertEqual(gate.digest(run.EVIDENCE), record["evidence_sha256"])
+            frozen = self.historical_inputs(gate, frozen)
             with self.assertRaisesRegex(ValueError, "Existing experiment"):
                 gate.validate(record, gate.load(manifest), actual, frozen)
             gate.validate(
@@ -78,11 +94,15 @@ class BindingGate(unittest.TestCase):
             capture.assert_not_called()
 
     def test_known_work_stops_before_inference(self):
+        gate = run.policy()
+        record = gate.load(gate.ROOT / "catalog.json")[run.FAMILY]
+        _, frozen = run.facts(gate, "command")
+        reason = "Existing experiment" if frozen == record["freeze"] else "Frozen"
         with (
             patch("sys.argv", ["run", "command"]),
             patch.object(run, "capture") as capture,
         ):
-            with self.assertRaisesRegex(ValueError, "Existing experiment"):
+            with self.assertRaisesRegex(ValueError, reason):
                 run.main()
             capture.assert_not_called()
 
@@ -94,6 +114,7 @@ class BindingGate(unittest.TestCase):
         actual, frozen = run.facts(
             gate, "finite-advice-" + gate.digest(advice.__file__)
         )
+        frozen = self.historical_inputs(gate, frozen)
         plan = gate.load(run.HERE / "advice.json")
         with self.assertRaisesRegex(ValueError, "Existing experiment"):
             gate.validate(record, plan, actual, frozen)
