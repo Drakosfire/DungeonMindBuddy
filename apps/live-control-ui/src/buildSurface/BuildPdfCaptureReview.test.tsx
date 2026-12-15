@@ -1,10 +1,10 @@
 import {fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {expect, it, vi} from "vitest";
-import {authenticatedApiFetch} from "../api/liveApi";
+import {authenticatedApiFetch, usesLoopbackLiveApi} from "../api/liveApi";
 import {openRetainedPdf, pdfRegionKey, retainedPdfKey} from "../api/retainedPdfRegions";
 import {BuildPdfPreview, CropOcr, PdfPages} from "./BuildPdfPreview";
 
-vi.mock("../api/liveApi", () => ({authenticatedApiFetch: vi.fn()}));
+vi.mock("../api/liveApi", () => ({authenticatedApiFetch: vi.fn(), usesLoopbackLiveApi: vi.fn()}));
 
 const region = {
   source_revision_id: "srev:fixture", content_sha256: "a".repeat(64),
@@ -86,7 +86,8 @@ it("keeps image-only OCR as an image result without a statblock candidate", asyn
 
 vi.mock("pdfjs-dist", () => ({ GlobalWorkerOptions: {}, getDocument: vi.fn() }));
 
-it("validates a repeat capture without reloading PDF.js", async () => {
+it.each([true, false])("validates a repeat capture without reloading PDF.js (loopback %s)", async local => {
+  vi.mocked(usesLoopbackLiveApi).mockReturnValue(local);
   const {getDocument} = await import("pdfjs-dist");
   const load = vi.mocked(getDocument).mockClear();
   const getTextContent = vi.fn(async () => ({items: []}));
@@ -153,6 +154,9 @@ it("validates a repeat capture without reloading PDF.js", async () => {
     expect(revokeUrl).toHaveBeenCalledWith("blob:fixture");
     await screen.findByText(/No PDF text runs were selected/);
     expect(getTextContent).toHaveBeenCalledTimes(1);
+    const localActions = ["Read capture with OCR", "Ask Buddy about this capture"].map(
+      name => screen.queryByRole("button", {name, hidden: true}),
+    );
 
     fireEvent.click(screen.getByRole("button", {name: "Next page"}));
     await selectCrop(2);
@@ -164,6 +168,7 @@ it("validates a repeat capture without reloading PDF.js", async () => {
     expect(getTextContent).toHaveBeenCalledTimes(3);
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith("blob:recapture");
+    expect(localActions.map(Boolean)).toEqual([local, local]);
   } finally {
     context.mockRestore();
     image.mockRestore();

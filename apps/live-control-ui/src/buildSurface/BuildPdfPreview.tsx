@@ -7,7 +7,7 @@ import { hasRecognizablePdfStatblockStructure, PdfStatblockCandidate } from "./P
 import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
 import { openRetainedPdf, PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
-import { authenticatedApiFetch } from "../api/liveApi";
+import { authenticatedApiFetch, usesLoopbackLiveApi } from "../api/liveApi";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -411,7 +411,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
                   locator={captureLocator(receipt, page, capture.region)}
                   clipped={clippedText}
                 />}
-                {worldId && receipt && (textError || capturedText !== undefined) && (
+                {worldId && receipt && (textError || capturedText !== undefined) && usesLoopbackLiveApi() && (
                   <CropOcr key={capture.id} worldId={worldId} region={captureLocator(receipt, page, capture.region)} hasPdfText={Boolean(capturedText)} />
                 )}
               </details>
