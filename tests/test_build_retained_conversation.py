@@ -1421,12 +1421,14 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     before = pages.snapshot_page(document_id, world_id=case.world)
     case.writer.revision_relation = "accept"
     case.writer.saved_offer = None
+    if change == "same_text":
+        case.writer.replacement = "The linen inventory lists seven towels."
     replies = []
     respond = case.writer.output_response
 
     def record_reply(req, body, candidate):
         if "replacement" in candidate:
-            assert candidate["replacement"] is None
+            assert candidate["replacement"] == getattr(case.writer, "replacement", None)
             replies.append(case.writer.revision_input["latest_author_reply"])
         return respond(req, body, candidate)
 
@@ -1436,11 +1438,24 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     assert result.status_code == 200, result.text[:300]
     accepted = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
     opening, = [e for e in accepted.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
-    assert pages.snapshot_page(document_id, world_id=case.world) == before
+    after = pages.snapshot_page(document_id, world_id=case.world)
     target = opening.revision_destination
     assert opening.requested_work == "discuss"
+    if change == "same_text":
+        from application_state.agent_conversation.revision_commit import receipt
+        assert before.page.object_revision > claim.page.registry_revision
+        assert target.object_revision == before.page.object_revision
+        assert target.working_copy_revision == before.working_copy_revision
+        assert receipt(accepted).before == target
+        assert after.markdown == case.writer.replacement
+        assert after.page.object_revision == before.page.object_revision + 1
+        assert case.client.post("/api/live/agent/turn", json=request).status_code == 200
+        assert pages.snapshot_page(document_id, world_id=case.world) == after
+        assert replies == [request["message"]]
+        return
+    assert after == before
     if change and not missing:
-        assert target == ("stale" if change == "same_text" else change)
+        assert target == change
         return
     assert replies == [request["message"]] * 2
     assert target.work_revision_id == before.committed_revision.work_revision_id
@@ -1460,6 +1475,13 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     assert prepared.target == target
     assert prepared.prompt() == dict(original_paragraph=read.markdown.rstrip(),
         author_correction=turn.user_text, accepted_offer=focus.proposal.text, latest_author_reply=accepted.user_text)
+    # Even a clean counter advance after preparation cannot move the locked target.
+    pages.save_draft(document_id, before.markdown, world_id=case.world,
+        expected_revision=before.page.object_revision,
+        expected_working_copy_revision=before.working_copy_revision)
+    with pages.page_read_snapshot() as conn, pytest.raises(ApplicationStateConflictError, match="cited passage changed"):
+        writer_input(conn, accepted, readers)
+    assert receipt(accepted) is None
     save_page(tmp_path, document_id, "Subsequent edit.")
     with pages.page_read_snapshot() as conn, pytest.raises(ApplicationStateConflictError):
         writer_input(conn, accepted, readers)

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Accept after a clean autosave.** Cite one related page and offer a correction. Advance its working copy without changing text. Accept, verify the new basis and replay the request. Require one replacement and one receipt. Contrast a dirty draft, changed prose, different title or visibility, recap, competing candidates and later changes under the write lock.
+
 **Preserve the accepting reply.** Put dawn and dusk in one paragraph. Verify the writer receives the original correction and exact choice. Reject a forged reply at verification. With only dawn available a dusk request must leave the source unchanged. Repeat after a confirmed empty writer result.
 
 **Keep an offered choice executable (open).** With two saved accounts, correct one unspecified crossing. Require one revision offer asking which crossing to change. Answer with the time. Check the saved passage and the untouched account after reload. A prose-only question, manual handoff, unsupported inability claim or second confirmation fails.
