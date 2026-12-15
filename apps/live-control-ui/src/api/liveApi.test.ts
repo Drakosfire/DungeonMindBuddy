@@ -62,6 +62,7 @@ import {
   getStatblockCandidate,
   createThreatDraft,
   generateThreatDraftCandidate,
+  authenticatedApiFetch,
   getThreatDraft,
   validateStatblockDefinition,
   acceptThreatDraftMechanics,
@@ -78,9 +79,8 @@ import {
   verifyStatblockRetrieval,
 } from "./liveApi";
 import {
-  beginThreatPublicationOperation,
-  prepareThreatIdentityCandidates,
-  confirmThreatPublicationCommit,
+  getThreatIdentityResolution,
+  getThreatPublicationOperation,
   getThreatPublicationCommit,
 } from "./threatPublicationApi";
 import type {
@@ -512,8 +512,10 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    const publication = await import("./threatPublicationApi");
-    await expect(publication.prepareThreatIdentityCandidates("draft-a", "operation-a")).rejects.toMatchObject({
+    await expect(api.authenticatedApiFetch(
+      "/api/live/threat-drafts/draft-a/publication-operations/operation-a/identity-candidates/prepare",
+      { method: "POST", body: "{}" },
+    )).rejects.toMatchObject({
       name: "LiveApiError",
       status: 0,
       message: expect.stringContaining("loopback"),
@@ -783,15 +785,6 @@ describe("Threat publication API", () => {
   const proposalId = "33333333-3333-4333-8333-333333333333";
   const commitId = "44444444-4444-4444-8444-444444444444";
 
-  const beginRequest = {
-    schema: "dmb_begin_threat_publication_operation_request_v1" as const,
-    operation_id: operationId,
-    expected_draft_version: 2,
-    expected_parent_revision_id: "rev-head-1",
-    actor: "gm",
-    operator_note: null,
-  };
-
   const readyOperation = {
     schema: "dmb_threat_publication_operation_v1" as const,
     operation_id: operationId,
@@ -864,48 +857,51 @@ describe("Threat publication API", () => {
     message: "Another publication operation is active.",
   };
 
-  it("begin posts exact path + body; 201/200 returns envelope", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(mockJsonResponse(operationEnvelope, { ok: true, status: 201 }))
-      .mockResolvedValueOnce(mockJsonResponse(operationEnvelope, { ok: true, status: 200 }));
+  it("reads the exact historical operation without a write", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJsonResponse(operationEnvelope));
+    expect(await getThreatPublicationOperation(draftId, operationId)).toEqual(operationEnvelope);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe(`/api/live/threat-drafts/${draftId}/publication-operations/${operationId}`);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(init?.body).toBeUndefined();
+  });
 
-    const created = await beginThreatPublicationOperation(draftId, beginRequest);
-    expect(created).toEqual(operationEnvelope);
+  it("checks historical identity candidates against the retained operation", async () => {
+    const resolutionId = "55555555-5555-4555-8555-555555555555";
+    const envelope = (candidateOperation: string) => ({
+      schema: "dmb_threat_publication_identity_response_v1",
+      draft_id: draftId, operation_id: operationId, predecessor_usable: true,
+      result_label: "publication_identity_refused",
+      resolution: {
+        schema: "dmb_threat_publication_identity_resolution_v1",
+        draft_id: draftId, operation_id: operationId, resolution_id: resolutionId,
+        candidate_set: {
+          schema: "dmb_threat_identity_candidate_set_v1",
+          draft_id: draftId, operation_id: candidateOperation,
+          candidates: [], candidate_set_digest: "sha256:" + "b".repeat(64),
+        },
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(mockJsonResponse(envelope(operationId)))
+      .mockResolvedValueOnce(mockJsonResponse(envelope("other")));
+    const read = () => getThreatIdentityResolution(draftId, operationId, resolutionId);
+    await expect(read()).resolves.toEqual(envelope(operationId));
     expect(fetchSpy.mock.calls[0][0]).toBe(
-      `/api/live/threat-drafts/${draftId}/publication-operations`,
+      `/api/live/threat-drafts/${draftId}/publication-operations/${operationId}/identity-resolutions/${resolutionId}`,
     );
-    expect(fetchSpy.mock.calls[0][1]?.method).toBe("POST");
-    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toEqual(beginRequest);
-
-    const replayed = await beginThreatPublicationOperation(draftId, beginRequest);
-    expect(replayed).toEqual(operationEnvelope);
-    expect(fetchSpy.mock.calls[1][0]).toBe(
-      `/api/live/threat-drafts/${draftId}/publication-operations`,
-    );
+    expect(fetchSpy.mock.calls[0][1]?.method ?? "GET").toBe("GET");
+    await expect(read()).rejects.toMatchObject({ name: "LiveApiError", status: 200 });
   });
 
   it("sends the in-memory credential on the identity-candidate graph read", async () => {
     setNativeGraphAccessToken("test-only-local-operator-credential-value");
-    const response = {
-      schema: "dmb_threat_publication_identity_response_v1",
-      draft_id: draftId,
-      operation_id: operationId,
-      result_label: "publication_identity_candidates_ready",
-      candidate_set: {
-        schema: "dmb_threat_identity_candidate_set_v1",
-        draft_id: draftId,
-        operation_id: operationId,
-        candidates: [],
-        candidate_set_digest: "sha256:" + "b".repeat(64),
-      },
-      predecessor_usable: true,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      mockJsonResponse(response),
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse({}));
+    await authenticatedApiFetch(
+      `/api/live/threat-drafts/${draftId}/publication-operations/${operationId}/identity-candidates/prepare`,
+      { method: "POST", body: "{}" },
     );
-
-    await prepareThreatIdentityCandidates(draftId, operationId);
 
     const [url, init] = fetchSpy.mock.calls[0];
     expect(String(url)).toBe(
@@ -917,17 +913,17 @@ describe("Threat publication API", () => {
     expect(String(init?.body)).not.toContain("test-only-local-operator-credential-value");
   });
 
-  it("begin 409 with valid publication envelope returns envelope (does not throw)", async () => {
+  it("operation read 409 with valid publication envelope returns envelope (does not throw)", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJsonResponse(noRecordEnvelope, { ok: false, status: 409, statusText: "Conflict" }),
     );
 
-    const result = await beginThreatPublicationOperation(draftId, beginRequest);
+    const result = await getThreatPublicationOperation(draftId, operationId);
     expect(result).toEqual(noRecordEnvelope);
     expect(result.result_label).toBe("publication_busy");
   });
 
-  it("begin 503 with valid envelope returns envelope", async () => {
+  it("operation read 503 with valid envelope returns envelope", async () => {
     const unavailableEnvelope = {
       ...noRecordEnvelope,
       result_label: "publication_graph_unavailable" as const,
@@ -937,12 +933,12 @@ describe("Threat publication API", () => {
       mockJsonResponse(unavailableEnvelope, { ok: false, status: 503, statusText: "Service Unavailable" }),
     );
 
-    const result = await beginThreatPublicationOperation(draftId, beginRequest);
+    const result = await getThreatPublicationOperation(draftId, operationId);
     expect(result).toEqual(unavailableEnvelope);
     expect(result.result_label).toBe("publication_graph_unavailable");
   });
 
-  it("begin 500 or 418 with JSON lacking result_label throws LiveApiError", async () => {
+  it("operation read 500 or 418 with JSON lacking result_label throws LiveApiError", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         mockJsonResponse({ schema: "dmb_error_v1", message: "Internal error" }, { ok: false, status: 500 }),
@@ -951,17 +947,17 @@ describe("Threat publication API", () => {
         mockJsonResponse({ detail: "I am a teapot" }, { ok: false, status: 418, statusText: "I'm a teapot" }),
       );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 500,
     });
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 418,
     });
   });
 
-  it("begin 500 integrity envelope with known label is preserved", async () => {
+  it("operation read 500 integrity envelope with known label is preserved", async () => {
     const integrityEnvelope = {
       ...noRecordEnvelope,
       result_label: "publication_integrity_failure" as const,
@@ -971,7 +967,7 @@ describe("Threat publication API", () => {
       mockJsonResponse(integrityEnvelope, { ok: false, status: 500, statusText: "Internal Server Error" }),
     );
 
-    const result = await beginThreatPublicationOperation(draftId, beginRequest);
+    const result = await getThreatPublicationOperation(draftId, operationId);
     expect(result).toEqual(integrityEnvelope);
     expect(result.result_label).toBe("publication_integrity_failure");
   });
@@ -983,7 +979,7 @@ describe("Threat publication API", () => {
       result_label,
     }, { ok: true, status: 200 }));
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 200,
     });
@@ -1021,16 +1017,16 @@ describe("Threat publication API", () => {
         ),
       );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       message: expect.stringMatching(/schema|result_label|status|record/i),
       status: 200,
     });
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 200,
     });
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 200,
     });
@@ -1050,7 +1046,7 @@ describe("Threat publication API", () => {
       ),
     );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 201,
     });
@@ -1073,7 +1069,7 @@ describe("Threat publication API", () => {
       ),
     );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 201,
     });
@@ -1084,7 +1080,7 @@ describe("Threat publication API", () => {
       mockJsonResponse(operationEnvelope, { ok: false, status: 409, statusText: "Conflict" }),
     );
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toMatchObject({
       name: "LiveApiError",
       status: 409,
     });
@@ -1162,7 +1158,7 @@ describe("Threat publication API", () => {
     expect(result.commit_admitted).toBeNull();
   });
 
-  it("begin HTML/non-JSON error body throws", async () => {
+  it("operation read HTML/non-JSON error body throws", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: false,
       status: 502,
@@ -1170,7 +1166,7 @@ describe("Threat publication API", () => {
       text: async () => "<html><body>Bad Gateway</body></html>",
     } as Response);
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toSatisfy(
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toSatisfy(
       (error: unknown) =>
         error instanceof Error
         && (error.name === "LiveApiError" || error.name === "Error")
@@ -1244,88 +1240,11 @@ describe("Threat publication API", () => {
     expect(String(url)).not.toContain("current");
   });
 
-  it("confirmThreatPublicationCommit POSTs exact path + body", async () => {
-    const confirmRequest = {
-      schema: "dmb_confirm_threat_publication_request_v1" as const,
-      commit_id: commitId,
-      sealed_proposal_digest: `sha256:${"a".repeat(64)}`,
-      expected_parent_revision_id: "rev-head-1",
-      actor: "gm",
-      operator_note: null,
-    };
-    const commitEnvelope = {
-      schema: "dmb_threat_publication_commit_response_v1" as const,
-      draft_id: draftId,
-      operation_id: operationId,
-      proposal_id: proposalId,
-      commit_id: commitId,
-      result_label: "publication_commit_verified" as const,
-      commit_admitted: true,
-      commit: {
-        schema: "dmb_threat_publication_commit_v1" as const,
-        commit_id: commitId,
-        request_digest: "sha256:req",
-        draft_id: draftId,
-        operation_id: operationId,
-        proposal_id: proposalId,
-        proposal_request_digest: "sha256:preq",
-        sealed_proposal_digest: `sha256:${"a".repeat(64)}`,
-        sealed_proposal_version: 1,
-        resolution_id: "55555555-5555-4555-8555-555555555555",
-        source_digest: "sha256:source",
-        resolution_request_digest: "sha256:resreq",
-        candidate_set_digest: "sha256:candidates",
-        world_id: "world-1",
-        campaign_id: "campaign-1",
-        expected_parent_revision_id: "rev-head-1",
-        expected_contribution_id: "contrib-1",
-        expected_contribution_source_payload_sha256: `sha256:${"b".repeat(64)}`,
-        accepted_assertion_ids: ["assert-1"],
-        decision: "create_new" as const,
-        threat_node_id: "threat:new-1",
-        selected_target: null,
-        external_resource_node_id: "resource-1",
-        binding_id: "binding-1",
-        binding_edge_id: "edge-1",
-        state: "committed_verified" as const,
-        merge_attempt_count: 1 as const,
-        committed_revision_id: "rev-head-2",
-        recovered_via_operation_lookup: false,
-        verification_status: "passed" as const,
-        verification_codes: [] as string[],
-        warnings: [] as string[],
-        created_by: "gm",
-        operator_note: null,
-        created_at: "2026-08-04T00:00:00.000Z",
-        updated_at: "2026-08-04T00:00:00.000Z",
-      },
-      retry_allowed: false,
-      message: null,
-    };
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(mockJsonResponse(commitEnvelope));
-
-    const result = await confirmThreatPublicationCommit(
-      draftId,
-      operationId,
-      proposalId,
-      confirmRequest,
-    );
-
-    expect(result).toEqual(commitEnvelope);
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchSpy.mock.calls[0];
-    expect(String(url)).toBe(
-      `/api/live/threat-drafts/${draftId}/publication-operations/${operationId}/proposals/${proposalId}/commits`,
-    );
-    expect(init?.method).toBe("POST");
-    expect(JSON.parse(String(init?.body))).toEqual(confirmRequest);
-  });
-
   it("propagates fetch transport rejection", async () => {
     const transportError = new TypeError("Failed to fetch");
     vi.spyOn(globalThis, "fetch").mockRejectedValue(transportError);
 
-    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toBe(transportError);
+    await expect(getThreatPublicationOperation(draftId, operationId)).rejects.toBe(transportError);
   });
 
   it("createThreatDraft via apiFetch still throws LiveApiError on ok:false without publication envelope", async () => {

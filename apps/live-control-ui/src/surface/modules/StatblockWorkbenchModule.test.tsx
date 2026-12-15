@@ -117,6 +117,10 @@ function successValidate(
   };
 }
 
+function watchNetwork() {
+  return vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   sessionStorage.clear();
@@ -612,7 +616,7 @@ describe("World-scoped mounted Workbench", () => {
     const request = { expected_draft_version: 1, client_request_id: "fixture-only" };
     h.complete("draft-a", request);
     h.drafts.set("draft-a", { ...h.drafts.get("draft-a")!, workflow_state: "mechanics_saved" });
-    const begin = vi.spyOn(publicationApi, "beginThreatPublicationOperation");
+    const network = watchNetwork();
     const user = userEvent.setup();
     render(<StatblockWorkbenchModule />);
     await user.type(screen.getByPlaceholderText("cand_…"), "cand_fixture1");
@@ -620,7 +624,7 @@ describe("World-scoped mounted Workbench", () => {
     await waitFor(() => expect(screen.getByTestId("world-publication-unavailable")).toBeTruthy());
     expect(screen.queryByTestId("threat-publication-panel")).toBeNull();
     expect(h.project).not.toHaveBeenCalled();
-    expect(begin).not.toHaveBeenCalled();
+    expect(network).not.toHaveBeenCalled();
   });
 
   it.each(["foreign", "orphan"])("quarantines previously admitted actions when a %s candidate fails ownership", async (kind) => {
@@ -5208,12 +5212,6 @@ describe("StatblockWorkbenchModule", () => {
             draft_version: 2, accepted_mechanics_ref: mechanicsSavedRef()},
           state, stale_reasons: [], created_by: "gm", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z"}};
     }
-    function forbidClassicWrites() {
-      return ["beginThreatPublicationOperation", "refreshThreatPublicationOperation", "cancelThreatPublicationOperation",
-        "retryThreatPublicationOperation", "prepareThreatIdentityCandidates", "createThreatIdentityResolution",
-        "prepareThreatPublicationProposal", "confirmThreatPublicationCommit"].map(name =>
-          vi.spyOn(publicationApi, name as "beginThreatPublicationOperation").mockRejectedValue(new Error("Retired write dispatched")));
-    }
     async function loadHistoricalDraft(overrides: Partial<ThreatDraftV1> = {}) {
       vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue(activeWithDraft());
       vi.spyOn(liveApi, "getThreatDraft").mockResolvedValue(threatDraftFixture({
@@ -5229,7 +5227,7 @@ describe("StatblockWorkbenchModule", () => {
     }
 
     it("keeps saved mechanics and historical inspection available without any head lookup", async () => {
-      const classic = forbidClassicWrites();
+      const network = watchNetwork();
       const head = vi.spyOn(liveApi, "postWorldGraphProjection").mockRejectedValue(new Error("No current head"));
       const nativeHead = vi.spyOn(liveApi, "postManagedWorldGraphProjection").mockRejectedValue(new Error("No native head"));
       await loadHistoricalDraft();
@@ -5240,11 +5238,11 @@ describe("StatblockWorkbenchModule", () => {
       expect(within(screen.getByTestId("workbench-edit-dock")).getByRole("button", {name: "Re-read history"})).toBeTruthy();
       expect(screen.queryByTestId("publish")).toBeNull();
       expect(head).not.toHaveBeenCalled(); expect(nativeHead).not.toHaveBeenCalled();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it("preserves V1 Accept/Save mechanics and refreshes its draft without creating publication", async () => {
-      const classic = forbidClassicWrites();
+      const network = watchNetwork();
       vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue(activeWithDraft());
       const getDraft = vi.spyOn(liveApi, "getThreatDraft").mockResolvedValue(threatDraftFixture());
       vi.spyOn(liveApi, "validateStatblockDefinition").mockResolvedValue(successValidate("valid"));
@@ -5264,12 +5262,12 @@ describe("StatblockWorkbenchModule", () => {
       await screen.findByTestId("revise-mechanics-saved-boundary");
       expect(getDraft.mock.calls.length).toBeGreaterThanOrEqual(2);
       expect(screen.getByTestId("threat-publication-panel")).toBeTruthy();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it("keeps old history reachable after the V1 draft leaves mechanics_saved", async () => {
       const raw = retainPointer(), reads = vi.spyOn(publicationApi, "getThreatPublicationOperation").mockResolvedValue(recordedOperation());
-      const classic = forbidClassicWrites();
+      const network = watchNetwork();
       await loadHistoricalDraft({version: 8, workflow_state: "candidate_ready", accepted_mechanics_ref: null});
       await screen.findByTestId("publication-history-records");
       expect(screen.getByText(/Retained draft version: 2/)).toBeTruthy();
@@ -5278,11 +5276,11 @@ describe("StatblockWorkbenchModule", () => {
       expect(reads).toHaveBeenCalledExactlyOnceWith(DRAFT_ID, OPERATION_ID);
       expect(sessionStorage.getItem(pointerKey())).toBe(raw);
       expect(screen.queryByTestId("publish")).toBeNull();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it.each(["recorded", "cancelled", "missing", "outage"])("preserves the pointer and editor for %s history with no head", async (state) => {
-      const raw = retainPointer(), classic = forbidClassicWrites();
+      const raw = retainPointer(), network = watchNetwork();
       const accept = vi.spyOn(liveApi, "acceptThreatDraftMechanics").mockRejectedValue(new Error("Saved mechanics must not be accepted again"));
       const head = vi.spyOn(liveApi, "postWorldGraphProjection").mockResolvedValue(legacyProjectionFixture(null));
       const reads = vi.spyOn(publicationApi, "getThreatPublicationOperation");
@@ -5300,11 +5298,11 @@ describe("StatblockWorkbenchModule", () => {
       expect(accept).not.toHaveBeenCalled();
       expect(screen.queryByTestId("publication-head-unavailable")).toBeNull();
       expect(head).not.toHaveBeenCalled();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
 
     it("switches retained draft scope without erasing old history or displaying a delayed old record", async () => {
-      const rawA = retainPointer(), rawB = retainPointer(DRAFT_B_ID), classic = forbidClassicWrites();
+      const rawA = retainPointer(), rawB = retainPointer(DRAFT_B_ID), network = watchNetwork();
       let finish!: (value: import("../../api/types").ThreatPublicationOperationResponseV1) => void;
       const reads = vi.spyOn(publicationApi, "getThreatPublicationOperation").mockReturnValueOnce(new Promise(resolve => {finish = resolve;}))
         .mockResolvedValueOnce(recordedOperation(threatDraftFixture({draft_id: DRAFT_B_ID, name: "Draft B"})));
@@ -5328,7 +5326,7 @@ describe("StatblockWorkbenchModule", () => {
       expect(sessionStorage.getItem(pointerKey())).toBe(rawA);
       expect(sessionStorage.getItem(pointerKey(DRAFT_B_ID))).toBe(rawB);
       expect(screen.getByTestId("threat-publication-panel")).toBeTruthy();
-      for (const fn of classic) expect(fn).not.toHaveBeenCalled();
+      expect(network).not.toHaveBeenCalled();
     });
   });
 });
