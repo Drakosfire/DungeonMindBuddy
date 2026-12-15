@@ -139,3 +139,7 @@ settings and inputs. For a new workflow register its baseline and wire the
 gate before experimenting, including scratch runs. Declare intentional
 ablations and justify repeats. Preserve receipts, report gains and regressions,
 and promote only by an explicit reviewed decision. Keep private evidence local.
+
+Verify inherited and replacement capabilities on the constructed worker before
+benchmark queries. Require a shared receipt with live measurements. A plan,
+mapped labels or raw graph counts alone cannot establish usable traversal.

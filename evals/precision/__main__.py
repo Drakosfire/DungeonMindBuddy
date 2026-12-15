@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import time
+import sys
 
 from evals.srd_research import MODELS, policy, verify
 
@@ -39,6 +40,11 @@ def main():
     parser.add_argument("--arm", choices=list("BCDEFGH"))
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--control", type=Path)
+    parser.add_argument(
+        "--probe-only",
+        action="store_true",
+        help="Construct and verify the worker without running benchmark queries",
+    )
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":
         parser.error("Use PYTHONHASHSEED=0 for reproducible lexical ties")
@@ -76,11 +82,12 @@ def main():
         crosswalk=gate.digest(b / "map.json"),
         writer="off",
     )
-    with gate.experiment(
-        "srd-retrieval", args.plan, args.evidence, actual, frozen
-    ) as receipt:
+
+    def construct():
+        nonlocal setup, init, search
+        if "evals.precision.snapshot" in sys.modules:
+            raise RuntimeError("Run each arm in a fresh process")
         args.output.mkdir()
-        print("Admitted", receipt, flush=True)
         start = time.perf_counter()
         corpus = (
             prepare(gate, args.arm, root, b, args.cache, args.output / "snapshot")
@@ -97,9 +104,23 @@ def main():
             CUDA_VISIBLE_DEVICES="",
         )
         start = time.perf_counter()
-        from .pipeline import search
+        from . import pipeline, probes
+
+        search = pipeline.search
 
         init = time.perf_counter() - start
+        observed = probes.measure()
+        print(json.dumps(observed), flush=True)
+        return observed
+
+    setup = init = search = None
+    with gate.experiment(
+        "srd-retrieval", args.plan, args.evidence, actual, frozen, construct=construct
+    ) as receipt:
+        print("Verified", receipt, flush=True)
+        if args.probe_only:
+            return
+        started = time.perf_counter()
         with (args.output / "packets.jsonl").open("x") as stream:
             for j, q in enumerate(queries, 1):
                 row = search(q["question"])
@@ -113,7 +134,7 @@ def main():
                     load=init,
                     prepare=setup,
                     arm=args.arm or "A",
-                    elapsed=time.perf_counter() - start,
+                    elapsed=init + time.perf_counter() - started,
                     writer_calls=0,
                     receipt=receipt.name,
                 )
