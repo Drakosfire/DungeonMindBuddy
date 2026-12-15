@@ -40,12 +40,16 @@ class Wire(httpx2.AsyncBaseTransport):
             assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
-            assert body["state"] == {"request": SAVE, "relationship": "leads"}
-            assert set(labels) == {"graph_connect", "discuss", "clarify"}
+            assert body["state"] == {"request": SAVE}
+            assert set(labels) == {"a_to_b", "b_to_a", "discuss", "clarify"}
+            assert "elira vale" in labels["a_to_b"] and "northern watch" in labels["a_to_b"]
+        choices = {"action": "a_to_b" if self.selected == "graph_connect" else self.selected,
+                   "relationship": "leads"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
-            "answers": {"action": {"type": "choice", "choice": self.selected, "confidence": 1,
-                "probabilities": {k: float(k == self.selected) for k in labels}}}})
+            "answers": {name: {"type": "choice", "choice": choices[name], "confidence": 1,
+                "probabilities": {k: float(k == choices[name]) for k in question["criteria"]}}
+                for name, question in body["questions"].items()}})
 
 
 def command(message=SAVE):
@@ -115,14 +119,62 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
     assert all(event["assertion_id"] is None for event in actions)
 
 
+@pytest.mark.parametrize("phrase, normalized", [("patron_of", None), ("as_patron_of", "patron_of"), ("as_patron_of", "?")])
+def test_connect_binding_from_ordinary_language(explorer, monkeypatch, phrase, normalized):
+    """Exercise the effect boundary directly. Discovery is a separate browser gate."""
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    ids = _seed_objects(explorer, person="Zara", location="Harbor")
+    message = ("Add a connection between Harbor and Zara that Zara is Harbor’s patron."
+               if normalized is None else "Please record Zara as patron of Harbor.")
+
+    class Select(httpx2.AsyncBaseTransport):
+        async def handle_async_request(self, request):
+            body = json.loads(request.content)
+            if "action" in body["questions"]:
+                assert body["state"] == {"request": message}
+                assert "zara → relationship → harbor" in body["questions"]["action"]["criteria"]["b_to_a"]
+                selected = {"action": "b_to_a", "relationship": phrase}
+            else:
+                assert body["state"] == {"phrase": "as patron of"}
+                selected = {"fact": normalized}
+            assert set(body["questions"]) == set(selected)
+            return httpx2.Response(200, request=request, json={"model": body["model"],
+                "usage": {"input_tokens": 132, "output_tokens": 14},
+                "answers": {name: {"type": "choice", "choice": selected[name], "confidence": 1,
+                    "probabilities": {k: float(k == selected[name]) for k in question["criteria"]}}
+                    for name, question in body["questions"].items()}})
+
+    before = _read(explorer).json()["graph"]
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    calls, events = [], []
+    context = dict(trace=None, transport=Select(), calls=calls, renew=lambda: None, observe=events.append)
+    request = connect.ConnectRequest(message)
+    reply = chat.execute(request, **turn, **context)
+    after = _read(explorer).json()["graph"]
+    if normalized == "?":
+        assert reply == connect.GraphConnect.declined and before == after
+        assert [e["stage"] for e in events if e["kind"] == "pi_action"] == ["clarify"]
+    else:
+        assert chat.execute(request, **turn, **context) == reply
+        edge, = after["edges"]
+        assert edge == dict(source_id=ids["alice"], target_id=ids["tower"],
+                            predicate="patron_of", id=reply.receipt.assertion_id)
+        assert before["nodes"] == after["nodes"]
+    assert len(calls) == 1 + int(normalized is not None)
+    attempts = {e["provider_attempt_id"] for e in events if e["kind"] == "provider_call"}
+    assert len(attempts) == len(calls)
+
+
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     view = _read(explorer).json()["graph"]
-    assert connect.bind("Connect Northern Watch to Elira Vale as led by.", view) == (ids["tower"], ids["alice"], "led_by")
-    assert connect.bind("Connect Northern Watch to Elira Vale as reports to.", view) == (ids["tower"], ids["alice"], "reports_to")
+    for label in ("led_by", "reports_to"):
+        result = connect.bind("Connect Northern Watch to Elira Vale as " + label.replace("_", " ") + ".", view)
+        assert result.ids == (ids["alice"], ids["tower"])
+        assert label in result.predicates
     assert isinstance(connect.bind(SAVE.replace("Elira Vale", "Elira"), view), str)
     view["completeness"].update(status="partial", reasons=["non_graph_assertions"], omitted_assertions=1)
-    assert connect.bind(SAVE, view) == (ids["alice"], ids["tower"], "leads")
+    assert connect.bind(SAVE, view).ids == (ids["alice"], ids["tower"])
     view["completeness"]["reasons"].append("core_listing_incomplete")
     assert "incomplete" in connect.bind(SAVE, view)
     view["completeness"]["reasons"].pop()

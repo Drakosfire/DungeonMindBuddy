@@ -200,70 +200,77 @@ def discover(request):
     return None
 
 
+@dataclass(frozen=True)
+class ConnectionOptions:
+    names: tuple[str, str]
+    ids: tuple[str, str]
+    predicates: tuple[str, ...]
+
+
 def bind(message, graph):
-    """A choice may narrow an exact reference. It may never select a namesake."""
+    """Resolve identities without inferring their roles from mention order."""
     if explorer.incomplete_identity_lookup(graph):
         return "The World lookup is incomplete. I couldn't verify both objects. Nothing changed."
-    text = message.strip().rstrip(".").strip().casefold().removeprefix("please ")
-    explicit = text.startswith(("connect ", "link "))
-    if explicit:
-        text, _, label = text.split(" ", 1)[1].rpartition(" as ")
-    else:
-        text = text.rsplit(". save ", 1)[0]
+    text = message.casefold()
     names = {}
     for node in graph["nodes"]:
         for name in node["presentation"]["recorded_names"]:
             if name.strip():
                 names.setdefault(name.casefold(), set()).add(node["id"])
-    left = [n for n in names if text.startswith(n + " ")]
-    right = [n for n in names if text.endswith(" " + n)]
-    if not left or not right:
-        # Partial names can motivate a question but cannot authorize an effect.
-        for token in (text.split()[0], text.split()[-1]) if text.split() else ():
-            matches = {i for n, ids in names.items() if token in n.split() for i in ids}
-            if len(matches) > 1:
-                return f"Which “{token}” do you mean? I found several objects. Please use the full name."
-
-        return "Which two existing objects should I connect? Please give both full names."
-    source, target = max(left, key=len), max(right, key=len)
-    for name in (source, target):
+    mentions = {}
+    remaining = list(text)
+    for name in sorted(names, key=lambda n: (-len(n), n)):
+        spans = list(re.finditer(r"(?<!\w)" + re.escape(name) + r"(?!\w)", text))
+        if not spans:
+            continue
         candidates = names[name].copy()
         for alias, ids in names.items():
-            if (alias.startswith(name + " ") or alias == "the " + name
-                    or name == "the " + alias):
+            if alias.startswith(name + " ") or alias == "the " + name or name == "the " + alias:
                 candidates.update(ids)
         if len(candidates) != 1:
             return f"Which “{name}” do you mean? I found several objects with that name."
-    a, b = next(iter(names[source])), next(iter(names[target]))
-    if a == b:
-        return "Which two distinct objects should I connect?"
-    between = text[len(source):-len(target)].strip().removesuffix(" the")
-    if explicit:
-        if between != "to":
-            return "Which object should the relationship point to?"
-    else:
-        # A compound span could include part of a different object's name.
-        if len(between.split()) != 1:
-            return "Which exact objects and label should I use? Say “Connect A to B as label”."
-        label = between
-    predicate = "_".join(label.split())
+        mentions.setdefault(next(iter(candidates)), name)
+        for span in spans:
+            remaining[span.start():span.end()] = "|" * len(name)
+    if len(mentions) != 2:
+        for word in re.findall(r"\w+", "".join(remaining)):
+            matches = {i for n, ids in names.items() if word in n.split() for i in ids}
+            if len(matches) > 1:
+                return f"Which “{word}” do you mean? I found several objects. Please use the full name."
+        return "Which two existing objects should I connect? Please give both full names."
     caps = graph["capabilities"]
-    if not permitted(caps, predicate):
-        return "Which single relationship label should I use between those objects?"
-    return a, b, predicate
+    # Offer literal word spans and the relational form of each role. A label is
+    # never a routing signal. The model chooses it independently of direction.
+    predicates = set()
+    for run in re.findall(r"[a-z][a-z0-9_-]*(?:[ \t]+[a-z][a-z0-9_-]*)*", "".join(remaining)):
+        words = run.split()
+        for i, word in enumerate(words):
+            predicates.add(word + "_of")
+            for j in range(i + 1, min(len(words), i + 4) + 1):
+                predicates.add("_".join(words[i:j]))
+    labels = tuple(sorted(p for p in predicates if valid_label(caps, p)))
+    if not labels or len(labels) > 96:
+        return "Which relationship should I save between those objects?"
+    first, second = sorted(mentions, key=mentions.get)
+    return ConnectionOptions((mentions[first], mentions[second]), (first, second), labels)
 
 
-def permitted(caps, predicate):
+def valid_label(caps, predicate):
     return (caps["connect"] and len(predicate) <= 64
             and bool(re.fullmatch(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*", predicate))
-            and not set(predicate.split("_")) & {"and", "or", "then", "but", "if", "never", "unless", "not"}
             and (predicate in caps["allowed_predicates"] or caps["allows_custom_predicates"]))
+
+
+def permitted_atomic_label(caps, predicate):
+    return valid_label(caps, predicate) and not set(predicate.split("_")) & {
+        "and", "or", "then", "but", "if", "never", "unless", "not"
+    }
 
 
 @dataclass
 class GraphAction:
     envelope: dict
-    binding: tuple[str, str, str] | AddRequest | ConnectedRequest
+    binding: ConnectionOptions | NativeGraphExplorerConnectRequest | AddRequest | ConnectedRequest
     identity: NativeGraphExplorerOperationRequest
     principal: object
     renew: Callable[[], None]
@@ -276,10 +283,21 @@ class GraphAction:
         if choice == self.name:
             return {k: v[0] for k, v in self.offer["choices"].items()}
 
+    async def selection(self, answers):
+        return self.arguments(answers["action"])
+
     async def choose(self, question):
+        answers = await self.decide(self.decision(question))
+        arguments = await self.selection(answers)
+        if self.observe:
+            decline = "discuss" if answers["action"] == "discuss" else "clarify"
+            record_action(self.observe, self.identity, "selected" if arguments else decline, tool=self.name)
+        return arguments
+
+    async def decide(self, request):
         from .plan_jev_dispatch import decision_client
-        request = self.decision(question)
         admitted = None
+        prior_calls = len(self.calls)
 
         async def authorize(prepared):
             nonlocal admitted
@@ -307,18 +325,17 @@ class GraphAction:
             self.calls[-1].update(status="ok", duration_ms=duration_ms, response_model=observation.response_model,
                 usage=dict(status="reported" if observation.input_tokens is not None else "unavailable",
                            input_tokens=observation.input_tokens, output_tokens=observation.output_tokens))
-            choice = validated_choice_answers(result, {"action"})["action"]
-            if choice not in request.questions[0].options:
+            answers = validated_choice_answers(result, {q.name for q in request.questions})
+            if any(answers[q.name] not in q.options for q in request.questions):
                 raise ValueError("Unoffered Graph decision")
-            arguments = self.arguments(choice)
             if self.observe:
-                self.observe(dict(kind="provider_call", provider=PROVIDER, model=observation.response_model or MODEL,
+                self.observe(dict(kind="provider_call", provider_attempt_id=admitted.attempt_id,
+                                  provider=PROVIDER, model=observation.response_model or MODEL,
                                   outcome="response_received", input_tokens=observation.input_tokens,
                                   output_tokens=observation.output_tokens, duration_ms=duration_ms))
-                record_action(self.observe, self.identity, "selected" if arguments else choice, tool=self.name)
-            return arguments
+            return answers
         finally:
-            if self.calls:
+            if len(self.calls) > prior_calls:
                 self.calls[-1].setdefault("duration_ms", (perf_counter() - start) * 1000)
                 if self.trace:
                     self.trace.capture_accounting(model_calls=self.calls)
@@ -341,28 +358,61 @@ class GraphAction:
 
 class GraphConnect(GraphAction):
     name = "graph_connect"
-    description = "Save one directed relationship from the first named existing object to the second."
+    description = "Save one directed relationship between two existing objects."
     declined = "Which relationship should I save, and in which direction? Nothing changed."
 
     @property
     def offer(self):
         return dict(name=self.name, description=self.description,
-                    choices=dict(source=["first"], target=["second"], predicate=["relationship"]))
+                    choices=dict(source=["a", "b"], target=["a", "b"], predicate=list(self.binding.predicates)))
 
     def decision(self, message):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
-        options = {self.name: self.description,
-                   "clarify": "Unclear names, label or direction. Ask before making any change.",
+        a, b = self.binding.names
+        options = {"a_to_b": f"Save the fact described as {a} → relationship → {b}.",
+                   "b_to_a": f"Save the fact described as {b} → relationship → {a}.",
+                   "clarify": "Unclear names, relationship, direction or multiple changes. Ask first.",
                    "discuss": "No instruction to save now, or hypothetical, quoted, negated or unrelated."}
+        labels = {p: f"… {p.replace('_', ' ')} …" for p in self.binding.predicates}
+        labels["?"] = "No exact relationship is stated."
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
-            state={"request": message, "relationship": self.binding[2].replace("_", " ")},
-            questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
-                question="Does the user explicitly ask to save exactly this relationship in this direction now?"),))
+            state={"request": message},
+            questions=(
+                ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
+                    question="Which single Graph change is requested now? Use the subject of the fact as source regardless of mention order."),
+                ChoiceDecisionQuestion(name="relationship", options=tuple(labels), option_descriptions=labels,
+                    question="What is the exact relation between the two named objects? Select only the linking verb with necessary prepositions or the role with of. Exclude articles, object references and all wording from the instruction to save or connect."),
+            ))
+
+    async def selection(self, answers):
+        if answers["action"] in {"discuss", "clarify"} or answers["relationship"] == "?":
+            return None
+        source, target = answers["action"].split("_to_")
+        label = await self.normalize(answers["relationship"])
+        if label != "?":
+            return dict(source=source, target=target, predicate=label)
+
+    async def normalize(self, label):
+        """Only a multiword phrase with a shorter, independently offered suffix needs resolution."""
+        from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
+        words = label.split("_")
+        suffixes = {"_".join(words[i:]) for i in range(len(words))}
+        options = {p: p.replace("_", " ") for p in self.binding.predicates if p in suffixes}
+        if len(options) == 1:
+            return label
+        options["?"] = "Not a meaningful relation."
+        request = DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
+            state={"phrase": label.replace("_", " ")},
+            questions=(ChoiceDecisionQuestion(name="fact", options=tuple(options), option_descriptions=options,
+                question="Normalize the phrase into a standalone relationship label. Start at the main verb, participle, noun or adjective. Drop introductory prepositions and keep trailing prepositions."),))
+        return (await self.decide(request))["fact"]
 
     def request(self, arguments, **common):
-        source, target, predicate = self.binding
-        return NativeGraphExplorerConnectRequest(**common, kind="connect", source_id=source,
-            target_id=target, predicate=predicate)
+        ids = dict(zip(("a", "b"), self.binding.ids, strict=True))
+        if arguments["source"] == arguments["target"]:
+            raise ValueError("Identical Graph endpoints")
+        return NativeGraphExplorerConnectRequest(**common, kind="connect",
+            source_id=ids[arguments["source"]], target_id=ids[arguments["target"]], predicate=arguments["predicate"])
 
 
 def bind_add(command, graph):
@@ -426,7 +476,7 @@ class GraphAdd(GraphAction):
 def bind_connected(command, graph):
     if not command.name or not command.existing or len(command.name.encode()) > explorer.MAX_NAME_BYTES:
         return "What should I name the new object, and which existing object should I connect?"
-    if not permitted(graph["capabilities"], command.predicate):
+    if not permitted_atomic_label(graph["capabilities"], command.predicate):
         return "Which relationship should I use? Nothing changed."
     checked = bind_add(command, graph)
     if isinstance(checked, str):
@@ -441,7 +491,7 @@ def bind_connected(command, graph):
         return f"Which existing object do you mean by “{command.existing}”? Please give its full name."
     if command.link:
         reference, label = command.link
-        if (not reference or not permitted(graph["capabilities"], label)
+        if (not reference or not permitted_atomic_label(graph["capabilities"], label)
                 or set(label.split("_")) & {"without", "instead", "unless", "maybe", "later", "example"}):
             return "Which additional object and relationship should I use? Nothing changed."
         wanted = reference.casefold().removeprefix("the ")
@@ -525,10 +575,10 @@ def partial(first, explanation):
 
 
 @dataclass(kw_only=True)
-class DependentConnection(GraphConnect):
+class DependentConnection(GraphAction):
     """Use the pair already chosen by Jev. No new model call or name lookup."""
+    name = GraphConnect.name
     first: object
-    bound_request: NativeGraphExplorerConnectRequest
 
     @property
     def offer(self):
@@ -537,6 +587,9 @@ class DependentConnection(GraphConnect):
     async def choose(self, question):
         record_action(self.observe, self.identity, "selected", tool=self.name)
         return self.arguments(self.name)
+
+    def request(self, arguments, **common):
+        return self.binding
 
     def invoke(self, arguments):
         try:
@@ -579,9 +632,9 @@ def following(identity, principal, reply, renew, trace, calls, transport, observ
     action = DependentConnection(
         dict(native_world_id=request.native_world_id, binding_version=request.binding_version,
              graph=dict(revision_id=request.expected_revision_id)),
-        (request.source_id, request.target_id, request.predicate),
+        request,
         identity.model_copy(update=dict(operation_id=request.operation_id)),
-        principal, renew, trace, calls, transport, observe, first=reply, bound_request=request)
+        principal, renew, trace, calls, transport, observe, first=reply)
     return action
 
 
@@ -644,7 +697,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             return GraphCreateConnected.incomplete(verified)
         try:
             recovered = reconcile(action.identity, principal, "connect", action.name, renew, observe,
-                                  expected_request=action.bound_request)
+                                  expected_request=action.binding)
             if recovered is not None:
                 return action.combine(*recovered)
         except explorer.NativeGraphExplorerError as exc:
