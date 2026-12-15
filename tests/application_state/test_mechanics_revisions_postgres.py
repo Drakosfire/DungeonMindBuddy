@@ -374,6 +374,11 @@ def test_pdf_inventory_rejects_unresolved_history(application_state_dsn):
             payload #- '{request_body,accepted_through,buddy_pdf_statblock_review}'""")
         with pytest.raises(ApplicationStateIntegrityError, match="invalid"):
             service.locked_pdf_operations(LockedPdfInventory(conn, record.world_id))
+        # A failed scan must release the connection for rollback and a fresh inventory.
+        conn.rollback()
+        assert service.locked_pdf_operations(LockedPdfInventory(conn, record.world_id)) == [
+            (str(record.operation_id), record.request_digest)
+        ]
 
 
 def test_portrait_rolls_back_if_append_insert_fails(application_state_dsn, monkeypatch):
