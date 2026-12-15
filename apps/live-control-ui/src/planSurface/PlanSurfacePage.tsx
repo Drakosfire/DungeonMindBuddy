@@ -276,6 +276,7 @@ interface WorldPlanLocalDraftV2 extends PlanPresentationFields {
   local_draft_id?: string | null;
   history_scope?: string;
   clean?: boolean;
+  pending_application_draft?: boolean;
   title: string;
   markdown: string;
   revision: number | null;
@@ -423,6 +424,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
       page_presentation: value.page_presentation,
       page_presentation_sha256: value.page_presentation_sha256,
       revision: typeof value.revision === "number" ? value.revision : null,
+      pending_application_draft: value.pending_application_draft === true,
       edit_generation: typeof value.edit_generation === "number" ? value.edit_generation : 0,
       first_save: documentId === null ? value.first_save : undefined,
       create_uncertain: value.create_uncertain === true,
@@ -470,7 +472,7 @@ function parseWorldPlanLocalDraft(worldId: string, raw: string | null): WorldPla
 
 type PlanDraftWrite = Pick<WorldPlanLocalDraftV2, "document_id" | "title" | "markdown" | "revision">
   & PlanPresentationFields
-  & Partial<Pick<WorldPlanLocalDraftV2, "first_save" | "clean" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
+  & Partial<Pick<WorldPlanLocalDraftV2, "first_save" | "clean" | "pending_application_draft" | "local_draft_id" | "edit_generation" | "create_uncertain" | "uncertain_create_draft" | "pending_write">>;
 
 function persistWorldPlanLocalDraft(
   worldId: string, scope: string, draft: PlanDraftWrite, prior?: WorldPlanLocalDraftV2 | null, select = false,
@@ -1241,7 +1243,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setCreateUncertain(false);
     setServerDraft(null);
     if (localPresentation || savedPresentation) setSourceEditing(false);
-    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null);
+    // Retiring an application releases the hold, not permission to autosave
+    // its local after-copy. An explicit Save or another edit replaces it.
+    const pendingDraft = Boolean(recoverLocal && !draftMatchesCommit
+      && (draft.pending_application_draft || authoringHoldRef.current));
+    setAutoSavePaused(pendingWriteRef.current !== null || authoringHoldRef.current !== null || pendingDraft);
     setTitle(nextTitle);
     setMarkdown(nextMarkdown);
     setEditorGeneration((value) => value + 1);
@@ -1259,6 +1265,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       edit_generation: editGenerationRef.current,
       pending_write: pendingWriteRef.current,
       clean: !recoverLocal || draftMatchesCommit,
+      pending_application_draft: pendingDraft,
       uncertain_create_draft: recovery,
       create_uncertain: false,
     }, draft, true);
@@ -2239,6 +2246,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setUncertainCreateDraft(nextRecovery ?? null);
     const layoutDigest = presentationFingerprint(presentationRef.current);
     persistDraft({
+      pending_application_draft: authoringHoldRef.current !== null,
       clean: nextTitle === serverTitleRef.current && nextMarkdown === serverMarkdownRef.current
         && layoutDigest === presentationFingerprint(serverPresentationRef.current),
       document_id: documentIdRef.current,

@@ -5538,6 +5538,11 @@ it('fences ordinary Plan Save during proposal apply, uncertain confirmation and 
   await act(async()=>{await currentBridge.reconcileAuthoring(actionId,application.application_id);});
   expect(localStorage.getItem(holdKey)).toBeNull();expect(editorNode.textContent).toBe(beforeRecovery);
   mounted.unmount();
+  mounted=render(tree());
+  expect(await screen.findByTestId('world-owned-plan-markdown-editor')).toHaveTextContent('A proposed opening.');
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,850));});
+  expect(prepareSave).not.toHaveBeenCalled();
+  mounted.unmount();
 });
 
 
