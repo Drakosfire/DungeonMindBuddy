@@ -70,7 +70,10 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     assert snapshot() == after
     replayed = service.inspect_turn(world_id=case.world, turn_id=turn_ids[0])
     assert replayed.status == turn.status and revision_commit.receipt(replayed) == receipt
-    assert all(item["original_paragraph"] == old and item["author_correction"] == correction
+    from application_state.agent_conversation.revision_output import INSTRUCTIONS
+    assert all(instructions.startswith(INSTRUCTIONS) for instructions, _ in inputs)
+    assert all(item["accepted_offer"] == case.writer.discussion_segment["text"]
+               and item["original_paragraph"] == old and item["author_correction"] == correction
                and item["latest_author_reply"] == request["message"]
                for item in attempts)
     print(f"{fault}: attempts={len(attempts)} status={turn.status} receipt={bool(receipt)} "
