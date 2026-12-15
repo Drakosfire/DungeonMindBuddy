@@ -5,6 +5,7 @@ from tests.application_state.session_encounter_helpers import session_request
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Barrier
@@ -1009,6 +1010,60 @@ def test_execution_answer_status_derives_from_validated_producing_evidence() -> 
     )
 
 
+@contextmanager
+def _historical_turn(database, turn_id, revision):
+    import psycopg
+    from alembic import command
+    from application_state.cli import alembic_config
+    from tests.application_state.database_fixture import empty_app_state
+
+    # Carry only this synthetic case into the historical schema. Never try
+    # to downgrade the current database through forward-only migrations.
+    with psycopg.connect(database.dsn) as conn:
+        conversation_row, turn_row, references = conn.execute(
+            """SELECT to_jsonb(c)::text, to_jsonb(t)::text,
+                      (SELECT jsonb_agg(r)::text FROM agent.turn_reference r WHERE r.turn_id=t.turn_id)
+               FROM agent.turn t JOIN agent.conversation c USING (conversation_id, world_id)
+               WHERE t.turn_id=%s""", (turn_id,),
+        ).fetchone()
+    with empty_app_state(database) as dsn:
+        config = alembic_config()
+        command.upgrade(config, revision)
+        with psycopg.connect(dsn) as conn:
+            conn.execute(
+                "INSERT INTO agent.conversation SELECT * FROM jsonb_populate_record(NULL::agent.conversation, %s)",
+                (conversation_row,),
+            )
+            conn.execute(
+                "INSERT INTO agent.turn SELECT * FROM jsonb_populate_record(NULL::agent.turn, %s)",
+                (turn_row,),
+            )
+            conn.execute(
+                "INSERT INTO agent.turn_reference SELECT * FROM jsonb_populate_recordset(NULL::agent.turn_reference, %s)",
+                (references,),
+            )
+
+        yield dsn, config
+
+
+def _assert_downgrade_refused(dsn, module, reason):
+    from importlib import import_module
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from sqlalchemy import create_engine
+    from application_state.engine import sqlalchemy_url
+
+    # Run only the owning guard. Closing without commit rolls back any DDL.
+    engine = create_engine(sqlalchemy_url(dsn))
+    try:
+        with engine.connect() as conn, Operations.context(MigrationContext.configure(conn)):
+            migration = import_module(f"application_state.migrations.versions.{module}")
+            with pytest.raises(RuntimeError, match=reason):
+                migration.downgrade()
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize("retain_execution", [True, False], ids=["v1-execution", "receipt-only"])
 def test_graph_receipt_and_completion_round_trip_through_fresh_service(
     application_state_dsn: str, application_state_database, retain_execution,
@@ -1024,8 +1079,6 @@ def test_graph_receipt_and_completion_round_trip_through_fresh_service(
         ProviderAttemptAuthorizedEventV1,
         ProviderOutcomeEventV1,
     )
-    from application_state.cli import alembic_config
-    from tests.application_state.database_fixture import empty_app_state
 
     service = AgentConversationService()
     world_id = "graph-receipt-roundtrip-world"
@@ -1247,32 +1300,7 @@ def test_graph_receipt_and_completion_round_trip_through_fresh_service(
         expected_revision=accepted.revision,
     ).turn == completed
 
-    # Carry only this synthetic case into the historical schema. Never try
-    # to downgrade the current database through forward-only migrations.
-    with psycopg.connect(application_state_dsn) as conn:
-        conversation_row, turn_row, references = conn.execute(
-            """SELECT to_jsonb(c)::text, to_jsonb(t)::text,
-                      (SELECT jsonb_agg(r)::text FROM agent.turn_reference r WHERE r.turn_id=t.turn_id)
-               FROM agent.turn t JOIN agent.conversation c USING (conversation_id, world_id)
-               WHERE t.turn_id=%s""", (accepted.turn_id,),
-        ).fetchone()
-    with empty_app_state(application_state_database) as dsn:
-        config = alembic_config()
-        command.upgrade(config, "20261007_0018")
-        with psycopg.connect(dsn) as conn:
-            conn.execute(
-                "INSERT INTO agent.conversation SELECT * FROM jsonb_populate_record(NULL::agent.conversation, %s)",
-                (conversation_row,),
-            )
-            conn.execute(
-                "INSERT INTO agent.turn SELECT * FROM jsonb_populate_record(NULL::agent.turn, %s)",
-                (turn_row,),
-            )
-            conn.execute(
-                "INSERT INTO agent.turn_reference SELECT * FROM jsonb_populate_recordset(NULL::agent.turn_reference, %s)",
-                (references,),
-            )
-
+    with _historical_turn(application_state_database, accepted.turn_id, "20261007_0018") as (dsn, config):
         def graph_state():
             with psycopg.connect(dsn) as conn:
                 return conn.execute(
@@ -3624,12 +3652,13 @@ def test_graph_execution_v2_source_read_receipt_round_trip_through_fresh_service
     assert closed_trace.closed_at == failed.completed_at
     assert closed_trace.capture_status == "complete"
 
-    from alembic import command
-
-    from application_state.cli import alembic_config
-    with pytest.raises(RuntimeError, match="refusing to discard recorded context traces"):
-        command.downgrade(alembic_config(), "20261005_0017")
-    assert _current_and_head(application_state_dsn) == ("20261022_0052", "20261022_0052")
+    _assert_downgrade_refused(
+        application_state_dsn, "20261013_0022_turn_context_trace",
+        "refusing to discard recorded context traces",
+    )
+    assert AgentConversationService().list_context_trace_attempts(
+        world_id=world_id, turn_id=accepted.turn_id,
+    )[0] == closed_trace
     assert AgentConversationService().list_turns(world_id, conversation.conversation_id)[0] == failed
 
 
@@ -4243,21 +4272,28 @@ def test_selected_source_scope_jsonb_and_legacy_roundtrip(application_state_dsn,
     assert set(legacy_loaded.graph_context_execution.policy.source_read_scope.model_dump(mode='json',by_alias=True))=={'schema','retrieval_session_id','world_id','campaign_id','graph_revision','admitted_anchors'}
 
 
+def test_finite_execution_survives_nullable_counts_upgrade(application_state_dsn, application_state_database):
+    from alembic import command
+
+    world = "finite-preservation"
+    service = AgentConversationService()
+    conversation, _, legacy, _ = _accepted_execution_turn(service, world)
+    before = service.list_turns(world, conversation.conversation_id)[0].model_dump_json(by_alias=True)
+    with _historical_turn(application_state_database, legacy.turn_id, "20261016_0025") as (dsn, config):
+        command.downgrade(config, "20261016_0024")
+        assert _current_and_head(dsn)[0] == "20261016_0024"
+        command.upgrade(config, "head")
+        after = AgentConversationService().list_turns(world, conversation.conversation_id)[0]
+        assert after.model_dump_json(by_alias=True) == before
+
+
 @pytest.mark.parametrize("execution_version", [1, 2, 3])
 def test_uncapped_execution_persists_accounting_and_guards_downgrade(application_state_dsn, execution_version):
     import psycopg
     from psycopg.types.json import Jsonb
-    from alembic import command
-    from application_state.cli import alembic_config
     from application_state.agent_conversation.types import ProviderOutcomeEventV1, ValidatedGraphOperationEventV1, ValidatedGraphOperationEventV3, ProviderAttemptAuthorizedEventV3
 
     service = AgentConversationService()
-    legacy_conversation, _, legacy, _ = _accepted_execution_turn(service, "finite-preservation")
-    before = service.list_turns("finite-preservation", legacy_conversation.conversation_id)[0].model_dump_json(by_alias=True)
-    command.downgrade(alembic_config(), "20261016_0024")
-    command.upgrade(alembic_config(), "head")
-    assert AgentConversationService().list_turns("finite-preservation", legacy_conversation.conversation_id)[0].model_dump_json(by_alias=True) == before
-
     conversation, receipt, accepted, current = _accepted_execution_turn(service, "uncapped-persistence", uncapped=True, execution_version=execution_version)
     operation_type = ValidatedGraphOperationEventV3 if execution_version == 3 else ValidatedGraphOperationEventV1
     for _ in range(9):
@@ -4310,8 +4346,10 @@ def test_uncapped_execution_persists_accounting_and_guards_downgrade(application
     invalid = encoded | {"policy": encoded["policy"] | {"policy_version": "test-policy-v1"}}
     with pytest.raises(psycopg.errors.CheckViolation), psycopg.connect(application_state_dsn) as conn:
         conn.execute("UPDATE agent.turn SET graph_context_execution=%s WHERE turn_id=%s", (Jsonb(invalid), accepted.turn_id))
-    with pytest.raises(RuntimeError, match="retained uncapped"):
-        command.downgrade(alembic_config(), "20261016_0024")
+    _assert_downgrade_refused(
+        application_state_dsn, "20261016_0025_nullable_execution_counts",
+        "refusing to discard retained uncapped execution authorization",
+    )
     assert AgentConversationService().list_turns("uncapped-persistence", conversation.conversation_id)[0] == reopened
 
 
