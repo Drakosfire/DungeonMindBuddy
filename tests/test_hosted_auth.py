@@ -1131,34 +1131,35 @@ def test_world_assignment_is_per_dms_subject_and_does_not_claim_ownership() -> N
     assert unassigned.value.status_code == 403
 
 
-def test_hosted_launch_denies_deferred_product_apis(monkeypatch):
-    from apps.live_control_server.main import create_app
-
-    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "production")
-    monkeypatch.setenv("DMB_AUTH_MODE", "hosted_dms")
-    monkeypatch.setenv("AUTH_TRUSTED_FRONTEND_ORIGINS", "https://buddy.dungeonmind.net")
-    app = create_app()
-    app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-owner"))
-    client = _AsyncASGITestClient(app)
-    for path in (
-        "/api/live/native-graph-explorer/prepare",
-        "/api/live/native-graph-explorer/confirm",
-        "/api/live/native-graph-explorer/operations/read",
-        "/api/live/query",
-    ):
-        response = client.post(path, json={}, headers={"Origin": "https://buddy.dungeonmind.net"})
-        assert response.status_code == 403, (path, response.text)
-        assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
-    assert app.openapi_url is None
-
-
-def test_hosted_launch_denies_campaign_session_listing():
+@pytest.fixture
+def hosted_owner_client():
     from apps.live_control_server.main import create_app
 
     app = create_app()
     app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-owner"))
-    client = _AsyncASGITestClient(app)
-    assert client.get("/api/live/play-runs").status_code == 403
+    return _AsyncASGITestClient(app)
+
+
+def test_hosted_explorer_requires_world_context(hosted_owner_client):
+    for operation in ("prepare", "confirm", "operations/read"):
+        response = hosted_owner_client.post(
+            f"/api/live/native-graph-explorer/{operation}", json={}, headers={"Origin": FRONTEND_ORIGIN}
+        )
+        assert response.status_code == 403, (operation, response.text)
+        assert response.json()["detail"]["code"] == "hosted_world_context_required"
+
+
+def test_hosted_launch_denies_deferred_product_apis(hosted_owner_client):
+    response = hosted_owner_client.post("/api/live/query", json={}, headers={"Origin": FRONTEND_ORIGIN})
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
+    assert hosted_owner_client.application.openapi_url is None
+
+
+def test_hosted_launch_denies_campaign_session_listing(hosted_owner_client):
+    response = hosted_owner_client.get("/api/live/play-runs")
+    assert response.status_code == 403
+    assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
 
 
 def test_hosted_recap_ingest_only_mounts_exact_saved_source_forms(monkeypatch):
