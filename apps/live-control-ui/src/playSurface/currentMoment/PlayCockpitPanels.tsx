@@ -9,16 +9,16 @@ import type {
 } from "../runbook/nativeRunbookProjection";
 import { selectedOptionForChoice } from "./decisionInteractionModel";
 
-export function sceneInAnyBeat(deck: NativeRunbookReadyV2, sceneId: string): NativeRunbookSceneV2 | null {
-  for (const beat of deck.beats) {
-    const scene = beat.scenes.find((entry) => entry.id === sceneId);
-    if (scene) return scene;
+export function locateScene(beats: NativeRunbookReadyV2["beats"], sceneId: string) {
+  for (const beat of beats) {
+    const scene = beat.scenes.find(entry => entry.id === sceneId);
+    if (scene) return { beat, scene };
   }
   return null;
 }
 
-export function beatForScene(deck: NativeRunbookReadyV2, sceneId: string): NativeRunbookReadyV2["beats"][number] | null {
-  return deck.beats.find((beat) => beat.scenes.some((scene) => scene.id === sceneId)) ?? null;
+export function sceneInAnyBeat(deck: NativeRunbookReadyV2, sceneId: string) {
+  return locateScene(deck.beats, sceneId)?.scene ?? null;
 }
 
 function runSceneEntries(deck: NativeRunbookReadyV2, currentSceneId: string | null) {
