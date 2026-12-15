@@ -1397,3 +1397,11 @@ four removals returned focus to Extraction options. 57 focused cases passed.
 Reviewed apps/live-control-ui/src/workspaceLifecycle/WorldLibrary.tsx 57–113 and worldLibrary.ts 28–35, api/liveApi.ts 3240–3247, apps/live_control_server/routes/threat_drafts.py 99–132, services/threat_draft_store.py 559–629 and models/threat_draft.py 388–424. Keep one locked integrity scan and both ownership checks. Sort detached rows. Construct public summary models only for the requested page. The picker skips those models entirely and retains the five fields used by Build, Adventure and Library.
 
 Reviewed tests/test_threat_draft_routes.py 350–382 and added mixed-scope construction counts to tests/test_threat_draft_store.py. 63 checks passed including hosted revocation. With 150 matching disposable World drafts, local median over 13 batches of five calls fell from 3.21 to 2.97 ms for the picker and 3.12 to 2.99 ms for ten rows. Separate single-call tracemalloc peaks fell from 269150 to 111671 bytes and 267439 to 119100 bytes respectively. Full file reads remain linear. No network or browser timing included.
+
+### Adventure rebase round trips at f37fc23215f
+
+Reviewed apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx 449–508 and 997–1036, workspaceLifecycle/worldLibrary.ts 12–20, routes/play_runs.py 205–238 and services/play_run_registry.py 833–863 under apps/live_control_server. Session lists already batch source and manifest checks. Preserve the title presence signal used by Home after deletion.
+
+Reviewed src/application_state/play/service.py 482–521 and 685–811, repository.py 140–204, tests/application_state/test_play_runtime_world_runs_postgres.py 206–251, test_play_runtime_rebase_transaction.py 47–125 and test_run_scene_encounters_postgres.py 253–265. Rebase already locks the Run and verifies the old manifest before replacing it. Combine the two encounter exclusions and update the existing manifest with RETURNING. Never reconstruct a missing row on rebase.
+
+Disposable PostgreSQL cursor trace for a successful World rebase counted four SELECTs touching encounter guards or manifests before and two after. Other reads excluded. 59 focused tests passed, then all nine rebase transaction tests passed with the new missing-row rollback case. No hosted latency claim.

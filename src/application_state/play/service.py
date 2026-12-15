@@ -693,7 +693,13 @@ def _rebase_play_run(
             _require_campaign_run(run)
         else:
             _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-        if conn.execute("SELECT 1 FROM play.session_preparation WHERE run_id=%s", (canonical_run_id,)).fetchone() is not None or conn.execute("SELECT 1 FROM combat.run_scene_encounter WHERE run_id=%s", (canonical_run_id,)).fetchone() is not None:
+        if conn.execute(
+            """
+            SELECT 1 WHERE EXISTS (SELECT FROM play.session_preparation WHERE run_id = %s)
+                        OR EXISTS (SELECT FROM combat.run_scene_encounter WHERE run_id = %s)
+            """,
+            (canonical_run_id, canonical_run_id),
+        ).fetchone() is not None:
             raise ApplicationStateConflictError("Session with captured encounter preparation cannot be rebased")
         from application_state.play.edition_repository import get_edition
         if get_edition(conn, canonical_run_id, lock=True) is not None:
