@@ -1,5 +1,5 @@
 import {asksWorldOnly, prepareDraftTurn, discussionExcerpt, useWorkingTarget, usesLocalSavedEdit} from "./workingTarget";
-import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
+import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries, pendingTurnSlotLock} from './pendingTurnSlot';
 import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import * as hostedAuth from "../auth/HostedAuthGate";
@@ -1894,12 +1894,38 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();view.unmount();vi.mocked(listBuildProposals).mockResolvedValue([]);
   });
 
+  function rejectedBuildRecovery() {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    onTestFinished(release);
+    return {
+      holdAfterDispatch() {
+        void navigator.locks.request(pendingTurnSlotLock(WORLD), () => gate);
+      },
+      async verify() {
+        const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![0];
+        const key = canonicalPendingKey(WORLD, request.turn_id);
+        const bytes = localStorage.getItem(key);
+        expect(JSON.parse(bytes!).request).toEqual(request);
+        await screen.findByText(/Buddy couldn’t confirm this reply/);
+        release();
+        const kept = await screen.findByLabelText('Requests kept for later');
+        expect(kept).toHaveTextContent(request.message);
+        expect(localStorage.getItem(legacyPendingKey(WORLD) + ':retained:' + request.turn_id)).toBe(bytes);
+        expect(localStorage.getItem(key)).toBeNull();
+        expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+      },
+    };
+  }
+
   it.each(['plain','mixed','unclaimed','chat','graph','source','answer','draft','draft_pointer'] as const)(
     'accepts only bound pending Build sends and preserves rejected recovery: %s',async mode=>{
+      const recovery = ['chat','graph','source','answer','draft_pointer'].includes(mode) ? rejectedBuildRecovery() : null;
       const chat='11111111-1111-4111-8111-111111111111';
       let current:WorldAgentConversationHistoryResponse={...history([]),schema:'dmb_agent_conversation_history_v3',turns:[]};
       vi.mocked(getWorldAgentConversationHistory).mockImplementation(async()=>current);
       vi.mocked(postWorldBuildAgentTurn).mockImplementation(async request=>{
+        recovery?.holdAfterDispatch();
         const c=structuredClone(pendingBuildWire) as any;
         c.receipt.work_context.source_basis={world_id:WORLD,document_id:mode==='source'?'foreign':request.primary_work.object_id,
           registry_revision:request.primary_work.expected_revision,content_sha256:request.primary_work.expected_content_sha256,visibility:'internal'};
@@ -1952,9 +1978,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(screen.getByRole('button',{name:'Send message'}));
       await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
       const key=canonicalPendingKey(WORLD,vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![0].turn_id);
-      if(['chat','graph','source','answer','draft_pointer'].includes(mode)){
-        await screen.findByText(/reply did not match the saved/);
-        expect(localStorage.getItem(key)).not.toBeNull();
+      if(recovery){
+        await recovery.verify();
       }else{
         await waitFor(()=>expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));
         expect(localStorage.getItem(key)).toBeNull();
@@ -2027,7 +2052,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(async()=>current);
     vi.mocked(getAgentNativeAssertionSource).mockResolvedValue({...wire.source,citation});
     vi.mocked(getAgentSavedSection).mockResolvedValue(wire.saved_source);
+    const recovery = invalidFresh ? rejectedBuildRecovery() : null;
     if(fresh)vi.mocked(postWorldBuildAgentTurn).mockImplementation(async request=>{
+      recovery?.holdAfterDispatch();
       const q=context.receipt.native_query;
       if(q.schema!=='dmb_native_plan_query_unavailable_v1')q.question=mode==='fresh-question'?'A different question.':request.message;
       if(mode==='fresh-source')basis.document_id='foreign';
@@ -2056,8 +2083,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(screen.getByRole('button',{name:'Send message'}));
       await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     }
-    if(invalidFresh){
-      await screen.findByText(/reply did not match the saved Build source and World Graph/);
+    if(recovery){
+      await recovery.verify();
       expect(getAgentNativeAssertionSource).not.toHaveBeenCalled();return;
     }
     if (!fresh) {
