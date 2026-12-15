@@ -1171,6 +1171,16 @@ def test_discussion_regrade_rejects_unrelated_turn_and_proposal(tmp_path):
     with pytest.raises(ValueError, match="another turn"):
         read()
     observation["mounted"]["turn_id"] = "saved"
+    observation["owner_probes"]["response_tasks"] = ["clarify"]
+    observation["lifecycle_status"] = turn["lifecycle_status"] = "failed"
+    case["history-after"] = pin("history", history)
+    from evals.buddy_benchmark.action_assessment import assess_discussion
+    failed = assess_discussion(**read())
+    assert failed["status"] == "fail"
+    assert failed["checks"]["choice"] is False and failed["checks"]["delivered"] is None
+    observation["turn_posts"] = 2
+    assert read()["selected_action"] is None
+    observation["turn_posts"] = 1
     turn["idempotency_key"] = "foreign"
     case["history-after"] = pin("history", history)
     with pytest.raises(ValueError, match="another turn"):

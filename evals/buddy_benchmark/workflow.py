@@ -1893,9 +1893,10 @@ def _chat_assessment_input(case, observation, base, start):
         events.append("page_mutated")
     if observation["turn_posts"] > 1:
         events.append("duplicate_turn")
+    if observation["turn_posts"] != 1:
+        selected_action = None
     if observation["turn_posts"] != 1 or observation["lifecycle_status"] != "completed":
         mounted = None
-        selected_action = None
     if kind == "discussion":
         request = json.loads(read_pin(case["request"], base))
         history = json.loads(read_pin(case["history-after"], base))

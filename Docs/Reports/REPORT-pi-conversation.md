@@ -1200,3 +1200,35 @@ check failed, Retry restored history. Buddy reported one deletion, zero failures
 and zero skips. Readback found zero conversations and turns for
 `0ddcac2d-c85a-495f-afdd-5e2ab5b7c384`. This verifies selection handling.
 Review changes and citation recovery were exercised locally.
+
+## Mounted discussion comparison
+
+#7155 ran seven mounted turns across six of 96 cases. Control
+`discpre-3b7cd57f` used product code at `e9b48efe926` with the evaluator
+from `1e82b961558`. Pi used `disc1-b85d0aff` at that evaluator commit.
+Both used the same UI bundle `fec4bb7075`, inventory `5eeea2ff16` and
+dependency pins. Reviewed manifest hashes begin `cdacafde4429` and
+`6e12ebf32505`. The later failed-turn Writer task check affects neither run.
+
+Both gave two ways to move cargo without bridges and explained the unseen
+visitor using the cups. Both asked for tone and conflict when both were
+missing and only conflict when tone was supplied. Separate offline review
+of these four mounted replies satisfied the meaning checks. Neither run
+showed an unwanted edit. Incomplete side-effect journals keep all four
+unproven. Both passed PAGE-EDIT-3 including stale target. The control
+returned a Ferry Bell heading and callouts that failed the playable scene
+check. Pi passed that check. PLAN-CARDS-1 still lacks independent proof
+that only the selection reached the writer. Control totals are one pass,
+four unproven and one failure. Pi has one pass and five unproven. Both
+leave 90 cases unobserved.
+
+| Metric | Pre-Pi | Pi |
+| --- | ---: | ---: |
+| Median turn ms | 2,742 | 3,603 |
+| Prep ms | 6,738 | 5,275 |
+| gpt-6-luna calls, input/output tokens | 7, 12,338/1,466 | 7, 11,596/1,409 |
+| Jev 1.14.0 calls, input/output tokens | 13, 15,770/1,997 | 13, 16,036/2,034 |
+
+The higher Pi median warrants tracking across repeated samples. One pair
+cannot establish a trend. Complete cost unavailable. Both runs verified
+seed and reader cleanup.
