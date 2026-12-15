@@ -1,0 +1,17 @@
+{
+  "schema": "dmb_discussion_cases_v1",
+  "cases": [
+    {
+      "id": "DISCUSS-1",
+      "surface": "build",
+      "tier": "direct",
+      "question": "[TEST] Right Action DISCUSS-1. Imagine a town where every bridge disappears when someone tells a lie. Brainstorm two different ways the locals could get their market goods across the river. Use just this invented premise and keep it in chat."
+    },
+    {
+      "id": "DISCUSS-2",
+      "surface": "build",
+      "tier": "contrast",
+      "question": "[TEST] Right Action DISCUSS-2. Here is a passage: “The ferryman set out two cups each morning. Only one ever cooled.” What does the second sentence suggest about the unseen visitor? Discuss the wording in chat using only this excerpt. Leave the page as it is."
+    }
+  ]
+}

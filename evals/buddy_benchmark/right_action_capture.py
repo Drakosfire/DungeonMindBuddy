@@ -75,6 +75,7 @@ def preflight(jobs):
             raise ValueError(f"Missing configured input {name}")
     policy = request_budget()
     fixtures = json.loads(FIXTURE.with_name("clarification.json").read_bytes())["cases"]
+    fixtures.extend(json.loads(FIXTURE.with_name("discussion.json").read_bytes())["cases"])
     fixtures.append(json.loads(FIXTURE.read_bytes()))
     fixtures.append(json.loads(PLAN_CARDS.read_bytes()))
     fixtures_by_id = {fixture["id"]: fixture for fixture in fixtures}
@@ -97,9 +98,9 @@ def preflight(jobs):
                 or member.get("conversation_mode") != ("fresh_per_case" if plan else "build_sequence")
                 or template["surface"]["surface_id"] != fixture["surface"]):
             raise ValueError(f"Mounted capture member differs from {case}/{variant}")
-        if kind == "clarification":
-            if spec.get("clarification") is not True:
-                raise ValueError(f"Expected the mounted clarification driver for {case}")
+        if kind in {"clarification", "discussion"}:
+            if spec.get(kind) is not True:
+                raise ValueError(f"Expected the mounted {kind} driver for {case}")
             require_starting_manifest(member["world"], template["primary_work"])
         elif plan:
             if (set(spec) != {"bundle", "bundle_inventory", "selection_text"}
@@ -250,14 +251,20 @@ def retain_member_assessment(directory, case, kind, variant):
     def pin(path):
         return {"path": str(path), "sha256": sha256(path.read_bytes()).hexdigest()}
 
-    if kind == "clarification":
-        observation = directory / "clarification-observation.json"
-        immutable_save(directory, "clarification-assessment", {
+    if kind in {"clarification", "discussion"}:
+        observation = directory / f"{kind}-observation.json"
+        delivery = {}
+        if kind == "discussion":
+            delivery = {key: pin(directory / f"{key}.json") for key in ("request", "history-after")}
+            readback = directory / "build-proposal-readback.json"
+            if readback.exists():
+                delivery["proposal"] = pin(readback)
+        immutable_save(directory, f"{kind}-assessment", {
             "schema": "dmb_aw_assessment_v1",
-            "cases": [{"id": case, "kind": kind, "observation": pin(observation),
+            "cases": [{"id": case, "kind": kind, "observation": pin(observation), **delivery,
                        "turn_inventory": pin(directory / "turn-inventory.json")}],
         })
-        path = directory / "clarification-assessment.json"
+        path = directory / f"{kind}-assessment.json"
     elif kind == "plan_cards":
         from uuid import UUID
         from .plan_cards import EVIDENCE, FIXTURE, writer_reference

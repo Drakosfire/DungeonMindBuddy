@@ -200,6 +200,8 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### Cutover findings
 
+- [Mounted discussion comparison](../Reports/REPORT-pi-conversation.md#mounted-discussion-comparison) in #7155 covers six cases. Both runs met the discussion and clarification meaning checks. Pi passed the playable scene check the control missed. Only PAGE-EDIT-3 fully passed. Complete the side-effect journals and source isolation evidence. Track the higher median latency.
+
 - [#7121](https://github.com/Drakosfire/DungeonMindBuddy/pull/7121) records which Python paths ran on mounted clarification and scene-card turns. Keep the independent journal and meaning checks.
 - [Saved Build input](../Reports/REPORT-pi-conversation.md#saved-build-input) shipped in #7123 and removes unused session lookup and generic message assembly for the Pi route with deferred source selection. Verify the saved basis separately. The current resolver still reads the page.
 - Check the 16 saved Build checkpoint variants against the Pi writer authorization and current source transactions. Track the separate deployment interruption gate independently.

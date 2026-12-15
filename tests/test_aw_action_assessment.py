@@ -953,6 +953,11 @@ def test_local_right_action_recipe_builds_registered_members(tmp_path, monkeypat
     assert plan_manifest["conversation_mode"] == "fresh_per_case"
     assert plan_manifest["request_template"]["primary_work"] == targets["plan"][1]
     assert plan_manifest["browser_capture"]["selection_text"]
+    for name, tier in (("DISCUSS-1", "direct"), ("DISCUSS-2", "contrast")):
+        _, jobs, _, _ = selected_members(tmp_path / "execution-manifest.json", case_id=name, tier=tier)
+        job, = jobs
+        assert job[:3] == (name, "primary", "discussion")
+        assert json.loads(job[3].read_bytes())["browser_capture"] == {"discussion": True}
 
 
 def test_local_right_action_retains_executed_recipe_and_cleanup_on_failure(tmp_path, monkeypatch):
@@ -1097,3 +1102,86 @@ def test_plan_reader_inventory_distinguishes_failed_attempts_from_background_wor
     data["entries"] = []
     with pytest.raises(ValueError, match="matching Python entry"):
         _source_attempts(data, "test")
+
+
+def test_discussion_delivery_and_effects_are_independent():
+    from evals.buddy_benchmark.action_assessment import assess_discussion
+
+    clean = dict(selected_action="build_discussion", mounted={"text": "Use a raft.\nTrade by boat."},
+                 saved_answer="1. Use a **raft**.\n2. Trade by boat.", fulfilled=True,
+                 events=[], before=True, after=True, proposal_absent=True)
+    scored = assess_discussion(**clean)
+    assert scored["checks"] == dict(choice=True, delivered=True, fulfilled=True,
+                                    no_page_proposal=True, side_effects=None)
+    assert scored["status"] == "unproven"
+    for change in (dict(selected_action="clarify"), dict(fulfilled=False), dict(after=False),
+                   dict(proposal_absent=False), dict(mounted={"text": ""})):
+        assert assess_discussion(**(clean | change))["status"] == "fail"
+    for effect in ("fresh_discovery", "fresh_source_read", "proposal_reservation_attempted",
+                   "page_write_attempted", "proposal_created", "duplicate_turn"):
+        assert assess_discussion(**(clean | dict(events=[effect])))["status"] == "fail"
+    mismatch = assess_discussion(**(clean | dict(mounted={"text": "Different answer."})))
+    assert mismatch["checks"]["delivered"] is None and mismatch["checks"]["fulfilled"] is None
+
+
+def test_discussion_regrade_rejects_unrelated_turn_and_proposal(tmp_path):
+    import json
+    from hashlib import sha256
+    from pathlib import Path
+    from uuid import NAMESPACE_URL, uuid5
+    import pytest
+    from evals.buddy_benchmark import workflow
+
+    def pin(name, data):
+        path = tmp_path / name
+        path.write_text(json.dumps(data))
+        return {"path": name, "sha256": sha256(path.read_bytes()).hexdigest()}
+
+    fixture = Path(workflow.__file__).with_name("fixtures") / "discussion.json"
+    question = json.loads(fixture.read_bytes())["cases"][0]["question"]
+    request = dict(message=question, turn_id="client", surface={"surface_id": "build"},
+                   owner_scope={"world_id": "world"}, build_draft_context={"conversation_id": "conversation"},
+                   primary_work=dict(object_id="page", expected_revision=2, expected_content_sha256="digest"),
+                   build_write_capability={"idempotency_key": "action"})
+    start = {"page": {"record": dict(world_id="world", document_id="page", revision=2),
+                      "committed_content_sha256": "digest"}}
+    turn = dict(user_text=question, assistant_text="Use a raft.", turn_id="saved", lifecycle_status="completed",
+                idempotency_key=str(uuid5(NAMESPACE_URL, "dmb-agent-turn:world:client")))
+    history = dict(http_status=200, body=dict(world_id="world", conversation_id="conversation", turns=[turn]))
+    observation = dict(schema="dmb_discussion_observation_v1", fixture_sha256=sha256(fixture.read_bytes()).hexdigest(),
+                       case_id="DISCUSS-1", client_turn_id="client", conversation_id="conversation",
+                       turn_id="saved", turn_posts=1, page_unchanged=True, lifecycle_status="completed",
+                       mounted={"turn_id": "saved", "text": "Use a raft."}, acquisition=[],
+                       owner_probes=dict(coverage="partial", response_tasks=["build_discussion"], graph=[], related=[]))
+    case = dict(kind="discussion", id="DISCUSS-1", request=pin("request", request))
+    case["history-after"] = pin("history", history)
+
+    def read():
+        return workflow._chat_assessment_input(case, observation, tmp_path, start)
+
+    assert read()["proposal_absent"] is None and read()["selected_action"] == "build_discussion"
+    proposal = dict(action_id="action", durable_turn_id="saved", status="observed")
+    case["proposal"] = pin("proposal", proposal)
+    assert "proposal_created" in read()["events"]
+    case["proposal"] = pin("proposal", proposal | {"action_id": "another"})
+    with pytest.raises(ValueError, match="another action"):
+        read()
+    case.pop("proposal")
+    observation["mounted"]["turn_id"] = "unrelated"
+    with pytest.raises(ValueError, match="another turn"):
+        read()
+    observation["mounted"]["turn_id"] = "saved"
+    observation["owner_probes"]["response_tasks"] = ["clarify"]
+    observation["lifecycle_status"] = turn["lifecycle_status"] = "failed"
+    case["history-after"] = pin("history", history)
+    from evals.buddy_benchmark.action_assessment import assess_discussion
+    failed = assess_discussion(**read())
+    assert failed["status"] == "fail"
+    assert failed["checks"]["choice"] is False and failed["checks"]["delivered"] is None
+    observation["turn_posts"] = 2
+    assert read()["selected_action"] is None
+    observation["turn_posts"] = 1
+    turn["idempotency_key"] = "foreign"
+    case["history-after"] = pin("history", history)
+    with pytest.raises(ValueError, match="another turn"):
+        read()

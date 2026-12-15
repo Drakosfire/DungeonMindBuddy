@@ -34,7 +34,7 @@ def observe_response_tasks(*, should_record):
     def observe(execution):
         selected = select_task(execution)
         if should_record():
-            tasks.append("clarify" if selected == "clarify" else "other" if selected else None)
+            tasks.append(selected if selected in {"clarify", "build_discussion"} else "other" if selected else None)
         return selected
 
     with patch.object(plan_jev_writer, "_conversation_response_task", observe):
@@ -125,6 +125,11 @@ def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
         for row in wire
     )):
         raise ValueError("Browser benchmark requires a successful pinned Jev replay")
+    discussion = spec.get("discussion", False)
+    if type(discussion) is not bool or (discussion and (
+            not build_fixture or live_plan or "build_history" in manifest
+            or set(spec) - {"bundle", "bundle_inventory", "settled_pane", "discussion"})):
+        raise ValueError("Discussion requires a fresh standalone Build capture")
     clarification = spec.get("clarification", False)
     if type(clarification) is not bool or (clarification and (
             not build_fixture or live_plan or "build_history" in manifest
@@ -192,7 +197,7 @@ def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
     stale_move = spec.get("image_move_stale_destination", False)
     if type(stale_move) is not bool or (stale_move and move_digest is None):
         raise ValueError("Stale image move requires an exact mounted editor digest")
-    if work_plan is None and move_digest is None and not image_preview and not unsent_draft and not caret and not clarification and (build_fixture or live_plan) and (
+    if work_plan is None and move_digest is None and not image_preview and not unsent_draft and not caret and not clarification and not discussion and (build_fixture or live_plan) and (
             not isinstance(spec.get("selection_text"), str) or not spec["selection_text"].strip()
     ):
         raise ValueError("Browser placement fixture requires exact selected text")
@@ -308,13 +313,15 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
             "local", "local_operator", "local_operator", "local"):
         raise ValueError("Browser capture requires explicit local operator auth")
     clarification = manifest["browser_capture"].get("clarification", False)
-    if clarification:
-        clarification_fixture = Path(__file__).with_name("fixtures").joinpath("clarification.json").read_bytes()
-        fixtures = json.loads(clarification_fixture)
+    discussion = manifest["browser_capture"].get("discussion", False)
+    chat_kind = "discussion" if discussion else "clarification" if clarification else None
+    if chat_kind:
+        chat_fixture = Path(__file__).with_name("fixtures").joinpath(f"{chat_kind}.json").read_bytes()
+        fixtures = json.loads(chat_fixture)
         if not live_build or not any(
                 (item["id"], item["question"]) == (case["id"], case["question"])
                 for item in fixtures["cases"]):
-            raise ValueError("Expected a registered live Build clarification case")
+            raise ValueError("Expected a registered live Build conversation case")
     image_flow = manifest["browser_capture"].get("conversation_image", False)
     if image_flow:
         image_fixture = json.loads(Path(__file__).with_name("fixtures").joinpath("conversation-image.json").read_bytes())
@@ -715,10 +722,10 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                 await send(frame)
 
             try:
-                if clarification or (live_plan and case["id"] == "PLAN-CARDS-1"):
+                if chat_kind or (live_plan and case["id"] == "PLAN-CARDS-1"):
                     readers = plan_source_readers() if live_plan else ()
                     with (capture_turn_inventory(directory, parsed["turn_id"], readers=readers),
-                          capture_clarification_owners(directory) if clarification else nullcontext()):
+                          capture_clarification_owners(directory) if chat_kind else nullcontext()):
                         return await application(scope, deliver_body, retain_build_response)
                 if lore_page is None and not image_flow:
                     return await application(scope, deliver_body, retain_build_response)
@@ -884,6 +891,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         "DMB_BENCHMARK_QUESTION": case["question"], "DMB_BENCHMARK_PANE_SETTLED": "1" if settled else "0",
                         "DMB_BENCHMARK_SURFACE": "build" if build_fixture else "plan",
                         "DMB_BENCHMARK_LIVE_BROWSER": "1" if live else "0",
+                        "DMB_BENCHMARK_DISCUSSION": "1" if discussion else "0",
                         "DMB_BENCHMARK_CLARIFICATION": "1" if clarification else "0",
                         "DMB_BENCHMARK_IMAGE_PREVIEW": "1" if image_preview else "0",
                         "DMB_BENCHMARK_REVIEWED_WORK_PLAN": json.dumps(reviewed_plan),
@@ -932,7 +940,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                             raise ValueError("Play Choice or option is absent from the pinned scene")
                         artifacts.immutable_save(directory, "play-choice-reference", reference)
                         env["DMB_BENCHMARK_PLAY_CHOICE"] = json.dumps(play_choice)
-                    clarification_start_pin = None
+                    chat_start_pin = None
                     if live or unsent_draft:
                         page_route = "/api/live/workspace-documents/" + work["object_id"]
                         page_route += "/committed-revision" if live_plan else "/snapshot"
@@ -940,7 +948,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         page_before = workflow.response_envelope(
                             client.get(page_route, params=page_params).raise_for_status())
                         artifacts.immutable_save(directory, "committed-page-before", page_before)
-                        if clarification:
+                        if chat_kind:
                             from .clarification_fixture import require_starting_manifest, starting_binding
 
                             require_starting_manifest(world, work)
@@ -960,7 +968,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                             starting_binding(starting, fresh["active_conversation_id"])
                             artifacts.immutable_save(directory, "clarification-start", starting)
                             starting_path = directory / "clarification-start.json"
-                            clarification_start_pin = {
+                            chat_start_pin = {
                                 "path": str(starting_path),
                                 "sha256": sha256(starting_path.read_bytes()).hexdigest(),
                             }
@@ -1333,23 +1341,23 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         durable_id = turns[0]["turn_id"]
                         trace = client.get(route + "/turns/" + durable_id + "/context-trace")
                         artifacts.immutable_save(directory, "context-trace", workflow.response_envelope(trace))
-                        if clarification:
+                        if chat_kind:
                             from evals.negative_retrieval.trace_observation import (
                                 controller_observations, observed_acquisitions,
                             )
 
                             timing_path = output / "browser-timing.json"
-                            mounted = (json.loads(timing_path.read_bytes()).get("clarification")
+                            mounted = (json.loads(timing_path.read_bytes()).get(chat_kind)
                                        if timing_path.is_file() else None)
                             attempts = trace.json().get("attempts", []) if trace.is_success else []
                             bound = [attempt for attempt in attempts if attempt.get("turn_id") == durable_id]
                             probes_path = directory / "clarification-owner-probes.json"
-                            artifacts.immutable_save(directory, "clarification-observation", {
-                                "schema": "dmb_clarification_observation_v1",
-                                "fixture_sha256": sha256(clarification_fixture).hexdigest(),
+                            artifacts.immutable_save(directory, f"{chat_kind}-observation", {
+                                "schema": f"dmb_{chat_kind}_observation_v1",
+                                "fixture_sha256": sha256(chat_fixture).hexdigest(),
                                 "case_id": case["id"], "turn_id": durable_id, "mounted": mounted,
                                 "client_turn_id": browser_request["turn_id"],
-                                "starting_evidence": clarification_start_pin,
+                                "starting_evidence": chat_start_pin,
                                 "conversation_id": after["body"]["conversation_id"],
                                 "turn_posts": turn_posts, "lifecycle_status": lifecycle,
                                 "page_unchanged": page_before["body"] == page_after["body"],

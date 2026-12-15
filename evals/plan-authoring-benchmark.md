@@ -701,6 +701,20 @@ verdict. A partial usage status marks the token count as a subtotal and gives
 the number of calls that reported usage. A null cost means the provider price is unavailable. Operator
 interventions remain unknown until observed separately.
 
+### Mounted Build discussion
+
+[DISCUSS-1 and DISCUSS-2](buddy_benchmark/fixtures/discussion.json) use the
+same fresh Build starter and isolated database as the clarification cases.
+Use `browser_capture.discussion` with no selection. The first case requests
+two ideas from an invented premise. The second asks for an interpretation
+of supplied words and leaves the page untouched. Compare the visible answer
+to the saved turn and check for a proposal using the original action ID.
+Review `fulfilled` offline against the exact prompt and visible reply.
+The review cannot override a different Writer task, an observed read,
+a proposal attempt, duplicate submission or a changed page. Missing proof
+of side effects keeps these cases unproven. Retain the original denominator
+and distinguish new observations from matched historical comparisons.
+
 ### Mounted clarification cases
 
 [CLARIFY-1 and CLARIFY-2](buddy_benchmark/fixtures/clarification.json) freeze
