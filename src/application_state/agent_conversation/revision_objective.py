@@ -114,12 +114,15 @@ class RevisionObjective(Closed):
     proposal: HistoricalOffer
     citations: tuple[AccountCitation, ...]
     completed: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
+    passage_document_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     awaiting_passage: bool = Field(default=False, exclude_if=lambda value: not value)
     awaiting_source: str | None = Field(default=None, pattern=r"^(cited|[a-f0-9]{64})$",
                                         exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def witnesses(self):
+        if self.passage_document_id and not self.awaiting_passage:
+            raise ValueError("Only a pending passage can narrow the candidate set")
         if self.awaiting_passage and self.awaiting_source in (None, "cited"):
             raise ValueError("A passage question requires pinned candidates")
         if self.completed and self.awaiting_source:
@@ -245,6 +248,13 @@ def competing_passages(opening):
     return len(refs) > 1 and len({ref.document_id for ref in refs}) == 1
 
 
+def clarified_page(execution, response):
+    from .revision_selection import RevisionSelection
+    if response.relation == "passage":
+        return response.objective.passage_document_id
+    return next((e.passage_document_id for e in execution.events if type(e) is RevisionSelection), None)
+
+
 def active_objective(turns, *, world_id, conversation_id, revisions):
     """Only the last completed owner may carry a proposal. Never search back past a new topic."""
     from .dialogue_projection import prior_base
@@ -274,7 +284,7 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     saved = receipt(prior) if getattr(execution.events[-1], "revision_receipt", None) else None
     if saved:
         return response.objective.model_copy(update={
-            "awaiting_source": None, "awaiting_passage": False,
+            "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
             "completed": CompletedRevision(accepting_turn_id=saved.accepting_turn_id,
                 document_id=saved.after.document_id, title=saved.document_title,
                 receipt_sha256=saved.receipt_sha256),
@@ -288,8 +298,10 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
         # Cited identities are already pinned on the offer. Search results need their own pin.
         pin = ("cited" if not opening or response.objective.awaiting_source == "cited"
                else opening.revision_destination.candidate_digest())
+        document = clarified_page(execution, response) if pin != "cited" else None
         return response.objective.model_copy(update={
-            "awaiting_source": pin, "awaiting_passage": competing_passages(opening) and pin != "cited",
+            "awaiting_source": pin, "passage_document_id": document,
+            "awaiting_passage": bool(document) or (competing_passages(opening) and pin != "cited"),
         })
     # Older unclear replies with no attempted resolution still await a source.
     return response.pending if destination is None else None
@@ -412,7 +424,8 @@ def response_guidance(execution):
                     "Explain that the source must be checked again before editing.")
         if destination == "competing":
             from .revision_selection import accepted
-            if competing_passages(accepted(execution.events)) and decision.objective.awaiting_source != "cited":
+            if (decision.objective.awaiting_source != "cited"
+                    and (clarified_page(execution, decision) or competing_passages(accepted(execution.events)))):
                 return ("The page is known but more than one passage could fit. Ask for one distinguishing "
                         "detail or a short quote. Do not request the page title, a selection or another "
                         "confirmation. Nothing was saved.")

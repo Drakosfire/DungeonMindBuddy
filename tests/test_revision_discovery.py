@@ -251,12 +251,12 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
         return ChoiceDecisionAnswer(selected=label, probabilities={
             key: float(key == label) for key in ("unresolved", *names)})
     votes = dict(passage2=original, passage3=original, intended_passage=intent("passage3"))
-    assert decide(result(answers=votes), leads, named_document_id=document) == "competing"
+    assert decide(result(answers=votes), leads, named_document_id=document) == document
     votes["passage2"] = vote("mention")
     assert decide(result(answers=votes), leads, named_document_id=document) == leads.passages[2]
     for label in ("passage2", "unresolved"):
         assert decide(result(answers=votes | {"intended_passage": intent(label)}),
-                      leads, named_document_id=document) == "competing"
+                      leads, named_document_id=document) == document
     with pytest.raises(ValueError, match="unexpected decision answers"):
         decide(result(answers=votes | {"passage1": original}), leads, named_document_id=document)
 
@@ -265,7 +265,9 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
     for label in ("unresolved", "passage2", "passage3"):
         answers = mixed | {"intended_passage": intent(label, mixed)}
         assert decide(result(answers=answers), leads) == (
-            leads.passages[2] if label == "passage3" else "competing")
+            leads.passages[2] if label == "passage3" else document)
+    mixed["passage1"] = vote("unclear")
+    assert decide(result(answers=mixed | {"intended_passage": intent("unresolved", mixed)}), leads) == "competing"
 
 
 def test_competition_pin_tracks_actual_revisions_not_order_or_unrelated_saves(discover):

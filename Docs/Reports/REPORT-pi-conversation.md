@@ -1534,3 +1534,23 @@ one page contributes multiple candidates. Five targeted checks passed.
 The interrupted mounted run intent7189-243ebc59 is excluded. All five
 idle databases matched the captured identifiers and were removed with
 the dedicated read-only role. Removal verified.
+
+### Clarify among the remaining candidates
+
+[Production acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/7189#issuecomment-7725977122)
+on befae1d6dc7 correctly left dawn and dusk unchanged. The search returned
+seven paragraphs. Five were incidental mentions. Both originals belonged
+to one page, but the next question still counted the other pages. Buddy
+asked twice for the title.
+
+Keep the full candidate digest for revalidation. If the possible originals,
+uncertain passages and any expressed target all point to one page with
+multiple paragraphs, carry that page only as clarification context. On a
+distinguishing answer, revalidate every candidate before comparing all
+paragraphs from that page. Only a matching verified paragraph can be saved.
+
+Mounted sample intentfinal-9a990035 from #7189 preserved both PAGE-EDIT-3
+passes and five unproven cases. Manifest SHA-256
+`d303ea7fd4a402ae25f321d97b657db5aeea20e4dc503a240467ab295831d5bc`.
+13 jev-1.14.0 calls used 16,036 / 2,034 tokens (median 520 ms) and seven
+gpt-6-luna calls used 11,596 / 1,488 (median 1,856 ms). No cost available.
