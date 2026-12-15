@@ -1,5 +1,5 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-import {readConversationTurns,readExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
+import {readConversationTurns,readExportTurns,verifyExportTurns,resumeConversation,changeConversationLifecycle,readConversationMessages,readActiveConversationMessages} from './conversationLibraryApi';
 import {authenticatedApiFetch} from './liveApi';
 import type {BrowserHistoryStep, ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 vi.mock('./liveApi',async original=>({...await original<typeof import('./liveApi')>(),authenticatedApiFetch:vi.fn()}));
@@ -262,4 +262,23 @@ it('does not retry an unsupported selector after cancellation',async()=>{
  vi.mocked(authenticatedApiFetch).mockResolvedValueOnce({response:Response.json({detail:'Unexpected or repeated conversation selector'},{status:422})} as Awaited<ReturnType<typeof authenticatedApiFetch>>);
  await expect(readActiveConversationMessages('world',undefined,controller.signal)).rejects.toThrow();
  expect(authenticatedApiFetch).toHaveBeenCalledTimes(1);
+});
+
+it('requests and verifies 100 turns only for export, keeping normal history bounded', async () => {
+ const turns = Array.from({length: 100}, (_, i) => ({
+  ...page().turns[0], sequence: i + 1, reply_object: null,
+  turn_id: tid.slice(0, -3) + String(i).padStart(3, '0'),
+ }));
+ const digest = {page_sha256: 'a'.repeat(64), next_before_sequence: 1};
+ response({...page(), turns, ...digest});
+ expect((await readExportTurns('world', cid, 101)).turns).toHaveLength(100);
+ response({schema:'dmb_conversation_library_turn_digest_v1', world_id:'world', conversation_id:cid, ...digest});
+ await verifyExportTurns('world', cid, digest, 101);
+ expect(vi.mocked(authenticatedApiFetch).mock.calls.map(([url]) =>
+  Object.fromEntries(new URLSearchParams(String(url).split('?')[1]))
+ )).toEqual(['full', 'digest'].map(view => ({limit: '100', view, before_sequence: '101'})));
+ response({...page(), turns: [...turns, {...turns[0], sequence: 101}], ...digest});
+ await expect(readExportTurns('world', cid)).rejects.toThrow('Transcript differs');
+ response({...page(), turns: turns.slice(0, 51)});
+ await expect(readConversationTurns('world', cid)).rejects.toThrow('Transcript differs');
 });

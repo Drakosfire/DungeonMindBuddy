@@ -79,10 +79,12 @@ export async function readConversationTurns(world:string,id:string,before?:numbe
  const value=await read(path(world)+'/'+encodeURIComponent(id)+'/turns?'+q,{signal});
  return decodeLibraryTurns(value,world,id,before);
 }
+const exportPageSize = 100;
+
 async function readExportTurnPage(
  world: string, id: string, view: 'full' | 'digest', before?: number, signal?: AbortSignal,
 ) {
- const query = new URLSearchParams({limit: '50', view});
+ const query = new URLSearchParams({limit: String(exportPageSize), view});
  if (before !== undefined) query.set('before_sequence', String(before));
  return read(path(world) + '/' + encodeURIComponent(id) + '/turns?' + query, {signal});
 }
@@ -102,7 +104,7 @@ export async function readExportTurns(world: string, id: string, before?: number
  }
  const {page_sha256, ...page} = value;
  if (!isPageDigest(page_sha256)) throw new Error('Transcript page digest is invalid.');
- return {...decodeLibraryTurns(page, world, id, before), page_sha256};
+ return {...decodeLibraryTurns(page, world, id, before, exportPageSize), page_sha256};
 }
 
 export async function verifyExportTurns(
@@ -119,8 +121,8 @@ export async function verifyExportTurns(
  }
 }
 
-export function decodeLibraryTurns(value:any,world:string,id:string,before?:number):LibraryTurns {
- if(!exactObject(value,['schema','world_id','conversation_id','turns','next_before_sequence'])||value.schema!=='dmb_conversation_library_turns_v3'||value.world_id!==world||value.conversation_id!==id||!Array.isArray(value.turns)||value.turns.length>50
+export function decodeLibraryTurns(value:any,world:string,id:string,before?:number,limit: 50 | 100 = 50):LibraryTurns {
+ if(!exactObject(value,['schema','world_id','conversation_id','turns','next_before_sequence'])||value.schema!=='dmb_conversation_library_turns_v3'||value.world_id!==world||value.conversation_id!==id||!Array.isArray(value.turns)||value.turns.length>limit
   ||!(value.next_before_sequence===null||Number.isInteger(value.next_before_sequence)&&value.next_before_sequence>0))throw new Error('Transcript differs from the selected conversation.');
  let last=0;for(const t of value.turns){if(!exactObject(t,['turn_id','sequence','status','user_text','assistant_text','reply_object','retry_context',...(Object.hasOwn(t,'authored_references')?['authored_references']:[])])||!uuid(t.turn_id)||!Number.isInteger(t.sequence)||t.sequence<=last||(before!==undefined&&t.sequence>=before)||typeof t.user_text!=='string'||!isConversationLifecycle(t.status)||!(t.assistant_text===null||typeof t.assistant_text==='string'))throw new Error('Transcript order or content is invalid.');if(Object.hasOwn(t,'authored_references')&&!isAuthoredReferences(t.authored_references,world))throw new Error('Transcript reference input is invalid.');validateReplyObject(t.reply_object,world,id,t);decodeRetryContext(t.retry_context,world,id,t.turn_id);last=t.sequence;}
  if (value.next_before_sequence !== null && value.next_before_sequence !== value.turns[0]?.sequence) {
