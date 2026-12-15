@@ -639,7 +639,8 @@ def verified_page_successor(principal, catalog, page, saved):
     context = prepare_native_source_context(managed_world_id=world, principal=principal,
                                             repository=turn_source_repository(read_only=True))
     changing = {"revision_id", "acquisition_epoch"}
-    if context.authority.model_dump(exclude=changing) != authority.model_dump(exclude=changing):
+    if (context.authority.acquisition_epoch < authority.acquisition_epoch
+            or context.authority.model_dump(exclude=changing) != authority.model_dump(exclude=changing)):
         return False
 
     def admission(revision, digest):
@@ -653,28 +654,31 @@ def verified_page_successor(principal, catalog, page, saved):
             return None
         return receipt
 
+    # A later passage extension can supply the selected evidence ID for
+    # the same exact artifact and revision as the whole-document receipt.
     old = admission(page.registry_revision, page.content_sha256)
     if (old is None or old.source_artifact_id != catalog.source.artifact.source_artifact_id
-            or old.source_revision_id != catalog.source.revision.source_revision_id
-            or old.bindings[0].evidence_ref_id != catalog.source.evidence_ref_id):
+            or old.source_revision_id != catalog.source.revision.source_revision_id):
         return False
     current = admission(saved.object_revision, saved.content_sha256)
     if current is None:
         return False
     evidence = current.bindings[0].evidence_ref_id
-    selected = list_admitted_native_text_sources(context.access, evidence_ref_ids=(evidence,))
-    if not selected.complete or len(selected.sources) != 1:
-        return False
-    entry, = selected.sources
-    if (entry.evidence_ref_ids != (evidence,) or entry.origin != current.origin
-            or is_recap_artifact(entry.source_artifact)
-            or entry.source_artifact.source_artifact_id != current.source_artifact_id
-            or entry.source_revision.source_revision_id != current.source_revision_id
-            or entry.source_revision.content_sha256 != saved.content_sha256
-            or workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision) is None):
-        return False
-    _guest_access(principal, world)
-    return context.resolve_identity(world) == context.binding
+    with ExitStack() as scope:
+        fresh = _refresh_native_context(context, authority=context.authority, principal=principal, scope=scope)
+        selected = list_admitted_native_text_sources(fresh.access, evidence_ref_ids=(evidence,))
+        if not selected.complete or len(selected.sources) != 1:
+            return False
+        entry, = selected.sources
+        if (entry.evidence_ref_ids != (evidence,) or entry.origin != current.origin
+                or is_recap_artifact(entry.source_artifact)
+                or entry.source_artifact.source_artifact_id != current.source_artifact_id
+                or entry.source_revision.source_revision_id != current.source_revision_id
+                or entry.source_revision.content_sha256 != saved.content_sha256
+                or workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision) is None):
+            return False
+        _guest_access(principal, world)
+        return context.resolve_identity(world) == context.binding
 
 
 def workspace_page_basis(origin, artifact, revision):

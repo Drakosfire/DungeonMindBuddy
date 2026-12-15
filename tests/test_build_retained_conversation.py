@@ -2147,6 +2147,19 @@ def test_glenmoor_native_successor(lane, tmp_path, monkeypatch):
     result = resolve(read)
     assert result.content_sha256 == digest
     assert result.start_byte == raw.index(line.encode())
+    with pages.page_read_snapshot() as conn:
+        snapshot = pages.saved_prose_snapshot(conn, page.work_object_id, world_id=case.world)
+    extension = catalog.model_copy(update={"source": catalog.source.model_copy(update={"evidence_ref_id": "extension"})})
+    assert native.verified_page_successor(GM, extension, basis, snapshot)
+    future = catalog.authority.model_copy(update={"acquisition_epoch": 2**50})
+    assert not native.verified_page_successor(GM, catalog.model_copy(update={"authority": future}), basis, snapshot)
+    with monkeypatch.context() as patch:
+        original = lane.repo.get_native_source_admission_receipt
+        def other_receipt(space, admission_id):
+            row = original(space, admission_id)
+            return row if admission_id == key else row.model_copy(update={"source_artifact_id": "other"})
+        patch.setattr(lane.repo, "get_native_source_admission_receipt", other_receipt)
+        assert resolve(read) == "unavailable"
     lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=receipt.source_artifact_id,
                                     source_revision_id=receipt.source_revision_id)
     assert resolve(read) == "unavailable"
