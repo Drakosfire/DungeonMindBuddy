@@ -1,3 +1,5 @@
+import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewIdentity";
+import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
 import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import "./statblocks/render/statblockCampaignTheme.css";
@@ -225,12 +227,13 @@ export function BuddyApp({ locationSnapshot, guestBuild = false, signedOutStart 
         <WorkspaceStart route={signedOutStart} status="Sign in to work in your own World.">
           <a href={dungeonMindLoginHref(locationSnapshot)}>Sign in with DungeonMind</a>
         </WorkspaceStart>
-      ) : <BuddySurface worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
+      ) : <BuddySurface routeParams={routeParams} worldPicker={worldPicker} route={route} locationSnapshot={locationSnapshot} guestBuild={guestBuild} />}
     </WorkspacePrimaryNavigation>
   );
 }
 
-function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
+function BuddySurface({ locationSnapshot, routeParams, route, guestBuild, worldPicker }: {
+  routeParams: URLSearchParams;
   worldPicker: boolean;
   locationSnapshot: string;
   route: AppRouteKey;
@@ -252,6 +255,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
     if (href) rememberHomeContinuation(auth.subject, admission.name, href);
   }, [admission, auth.status, auth.subject, guestBuild, locationSnapshot]);
   const hostedLiveControl = route === "surface" && auth.status === "authenticated";
+  const preloadRecap = route === "ingest" && isRecapEntry(projectionWorld, routeParams);
   const canOpenWorkspace = !worldPicker && (selectedWorld.kind === "managed" || selectedWorld.kind === "legacy");
   useEffect(() => {
     if (route === "index" || hostedLiveControl || !canOpenWorkspace) return;
@@ -259,7 +263,8 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
       && import.meta.env.VITE_HOSTED_GUEST_GRAPH !== "1") return;
     if (route !== "graph" || selectedWorld.kind !== "legacy") LocalWorkspace.preload();
     workspaceSurfaceModules[route].preload();
-  }, [route, canOpenWorkspace, selectedWorld.kind, auth.status, hostedLiveControl]);
+    if (preloadRecap) IngestionModule.preload();
+  }, [route, canOpenWorkspace, preloadRecap, selectedWorld.kind, auth.status, hostedLiveControl]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
@@ -282,10 +287,9 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   }
   if (selectedWorld.kind === "error") {
     if (guestBuild && (route === "build" || route === "plan" || route === "play")) {
-      const params = new URL(locationSnapshot, "http://localhost").searchParams;
       return <IsolatedEntry><AppChrome activeRoute={route} localOnlyNavigation>
         <GuestWorkspaceStart route={route} retry={retrySelectedWorld}
-          exactEntry={params.has("world") || params.has("documentId") || params.has("run")} />
+          exactEntry={routeParams.has("world") || routeParams.has("documentId") || routeParams.has("run")} />
       </AppChrome></IsolatedEntry>;
     }
     const error = <main className="app-status app-error" role="alert">
@@ -319,15 +323,8 @@ function BuddySurface({ locationSnapshot, route, guestBuild, worldPicker }: {
   } else if (route === "graph") {
     content = <BuddyGraphPage />;
   } else if (route === "ingest") {
-    // Graph Review reads its exact-run handoff at mount. Back/forward that
-    // changes or clears that identity must replace the old review controller.
-    const params = new URLSearchParams(new URL(locationSnapshot, "http://localhost").search);
-    content = <MemoryIngestPage key={[
-      params.get("extractionRunId") ?? "",
-      params.get("sourceArtifactId") ?? "",
-      params.get("documentId") ?? "",
-      params.get("revision") ?? "",
-    ].join("::")} />;
+    // Replace the review controller when back/forward changes its exact-run identity.
+    content = <MemoryIngestPage key={IDENTITY_PARAMS.map(name => routeParams.get(name) ?? "").join("::")} />;
   } else if (route === "combat") {
     content = <CombatSurfacePage />;
   } else if (route === "statblock") {

@@ -7,6 +7,7 @@ import { startReadWave } from "../api/inFlightReads";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import type { AdmittedExtractionRun, SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
 import { mockPlanView } from "../test/fixtures";
+import { isRecapEntry } from "./recapEntry";
 import { MemoryIngestPage } from "./MemoryIngestPage";
 
 vi.mock("../api/liveApi", async (importOriginal) => ({
@@ -396,4 +397,20 @@ it.each(["held", "accepted", "rejected"])("keeps a recap correction child source
   view.unmount(); render(<MemoryIngestPage />);
   await waitFor(() => expect(screen.getByTestId("exact-graph-review")).toHaveAttribute("data-source-review-only", "true"));
   expect(screen.getByTestId("source-review-scope")).toHaveTextContent("does not import it");
+});
+
+describe("recap module preload eligibility", () => {
+  it.each(["", "campaign=elderwyld", "campaign=longmont-c1", "campaign=longmont-c2"])("allows Elderwyld %s", query => {
+    expect(isRecapEntry("elderwyld", new URLSearchParams(query))).toBe(true);
+  });
+
+  it.each(["campaign=world-b", "extractionRunId=exact", "sourceArtifactId=", "documentId=x", "revision=2"])(
+    "leaves reviews and invalid entries to the Ingest controller for %s", query => {
+      expect(isRecapEntry("elderwyld", new URLSearchParams(query))).toBe(false);
+    },
+  );
+
+  it("does not preload for other Worlds even with a recap campaign", () => {
+    expect(isRecapEntry("world-b", new URLSearchParams("campaign=longmont-c2"))).toBe(false);
+  });
 });

@@ -1,3 +1,5 @@
+import { hasGraphReviewHandoff } from "../planSurface/graphReviewWorkbench/graphReviewIdentity";
+import { IngestionModule, isRecapEntry } from "./recapEntry";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getExtractionRun, getNativeGraphAccessGeneration, getPlanView, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
@@ -14,10 +16,6 @@ import "./MemoryIngestPage.css";
 
 import type { IngestInitialRunObservation } from "./ingestInitialRunObservation";
 
-const IngestionModule = deferredComponent(
-  () => import("../modules/IngestionModule").then(module => ({ default: module.IngestionModule })),
-  "recap ingestion", { reloadAfterLoadFailure: true },
-);
 const GraphReviewWorkbenchModule = deferredComponent(
   () => import("../planSurface/graphReviewWorkbench/GraphReviewWorkbenchModule")
     .then(module => ({ default: module.GraphReviewWorkbenchModule })),
@@ -112,8 +110,9 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
   const [initialRunObservation, setInitialRunObservation] = useState<IngestInitialRunObservation | null>(null);
   const coherent = loadedOwner?.key === requestKey && loadedOwner.generation === generation;
   const status = coherent ? storedStatus : "loading";
-  const exactReview = Boolean(parseGraphReviewRunHandoff(locationSearch));
-  const recapEntry = !exactReview && managedWorldId === "elderwyld";
+  const entryParams = new URLSearchParams(locationSearch);
+  const exactReview = hasGraphReviewHandoff(entryParams);
+  const recapEntry = isRecapEntry(managedWorldId, entryParams);
 
   useEffect(() => {
     const retireUnresolvedRead = () => {
@@ -133,8 +132,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
     const params = new URLSearchParams(searchSnapshot);
     const claimedCampaign = params.get("campaign")?.trim();
     const handoff = parseGraphReviewRunHandoff(searchSnapshot);
-    const isExistingRecapCampaign = !handoff && managedWorldId === "elderwyld" &&
-      (claimedCampaign === "longmont-c1" || claimedCampaign === "longmont-c2");
+    const isExistingRecapCampaign = isRecapEntry(managedWorldId, params);
     if (
       managedWorldId
       && claimedCampaign

@@ -36,7 +36,7 @@ import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 
 import { NativeGraphAccessControl } from "../chrome/NativeGraphAccessControl";
 
-interface IngestionModuleProps {
+export interface IngestionModuleProps {
   campaignId: string;
   session: number;
   managedWorldId?: string;
