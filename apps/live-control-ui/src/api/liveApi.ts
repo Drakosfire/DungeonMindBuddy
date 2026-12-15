@@ -1925,6 +1925,8 @@ export async function apiFetch<T>(path: string, init?: RequestInit, decode?: (re
         };
         if (typeof detailObj.message === "string") {
           detail = detailObj.message;
+        } else if (response.status === 401 && detailObj.code === "authentication_required") {
+          detail = "Please sign in again to continue.";
         } else {
           detail = JSON.stringify(body.detail);
         }

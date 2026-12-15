@@ -2341,6 +2341,16 @@ describe("liveApi world container contracts", () => {
     vi.restoreAllMocks();
   });
 
+  it("explains an expired session while preserving the World list rejection for callers", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ detail: { code: "authentication_required" } }, { status: 401 }),
+    );
+    await expect(listWorldContainers()).rejects.toMatchObject({
+      status: 401, code: "authentication_required", message: "Please sign in again to continue.",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
   it("listWorldContainers GETs /api/live/world-containers", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       mockJsonResponse({

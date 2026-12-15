@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { useHostedAuthStatus } from "../auth/HostedAuthGate";
+import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 
-import { createWorldContainer, listWorldContainers } from "../api/liveApi";
+import { createWorldContainer, listWorldContainers, LiveApiError } from "../api/liveApi";
 import { getAppLocationSnapshot, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import type { WorldContainerRecord } from "../api/types";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, useRetrySelectedWorld, useSelectedWorld } from "./SelectedWorldContext";
@@ -29,7 +29,7 @@ export function WorldSelector({
   const createTrigger = useRef<HTMLButtonElement>(null);
   const selectTrigger = useRef<HTMLButtonElement>(null);
   const opener = useRef<"create" | "select">("select");
-  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error" | "sign_in">("idle");
   const [worlds, setWorlds] = useState<WorldContainerRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [worldChangeError, setWorldChangeError] = useState<string | null>(null);
@@ -88,10 +88,15 @@ export function WorldSelector({
       setStatus("ready");
     } catch (reason) {
       if (!mounted.current || sequence !== requestSequence.current) return;
+      if (homeActions && auth.status === "authenticated" && reason instanceof LiveApiError
+        && reason.status === 401 && reason.code === "authentication_required") {
+        setStatus("sign_in");
+        return;
+      }
       setStatus("error");
       setError(reason instanceof Error ? reason.message : "World list is unavailable.");
     }
-  }, [canList]);
+  }, [auth.status, canList, homeActions]);
 
   useEffect(() => {
     if (!canList || !openForCreation || auth.status !== "authenticated") return;
@@ -180,6 +185,10 @@ export function WorldSelector({
         <div id={menuId} className="app-world-selector__menu" aria-label="Select World" data-create-intent={createIntent}>
           {status === "ready" && (createIntent || compact) && !canCreate ? <p role="status">World creation is not available for this account on this deployment.</p> : null}
           {status === "loading" ? <p role="status">Loading Worlds…</p> : null}
+          {status === "sign_in" && <div role="alert">
+            <p>Your session has ended.</p>
+            <a href={dungeonMindLoginHref(window.location.href)}>Sign in to access your Worlds</a>
+          </div>}
           {status === "error" ? (
             <div role="alert">
               <p>{error}</p>
