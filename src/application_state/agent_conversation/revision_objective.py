@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from .collaboration import Closed
+from .revision_destination import CitedParagraph
 from .offer_lineage import AccountCitation, HistoricalOffer
 
 NoChange = Literal["already_present", "absent_account", "needs_detail", "multiple_passages"]
@@ -35,6 +36,14 @@ SOURCE_QUESTION = (
 
 TITLE_OPTIONS = ("page_title", *(choice for choice in OPTIONS if choice != "accept"))
 PASSAGE_OPTIONS = ("passage", *TITLE_OPTIONS[1:])
+DETAIL_TEMPLATE = (
+    "Classify only the current message in {field}. The author already accepted the edit. "
+    "The paragraph is known. Choose passage for a detail resolving which wording within it "
+    "to change, including a short answer naming an alternative. Choose unclear for renewed "
+    "assent alone, uncertainty, a hypothetical or conflicting choices. Choose explain for a "
+    "question, preview to see wording first, cancel for withdrawal, amend for changed instructions, "
+    "redirect for a different named page and new_topic for unrelated work."
+)
 PASSAGE_TEMPLATE = (
     "Classify only the current message in {field}. The author accepted a correction. "
     "Which passage on the known page did they mean? Choose passage for a distinguishing "
@@ -89,9 +98,10 @@ def reply_questions(pending, *, adventure=False):
     if isinstance(pending, dict) and pending.get("status") == "saved":
         question = REPEAT_QUESTION.format(field="user_utterance" if adventure else "user_question in Build or question in World")
         return (("revision_reply", question, REPEAT_OPTIONS),)
-    if isinstance(pending, dict) and pending.get("awaiting") == "original_passage":
+    if isinstance(pending, dict) and pending.get("awaiting") in ("original_passage", "wording_detail"):
         field = "user_utterance" if adventure else "user_question in Build, question in World"
-        return (("revision_reply", PASSAGE_TEMPLATE.format(field=field), PASSAGE_OPTIONS),)
+        template = DETAIL_TEMPLATE if pending["awaiting"] == "wording_detail" else PASSAGE_TEMPLATE
+        return (("revision_reply", template.format(field=field), PASSAGE_OPTIONS),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_or_passage":
         field = "user_utterance" if adventure else "user_question in Build, question in World"
         return (("revision_reply", ACCOUNT_TEMPLATE.format(field=field), ("passage", *TITLE_OPTIONS)),)
@@ -118,7 +128,13 @@ def with_revision_questions(decision, objective):
     })
 
 
+class WordingDetail(Closed):
+    target: CitedParagraph
+    replies: tuple[str, ...] = Field(min_length=1)
+
+
 class RevisionObjective(Closed):
+    detail: WordingDetail | None = Field(default=None, exclude_if=lambda value: value is None)
     world_id: str
     conversation_id: UUID
     offer_turn_id: UUID
@@ -134,6 +150,8 @@ class RevisionObjective(Closed):
 
     @model_validator(mode="after")
     def witnesses(self):
+        if self.detail and (self.completed or self.awaiting_source):
+            raise ValueError("A wording question requires a single unresolved paragraph")
         if self.passage_document_id and not self.awaiting_passage:
             raise ValueError("Only a pending passage can narrow the candidate set")
         if self.awaiting_passage and self.awaiting_source in (None, "cited"):
@@ -158,6 +176,9 @@ class RevisionObjective(Closed):
     def pending_prompt(self):
         if self.completed:
             return {"status": "saved", "offer": self.proposal.text, "correction": self.correction}
+        if self.detail:
+            return {"correction": self.correction, "offer": self.proposal.text, "awaiting": "wording_detail",
+                    "prior_author_replies": list(self.detail.replies)}
         if self.awaiting_source:
             return {"correction": self.correction, "offer": self.proposal.text,
                     "awaiting": ("original_passage" if self.awaiting_passage else
@@ -183,7 +204,9 @@ class RevisionResponse(Closed):
                 raise ValueError("A saved revision cannot authorize another edit")
         elif self.relation == "repeat":
             raise ValueError("Only a saved revision can be recalled")
-        if self.relation == "passage" and self.objective.awaiting_source in (None, "cited"):
+        if self.objective.detail and self.relation not in PASSAGE_OPTIONS:
+            raise ValueError("A wording question requires a detail reply")
+        if self.relation == "passage" and not self.objective.detail and self.objective.awaiting_source in (None, "cited"):
             raise ValueError("A passage answer requires a pending passage question")
         if self.relation == "page_title" and (not self.objective.awaiting_source or self.objective.awaiting_passage):
             raise ValueError("A title answer requires a previously accepted unresolved revision")
@@ -244,12 +267,11 @@ def settled_destination(execution):
 
 
 def names_source(response):
-    return bool(response.objective.awaiting_source or response.relation == "redirect")
+    return bool(response.objective.detail or response.objective.awaiting_source or response.relation == "redirect")
 
 
 def resolved_title(execution):
     """A reply that actually selected a paragraph has answered the destination question."""
-    from .revision_destination import CitedParagraph
     decision = recorded_response(execution)
     return bool(requires_destination(decision) and names_source(decision)
                 and isinstance(settled_destination(execution), CitedParagraph))
@@ -295,10 +317,20 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if response.objective.completed:
         return response.objective if response.relation in ("repeat", "unclear") else None
     from .revision_commit import receipt
-    saved = receipt(prior) if getattr(execution.events[-1], "revision_receipt", None) else None
+    binding = execution.events[-1]
+    reason = getattr(binding, "revision_no_change", None)
+    saved = receipt(prior) if reason or getattr(binding, "revision_receipt", None) else None
+    if reason == "needs_detail":
+        previous = response.objective.detail
+        replies = previous.replies if previous else ()
+        return response.objective.model_copy(update={
+            "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
+            "detail": WordingDetail(target=settled_destination(execution), replies=(*replies, envelope.user_text)),
+        })
     if saved:
         return response.objective.model_copy(update={
             "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
+            "detail": None,
             "completed": CompletedRevision(accepting_turn_id=saved.accepting_turn_id,
                 document_id=saved.after.document_id, title=saved.document_title,
                 receipt_sha256=saved.receipt_sha256),
@@ -411,7 +443,7 @@ def decide_response(objective, result):
         return RevisionResponse(objective=objective, relation=vote("revision_reply", REPEAT_OPTIONS, "unclear"))
     (_, _, options), *_ = reply_questions(objective.pending_prompt())
     relation = vote("revision_reply", options, "unclear")
-    if objective.multiple_sources and not objective.awaiting_source:
+    if objective.multiple_sources and not objective.awaiting_source and not objective.detail:
         source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")
         if relation == "accept" and source == "original_account":
             return RevisionResponse(objective=objective, relation=relation, original_account=True)
@@ -423,6 +455,9 @@ def response_guidance(execution):
     decision = recorded_response(execution)
     if decision is None:
         return None
+    if decision.objective.detail and decision.relation == "unclear":
+        return ("The passage is already known. Ask only which wording to change within it. "
+                "Do not request a page, selection or confirmation. Nothing was saved.")
     if requires_destination(decision):
         destination = settled_destination(execution)
         if resolved_title(execution):

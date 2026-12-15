@@ -179,7 +179,8 @@ def verify_messages(execution, body):
     if (sha256(original.encode()).hexdigest() != target.paragraph_sha256
             or len(original.encode()) != target.end_byte - target.start_byte
             or packet != dict(original_paragraph=original, author_correction=objective.correction,
-                              accepted_offer=objective.proposal.text, latest_author_reply=execution.policy.action.intent.message)
+                              accepted_offer=objective.proposal.text, latest_author_reply=execution.policy.action.intent.message,
+                              **({"prior_author_replies": list(objective.detail.replies)} if objective.detail else {}))
             or rows != messages(packet, rules)):
         raise ValueError("Writer changed the selected passage or correction")
     return packet
