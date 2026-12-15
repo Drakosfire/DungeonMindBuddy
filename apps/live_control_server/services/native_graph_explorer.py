@@ -16,6 +16,8 @@ import re
 import unicodedata
 from typing import Any, Iterator
 
+from pydantic_core import to_json
+
 from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
@@ -458,8 +460,9 @@ def _project_graph(
                 ),
             },
         }
-        body_size = len(canonical_json(graph).encode("utf-8"))
-        if body_size > MAX_GRAPH_RESPONSE_BYTES:
+        # Measure the full projection before compaction. Key order affects
+        # receipt digests, but not the length of this UTF-8 JSON payload.
+        if len(to_json(graph)) > MAX_GRAPH_RESPONSE_BYTES:
             raise NativeGraphExplorerError(
                 "native_graph_response_limit",
                 "The selected World graph is too large for one safe explorer response.",
