@@ -115,14 +115,22 @@ def redirected_page_leads(conn, world_id, proposal, answer):
     return titled_page_leads(conn, world_id, proposal, redirect_title(answer))
 
 
-def titled_page_leads(conn, world_id, proposal, title, *, missing="unavailable"):
+def titled_page_leads(conn, world_id, proposal, title, *, clarification=False):
     from .revision_destination import exact_title
     if not title:
         return "unavailable"
     titles = pages.saved_prose_titles(conn, world_id)
-    document = exact_title(title, titles)
-    if document is None:
-        return missing
+    if clarification:
+        # A whole title and a directive may name different pages. Never pick by order.
+        names = {name.strip().casefold() for name in (title, redirect_title(title)) if name}
+        matches = [key for key, name in titles.items() if name and name.strip().casefold() in names]
+        if len(matches) != 1:
+            return "competing"
+        document, = matches
+    else:
+        document = exact_title(title, titles)
+        if document is None:
+            return "unavailable"
     saved = pages.saved_prose_snapshot(conn, document, world_id=world_id)
     if saved is None or saved.recap_session is not None or saved.title != titles[document]:
         return "stale"

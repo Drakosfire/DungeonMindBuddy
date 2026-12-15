@@ -581,7 +581,7 @@ def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state
     assert revision_id == receipt.after.work_revision_id
 
 
-@pytest.mark.parametrize("answer", ["title", "cancel", "duplicate", "passage", "changed", "uncertain_title"])
+@pytest.mark.parametrize("answer", ["title", "cancel", "duplicate", "passage", "changed", "uncertain_title", "directive", "negated"])
 def test_narrow_large_search(lane, tmp_path, monkeypatch, answer):
     from application_state.agent_conversation.revision_destination import MAX_REVISION_LEADS
     from application_state.agent_conversation.revision_objective import response_guidance
@@ -613,7 +613,11 @@ def test_narrow_large_search(lane, tmp_path, monkeypatch, answer):
     if answer == "uncertain_title":
         submit("Treaty", "unclear")
         assert snapshot() == before
-    result = submit("Treaty", "page_title")
+    if answer == "negated":
+        submit("Do not use Treaty.", "page_title")
+        assert snapshot() == before
+        return
+    result = submit("Use Treaty." if answer == "directive" else "Treaty", "page_title")
     if answer == "duplicate":
         assert "exact title" in response_guidance(result.graph_context_execution)
         assert snapshot() == before

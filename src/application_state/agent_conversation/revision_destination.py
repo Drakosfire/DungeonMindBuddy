@@ -208,7 +208,7 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
             destination = "competing"
         else:
             destination = titled_page_leads(conn, turn.world_id, goal.proposal,
-                goal.search_title or turn.user_text, missing="competing")
+                goal.search_title or turn.user_text, clarification=True)
             if goal.search_title and destination not in ("dirty", "unavailable") and (
                     not isinstance(destination, RevisionLeads) or destination.candidate_digest() != goal.awaiting_source):
                 destination = "stale"
