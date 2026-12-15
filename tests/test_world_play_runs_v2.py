@@ -916,6 +916,7 @@ def test_world_opening_rechecks_saved_progress_and_manifest(application_state_ds
     progress = initial.json()["run"]["progress"]
     corrupt_play_run_progress(application_state_dsn, WORLD_RUN_ID, {**progress, "current_scene_id": "scene:ghost"})
     assert client.get(opening, params=world).status_code == 500
+    assert client.get("/api/live/world-play-runs/v2", params={**world, "view": "library"}).status_code == 500
     corrupt_play_run_progress(application_state_dsn, WORLD_RUN_ID, progress)
     assert client.get(opening, params=world).json() == initial.json()
     corrupt_play_run_manifest_document(application_state_dsn, WORLD_RUN_ID, {"schema_version": "unknown"})
@@ -1231,6 +1232,8 @@ pytestmark = pytest.mark.usefixtures("application_state_dsn")
 def test_latest_adventure_session_is_active_scoped_and_deterministic(
     application_state_dsn: str, client: TestClient
 ) -> None:
+    from unittest.mock import patch
+    from apps.live_control_server.services import play_run_registry as registry
     import psycopg
 
     world = "demo-world-a"
@@ -1251,9 +1254,13 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         return [item["run_id"] for item in response.json()["records"]]
 
     library = {"world_id": world, "view": "library"}
-    assert [row["run_id"] for row in client.get(path, params=library).json()] == [WORLD_RUN_ID_2, WORLD_RUN_ID]
+    with patch.object(registry, "_world_record", wraps=registry._world_record) as full_record:
+        rows = client.get(path, params=library).json()
+        assert [row["run_id"] for row in rows] == [WORLD_RUN_ID_2, WORLD_RUN_ID]
+        assert full_record.call_count == 0
+        assert runs() == [WORLD_RUN_ID_2]
+        assert full_record.call_count == 1
     assert client.get(path, params={**library, "latest_only": False}).status_code == 422
-    assert runs() == [WORLD_RUN_ID_2]
     assert runs(world_id="demo-world-b") == []
     assert runs(playable_artifact_id=str(uuid4())) == []
     assert client.get(path, params={"world_id": world, "latest_only": True}).status_code == 422
@@ -1264,6 +1271,11 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (WORLD_RUN_ID,))
         assert runs() == [WORLD_RUN_ID_2]
         assert [row["run_id"] for row in client.get(path, params=library).json()] == [WORLD_RUN_ID_2]
+        conn.execute("UPDATE play.run SET rebased_from_run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params=library).status_code == 500
+        conn.execute("UPDATE play.run SET rebased_from_run_revision=NULL, run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
+        assert client.get(path, params=library).status_code == 500
+        conn.execute("UPDATE play.run SET run_revision=1 WHERE run_id=%s", (WORLD_RUN_ID_2,))
         conn.execute("DELETE FROM play.run_manifest WHERE run_id=%s", (WORLD_RUN_ID_2,))
         assert client.get(path, params=library).status_code == 500
         assert client.get(path, params={

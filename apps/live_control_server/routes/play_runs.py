@@ -6,8 +6,6 @@ import json
 from uuid import UUID
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel
-
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 
@@ -34,6 +32,7 @@ from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
     PlayRunsListResponse,
     ReplacePlayRunProgressRequest,
+    SessionSummary,
     WorldPlayRunRecord,
     WorldPlayRunsListResponse,
     create_or_replay_play_run,
@@ -192,15 +191,6 @@ def get_play_run_route(
     return _record_response(record)
 
 
-class SessionSummary(BaseModel):
-    world_id: str
-    run_id: str
-    run_revision: int
-    playable_artifact_id: str
-    created_at: str
-    title: str | None
-
-
 @router.get("/world-play-runs/v2")
 def get_world_play_runs_v2(
     world_id: Annotated[str, Query(min_length=1)],
@@ -219,20 +209,13 @@ def get_world_play_runs_v2(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
             latest_only=latest_only,
+            library=view == "library",
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    if not view:
-        return result
-    require_hosted_plan_world_context(request, world_id)
-    return [
-        SessionSummary(
-            world_id=run.world_id, run_id=run.run_id, run_revision=run.run_revision,
-            playable_artifact_id=run.playable_artifact_id, created_at=run.created_at,
-            title=result.source_titles.get(run.playable_artifact_id),
-        )
-        for run in result.records
-    ]
+    if view:
+        require_hosted_plan_world_context(request, world_id)
+    return result
 
 
 @router.get(
