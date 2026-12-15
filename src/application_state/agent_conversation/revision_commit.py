@@ -158,11 +158,11 @@ def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_wr
         raise ApplicationStateConflictError("Expected a verified passage writer")
     result = wording(strict_json(proof.raw_output_json), producing_writer(turn.graph_context_execution))
     replacement = result.replacement
-    if replacement is None:
-        return result.outcome
     prepared = writer_input(conn, turn, readers)
     if prepared.prompt() != verify_messages(turn.graph_context_execution, body):
         raise ApplicationStateConflictError("Revision writer input changed")
+    if replacement is None:
+        return result.outcome
 
     def authorize(tx, page, size):
         return (authorize_current_access(tx, turn, None) is True

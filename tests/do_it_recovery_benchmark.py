@@ -34,7 +34,7 @@ def test_confirmed_no_change_contract(outcome):
         wording(reason, first)
 
 
-@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "second_unknown"])
+@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "second_unknown", "late_change"])
 def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     case, send, snapshot, before, offer_id, source, old, new, correction = prepare(lane, tmp_path, monkeypatch)
     attempts = []
@@ -49,11 +49,14 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
             inputs.append((body.get("instructions"), body["input"]))
             if (fault, len(attempts)) in {("unknown", 1), ("second_unknown", 2)}:
                 raise httpx.ReadTimeout("lost writer reply", request=req)
-            empty = fault == "still_empty" or (fault in {"no_wording", "second_unknown"} and len(attempts) == 1)
+            empty = fault in {"still_empty", "late_change"} or (fault in {"no_wording", "second_unknown"} and len(attempts) == 1)
             assert ("outcome" in candidate) == (len(attempts) == 2)
             candidate = dict(replacement=None if empty else new)
             if len(attempts) == 2:
                 candidate["outcome"] = "needs_detail" if empty else "revised"
+                if fault == "late_change":
+                    save_page(tmp_path, str(before.page.work_object_id), "The author's intervening revision.")
+                    candidate["outcome"] = "already_present"
         return original(req, body, candidate)
 
     monkeypatch.setattr(case.writer, "output_response", respond)
@@ -99,6 +102,12 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
                for item in attempts)
     print(f"{fault}: attempts={len(attempts)} status={turn.status} receipt={bool(receipt)} "
           f"revision_delta={after.page.object_revision-before.page.object_revision}")
+    if fault == "late_change":
+        assert len(attempts) == 2 and turn.status == "interrupted" and receipt is None
+        assert after.page.object_revision == before.page.object_revision + 1
+        assert after.revision.markdown == "The author's intervening revision."
+        assert not any(getattr(e, "revision_no_change", None) for e in turn.graph_context_execution.events)
+        return
     if fault == "still_empty":
         assert len(attempts) == 2 and inputs[0] != inputs[1]
         assert receipt is None and before == after
