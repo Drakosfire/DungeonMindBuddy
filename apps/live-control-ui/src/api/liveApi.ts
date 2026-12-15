@@ -1,10 +1,9 @@
-import { guestBuildActive, guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
+import { guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
 import type { PdfLocator } from "./retainedPdfRegions";
 import {verifyNativeThreatReply,type NativeThreatReply,type PreparedNativeThreat,type PublishedNativeThreat} from './nativeThreatCreation';
 import {verifyWorldCreatureCatalog} from './worldMechanicsTypes';
 import type {NativeSourceCatalog,NativeSourceBody,NativeSourceSelection,PublishedNativeRecap} from './nativeSourceInspection';
 import type {InspectionScope,InspectionPin,InspectionSelection,NativeGraphObjectIndex,NativeGraphCatalog,NativeGraphEntity,NativeGraphSource,NativeGraphPdfRegion} from "./nativeGraphInspection";
-import {readBuildConstructionStream,matchesTerminalReply,ConstructionStreamError,type BuildObjectConstructionProgress} from './buildConstructionStream';
 import type {
   ArtifactReadResponse,
   CapabilityReadResponse,
@@ -22,9 +21,6 @@ import type {
   LiveQueryResponse,
   IndexAgentTurnRequestV1,
   IndexAgentTurnResponseV1,
-  WorldPlanAgentTurnRequestV1,
-  WorldPlayAgentTurnRequestV1,
-  WorldPlanAgentTurnResponse,
   WorldPlanGraphContextFailureV1,
   WorldAgentConversationHistoryResponse,
   WorldAgentNewConversationRequestV1,
@@ -1887,7 +1883,7 @@ interface ReadObservation {
   startJson: () => (() => void) | undefined;
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>,
+export async function apiFetch<T>(path: string, init?: RequestInit, decode?: (response:Response, assertCurrent:()=>void)=>Promise<T>,
   onDispatch?: () => void, observation?: ReadObservation): Promise<T> {
   const finishRequest = observation?.startRequest();
   let result: Awaited<ReturnType<typeof authenticatedApiFetch>>;
@@ -2472,24 +2468,14 @@ export async function postIndexAgentTurn(
   });
 }
 
-interface WorldReplyTransportObserver {
-  onDispatch?: () => void;
-  onTerminal?: () => void;
-}
-
-export function postWorldQuestion(
-  request: import("./types").WorldQuestionRequest,
-  onRetrieval: import("./buildConstructionStream").RetrievalObserver,
-  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
-  observer?: WorldReplyTransportObserver,
-): Promise<unknown> {
-  return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
-}
-
-export function continueWorldTurn(request: import("./buildConstructionStream").StreamedWorldTurn,
-  continuation: {conversation_id:string; turn_id:string; revision:number}, signal: AbortSignal) {
-  const original = {...request, continuation};
-  return postWorldConversationTurn(original, undefined, () => undefined, () => undefined, undefined, signal);
+export function worldTurnStreamError(reason: import("./buildConstructionStream").ConstructionStreamError): LiveApiError {
+  const detail=reason.detail as {message?:unknown;code?:unknown}|null;
+  return new LiveApiError(typeof detail==='string'?detail:typeof detail?.message==='string'?detail.message:reason.message,
+    reason.status,{
+      ...parseWorldGraphErrorFields(detail ?? {}),
+      code: typeof detail?.code === 'string' ? detail.code : null,
+      planContextFailure: parsePlanWorldGraphContextFailure({detail}, reason.status),
+    });
 }
 
 export function getWorldTurnOutcome(world: string, turn: string, conversation: string | null,
@@ -2498,75 +2484,6 @@ export function getWorldTurnOutcome(world: string, turn: string, conversation: s
   if (conversation) query.set("expected_conversation_id", conversation);
   if (options?.statusOnly) query.set("view", "status");
   return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(world)}/conversations/turn-outcome?${query}`, {signal:options?.signal});
-}
-
-export function postWorldPlanAgentTurn(
-  request: WorldPlanAgentTurnRequestV1,
-  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  observer?: WorldReplyTransportObserver,
-  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
-): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
-}
-
-export function postWorldPlayAgentTurn(
-  request: WorldPlayAgentTurnRequestV1,
-  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  observer?: WorldReplyTransportObserver,
-  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
-): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
-}
-
-export async function postWorldBuildAgentTurn(
-  request: import("./types").WorldBuildAgentTurnRequestV1,
-  onProgress?: (progress: BuildObjectConstructionProgress) => void,
-  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
-  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  observer?: WorldReplyTransportObserver,
-): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, onProgress, onReply, onRetrieval, observer);
-}
-
-async function postWorldConversationTurn(
-  request: import("./buildConstructionStream").StreamedWorldTurn,
-  onProgress: (progress: BuildObjectConstructionProgress) => void = () => undefined,
-  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
-  onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
-  observer?: WorldReplyTransportObserver,
-  signal?: AbortSignal,
-): Promise<WorldPlanAgentTurnResponse> {
-  if ((!onRetrieval && request.primary_work?.kind !== "build")
-    || (guestBuildActive() && (import.meta.env.VITE_HOSTED_GUEST_BUDDY === "1"
-      || import.meta.env.VITE_HOSTED_GUEST_PLAN_BUDDY === "1"
-      || import.meta.env.VITE_HOSTED_GUEST_PLAY_BUDDY === "1"))) {
-    const result = await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn", {
-      method: "POST", body: JSON.stringify(request), signal,
-    }, undefined, observer?.onDispatch);
-    if (observer?.onTerminal && matchesTerminalReply(request, result)) {
-      try { observer.onTerminal(); } catch { /* Observation only. */ }
-    }
-    return result;
-  }
-  try{
-    return await apiFetch<WorldPlanAgentTurnResponse>("/api/live/agent/turn",
-      {method:"POST",body:JSON.stringify(request),signal,headers: {
-        Accept:"text/event-stream", ...(onReply ? {"X-Buddy-Reply-Stream": "1"} : {}),
-        ...(onRetrieval ? {"X-Buddy-Retrieval-Stream": "1"} : {}),
-      }},
-      (response,assertCurrent)=>readBuildConstructionStream(response,request,onProgress,assertCurrent,onReply,onRetrieval,observer?.onTerminal), observer?.onDispatch);
-  }catch(reason){
-    if(reason instanceof ConstructionStreamError){
-      const detail=reason.detail as {message?:unknown;code?:unknown}|null;
-      throw new LiveApiError(typeof detail==='string'?detail:typeof detail?.message==='string'?detail.message:reason.message,
-        reason.status,{
-          ...parseWorldGraphErrorFields(detail ?? {}),
-          code: typeof detail?.code === 'string' ? detail.code : null,
-          planContextFailure: parsePlanWorldGraphContextFailure({detail}, reason.status),
-        });
-    }
-    throw reason;
-  }
 }
 
 export async function getWorldAgentTurnContextTrace(worldId: string, turnId: string, signal?: AbortSignal) {

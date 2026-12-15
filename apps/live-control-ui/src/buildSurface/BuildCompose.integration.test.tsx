@@ -11,6 +11,7 @@ import { BuildCanvasTestProvider } from './buildCanvasTestProvider';
 import { BuildSurfaceShell } from './BuildSurfaceShell';
 import { useBuildCompose } from '../planSurface/components/BuildComposeProposal';
 import * as api from '../api/liveApi';
+import * as turnApi from '../api/worldTurnApi';
 import * as conversationApi from '../api/conversationLibraryApi';
 import * as proposals from '../api/buildDocumentProposalApi';
 import type { WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponse } from '../api/types';
@@ -22,7 +23,8 @@ vi.mock('../selectedWorld/SelectedWorldContext', async original => ({
   useSelectedWorld: () => ({ kind: 'managed', worldId: 'elderwyld' }),
 }));
 vi.mock('../api/liveApi', async original => ({ ...await original<typeof api>(), getWorkspaceDocumentSnapshot: vi.fn(),
-  prepareTiptapMarkdownWrite: vi.fn(), commitTiptapMarkdownWrite: vi.fn(), getBuildSourceNavigation: vi.fn(), getWorldAgentConversationHistory: vi.fn(), postWorldBuildAgentTurn: vi.fn() }));
+  prepareTiptapMarkdownWrite: vi.fn(), commitTiptapMarkdownWrite: vi.fn(), getBuildSourceNavigation: vi.fn(), getWorldAgentConversationHistory: vi.fn() }));
+vi.mock('../api/worldTurnApi', async original => ({ ...await original<typeof turnApi>(), postWorldBuildAgentTurn: vi.fn() }));
 vi.mock('../api/conversationLibraryApi', async original => ({ ...await original<typeof conversationApi>(), readActiveConversationMessages: vi.fn() }));
 vi.mock('../api/buildProposalReviewApi',()=>({proposalReview:vi.fn()}));
 vi.mock('../api/buildDocumentProposalApi', async original => ({ ...await original<typeof proposals>(),
@@ -139,7 +141,7 @@ it('uses the Harness for a discussion follow-up and exposes its durable preview 
   vi.mocked(api.getWorldAgentConversationHistory).mockResolvedValue(history);
   let saved: proposals.BuildProposalRecord[] = [];
   vi.mocked(proposals.listBuildProposals).mockImplementation(async () => saved);
-  vi.mocked(api.postWorldBuildAgentTurn).mockImplementation(async request => {
+  vi.mocked(turnApi.postWorldBuildAgentTurn).mockImplementation(async request => {
     const cap = request.build_write_capability!;
     expect(cap.basis.document_id).toBe(DOC);
     expect(cap.draft_markdown).toContain('A fort town.');
@@ -160,7 +162,7 @@ it('uses the Harness for a discussion follow-up and exposes its durable preview 
   await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).not.toBeDisabled());
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   const insert = await proposalSave();
-  expect(api.postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+  expect(turnApi.postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
   expect(session.dirty).toBe(false);
   expect(session.editor!.state.doc.textContent).not.toContain('Nella');
@@ -196,7 +198,7 @@ it.each(['click', 'enter'])('holds a new Harness request by %s while preserving 
   if (method === 'enter') fireEvent.keyDown(composer, { key: 'Enter' });
   else fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
-  expect(api.postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
   expect(localStorage.getItem(key)).toBe(pending);
   expect(session.dirty).toBe(false);
   fireEvent.change(composer, { target: { value: 'What do you know about Edge?' } });
@@ -347,7 +349,7 @@ it('restores a saved on-page review with chat closed and does not reread history
  render(<ClosedPageHarness/>);
  await screen.findByRole('region',{name:'Proposed page change'});
  expect(screen.queryByRole('textbox',{name:'Message DungeonBuddy',exact:true})).not.toBeInTheDocument();
- expect(session.dirty).toBe(false);expect(api.postWorldBuildAgentTurn).not.toHaveBeenCalled();
+ expect(session.dirty).toBe(false);expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
 });
 
 it('reviews and inserts a guest proposal in the existing Build editor, then saves and reopens', async () => {

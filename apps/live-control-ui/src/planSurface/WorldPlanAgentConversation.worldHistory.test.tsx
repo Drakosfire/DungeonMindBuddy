@@ -1,3 +1,4 @@
+import * as turnApi from "../api/worldTurnApi";
 import * as attempts from "../agentInteraction/conversationAttemptGroups";
 import { canonicalPendingKey, legacyPendingKey } from '../agentInteraction/pendingTurnSlot';
 import pendingBuildWire from '../test/pending-build-page-api.json';
@@ -1405,7 +1406,7 @@ async function leavePendingGraphAsk(
   const api = setupApi(initialHistory, inspectSavedReplies);
   if (revisionN !== 1) api.setPlanBasis({ ...committedRevision(), revision_n: revisionN });
   const sent: WorldPlanAgentTurnRequestV1[] = [];
-  const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+  const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
     sent.push(request);
     throw new Error("connection reset after dispatch");
   });
@@ -1625,7 +1626,7 @@ describe("World Plan conversation consumer", () => {
       source_open_targets: [source],
     });
     const pending = deferred<never>();
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockReturnValue(pending.promise);
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockReturnValue(pending.promise);
     const readSource = vi.spyOn(liveApi, "postWorldGraphSourceAnchorRead").mockResolvedValue({
       schema: "dmb_world_graph_source_anchor_read_v1", outcome: "enough",
       snapshot: {
@@ -1849,7 +1850,7 @@ describe("World Plan conversation consumer", () => {
         capturePlacementCatalog:(target:any,capture:any)=>capturePlanPlacementCatalog(target.editor,capture),
         preview: previewWorldPlanEditProposal, apply: vi.fn() };
       const result=deferred<never>();
-      const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(result.promise);
+      const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(result.promise);
       const mounted = render(conversationElement({ ...props, editBridge: bridge }));
       await waitForConversationReady();ensureWorldGraphAskEnabled();
       const target = screen.getByLabelText("Actual Plan change target");
@@ -1895,7 +1896,7 @@ describe("World Plan conversation consumer", () => {
     const historyKey=threadStorageKey(namespace,harness.agent.activeThread.threadId),historyBytes=localStorage.getItem(historyKey);
     const draftKey=`dmb:world-plan-local-draft:v2:${worldId}`,draftBytes=JSON.stringify({document_id:documentId,markdown:'# Unsaved Plan\nKeep this draft.',title:'Unsaved title'});
     localStorage.setItem(draftKey,draftBytes);
-    const native=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+    const native=vi.spyOn(turnApi,'postWorldPlanAgentTurn');
     const bridge={capture:vi.fn(),apply:vi.fn()};
     render(conversationElement({...cardEditScope,editBridge:bridge}));await waitForConversationReady();
     await screen.findByText('Revise the opening.');
@@ -1913,7 +1914,7 @@ describe("World Plan conversation consumer", () => {
     const bridge = { capture: vi.fn(async () => captured), apply: vi.fn() };
     let reject!: (reason: Error) => void;
     const pending = new Promise<any>((_resolve, fail) => { reject = fail; });
-    const post=vi.spyOn(liveApi,"postWorldPlanAgentTurn").mockReturnValue(pending);
+    const post=vi.spyOn(turnApi,"postWorldPlanAgentTurn").mockReturnValue(pending);
     await mountComponent(7, bridge, null, false, cardEditScope);
     await waitForConversationReady();ensureWorldGraphAskEnabled();
     const input = screen.getByLabelText("Message DungeonBuddy");
@@ -1944,7 +1945,7 @@ describe("World Plan conversation consumer", () => {
     await waitForConversationReady();
     let release!: (value: any) => void;
     vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision).mockImplementation(() => new Promise((resolve) => { release = resolve; }));
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       api.setCurrent(history("conversation-a", 4, [historyTurnForAsk(request, "Durable reply")]));
       return agentResponse(request, "conversation-a", "Durable reply") as any;
     });
@@ -1979,7 +1980,7 @@ describe("World Plan conversation consumer", () => {
 
   it("keeps a first-message echo out of a different conversation while preserving its uncertain request", async () => {
     const api = setupApi(history(null, 0, []));
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("Unknown outcome"));
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("Unknown outcome"));
     render(conversationElement());
     await waitForConversationReady();
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "My first question" } });
@@ -2069,7 +2070,7 @@ describe("World Plan conversation consumer", () => {
     const open = vi.fn(() => true);
     const capture = vi.fn();
     const apply = vi.fn();
-    const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async request => {
+    const ask = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async request => {
       const response = await policyResponse(request, "conversation-a", prompt, "plan_only_insufficient_evidence");
       response.plan_context!.completion!.answer_segments = [{ kind: "proposal", label: "image_prompt", text: prompt }];
       api.setCurrent(await historyV2("conversation-a", 5, [{
@@ -2149,7 +2150,7 @@ describe("World Plan conversation consumer", () => {
 
   it("does not pull the reader away from older messages when a new reply arrives", async () => {
     const api = setupApi(history("conversation-a", 1, [makeTurn(1, "turn-a", "First question", "First answer")]));
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const secondTurn = historyTurnForAsk(request, "Second answer");
       secondTurn.sequence = 2;
       api.setCurrent(history("conversation-a", 2, [
@@ -2304,7 +2305,7 @@ describe("World Plan conversation consumer", () => {
   it("withholds submission until the new conversation is acknowledged", async () => {
     setupApi(history("conversation-a", 1, []));
     const start = vi.spyOn(liveApi, "postWorldAgentNewConversation").mockImplementation(() => new Promise(() => {}));
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     await mountComponent();
     await waitForConversationReady();
     fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
@@ -2324,7 +2325,7 @@ describe("World Plan conversation consumer", () => {
     const messages = document.createElement("div");
     const composer = document.createElement("div");
     document.body.append(header, messages, composer);
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(() => new Promise(() => undefined));
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(() => new Promise(() => undefined));
     const view = render(conversationElement({
       presentationHosts: { header, context: null, messages, composer },
     }));
@@ -2421,7 +2422,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(history("conversation-a", 4, []));
     let releaseResponse: ((response: any) => void) | null = null;
     const response = new Promise<any>((resolve) => { releaseResponse = resolve; });
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockReturnValue(response);
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockReturnValue(response);
     render(conversationElement());
     await waitForConversationReady();
     ensureWorldGraphAskDisabled();
@@ -2458,7 +2459,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(history("conversation-a", 4, []));
     let releaseResponse: ((response: any) => void) | null = null;
     const response = new Promise<any>((resolve) => { releaseResponse = resolve; });
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockReturnValue(response);
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockReturnValue(response);
     render(conversationElement());
     await waitForConversationReady();
     ensureWorldGraphAskDisabled();
@@ -2552,7 +2553,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(serverCardTargetHistoryProjection);
     const cardA = { kind: "scene" as const, id: "scene:opening" };
     const cardB = { kind: "scene" as const, id: "scene:ending" };
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const mounted = render(conversationElement({ playableTarget: cardA, selectionGeneration: 0 }));
 
     await waitFor(() => expect(screen.getAllByText("The western gate is watched.")).toHaveLength(2));
@@ -2629,7 +2630,7 @@ describe("World Plan conversation consumer", () => {
 
   it('uses the reviewed Graph by default without an authority selector or client Graph identities', async()=>{
     setupApi(history('conversation-a',4,[]));
-    const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockRejectedValue(new Error('Synthetic stop after request capture'));
+    const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockRejectedValue(new Error('Synthetic stop after request capture'));
     render(conversationElement());
     await waitForConversationReady();
     expect(screen.queryByLabelText('Plan Graph source')).not.toBeInTheDocument();
@@ -2647,7 +2648,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(history("conversation-a", 4, []));
     const card = { kind: "scene" as const, id: "scene:opening" };
     let captured: WorldPlanAgentTurnRequestV1 | null = null;
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       captured = request;
       const response = await policyResponse(request, "conversation-a", "The western gate is watched.");
       const turn = {
@@ -2766,7 +2767,7 @@ describe("World Plan conversation consumer", () => {
 
   it("accepts parent-validated tool evidence when the initial Graph receipt was insufficient", async () => {
     const api = setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const response = await policyResponse(request, "conversation-a", "The tool found a watched gate.", "graph_grounded");
       const context = response.plan_context;
       context.receipt.graph_packet.candidate_assertion_ids = [];
@@ -2891,7 +2892,7 @@ describe("World Plan conversation consumer", () => {
     setupApi(await historyV2("conversation-a", 5, [policyHistoryTurn(
       1, "inline-source-turn", "What is known?", "The western gate is watched.", context,
     )]));
-    const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const ask = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const read = vi.spyOn(liveApi, "postWorldGraphSourceAnchorRead").mockResolvedValue({
       schema:"dmb_world_graph_source_anchor_read_v1",outcome:"enough",
       snapshot:{worldId:"native-world-internal-test",campaignId:"",scopeMode:"world",
@@ -2930,7 +2931,7 @@ describe("World Plan conversation consumer", () => {
     setupApi(await historyV2("conversation-a", 5, [policyHistoryTurn(
       1, "source-open-turn", "What is known?", "The western gate is watched.", context,
     )]));
-    const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const ask = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const evidenceRead = vi.spyOn(liveApi, "postWorldGraphSourceAnchorRead").mockResolvedValue({
       schema: "dmb_world_graph_source_anchor_read_v1", outcome: "enough",
       snapshot: { worldId: "native-world-internal-test", campaignId: "", scopeMode: "world",
@@ -3002,7 +3003,7 @@ describe("World Plan conversation consumer", () => {
     setupApi(await historyV2("conversation-a", 5, [policyHistoryTurn(
       1, "unavailable-recap-turn", "What happened?", "The gate is watched.", context,
     )]));
-    const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const ask = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const read = vi.spyOn(liveApi, "postWorldGraphRecapContextReadV2")
       .mockRejectedValue(new liveApi.LiveApiError("Saved context unavailable.", status));
     render(conversationElement());
@@ -3132,7 +3133,7 @@ describe("World Plan conversation consumer", () => {
     const read = vi.spyOn(liveApi, "postWorldGraphSourceAnchorRead");
     let finishRead!: (value: any) => void;
     read.mockImplementation(() => new Promise((resolve) => { finishRead = resolve; }));
-    const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const ask = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const response = await policyResponse(request, "conversation-a", "The western gate is watched.");
       response.plan_context.source_open_targets = [sourceOpenTargets()[0]!];
       api.setCurrent(await historyV2("conversation-a", 5, [policyHistoryTurn(
@@ -3166,7 +3167,7 @@ describe("World Plan conversation consumer", () => {
 
   it("accepts mixed initial and tool citations for a partial completion with truncated retrieval", async () => {
     const api = setupApi(history("conversation-a", 4, []));
-    vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const response = await policyResponse(request, "conversation-a", "The gate is watched, and a patrol circles it.", "graph_grounded_partial");
       const context = response.plan_context;
       context.completion!.answer_segments.push(
@@ -3374,7 +3375,7 @@ describe("World Plan conversation consumer", () => {
 
   it("keeps a malformed policy response pending instead of accepting its prose", async () => {
     setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const response = await policyResponse(request, "conversation-a", "Unsupported answer.");
       response.plan_context.completion!.citation_map!.entries[0]!.target_id = "unsupported-target";
       return response;
@@ -3393,7 +3394,7 @@ describe("World Plan conversation consumer", () => {
 
   it("rejects a completion citation map that is not one-to-one with graph claims", async () => {
     setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const response = await policyResponse(request, "conversation-a", "Structurally unsupported answer.");
       response.plan_context.completion!.citation_map!.entries = [];
       return response;
@@ -3475,7 +3476,7 @@ describe("World Plan conversation consumer", () => {
     });
     const requests: WorldPlanAgentTurnRequestV1[] = [];
     const answer = "The fresh Graph Ask was answered.";
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       requests.push(request);
       if (requests.length === 1) throw failure;
       const response = await policyResponse(request, "conversation-a", answer);
@@ -3513,7 +3514,7 @@ describe("World Plan conversation consumer", () => {
 
   it("does not repost an uncertain Graph-context Ask from browser recovery", async () => {
     setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("connection reset after dispatch"));
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("connection reset after dispatch"));
     render(conversationElement());
     await waitForConversationReady();
     ensureWorldGraphAskEnabled();
@@ -3529,7 +3530,7 @@ describe("World Plan conversation consumer", () => {
 
   it("keeps Hermes initialization 503 unresolved without a dispatch receipt", async () => {
     setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValue(
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValue(
       new liveApi.LiveApiError("Hermes runtime initialization failed.", 503, {
         code: "hermes_agent_init_error",
       }),
@@ -3649,7 +3650,7 @@ describe("World Plan conversation consumer", () => {
   it("keeps verified messages and typing focus during a pending history check without reposting", async () => {
     const saved = history("conversation-a", 4, [makeTurn(1, "saved-turn", "Earlier question", "Verified existing reply")]);
     const api = setupApi(saved);
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("connection lost"));
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValue(new Error("connection lost"));
     const mounted = render(conversationElement());
     await screen.findByText("Verified existing reply");
     ensureWorldGraphAskEnabled();
@@ -3778,7 +3779,7 @@ describe("World Plan conversation consumer", () => {
     const matchingKey = correlation === "correlated";
     const api = setupApi(history("conversation-a", 10, []));
     let request!: WorldPlanAgentTurnRequestV1;
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (value) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (value) => {
       request = value;
       throw new Error("connection reset after dispatch");
     });
@@ -4378,7 +4379,7 @@ describe("World Plan conversation consumer", () => {
 
   it("directs an authorization-rejected Graph Ask to refresh history before another action", async () => {
     setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValue(new liveApi.LiveApiError("Unauthorized", 401));
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValue(new liveApi.LiveApiError("Unauthorized", 401));
     render(conversationElement());
     await waitForConversationReady();
     ensureWorldGraphAskEnabled();
@@ -4394,7 +4395,7 @@ describe("World Plan conversation consumer", () => {
   it("keeps an explicitly Plan-only Ask on the byte-compatible v1 request shape", async () => {
     const api = setupApi(history("conversation-a", 4, []));
     let captured: WorldPlanAgentTurnRequestV1 | null = null;
-    vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       captured = request;
       api.setCurrent(history("conversation-a", 5, [historyTurnForAsk(request, "A saved-Plan answer.")]));
       return agentResponse(request, "conversation-a", "A saved-Plan answer.") as any;
@@ -4445,7 +4446,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(history("conversation-a", 10, []));
     const response = deferred<ReturnType<typeof agentResponse>>();
     const sent: WorldPlanAgentTurnRequestV1[] = [];
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       sent.push(request);
       return response.promise as any;
     });
@@ -4506,7 +4507,7 @@ describe("World Plan conversation consumer", () => {
 
   it("settles a confirmed Graph Ask only after its correlated V3 receipt loads", async () => {
     const api = setupApi(history("conversation-a", 10, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const response = await policyResponse(request, "conversation-a", "The western gate is watched.");
       const turn = withPersistedCorrelation(policyHistoryTurn(
         1, request.turn_id, request.message, "The western gate is watched.", response.plan_context, "completed", request,
@@ -4528,7 +4529,7 @@ describe("World Plan conversation consumer", () => {
 
   it("distinguishes a confirmed Ask from a failed history refresh and settles after a matching retry", async () => {
     const api = setupApi(history("conversation-a", 10, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       api.setCurrent(history("conversation-a", 11, [historyTurnForAsk(request, "Confirmed answer.")]));
       return agentResponse(request, "conversation-a", "Confirmed answer.") as any;
     });
@@ -4553,7 +4554,7 @@ describe("World Plan conversation consumer", () => {
     const staleHistory = deferred<WorldAgentConversationHistoryResponse>();
     const events = capturePendingAskEvents(pendingAskClearedEventName);
     let request!: WorldPlanAgentTurnRequestV1;
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (value) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (value) => {
       request = value;
       return agentResponse(value, "conversation-a", "Original answer.") as any;
     });
@@ -4600,7 +4601,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(history("conversation-a", 10, []));
     const response = deferred<ReturnType<typeof agentResponse>>();
     const sent: WorldPlanAgentTurnRequestV1[] = [];
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       sent.push(request);
       return response.promise as any;
     });
@@ -4721,7 +4722,7 @@ describe("World Plan conversation consumer", () => {
   it("preserves replacement recovery bytes when a captured Ask succeeds after unmount", async () => {
     const api = setupApi(history("conversation-a", 10, []));
     const response = deferred<ReturnType<typeof agentResponse>>();
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async () => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async () => {
       return response.promise as any;
     });
     const mounted = render(conversationElement());
@@ -4781,7 +4782,7 @@ describe("World Plan conversation consumer", () => {
       const requests: WorldPlanAgentTurnRequestV1[] = [];
       const canonicalConversationId = "00000000-0000-4000-8000-000000000224";
       const answer = "The exact recovered Plan answer.";
-      const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+      const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
         requests.push(request);
         if (requests.length === 1) return firstResponse.promise as any;
         api.setCurrent(history(canonicalConversationId, 11, [
@@ -4844,7 +4845,7 @@ describe("World Plan conversation consumer", () => {
     const api = setupApi(history("conversation-a", 10, []));
     const response = deferred<ReturnType<typeof agentResponse>>();
     const sent: WorldPlanAgentTurnRequestV1[] = [];
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       sent.push(request);
       return response.promise as any;
     });
@@ -4898,7 +4899,7 @@ describe("World Plan conversation consumer", () => {
   it("keeps a late Ask with a malformed target receipt generic after selection changes and reopen", async () => {
     const api = setupApi(history("conversation-a", 10, []));
     const response = deferred<ReturnType<typeof agentResponse>>();
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async () => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async () => {
       return response.promise as any;
     });
     const cardA = { kind: "scene" as const, id: "scene:opening" };
@@ -4956,7 +4957,7 @@ describe("World Plan conversation consumer", () => {
 
   it.each([null, { revision: 6, contentSha256 }])("blocks explicit Plan writes with missing or stale basis %j", async playableTargetBasis => {
     setupApi(history("conversation-a", 1, []));
-    const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const capture = vi.fn();
     render(conversationElement({ playableTarget: {kind:"scene", id:"scene:arrival"},
       playableTargetBasis, editorSelectionActive:true, editBridge: {capture, apply:vi.fn()} }));
@@ -4974,7 +4975,7 @@ describe("World Plan conversation consumer", () => {
 
   it("blocks a stale targeted Ask before browser persistence or API dispatch", async () => {
     setupApi(history("conversation-a", 1, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
 
     await mountComponent(7, null, { kind: "scene", id: "scene:arrival" }, true);
     await waitForConversationReady();
@@ -5119,7 +5120,7 @@ describe("World Plan conversation consumer", () => {
     if(change==='digest')receipt.context_receipt_sha256='a'.repeat(64);
     const turn=policyHistoryTurn(1,turnId,'What do the native notes say?',text,context);
     const api=setupApi({...history('conversation-a',1,[]),schema:'dmb_agent_conversation_history_v2',turns:change==='fresh'?[]:[turn]} as WorldAgentConversationHistoryResponse);
-    if(change==='fresh')vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockImplementation(async request=>{
+    if(change==='fresh')vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockImplementation(async request=>{
       receipt.plan_context_policy=request.plan_context_policy!;
       receipt.plan_basis={...receipt.plan_basis,object_revision:request.primary_work.expected_revision,
         revision_n:request.primary_work.expected_revision_n,content_sha256:request.primary_work.expected_content_sha256};
@@ -5187,7 +5188,7 @@ describe("World Plan conversation consumer", () => {
     await resealPlanGraphContext(context);citation.context_receipt_sha256=receipt.context_receipt_sha256;
     const turn=policyHistoryTurn(1,turnId,'What was reported?',text,context);
     const api=setupApi({...history('conversation-a',1,[]),schema:'dmb_agent_conversation_history_v2',turns:change==='fresh'?[]:[turn]} as WorldAgentConversationHistoryResponse);
-    if(change==='fresh')vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockImplementation(async request=>{
+    if(change==='fresh')vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockImplementation(async request=>{
       receipt.plan_context_policy=request.plan_context_policy!;
       receipt.plan_basis={...receipt.plan_basis,object_revision:request.primary_work.expected_revision,
         revision_n:request.primary_work.expected_revision_n,content_sha256:request.primary_work.expected_content_sha256};
@@ -5269,7 +5270,7 @@ describe("World Plan conversation consumer", () => {
     const api=setupApi(page,!delayed);
     const hydration=deferred<void>();
     if(delayed){const read=api.getHistory.getMockImplementation()!;api.getHistory.mockImplementation(async(...args)=>{await hydration.promise;return read(...args);});}
-    const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+    const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn');
     if(fresh)post.mockImplementation(async request=>{
       work.plan_context_policy=request.plan_context_policy as import('../api/types').WorldPlanContextPolicyV2;
       work.plan_basis={...work.plan_basis,object_revision:request.primary_work.expected_revision,revision_n:request.primary_work.expected_revision_n,content_sha256:request.primary_work.expected_content_sha256};
@@ -5688,7 +5689,7 @@ describe("World Plan conversation consumer", () => {
 
   it("keeps frozen-receipt status out of the chat and tucks it under Debug", async () => {
     const api = setupApi(history("conversation-a", 4, []), false);
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       const pendingTurn = historyTurnForAsk(request, "");
       pendingTurn.assistant_text = null;
       pendingTurn.lifecycle_status = "running";
@@ -5732,7 +5733,7 @@ describe("World Plan conversation consumer", () => {
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectUrl });
 
     const sent: WorldPlanAgentTurnRequestV1[] = [];
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       expect(pendingAskKeys()).toHaveLength(1);
       sent.push(request);
       if (sent.length === 1) {
@@ -5811,7 +5812,7 @@ describe("World Plan conversation consumer", () => {
 
   it("does not dispatch Ask when browser storage cannot save the exact recovery envelope", async () => {
     setupApi(history("conversation-a", 4, []));
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const originalSetItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (key, value) {
       if (key.startsWith("dmb:world-plan-pending-ask:v1:")) throw new Error("quota exceeded");
@@ -5830,7 +5831,7 @@ describe("World Plan conversation consumer", () => {
   it("keeps an auth-rejected Ask pending while reconnecting and checking history without reposting", async () => {
     const api = setupApi(history("conversation-a", 4, []));
     const requests: WorldPlanAgentTurnRequestV1[] = [];
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       requests.push(request);
       if (requests.length === 1) throw new liveApi.LiveApiError("Unauthorized", 401);
       api.setCurrent(history("conversation-a", 4, [
@@ -5913,7 +5914,7 @@ describe("World Plan conversation consumer", () => {
   it("does not repost an old pending Ask into a newly active World conversation", async () => {
     const api = setupApi(history("conversation-a", 10, []));
     const sent: WorldPlanAgentTurnRequestV1[] = [];
-    const postAsk = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    const postAsk = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       sent.push(request);
       if (sent.length === 1) throw new Error("temporary network failure");
       return agentResponse(request, "conversation-a", "Old conversation answer") as any;
@@ -5953,7 +5954,7 @@ describe("World Plan conversation consumer", () => {
   it("keeps a null-basis Ask response pending unless it carries the durable receipt replay trace", async () => {
     setupApi(history("conversation-a", 4, []));
     const requests: WorldPlanAgentTurnRequestV1[] = [];
-    vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+    vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
       requests.push(request);
       const response = agentResponse(request, "conversation-a", "Unverified response");
       response.primary_work.content_basis = null as any;
@@ -6178,7 +6179,7 @@ describe("World Plan conversation consumer", () => {
       return result.promise;
     });
     const reset = vi.spyOn(liveApi, "postWorldAgentNewConversation");
-    const ask = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+    const ask = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
     const setItem = Storage.prototype.setItem;
     if (mode === "storage-save-fail") vi.spyOn(Storage.prototype, "setItem").mockImplementation(function(this: Storage, key, value) {
       if (key === saved.resolutionKey) throw new Error("storage unavailable");
@@ -6364,7 +6365,7 @@ it('sends a guest Plan discussion without capturing an editor write target', asy
   const bridge = {capture: vi.fn(), sealAuthoring: vi.fn(), capturePlacementCatalog: vi.fn(), apply: vi.fn()};
   const listProposals = vi.spyOn(buildProposalApi, 'listBuildProposals');
   const received = deferred<void>(), outcome = deferred<never>();
-  const post = vi.spyOn(liveApi, 'postWorldPlanAgentTurn').mockImplementation(() => { received.resolve(); return outcome.promise; });
+  const post = vi.spyOn(turnApi, 'postWorldPlanAgentTurn').mockImplementation(() => { received.resolve(); return outcome.promise; });
   try {
     render(conversationElement({editBridge: bridge, savedDirty: true, draftGeneration: 1}));
     await waitForConversationReady();
@@ -6397,7 +6398,7 @@ it('sends a guest question with a selected graph reference', async () => {
     binding_version: 1, graph_revision: 'graph-r1', node_id: 'selected-object', label: 'Selected object',
   }], null, 'plan');
   const received = deferred<void>(), outcome = deferred<never>();
-  const post = vi.spyOn(liveApi, 'postWorldPlanAgentTurn').mockImplementation(() => { received.resolve(); return outcome.promise; });
+  const post = vi.spyOn(turnApi, 'postWorldPlanAgentTurn').mockImplementation(() => { received.resolve(); return outcome.promise; });
   try {
     render(conversationElement());
     await waitForConversationReady();
@@ -6423,7 +6424,7 @@ it.each(['automatic','discuss','write_current_page'] as const)('freezes the page
   const bridge={capture:()=>captureWorldPlanEditTarget(state,()=>state),sealAuthoring:sealWorldPlanAuthoringTarget,
     capturePlacementCatalog:(target:any,capture:any)=>capturePlanPlacementCatalog(target.editor,capture),apply:vi.fn()};
   const received=deferred<void>(),outcome=deferred<never>();
-  const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockImplementation(()=>{received.resolve();return outcome.promise;});
+  const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockImplementation(()=>{received.resolve();return outcome.promise;});
   try{
     render(conversationElement({editBridge:bridge,savedDirty:true,draftGeneration:1}));
     await waitForConversationReady();ensureWorldGraphAskEnabled();
@@ -6456,7 +6457,7 @@ it.each(['discuss','write_current_page'] as const)('retries retained %s with its
     plan_requested_operation:operation,authored_references:{schema:'dmb_authored_references_v2' as const,references:[ref]}};
   setupApi(history('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',4,[turn]));
   writeComposerReferences(sessionStorage,worldId,documentId,null,[newer],null,'plan');
-  const pending=deferred<never>(),post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise);
+  const pending=deferred<never>(),post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise);
   const view=render(conversationElement());await waitForConversationReady();ensureWorldGraphAskEnabled();
   fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Keep this newer draft.'}});
   fireEvent.click(screen.getByText('Automatic · Change'));
@@ -6474,7 +6475,7 @@ it.each(['discuss','write_current_page'] as const)('retries retained %s with its
 });
 
 it('does not send an explicit Plan change with World context disabled',async()=>{
-  setupApi(history('conversation-a',4,[]));const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+  setupApi(history('conversation-a',4,[]));const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn');
   await mountComponent(7, { capture: vi.fn(), apply: vi.fn() }); await waitForConversationReady();
   fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'Write a cue.'}});selectExplicitPlanChange();
   fireEvent.click(screen.getByRole('button',{name:'Propose edit'}));
@@ -6485,7 +6486,7 @@ it('does not send an explicit Plan change with World context disabled',async()=>
 
 it.each(['save',null,{}])('rejects malformed retained Plan operation metadata: %j',async(operation)=>{
   const turn={...makeTurn(1,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','Retained request',null),plan_requested_operation:operation};
-  setupApi(history('conversation-a',4,[turn as any]));const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+  setupApi(history('conversation-a',4,[turn as any]));const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn');
   render(conversationElement());await screen.findByText(/contained an invalid Graph-context receipt/);
   expect(screen.queryByRole('button',{name:'Retry question'})).not.toBeInTheDocument();expect(post).not.toHaveBeenCalled();
 });
@@ -6648,7 +6649,7 @@ it('shows saved text immediately but keeps Send gated until a retained pending r
 it.each(['accepted','running'] as const)('keeps live activity bound to admitted metadata without hydrating pending receipts · %s',async lifecycle=>{
   const api=setupApi(history('conversation-a',4,[]),false);
   const pending=deferred<ReturnType<typeof agentResponse>>();
-  const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
+  const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise as any);
   function RefreshProbe() {
     const state = useWorldAgentConversationState();
     return <button onClick={() => state?.setHistoryRefreshNonce(value => value + 1)}>Refresh activity fixture</button>;
@@ -6804,7 +6805,7 @@ it.each([undefined,'discuss','write_current_page'] as const)('retries a lightwei
  const references={schema:'dmb_authored_references_v2' as const,references:[ref]};
  const failed={...makeTurn(1,'light-retry','Original Plan question',null),lifecycle_status:'interrupted' as const,authored_references:references,...(operation?{plan_requested_operation:operation}:{})};
  const api=setupApi(history('conversation-a',4,[failed]),false);
- const pending=deferred<never>(),post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise);
+ const pending=deferred<never>(),post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending.promise);
  render(conversationElement());await waitForConversationReady(false);
  const retry=screen.getByRole('button',{name:'Retry question'});
  expect(api.getHistory).not.toHaveBeenCalled();expect(post).not.toHaveBeenCalled();
@@ -6820,7 +6821,7 @@ it.each([true,false])('never resubmits a linked reply against today’s selectio
  const turn={...makeTurn(1,'saved-link','Her mother.',null),lifecycle_status:'interrupted' as const,
    plan_requested_operation:'write_current_page' as const,saved_plan_reply:true as const};
  setupApi(history('conversation-a',4,[turn]),inspect);
- const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+ const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn');
  render(conversationElement({selectionGeneration:9}));
  await waitForConversationReady(inspect);
  fireEvent.change(screen.getByLabelText('Message DungeonBuddy'),{target:{value:'My newer draft'}});
@@ -6834,7 +6835,7 @@ it.each([true,false])('never resubmits a linked reply against today’s selectio
 it.each(['read-failure','foreign-pointer','changed-references','changed-editor'] as const)('keeps a lightweight Plan retry unsent after %s',async failure=>{
  const failed={...makeTurn(1,'guarded-light-retry','Retained question',null),lifecycle_status:'failed' as const};
  const page=history('conversation-a',4,[failed]),api=setupApi(page,false);
- const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn');
+ const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn');
  const gate=deferred<WorldAgentConversationHistoryResponse>();
  if(failure==='read-failure')api.getHistory.mockRejectedValue(new Error('Exact original unavailable'));
  const view=render(conversationElement());await waitForConversationReady(false);
@@ -6931,7 +6932,7 @@ it.each([true, false])('retains mixed references through Play submission and pen
  const refs=[source,object];
  writeComposerReferences(sessionStorage,worldId,runId,null,refs,null,'play');
  const api=setupApi(history('be7a8094-0e68-4abc-ab94-eb46074048bb',4,[]),false);
- const post=vi.spyOn(liveApi,'postWorldPlayAgentTurn').mockImplementation(()=>new Promise(()=>{}));
+ const post=vi.spyOn(turnApi,'postWorldPlayAgentTurn').mockImplementation(()=>new Promise(()=>{}));
  const playMode={admittedRun:{worldId,runId,runRevision:wire.request.primary_work.expected_revision,
   contentBasis:wire.request.primary_work.play_content_basis,surfaceInstanceId:wire.request.surface.instance_id,
   beatId:wire.request.play_target.beat_id,sceneId:wire.request.play_target.scene_id}};

@@ -1802,14 +1802,39 @@ it.each([403, 404, 409, 500, "network"])("never falls back to public recap POST 
   expect(fetch.mock.calls[0]![1]?.method ?? "GET").toBe("GET");
 });
 
+it("delivers a terminal stream failure as a shared LiveApiError without retrying", async () => {
+  const api = await setup();
+  const turns = await import("./worldTurnApi");
+  hostedOrigin();
+  const request = {
+    turn_id: "failure-test", client_thread_id: "thread-test", surface: {surface_id: "build"},
+    owner_scope: {kind: "world", world_id: "managed-a"}, primary_work: {kind: "build"},
+    graph_request: {mode: "world", world_id: "managed-a"},
+  } as Parameters<typeof turns.postWorldBuildAgentTurn>[0];
+  const frame = {
+    schema: "dmb_build_turn_stream_v1", client_turn_id: request.turn_id, kind: "error",
+    status: 409, detail: {code: "revision_conflict", message: "Revision changed"},
+  };
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(
+    "data: " + JSON.stringify(frame) + "\n\n", {headers: {"content-type": "text/event-stream"}},
+  ));
+  const onTerminal = vi.fn();
+  const send = turns.postWorldBuildAgentTurn(request, undefined, undefined, undefined, {onTerminal});
+  await expect(send).rejects.toBeInstanceOf(api.LiveApiError);
+  await expect(send).rejects.toMatchObject({status: 409, ...frame.detail});
+  expect(onTerminal).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("preserves hosted stream opt-ins only on the exact Build turn request", async () => {
   const api = await setup();
+  const turns = await import("./worldTurnApi");
   hostedOrigin();
   api.setNativeGraphAccessToken("local-bearer");
   const request = {
     turn_id: "reply-test", client_thread_id: "thread-test", surface: {surface_id: "build"}, owner_scope: {kind: "world", world_id: "managed-a"},
     primary_work: {kind: "build"}, graph_request: {mode: "world", world_id: "managed-a"},
-  } as Parameters<typeof api.postWorldBuildAgentTurn>[0];
+  } as Parameters<typeof turns.postWorldBuildAgentTurn>[0];
   const frame = (kind: string, extra: object = {}) => "data: " + JSON.stringify({
     schema: "dmb_build_turn_stream_v1", client_turn_id: request.turn_id, kind, ...extra,
   }) + "\n\n";
@@ -1822,7 +1847,7 @@ it("preserves hosted stream opt-ins only on the exact Build turn request", async
   )).mockResolvedValueOnce(Response.json({}));
   const observe = vi.fn();
   const retrieve = vi.fn();
-  await expect(api.postWorldBuildAgentTurn(request, undefined, observe, retrieve)).resolves.toEqual(final);
+  await expect(turns.postWorldBuildAgentTurn(request, undefined, observe, retrieve)).resolves.toEqual(final);
   expect(retrieve).toHaveBeenCalledExactlyOnceWith([start]);
   const [url, init] = fetch.mock.calls[0]!;
   expect(url).toBe("/api/live/agent/turn");
@@ -1844,6 +1869,7 @@ it("preserves hosted stream opt-ins only on the exact Build turn request", async
 
 it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the existing retrieval stream', async surface => {
   const api = await setup();
+  const turns = await import("./worldTurnApi");
   hostedOrigin();
   api.setNativeGraphAccessToken('local-bearer');
   const request = {
@@ -1851,10 +1877,10 @@ it.each(['plan', 'play'] as const)('opts an ordinary hosted %s send into the exi
     primary_work: {kind: surface === 'plan' ? 'plan' : 'run'},
   };
   const send = surface === 'plan'
-    ? (observe?: Parameters<typeof api.postWorldPlanAgentTurn>[1]) => api.postWorldPlanAgentTurn(
-        request as Parameters<typeof api.postWorldPlanAgentTurn>[0], observe)
-    : (observe?: Parameters<typeof api.postWorldPlayAgentTurn>[1]) => api.postWorldPlayAgentTurn(
-        request as Parameters<typeof api.postWorldPlayAgentTurn>[0], observe);
+    ? (observe?: Parameters<typeof turns.postWorldPlanAgentTurn>[1]) => turns.postWorldPlanAgentTurn(
+        request as Parameters<typeof turns.postWorldPlanAgentTurn>[0], observe)
+    : (observe?: Parameters<typeof turns.postWorldPlayAgentTurn>[1]) => turns.postWorldPlayAgentTurn(
+        request as Parameters<typeof turns.postWorldPlayAgentTurn>[0], observe);
   const emit = (kind: string, fields: object) => 'data: ' + JSON.stringify({
     schema: 'dmb_build_turn_stream_v1', client_turn_id: request.turn_id, kind, ...fields,
   }) + '\n\n';

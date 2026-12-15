@@ -1,3 +1,4 @@
+import * as turnApi from "../api/worldTurnApi";
 import {useTourNavigationRegistry,navigationScope} from '../guidedTour/Navigation';
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
@@ -590,7 +591,7 @@ it.each([false,true] as const)("captures the current Ask scene without Select fo
   const commitSave = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite");
   let reject!:(error:Error)=>void;
   const pending=new Promise<never>((_resolve,fail)=>{reject=fail;});
-  const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockReturnValue(pending);
+  const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockReturnValue(pending);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
@@ -635,7 +636,7 @@ function planAgentNamespace(documentId = savedAgentPlanId) {
 
 it("does not send a scene proposal when the mounted snapshot has a stale committed basis", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 8, twoScenePlanMarkdown);
-  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const page = await screen.findByTestId("world-owned-plan");
   await openPlanConversation();
@@ -1152,7 +1153,7 @@ it("allows World chat on a blank Plan without starting a save", async () => {
     records: [],
   });
   const create = vi.spyOn(liveApi,"createWorldOwnedPlan");
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}`}>
       <AgentEnabledPlanPage />
@@ -1177,7 +1178,7 @@ it("allows World chat on a blank Plan without starting a save", async () => {
 
 it("searches source passages for the initial saved scene without writing the Plan", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
-  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValueOnce(new Error("Fixture stops after request"));
+  const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockRejectedValueOnce(new Error("Fixture stops after request"));
   const write = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
 
@@ -1201,7 +1202,7 @@ it("searches source passages for the initial saved scene without writing the Pla
 
 it("retains the mounted Plan and typed question while browsing cards and collapsing the dock without dispatch", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const input = await screen.findByLabelText("Message DungeonBuddy");
   await waitFor(() => expect(input).toBeEnabled());
@@ -1397,7 +1398,7 @@ it("clears the Cards route when opening a different saved Plan identity", async 
 
 it("binds Ask to the exact committed revision and complete current working draft", async () => {
   mockSavedPlanForAgent();
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => worldPlanAgentResponse(request));
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => worldPlanAgentResponse(request));
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
       <AgentEnabledPlanPage />
@@ -1482,7 +1483,7 @@ it("binds Ask to the exact committed revision and complete current working draft
 
 it("targets the current focused scene and records its immutable saved basis", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
-  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
+  const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const conversation = await openPlanConversation();
   await screen.findByRole("region", { name: "Focused Plan scene" });
@@ -1506,7 +1507,7 @@ it("keeps submitted scene identity fixed while focus changes during basis verifi
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   const getCommitted = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
   const basis = await liveApi.getWorldOwnedPlanCommittedRevision(savedAgentPlanId);
-  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
+  const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async request => worldPlanAgentResponse(request));
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   const conversation = await openPlanConversation();
   const reader = await screen.findByRole("region", { name: "Focused Plan scene" });
@@ -1527,7 +1528,7 @@ it("keeps submitted scene identity fixed while focus changes during basis verifi
 it("follows focused Scene for a new Ask and Edit while a pending Ask retains its captured scene", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const finishTurns: Array<(response: WorldPlanAgentTurnResponse) => void> = [];
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(() => (
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(() => (
     new Promise((resolve) => { finishTurns.push(resolve); })
   ));
   render(
@@ -1592,7 +1593,7 @@ it("clears the previous saved Ask target when focus moves to a draft-only Scene"
     revision: 7,
     edit_generation: 1,
   }));
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   const committedRevision = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
@@ -1646,7 +1647,7 @@ it("connects and revokes the local Agent and Graph session from Settings", async
 it("keeps completed server Ask transcripts and provider trace payloads out of browser storage", async () => {
   mockSavedPlanForAgent();
   const requestId = "resp_plan_receipt_1";
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
     const response = worldPlanAgentResponse(request);
     response.answer.trace = {
       schema: "dmb_agent_turn_trace_v1",
@@ -1718,7 +1719,7 @@ it("keeps completed server Ask transcripts and provider trace payloads out of br
 
 it("lets a saved World Plan opt into diagnostics before its first Agent turn", async () => {
   mockSavedPlanForAgent();
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
       <AgentEnabledPlanPage />
@@ -1743,7 +1744,7 @@ it("lets a saved World Plan opt into diagnostics before its first Agent turn", a
 it("keeps the trace toggle disabled while the first World Plan Agent turn is pending", async () => {
   mockSavedPlanForAgent();
   let finishTurn: ((response: WorldPlanAgentTurnResponse) => void) | undefined;
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation((request) => (
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation((request) => (
     new Promise((resolve) => {
       finishTurn = resolve;
     })
@@ -1837,7 +1838,7 @@ it("reveals a stored World Plan call mode after rehydrate only when diagnostics 
   }];
   persistAgentThread(thread);
   const legacyBytes = localStorage.getItem(threadStorageKey(planAgentNamespace(), thread.threadId));
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   const mountPlan = () => render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
       <AgentEnabledPlanPage />
@@ -1902,7 +1903,7 @@ it("keeps Ask disabled for an unresolved pending write", async () => {
       edit_generation: 1,
     },
   }));
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
       <AgentEnabledPlanPage />
@@ -2014,7 +2015,7 @@ it("retains a completed pending turn with its original Plan provenance after cha
     id === documentB ? snapshot(recordB, "# Second Plan text\n") : snapshot(recordA, savedAgentPlanText));
   let resolveTurn!: (value: WorldPlanAgentTurnResponse) => void;
   const pendingTurn = new Promise<WorldPlanAgentTurnResponse>((resolve) => { resolveTurn = resolve; });
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockReturnValue(pendingTurn);
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockReturnValue(pendingTurn);
 
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${documentA}`}>
@@ -2052,7 +2053,7 @@ it("does not send the prepared revision while its Plan save is still committing"
   });
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockReturnValue(pendingPrepare);
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite").mockReturnValue(pendingCommit);
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}>
       <AgentEnabledPlanPage />
@@ -2135,7 +2136,7 @@ const invalidWorldPlanResponses: Array<[string, (response: WorldPlanAgentTurnRes
 
 it.each(invalidWorldPlanResponses)("refuses an unacknowledged reply and retains exact recovery for %s", async (_description, mutate) => {
   mockSavedPlanForAgent();
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockImplementation(async (request) => {
     const response = worldPlanAgentResponse(request);
     // No durable APP acknowledgement is modeled for this malformed delivery.
     serverHistoryTurns.pop();
@@ -2169,7 +2170,7 @@ it.each(invalidWorldPlanResponses)("refuses an unacknowledged reply and retains 
 
 it("stops before the Agent call when the committed Plan changed since this view loaded", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 8);
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   const startWork = vi.spyOn(BrowserReplyTiming.prototype, "startSendWork");
   const revisionRead = vi.mocked(liveApi.getWorldOwnedPlanCommittedRevision);
   const readRevision = revisionRead.getMockImplementation()!;
@@ -4293,7 +4294,7 @@ it("autosaves a changed Plan after a quiet period and shows the committed server
     diagnostics: [],
   }));
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
       <VerifiedPlanPage />
@@ -4763,7 +4764,7 @@ it("autosaves exact Markdown source with preserved metadata and card IDs across 
     diagnostics: [],
   }));
   const postGraph = vi.spyOn(liveApi, "postWorldGraphProjection");
-  const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  const postTurn = vi.spyOn(turnApi, "postWorldPlanAgentTurn");
   render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}>
       <VerifiedPlanPage />
@@ -5640,7 +5641,7 @@ it.each(['valid','revision_failed','history_failed','foreign_history','concurren
   const hash=(text:string)=>createHash('sha256').update(text).digest('hex');
   const action='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',turn='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
   let proposal:any,review:any=null,originHash='',lostConfirm=false;
-  const post=vi.spyOn(liveApi,'postWorldPlanAgentTurn').mockImplementation(async request=>{
+  const post=vi.spyOn(turnApi,'postWorldPlanAgentTurn').mockImplementation(async request=>{
     expect(conversationReady).toBe(true);expect(request.plan_authoring_capture).toBeDefined();
     if (composed) {
       expect(request.plan_placement_catalog).toBeUndefined();

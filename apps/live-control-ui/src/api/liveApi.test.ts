@@ -49,7 +49,6 @@ import {
   postLiveQuery,
   postIndexAgentTurn,
   getWorldPlanDocumentEditActions,
-  postWorldPlanAgentTurn,
   postThreatQueryHydration,
   postWorldGraphProjection,
   postManagedWorldGraphProjection,
@@ -78,6 +77,7 @@ import {
   storeStatblockWorkbenchDraft,
   verifyStatblockRetrieval,
 } from "./liveApi";
+import { postWorldPlanAgentTurn } from "./worldTurnApi";
 import {
   getThreatIdentityResolution,
   getThreatPublicationOperation,
@@ -539,7 +539,8 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.postWorldPlanAgentTurn({
+    const turns = await import("./worldTurnApi");
+    await expect(turns.postWorldPlanAgentTurn({
       schema: "dmb_agent_turn_request_v1",
       client_thread_id: "thread-plan-auth",
       turn_id: "turn-plan-auth",
