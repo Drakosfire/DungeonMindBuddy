@@ -41,23 +41,25 @@ def _manifest_from_row(row: dict) -> PlayRunManifest:
 
 
 def insert_run(conn: psycopg.Connection, run: PlayRun) -> PlayRun:
-    conn.execute(
-        f"""
-        INSERT INTO play.run ({_RUN_COLUMNS})
-        VALUES (
-            %(run_id)s, %(campaign_id)s, %(world_id)s, %(playable_work_object_id)s,
-            %(playable_revision_n)s, %(playable_work_revision_id)s,
-            %(playable_content_sha256)s, %(run_revision)s, %(progress)s,
-            %(rebased_from_run_revision)s, %(created_at)s, %(updated_at)s,
-            %(lifecycle_status)s
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            INSERT INTO play.run ({_RUN_COLUMNS})
+            VALUES (
+                %(run_id)s, %(campaign_id)s, %(world_id)s, %(playable_work_object_id)s,
+                %(playable_revision_n)s, %(playable_work_revision_id)s,
+                %(playable_content_sha256)s, %(run_revision)s, %(progress)s,
+                %(rebased_from_run_revision)s, %(created_at)s, %(updated_at)s,
+                %(lifecycle_status)s
+            )
+            RETURNING {_RUN_COLUMNS}
+            """,
+            {**run.model_dump(), "progress": Jsonb(run.progress)},
         )
-        """,
-        {**run.model_dump(), "progress": Jsonb(run.progress)},
-    )
-    loaded = get_run(conn, run.run_id)
-    if loaded is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("play.run insert did not persist")
-    return loaded
+    return _run_from_row(row)
 
 
 def get_run(conn: psycopg.Connection, run_id: UUID) -> PlayRun | None:
@@ -136,21 +138,23 @@ def list_runs(
 
 
 def insert_manifest(conn: psycopg.Connection, manifest: PlayRunManifest) -> PlayRunManifest:
-    conn.execute(
-        f"""
-        INSERT INTO play.run_manifest ({_MANIFEST_COLUMNS})
-        VALUES (
-            %(run_id)s, %(playable_work_object_id)s, %(playable_revision_n)s,
-            %(playable_work_revision_id)s, %(playable_content_sha256)s,
-            %(manifest)s, %(sealed_at)s
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            INSERT INTO play.run_manifest ({_MANIFEST_COLUMNS})
+            VALUES (
+                %(run_id)s, %(playable_work_object_id)s, %(playable_revision_n)s,
+                %(playable_work_revision_id)s, %(playable_content_sha256)s,
+                %(manifest)s, %(sealed_at)s
+            )
+            RETURNING {_MANIFEST_COLUMNS}
+            """,
+            {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
         )
-        """,
-        {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
-    )
-    loaded = get_manifest(conn, manifest.run_id)
-    if loaded is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("play.run_manifest insert did not persist")
-    return loaded
+    return _manifest_from_row(row)
 
 
 def list_manifests(conn: psycopg.Connection, run_ids: list[UUID]) -> dict[UUID, PlayRunManifest]:

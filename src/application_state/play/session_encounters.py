@@ -45,13 +45,18 @@ def _receipt(conn, world_id, run_id, request=None):
     return payload
 
 
-def _result(conn, world_id, run_id, receipt):
-    from application_state.play.service import _readable_aggregate, _resolve_world_run_pin
+def _load_result(conn, world_id, run_id, receipt):
     run = repo.get_run(conn, run_id)
     if run is None:
         raise ApplicationStateIntegrityError('Session receipt has no retained Run')
+    return _result(conn, world_id, run, repo.get_manifest(conn, run_id), receipt)
+
+
+def _result(conn, world_id, run, manifest, receipt):
+    from application_state.play.service import _readable_aggregate, _resolve_world_run_pin
+
     _resolve_world_run_pin(conn, run, world_id=world_id)
-    aggregate = _readable_aggregate(run, repo.get_manifest(conn, run_id))
+    aggregate = _readable_aggregate(run, manifest)
     require_receipt_run(run, receipt)
     return WorldSessionCreationResult(
         aggregate=WorldPlayRunAggregate(run=aggregate.run, manifest=aggregate.manifest, world_id=world_id),
@@ -140,7 +145,7 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
         if receipt is not None:
             if authorize_creation is not None:
                 authorize_creation(conn, world_id, True)
-            return _result(conn, world_id, run_id, receipt)
+            return _load_result(conn, world_id, run_id, receipt)
         if _canceled(conn, world_id, run_id, request):
             raise ApplicationStateConflictError('Session creation was canceled')
         if repo.get_run(conn, run_id) is not None:
@@ -163,7 +168,7 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
             playable_work_object_id=request.playable_artifact_id, playable_revision_n=revision.revision_n,
             playable_work_revision_id=revision.work_revision_id, playable_content_sha256=revision.content_sha256,
             run_revision=1, progress=progress, created_at=now, updated_at=now))
-        repo.insert_manifest(conn, PlayRunManifest(run_id=run_id,
+        manifest = repo.insert_manifest(conn, PlayRunManifest(run_id=run_id,
             playable_work_object_id=run.playable_work_object_id, playable_revision_n=run.playable_revision_n,
             playable_work_revision_id=run.playable_work_revision_id, playable_content_sha256=run.playable_content_sha256,
             manifest=document, sealed_at=now))
@@ -173,7 +178,7 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
             'preparation_digest': digest(preparation), 'created_at': now.isoformat()}
         conn.execute('INSERT INTO play.session_preparation(run_id,world_id,request_digest,payload) VALUES(%s,%s,%s,%s)',
             (run_id, world_id, receipt['request_digest'], Jsonb(receipt)))
-        return _result(conn, world_id, run_id, receipt)
+        return _result(conn, world_id, run, manifest, receipt)
 
 
 def inspect_creation(*, world_id, run_id):
@@ -181,7 +186,7 @@ def inspect_creation(*, world_id, run_id):
     with checked_unit_of_work() as conn:
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id)
-        return _result(conn, world_id, run_id, receipt) if receipt else _canceled(conn, world_id, run_id)
+        return _load_result(conn, world_id, run_id, receipt) if receipt else _canceled(conn, world_id, run_id)
 
 
 def cancel_creation(*, world_id, run_id, request, authorize=None):
@@ -190,7 +195,7 @@ def cancel_creation(*, world_id, run_id, request, authorize=None):
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id, request)
         if receipt:
-            return _result(conn, world_id, run_id, receipt)
+            return _load_result(conn, world_id, run_id, receipt)
         canceled = _canceled(conn, world_id, run_id, request)
         if canceled:
             return canceled

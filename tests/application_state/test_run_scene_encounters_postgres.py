@@ -1,6 +1,7 @@
 """Run capture at the real APP transaction boundary, using synthetic sources."""
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from unittest.mock import patch
 from uuid import uuid4
 
 import psycopg
@@ -36,7 +37,13 @@ def template_for(p):
 
 def test_capture_seeds_actual_scene_parent_and_replays_after_source_changes(scene_case):
     p=scene_case;request=request_for(p,template_for(p));run_id=uuid4()
-    result=service.create_session(world_id='elderwyld',run_id=run_id,request=request)
+    with (
+        patch.object(service.repo, "get_run", wraps=service.repo.get_run) as runs,
+        patch.object(service.repo, "get_manifest", wraps=service.repo.get_manifest) as manifests,
+    ):
+        result = service.create_session(world_id='elderwyld', run_id=run_id, request=request)
+    # Only the pre-insert collision check should read either table.
+    assert (runs.call_count, manifests.call_count) == (1, 0)
     expected=next(s for s in structure_signature(V2_SOURCE_MARKDOWN)['membership']['scenes'] if s['scene_id']=='scene:gate')
     assert result.aggregate.run.progress['current_scene_id']=='scene:gate'
     assert result.aggregate.run.progress['current_beat_id']==expected['beat_id']

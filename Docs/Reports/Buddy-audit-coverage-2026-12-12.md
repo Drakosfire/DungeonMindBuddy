@@ -1115,3 +1115,9 @@ Reviewed agent_play_surface_context.py 70–76, 559–705, 841–893 and 1040–
 Reviewed src/application_state/play/service.py 150–310, 575–644 and 721–822, services/play_run_registry.py 923–957, play_run_reference_manifest.py 415–479, tests/test_play_session_forks.py 1–51 and tests/test_world_play_runs_v2.py 760–816 and 1055–1124. Retain the validated source model from the locked transaction. Validate the target document once for run identity, grammar comparison and admission of existing progress. Preserve incoming progress checks and source corruption rejection, even on replay.
 
 FastAPI PUT with disposable PostgreSQL measured manifest payload parses of 2 → 1 for a progress save and 4 → 2 for a rebase. Both assertions failed on the base at those original counts. 24 focused cases plus eight rebase transaction cases passed including stale revisions, fork transitions, racing edits, corrupt progress and manifests, rollback, both grammar mismatch directions and exact replay. No wall-clock claim.
+
+### Fresh Adventure session creation against cc38512b4f6
+
+Reviewed play/repository.py 1–73 and 138–154, play/session_encounters.py 48–70 and 97–198, play/service.py 96–113 and 133–149, content/playable_admission.py 78–136 and 148–168, tests/application_state/test_run_scene_encounters_postgres.py 22–109. PostgreSQL INSERT RETURNING supplies each stored row. Validate both returned rows together against the source pin and receipt before commit. Replay, inspection and cancellation still reload persisted data.
+
+Measured get_run/get_manifest calls on disposable PostgreSQL creation with a scene template. Base 3/2, now 1/0. Each call issued one SELECT. Retain the preflight collision check. 24 focused tests passed including fresh World HTTP creation, campaign creation, rollback, concurrent capture, cancellation, scene order and replay after a source change. No browser timing claim. Repeated source scans remain a separate investigation.
