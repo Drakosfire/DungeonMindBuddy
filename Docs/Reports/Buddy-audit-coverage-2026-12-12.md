@@ -1059,3 +1059,7 @@ Controller request counts including initial discovery went from two to one in th
 ### Home after library Page deletion (base 02913edf724)
 
 Reviewed home/homeContinuation.ts 1–55 and tests 1–44, SignedInHome.tsx 13–29, workspaceLifecycle/WorldLibrary.tsx 203–241 and test 216–235. Build and Home remember separate destinations. After #7132 live cleanup, Home retained a deleted Page across reload. Clear only the matching account, World and Build document after successful deletion and reuse inventory notification for mounted Home. No extra network read. Regression failed before fix, then 30 focused checks passed including PDF and Adventure isolation. Verify signed-in deletion and reload at release. Other object types remain open.
+
+### Rendered Home deletion regression (base 0c332a4eab4)
+
+Reviewed workspaceLifecycle/WorldLibrary.test.tsx 1–32 and 217–251 against home/SignedInHome.tsx 13–52. Replace storage-only evidence with the rendered Continue href through preview, cancel, successful confirmation and a fresh Home mount. Temporarily removing Home's inventory subscription failed the mounted assertion with documentId=a still present. Restoring it passed all 23 library tests. This isolates the account and chrome wrapper and does not replace hosted deletion verification.
