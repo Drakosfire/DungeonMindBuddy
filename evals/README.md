@@ -7,6 +7,8 @@ Start with the suite that owns the question you are testing.
 
 ## Actions and workflow coverage
 
+- [Graph binding comparison](graph_binding/README.md) isolates command admission, Jev choices and structured extraction. It does not count toward browser coverage.
+
 - [DO-IT](plan-authoring-benchmark.md#do-it) exercises multi-turn editing from another page or surface. The [Pi release gate](../Docs/Roadmaps/ROADMAP-conversation-experience.md#benchmark-gate) requires this workflow and all existing benchmarks to pass independently.
 
 - [Adventure title admission](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)

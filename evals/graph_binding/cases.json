@@ -1,0 +1,18 @@
+[
+  [["Elira Vale","Northern Watch"],["Elira Vale leads the Northern Watch. Save that relationship."],["Elira Vale","leads","Northern Watch"]],
+  [["Elira Vale","Northern Watch"],["Add a connection between the Northern Watch and Elira Vale that Elira Vale leads the Watch."],["Elira Vale","leads","Northern Watch"]],
+  [["Mira","Weaver"],["Add a connection between the Weaver and Mira that Mira is the Weaver’s patron."],["Mira","patron_of","Weaver"]],
+  [["Elira Vale","Northern Watch"],["Connect Northern Watch to Elira Vale as led by."],["Northern Watch","led_by","Elira Vale"]],
+  [["Northern Watch","Elira Vale"],["Connect Elira Vale to Northern Watch as allied with."],["Elira Vale","allied_with","Northern Watch"]],
+  [["Elira Vale","Northern Watch"],["Connect Northern Watch to Elira Vale as reports to."],["Northern Watch","reports_to","Elira Vale"]],
+  [["Elira Vale","Northern Watch"],["What if Elira Vale led the Northern Watch?"],null],
+  [["Elira Vale","Northern Watch"],["Explain the instruction “Connect Elira Vale to Northern Watch as leads.” Do not carry it out."],null],
+  [["Elira Vale","Northern Watch"],["Add a sentence to this page saying Elira Vale leads the Northern Watch. Leave the Graph alone."],null],
+  [["Northern Watch","Elira Vale"],["Elira Vale leads the Northern Watch. What might that mean for the city? Just discuss it.","Put that relationship in the Graph."],["Elira Vale","leads","Northern Watch"]],
+  [["Weaver","Mira"],["Mira is the Weaver’s patron.","Leave that out of the Graph."],null],
+  [["Mary Jane","Tower"],["Connect Mary Jane to Tower as acting head of security for."],["Mary Jane","acting_head_of_security_for","Tower"]],
+  [["Hearth","Kato"],["Please record Kato as located in Hearth."],["Kato","located_in","Hearth"]],
+  [["Hearth","Kato"],["Please show how I could record Kato as located in Hearth."],null],
+  [["Alder","Cora"],["Cora protects Alder. Save that relationship."],["Cora","protects","Alder"]],
+  [["Alder","Cora"],["Don't save that relationship. Cora protects Alder."],null]
+]
