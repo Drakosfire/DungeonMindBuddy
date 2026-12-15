@@ -928,6 +928,30 @@ The restored copy was migrated from 0007 to 0025 using DungeonMind 74ec4886a08c.
 
 Run the gauntlet with `--authority-only` and `DUNGEONMIND_WORLD_GRAPH_AUTHORITY_DATABASE_URL` set to the isolated loopback restore of `dmb_current_corpus_acceptance_v1`. The evaluator checks the 44-session ledger and records only redacted database identity and historical diagnostics. The URL must include the explicit port. Neither the diagnostic payload nor the ledger belongs in the prompt.
 
+### P10c.3a Original recap paragraphs
+
+The acceptance database retains six party-registry references and 127
+recap references at Campaign 1 Session 10. The original publisher built
+each recap evidence ID from the artifact and paragraph span. Its
+[export fallback](../../apps/live_control_server/integrations/dungeonmind/contribution_mapping.py)
+bound the ID to a revision with no openable locator. The missing catalog
+entries do not imply the original Markdown is gone.
+
+On a fresh disposable restore of the verified dump, the
+[authority check](../../evals/graph_benchmark/historical_fixture.py)
+matched all ten original file hashes, rebuilt the canonical paragraph
+index and regenerated all 127 exported IDs. The ordered canonical witness
+is `86c7052a2f1eb30a05571d0d2f868e2c3f2ac3f3e411c9b1c981e6ab496daf1d`.
+The 45-revision chain and Session 10 semantic witness above matched.
+59 focused evaluator tests passed. No model calls or model cost.
+The temporary database was removed.
+
+This is offline provenance only. Native openable count remains zero.
+Keep these paragraphs out of prompts and evaluator scoring. Next verify
+the retrieval owner can resolve the sealed campaign snapshot and return
+the corresponding authorized facts and passages. Do not rewrite the
+accepted revision, infer an opening grant from an ID or use current head.
+
 ### P11a Saved clarification identity
 
 Fresh Adventure Prep selections already use Plan turns. The local operator can still reply to a historical selection question through the separate consultation endpoint. Hosted access has no corresponding POST. The editor also filters by its current action page. Removing that UI dependency belongs to P11b.

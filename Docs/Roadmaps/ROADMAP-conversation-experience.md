@@ -186,6 +186,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P10b](../Reports/REPORT-pi-conversation.md#p10b-remove-session-dispatch) removes the obsolete internal dispatch. Shipped in [#7112](https://github.com/Drakosfire/DungeonMindBuddy/pull/7112). Verified Graph loading and Build citation opening in the disposable World.
 - [P10c.1](../Reports/REPORT-pi-conversation.md#p10c1-longmont-evidence-boundary) excludes request echoes and stops on scope or source drift.
 - [P10c.2](../Reports/REPORT-pi-conversation.md#p10c2-historical-fixture-recovery) verifies the restored chain and exact historical graph before evaluation. Source coverage and Agent answerability remain open.
+- [P10c.3a](../Reports/REPORT-pi-conversation.md#p10c3a-original-recap-paragraphs) verifies 127 historical paragraph bindings from ten original recaps. Native source opening remains unproven.
 - P10c.3 moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
 
 ### P11 delivery record

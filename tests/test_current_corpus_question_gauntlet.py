@@ -962,3 +962,50 @@ def test_source_pairs_are_scoped_to_the_acceptance_world():
         assert fixture.recorded_sources(LocalConnection()) == {("registry", "first")}
     finally:
         db.close()
+
+
+def test_longmont_recap_bindings_verify_original_bytes_and_scope(tmp_path):
+    from hashlib import sha256
+    from evals.graph_benchmark.historical_fixture import recap_span_witness
+
+    directory = tmp_path / "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 1/Session Recaps"
+    directory.mkdir(parents=True)
+    rows, refs = [], []
+    for n in range(1, 11):
+        path = directory / f"{n}.md"
+        raw = f"# Recap {n}\r\n\r\nA hidden fête.\r\nNext morning.".encode()
+        path.write_bytes(raw)
+        digest = sha256(raw).hexdigest()
+        artifact = f"artifact:recap:longmont-c1:session-{n}:{digest[:12]}"
+        pair = dict(source_artifact_id=artifact, source_revision_id="sha256:" + digest)
+        rows.append(dict(original_path=str(path.relative_to(tmp_path)), original_sha256=digest,
+                         campaign_id=CAMPAIGN_ID, session_id=f"session-{n}", **pair))
+        binding = dict(schema_version="dm_evidence_ref_v1", source_domain="other",
+                       evidence_role="support", can_open_source=False, can_highlight_span=False,
+                       locator=None, uri=None, **pair)
+        suffix = sha256(json.dumps(binding, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        key = f"evidence:{artifact}:{artifact}:span:{digest[:12]}:3-4:dmv1:{suffix}"
+        refs.append(dict(evidence_ref_id=key, **pair))
+
+    witness = recap_span_witness(rows, refs, tmp_path)
+    assert witness["recap_count"] == witness["paragraph_count"] == 10
+    assert set(witness) == {"recap_count", "paragraph_count", "witness_sha256"}
+    assert recap_span_witness(rows, refs[::-1], tmp_path) == witness
+    for changed in (
+        {"evidence_ref_id": key.replace(":3-4:", ":3-3:")},
+        {"evidence_ref_id": key[:-1] + "z"},
+        {"source_revision_id": refs[0]["source_revision_id"]},
+        {"source_artifact_id": refs[0]["source_artifact_id"]},
+    ):
+        with pytest.raises(ValueError, match="unique original paragraph"):
+            recap_span_witness(rows, refs[:-1] + [refs[-1] | changed], tmp_path)
+    with pytest.raises(ValueError, match="unique original paragraph"):
+        recap_span_witness(rows, refs + refs[:1], tmp_path)
+    with pytest.raises(ValueError, match="incomplete"):
+        recap_span_witness(rows, refs[:-1], tmp_path)
+    for changed in ({"campaign_id": "longmont-c2"}, {"original_path": "../outside.md"}):
+        with pytest.raises(ValueError, match="outside accepted scope"):
+            recap_span_witness(rows[:-1] + [rows[-1] | changed], refs, tmp_path)
+    path.write_bytes(raw.replace(b"\r\n", b"\n"))
+    with pytest.raises(ValueError, match="differs from accepted source"):
+        recap_span_witness(rows, refs, tmp_path)

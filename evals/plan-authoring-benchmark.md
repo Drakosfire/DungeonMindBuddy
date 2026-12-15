@@ -784,3 +784,7 @@ still uses the originally captured revision and digest.
 [Prep release #7147](../Docs/Reports/REPORT-pi-conversation.md#prep-release-7147)
 verified selected writer input live and retained review ownership locally.
 Zero observed reader starts leave `selected_source_only` unproven.
+
+For [Longmont historical questions](../Docs/Reports/REPORT-pi-conversation.md#p10c3a-original-recap-paragraphs),
+the offline paragraph witness establishes source identity only. Require actual
+retrieval and opening under the pinned Campaign 1 revision for action credit.
