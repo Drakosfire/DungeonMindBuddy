@@ -1640,7 +1640,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     assert any(row["kind"] == "Saved statblock: acquired exact mechanics in this turn"
                                and row["label"] == "Meat Mind" for row in examined), examined
             current_work = requested_work(writer.adapter.request.message) if callable(requested_work) else requested_work
-            if getattr(writer, "revision_relation", None) in ("accept", "page_title", "redirect", "repeat"):
+            if getattr(writer, "revision_relation", None) in ("accept", "page_title", "passage", "redirect", "repeat"):
                 current_work = "write_current_page"  # Conflicting work must not redirect a source acceptance.
             for name, question in body['questions'].items():
                 if self.deny_routing and name=='requested_work':
@@ -1650,6 +1650,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     assert set(body["state"]["passages"][name]) == {"title", "text"}
                     answer = body["state"].get("destination_answer")
                     choice = "original" if not answer or body["state"]["passages"][name]["title"] in answer else "mention"
+                    if getattr(writer, "revision_relation", None) == "passage":
+                        assert "identifies a passage" in question["instructions"]
+                        choice = "original" if "at dusk" in body["state"]["passages"][name]["text"] else "mention"
                     if failure == "native_offer":
                         choice = "original" if "source-local episode" in body["state"]["passages"][name]["text"] else "mention"
                     answers[name] = dict(type="choice", choice=choice, confidence=1,

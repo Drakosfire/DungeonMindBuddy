@@ -998,7 +998,13 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         assert send(case.client, case.world, data, case.decisions).status_code == 200
         assert len(searches) == acquired
         assert (len(case.decisions.calls), len(case.writer.calls)) == after
-        assert after[1] == calls[1] + 1
+        # The single original fixture returns no wording on either assessment.
+        empty = relation == "accept" and originals == 1
+        assert after[1] == calls[1] + (2 if empty else 1)
+        if empty:
+            assert "Nothing was saved" in result.text
+            assert pages.committed_page(documents[0], world_id=case.world).revision.markdown == (
+                f"Unrelated. 🌿\n\n{originals_text[0]}\n\nFin.")
         if not data["build_authored_references"]:
             assert after[0] == calls[0] + 1 + int((relation in ("accept", "redirect") or clarified) and bool(originals))
         wire = json.loads(case.decisions.calls[calls[0]].content)

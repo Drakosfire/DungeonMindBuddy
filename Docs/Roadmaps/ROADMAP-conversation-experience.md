@@ -54,7 +54,7 @@ flowchart TD
 
 ### Objective recovery before P12
 
-[Build placement](../Reports/REPORT-pi-conversation.md#ordinary-build-messages-without-prose-placement) is optional on ordinary Send (#7179, verified live). After a saved edit, refresh the matching clean Build page in place. Test the first message after creating a page as well as a reloaded page.
+[Build placement](../Reports/REPORT-pi-conversation.md#ordinary-build-messages-without-prose-placement) is optional on ordinary Send (#7179, verified live). [#7183](https://github.com/Drakosfire/DungeonMindBuddy/pull/7183#issuecomment-7724987519) verified automatic refresh of the matching clean Build page and the saved link after reload. Test the first message after creating a page as well as a reloaded page.
 
 Buddy owns an accepted objective until the user changes direction, the intended result is verified or a specific blocker remains. Passing a transport check or producing prose does not satisfy an edit. Keep the same conversation and operation. Use the existing Pi loop and host ledger. No second planner, retry queue or session store.
 
@@ -70,7 +70,7 @@ Deliver serially through the existing milestones. Each change removes the termin
 
 1. Pin [the observed failures](../Reports/REPORT-pi-conversation.md#objective-recovery-audit), one successful control and one uncertain outcome before changing execution.
 2. Enable the shared writer handoff only with durable replay proof. [Pi handoff #7172](https://github.com/Drakosfire/DungeonMindBuddy/pull/7172) merged. The controlled Build benchmark now passes the five writer outcomes locally. The reassessment shipped in #7175. Ordinary acceptance passed live. Forced empty response proof in production and semantic conflict handling remain open. Record a confirmed non-effect separately from the single producing response. Stop turning an empty replacement into a completed objective. Prove no additional calls for the ordinary success case.
-3. Return recoverable source and placement failures to the existing read and comparison tools. Carry forward accepted constraints, require new information for each step and bound work by the admitted budget. Remove mandatory title questions when only passage identity is unresolved.
+3. Return recoverable source and placement failures to the existing read and comparison tools. Carry forward accepted constraints, require new information for each step and bound work by the admitted budget. When all compared passages belong to one page, retain their revision fingerprints and ask for a distinguishing detail only if comparison is inconclusive. Keep multi-page narrowing and stale-source recovery separate.
 4. Prove the complete flows at each origin, including worker loss at the new boundary. Require one revision, receipt, ingestion job and usable link. Keep P12 open for every original gate.
 
 ### Reviewable delivery
