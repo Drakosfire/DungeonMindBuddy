@@ -339,6 +339,8 @@ def test_pin_history_durable_replay_and_independent_progress(
     initial = read(run_id)
     assert initial.source == "pinned" and initial.edition_revision == 0
     assert initial.markdown == pin.markdown
+    with pytest.raises(ApplicationStateNotFoundError):
+        read(run_id, revision_n=1)
     req1 = request_for(initial)
     cmd1 = str(uuid4())
     receipt1 = save(run_id, req1, cmd1)
@@ -347,6 +349,8 @@ def test_pin_history_durable_replay_and_independent_progress(
     receipt2 = save(run_id, request_for(v1, "Second edition"))
     assert receipt2.accepted_edition_revision == 2
     assert read(run_id).edition_revision == 2
+    with pytest.raises(ApplicationStateNotFoundError):
+        read(run_id, revision_n=3)
     assert read(run_id, revision_n=0).markdown == initial.markdown
     assert read(run_id, revision_n=1).markdown == req1.markdown
     assert save(run_id, req1, cmd1) == receipt1
