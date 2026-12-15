@@ -1433,3 +1433,9 @@ A 40-scene Vitest fixture counted 40 reader checks while closed before and zero 
 Reviewed playSurface/currentMoment/PlayCurrentMomentCockpit.tsx 524–535, 565–595, 938–1007, 1078–1101, 1130–1142 and 1190–1214, PlayCockpitPanels.tsx 90–130, playSurface.css 560–585, 713–756 and 1346–1431. The More control owns Run record. Return focus there after its own close button disappears. Remove two unattached compact refs, their queued focus calls, an unreachable Escape branch and 70 CSS lines for retired buttons and invisible collapsed toggles. Keep the current Contents button and compact overlay dismissal.
 
 The focus assertion failed before in PlayCurrentMomentCockpit.test.tsx 604–618. Now 99 focused tests and both TypeScript checks pass. Follow up separately on apps/live-control-ui/tests/ui-visual.pw.ts around 51–82, 217–256 and 296 onward. It expects retired compact toggles and a Play panels navigation region. Verify the rendered stories and replace obsolete expectations with current user actions.
+
+### Adventure layout checks at adc3bee2d61
+
+Reviewed apps/live-control-ui/tests/ui-visual.pw.ts 290–end and src/playSurface/currentMoment/PlayCurrentMomentCockpit.stories.tsx 20–105 and 125–222 under that app. Both checks stopped at sign-in. Supply synthetic operator and pinned Run content responses, share one committed revision and match its Markdown digest. Ladle owns the mode query, so keep /play in preview. Check the loaded scene, actual Contents and More controls, panel geometry, inert scene, keyboard dismissal and focus return. Fixed Tab counts no longer reach Contents reliably.
+
+Both Chromium cases passed twice and both TypeScript checks passed. Test-only change. Review earlier screenshot cases separately before changing any baselines.
