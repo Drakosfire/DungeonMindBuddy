@@ -360,6 +360,22 @@ class TraceSourceReuse(TraceSourcePassage):
     origin_provider_attempt_id: UUID
 
 
+class TracePiAction(TraceEvent):
+    """Host observations only. The domain receipt remains the authority."""
+    kind: Literal["pi_action"] = "pi_action"
+    tool: Literal["graph_connect"]
+    operation_id: UUID
+    stage: Literal["unbound", "selected", "clarify", "discuss", "invoked", "committed", "recovered",
+                   "already_exists", "rejected", "committed_hidden"]
+    assertion_id: str | None = Field(default=None, min_length=1, max_length=512)
+
+    @model_validator(mode="after")
+    def check_receipt(self):
+        if (self.stage in {"committed", "recovered"}) != (self.assertion_id is not None):
+            raise ValueError("Only verified Graph outcomes carry an assertion")
+        return self
+
+
 class TraceProviderCall(TraceEvent):
     kind: Literal["provider_call"] = "provider_call"
     provider_attempt_id: UUID | None = None
@@ -430,7 +446,7 @@ class TraceAuthoredGraphReferenceV1(TraceEvent):
 
 
 ContextTraceObservation = Annotated[
-    TraceContextSnapshot | TraceContextDecision | TraceGraphTool
+    TraceContextSnapshot | TraceContextDecision | TraceGraphTool | TracePiAction
     | TraceSourcePassage | TraceSourceReuse | TraceProviderCall | TracePromptReference | TraceFailure | TraceAuthoredGraphReferenceV1,
     Field(discriminator="kind"),
 ]

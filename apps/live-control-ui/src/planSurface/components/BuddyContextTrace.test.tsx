@@ -23,6 +23,15 @@ const emptyResult: BuddyTraceGraphResult = {outcome:'denied', graph_revision:'re
   total_counts:{nodes:0, relationships:0, claims:0, evidence_refs:0}, omission_codes:[]}
 
 describe('Buddy context trace', () => {
+  it('shows receipt recovery without implying a second invocation', () => {
+    const recovered = trace([{ kind: 'pi_action', tool: 'graph_connect', stage: 'recovered',
+      operation_id: 'original', assertion_id: 'edge', sequence: 0, elapsed_ms: 4 }])
+    render(<BuddyContextTrace ownerActive={false} trace={recovered} />)
+    expect(screen.getAllByText('Graph verified the earlier save').length).toBeGreaterThan(0)
+    expect(buddyTraceText(recovered)).toContain('graph_connect · original · edge')
+    expect(buddyTraceText(recovered)).not.toContain('Pi requested the connection')
+  })
+
   it('distinguishes writer evidence from other captured excerpts in reply Details', () => {
     const writer = passage('Excerpt sent to the writer.')
     const retrieved = { ...passage('Another excerpt.'), sequence: 1, source_name: 'Other recap' }

@@ -87,7 +87,7 @@ class CommittedGraphWrite:
 def execute(command, *, principal, world_id: str, turn_id: str, **context) -> str | CommittedGraphWrite:
     try:
         if isinstance(command, pi_graph_connect.ConnectRequest):
-            return pi_graph_connect.execute(command, _identity(world_id, turn_id, step="connect:1"), principal, **context)
+            return pi_graph_connect.execute(command, connect_identity(world_id, turn_id), principal, **context)
         return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
     except explorer.NativeGraphExplorerError as exc:
         if exc.status < 500:
@@ -144,11 +144,15 @@ def _identity(world_id, turn_id, *, step=None):
     return NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
 
 
+def connect_identity(world_id, turn_id):
+    return _identity(world_id, turn_id, step="connect:1")
+
+
 def recover_committed(command, *, principal, world_id, turn_id):
     """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
     try:
         connect = isinstance(command, pi_graph_connect.ConnectRequest)
-        identity = _identity(world_id, turn_id, step="connect:1" if connect else None)
+        identity = connect_identity(world_id, turn_id) if connect else _identity(world_id, turn_id)
         result = explorer.operation(identity, principal, receipt_only=True)
     except explorer.NativeGraphExplorerError as exc:
         if exc.status >= 500 or exc.status in (408, 429):

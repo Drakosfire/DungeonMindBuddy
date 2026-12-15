@@ -1,3 +1,4 @@
+import { piActionLabel } from './buddyTraceText'
 import './BuddyActivity.css'
 import { nativeGraphReadActivity, nativeRetrievalActivity, nativeSourceReadActivity } from './nativeRetrievalActivity'
 import type { AgentConversationTurnLifecycleV1 } from '../../api/types'
@@ -44,6 +45,7 @@ function activity(event: BuddyTraceObservation): string {
     }
     case 'source_passage':
     case 'source_passage_reuse': return `Checked the receipts: ${event.source_name?.trim() || 'source name unavailable'}.`
+    case 'pi_action': return piActionLabel(event)
     case 'graph_tool': {
       const request = event.request;
       const focus = request.operation === 'search' ? `“${request.query_text}”`
