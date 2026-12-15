@@ -1232,3 +1232,44 @@ leave 90 cases unobserved.
 The higher Pi median warrants tracking across repeated samples. One pair
 cannot establish a trend. Complete cost unavailable. Both runs verified
 seed and reader cleanup.
+
+## Q06 saved Build replay
+
+At `c76cc2416dd`, a fresh writer-disabled saved Build request reproduced
+**7/8** on the [four-route qualification](REPORT-shared-retrieval-qualification.md)
+fixture, Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912`, epoch 1441.
+Only the escape with Ephanna was missing. All 483 citations reopened
+exactly (441 assertion and 42 passage citations). The recap audit found
+zero violations across 744 observed ranges. This is one question on one
+route. The other three rows below use retained traces.
+
+| Route | Assertion bytes | After direct read | After body read | With smaller escape proof |
+| --- | ---: | ---: | ---: | ---: |
+| Saved Build, retained and fresh | 3,255 | 3,615 | 3,906 | 4,393 |
+| World Build, retained | 3,255 | 3,615 | 3,906 | 4,393 |
+| World Prep, retained | 3,255 | 3,615 | 3,906 | 4,393 |
+| Saved Prep, retained | 3,254 | 3,614 | 3,905 | 4,392 |
+
+These are unions of authenticated byte ranges on one revision. The last
+column models adding a proof. In the fresh turn, event 14 consumed 3,255
+distinct bytes of the 4,096 allowance. Events 62 and 104 opened adjacent
+passages ending at byte 2,326. The required interval starts at 2,423.
+Both a 584-byte primary and a 538-byte adjacent proof were published.
+Even the latter adds 487 distinct bytes. Appending it would exceed the
+limit by 297. This rules out an append-only fix. It does not establish
+which earlier selection should change or that a particular read was denied.
+
+Next replay the assertion and passage choices together under the existing
+limit. Preserve independent evidence for exposure and its aftermath. Keep
+evaluation ranges and names out of selection. Requalify all four routes
+against the unchanged 72-item rubric and latency gates.
+
+First Jev dispatch took 362 ms and writer readiness 9,486 ms. Five Jev
+1.14.0 calls used 58,895 input and 13,575 output tokens. Cost unavailable.
+The local transport intercepted the writer. The disposable App logged
+deferred support reconciliation. Read-only Core inventories matched before
+and after. A stale checkout pin stopped the first attempt before dispatch.
+The successful run pinned current Buddy and matched all four dependency
+inventories. Both App clones and the isolated Core were removed.
+Local replay `out/pi-q06/saved2` has readback SHA-256 prefix
+`c57fe0d80e91` and context stop prefix `5a7fcef6ffd1`.
