@@ -137,22 +137,15 @@ def setup_world(out):
     return sock, origin, token, world, space
 
 
-def exercise(out, bundle, case):
-    sock, origin, token, world, space = setup_world(out)
-    from application_state.content.service import (
-        commit_plan,
-        create_world_plan,
-        current_committed_revision,
-    )
+MILL_OBJECTS = (("Elira Vale", "person"), ("Northern Watch", "location"), ("Old Mill", "location"))
+
+
+def seed_graph(world, space, names):
     from apps.live_control_server.services import native_graph_explorer as g
     from apps.live_control_server.models import native_graph_explorer as m
 
     principal = g.NativeGraphPrincipal("local_operator", "gm", "local_operator")
-    for name, kind in [
-        ("Elira Vale", "person"),
-        ("Northern Watch", "location"),
-        ("Old Mill", "location"),
-    ]:
+    for name, kind in names:
         graph = g.graph(
             m.NativeGraphExplorerGraphRequest(managed_world_id=world), principal
         )["graph"]
@@ -174,6 +167,17 @@ def exercise(out, bundle, case):
             g.confirm(m.NativeGraphExplorerOperationRequest(**op), principal)["status"]
             == "committed"
         )
+    return principal
+
+
+def exercise(out, bundle, case):
+    sock, origin, token, world, space = setup_world(out)
+    from application_state.content.service import (
+        commit_plan,
+        create_world_plan,
+        current_committed_revision,
+    )
+    principal = seed_graph(world, space, MILL_OBJECTS)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
     pid = str(plan.work_object_id)
     plan, rev = commit_plan(
@@ -452,7 +456,7 @@ def restart_point(first, client, world, before, operations, joined):
 
 
 @contextmanager
-def drive(out, origin, token, world, pid, case):
+def drive(out, origin, token, world, pid, case, *, access=None):
     env = dict(
         PATH=os.environ["PATH"],
         HOME=os.environ["HOME"],
@@ -468,6 +472,8 @@ def drive(out, origin, token, world, pid, case):
         DMB_BENCHMARK_CHROMIUM=os.environ["DMB_BENCHMARK_CHROMIUM"],
         DMB_BENCHMARK_BROWSER_RESULT=str(out / "result.json"),
     )
+    if access:
+        env["DMB_ACCESS"] = json.dumps(access)
     with subprocess.Popen(
         ["node", "evals/buddy_benchmark/old_mill_connect.cjs"], env=env
     ) as client:
@@ -488,6 +494,7 @@ if __name__ == "__main__":
         "--case",
         choices=(
             "OM03-3",
+            "OM03-access",
             "J03",
             "OM04-add",
             "OM04-1",
@@ -498,7 +505,16 @@ if __name__ == "__main__":
         ),
         default="OM03-3",
     )
+    from evals.buddy_benchmark import old_mill_access
+
+    parser.add_argument("--surface", choices=("prep", "saved", "blank", "world"))
+    parser.add_argument("--variant", choices=tuple(old_mill_access.CASES))
     args = parser.parse_args()
+    if args.case == "OM03-access":
+        if not args.surface or not args.variant:
+            parser.error("OM03-access requires --surface and --variant")
+    elif args.surface or args.variant:
+        parser.error("--surface and --variant require OM03-access")
     if not __debug__ or not (args.bundle / "index.html").is_file():
         raise RuntimeError("Requires assertions and a built UI")
     out = Path(mkdtemp(prefix="old-mill-"))
@@ -508,5 +524,8 @@ if __name__ == "__main__":
         empty_database("DMB_OM_CORE_ADMIN") as core,
     ):
         os.environ.update({APP_DSN: app, CORE_DSN: core})
-        exercise(out, args.bundle, args.case)
+        if args.case == "OM03-access":
+            old_mill_access.exercise(out, args.bundle, args.surface, args.variant)
+        else:
+            exercise(out, args.bundle, args.case)
     print(args.case, "mechanical checks passed, both databases removed")

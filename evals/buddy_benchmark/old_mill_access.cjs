@@ -1,0 +1,87 @@
+// Ordinary browser turns. Observe the actual answer even when no operation was offered.
+const assert = require("node:assert/strict");
+
+module.exports = async function access({page, origin, world, result, graph, fresh, outcome, trace}) {
+  const env = process.env;
+  const {entry, prompts, lookup} = JSON.parse(env.DMB_ACCESS);
+  const button = name => page.getByRole("button", {name, exact:true});
+  const composer = page.getByRole("textbox", {name:"Message DungeonBuddy"});
+  const turns = result.turns = [];
+  const posts = result.posts = [];
+  page.on("request", req => {
+    if (req.url() !== origin + "/api/live/agent/turn") return;
+    const {turn_id, primary_work, surface, client_work_state} = req.postDataJSON();
+    posts.push({id:turn_id, work:primary_work?.object_id, surface:surface.surface_id, state:client_work_state});
+  });
+  async function open() {
+    await page.goto(origin + entry);
+    if (entry.startsWith("/build?") && !entry.includes("documentId=")) await button("New page").click();
+    if (!await composer.isVisible()) await button("Open").click();
+    await composer.waitFor();
+  }
+  async function send(message, index) {
+    const count = posts.length;
+    await composer.fill(message);
+    const start = performance.now();
+    const response = page.waitForResponse(r => r.url() === origin + "/api/live/agent/turn", {timeout:95000});
+    response.catch(() => {});
+    await button("Send message").click();
+    assert.equal((await response).status(), 200);
+    const control = page.getByText("Trace", {exact:true}).filter({visible:true}).nth(index);
+    await control.or(button("Open")).first().waitFor({timeout:95000});
+    const closed = !await composer.isVisible();
+    if (closed) await button("Open").click();
+    await control.waitFor();
+    const ms = performance.now() - start;
+    assert.equal(posts.length, count + 1);
+    const saved = (await outcome(posts[count].id)).saved_turn;
+    const turn = {ms, closed, saved, trace:await trace(saved.turn_id), after:await graph()};
+    turns.push(turn);
+    assert.equal(saved.client_turn_id, posts[count].id);
+    assert.equal(saved.world_id, world);
+    assert.equal(saved.user_text, message);
+    assert.equal(saved.sequence, index + 1);
+    assert.equal(saved.status, "completed");
+    return saved;
+  }
+
+  await open();
+  await fresh("[TEST] Old Mill access");
+  for (const [i, prompt] of prompts.entries()) {
+    await send(prompt, i);
+    if (i + 1 < prompts.length) assert.deepEqual(turns[i].after, result.before);
+  }
+  const saved = turns.at(-1).saved;
+  if (saved.graph_write_receipt) {
+    const {node_id, assertion_id} = saved.graph_write_receipt;
+    const link = name => page.getByRole("link", {name:"Open saved " + name, exact:true});
+    const node = result.before.nodes.find(n => n.id === node_id);
+    assert(node);
+    await link("node").click();
+    const heading = page.getByRole("heading", {name:node.name, exact:true});
+    await heading.waitFor();
+    await page.reload();
+    await heading.waitFor();
+    const params = new URL(page.url()).searchParams;
+    assert.equal(params.get("world"), world);
+    assert.equal(params.get("node"), node_id);
+    await open();
+    await link("relationship").click();
+    const region = page.getByRole("region", {name:"Saved relationship"});
+    await region.waitFor();
+    await page.reload();
+    await region.waitFor();
+    const url = new URL(page.url());
+    assert.equal(url.searchParams.get("world"), world);
+    assert.equal(url.searchParams.get("edge"), assertion_id);
+    result.reopened = await region.innerText();
+    await open();
+    await fresh("[TEST] Old Mill readback");
+    const answer = await send(lookup, 0);
+    assert.notEqual(answer.conversation_id, saved.conversation_id);
+    const log = page.getByRole("log");
+    await log.getByText(node.name, {exact:false}).first().waitFor();
+    result.readback = await log.innerText();
+  }
+  result.after = await graph();
+};

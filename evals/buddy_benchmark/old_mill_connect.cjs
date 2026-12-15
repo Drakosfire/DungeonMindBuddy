@@ -51,7 +51,7 @@ async function run() {
     assert.equal(before.capabilities.allows_custom_predicates, true);
     assert.deepEqual(before.edges, []);
     const names = before.nodes.map((x) => x.name).sort();
-    assert.deepEqual(names, ["Elira Vale", "Northern Watch", "Old Mill"]);
+    if (!env.DMB_ACCESS) assert.deepEqual(names, ["Elira Vale", "Northern Watch", "Old Mill"]);
     async function fresh(title) {
       await button("New conversation").click();
       await page.getByRole("button", { name: "New conversation", exact: true, disabled: false }).waitFor();
@@ -63,6 +63,11 @@ async function run() {
       await button("Save name").click();
       await page.getByLabel("Select " + title).waitFor();
       await button("Close conversations").click();
+    }
+    const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
+    const trace = (id) => read(api + "/conversation/turns/" + id + "/context-trace");
+    if (env.DMB_ACCESS) {
+      return await require("./old_mill_access.cjs")({page, origin, world, result, graph, fresh, outcome, trace});
     }
     const add = env.DMB_BENCHMARK_CASE === "OM04-add";
     const atomic = env.DMB_BENCHMARK_CASE === "OM04-1";
@@ -80,8 +85,6 @@ async function run() {
     await fresh(add ? "[TEST] Old Mill Add" : "[TEST] Old Mill Connect");
     const posts = (result.posts = []);
     const turn = origin + "/api/live/agent/turn";
-    const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
-    const trace = (id) => read(api + "/conversation/turns/" + id + "/context-trace");
     let started;
     const joined = env.DMB_BENCHMARK_CASE === "J03";
     const compound = joined || env.DMB_BENCHMARK_CASE === "OM04-3";

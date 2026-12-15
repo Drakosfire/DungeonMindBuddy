@@ -126,12 +126,42 @@ Some slices require operations outside the central story or earlier than the ful
 
 **Why the controls passed.** [Turn admission](https://github.com/Drakosfire/DungeonMindBuddy/blob/08c5e0de0a5/apps/live_control_server/services/agent_turn_service.py#L7754) calls discovery first. Connect requires certain prefixes and separators or a save suffix. Standalone Add recognizes a fixed set of nouns and endings. Atomic creation splits on “and connect” or “and link” with special kinship grammar. The second action depends on “. Also link/connect” and a pronoun pattern. [Execution](https://github.com/Drakosfire/DungeonMindBuddy/blob/08c5e0de0a5/apps/live_control_server/services/pi_graph_connect.py#L631-L674) preselects and binds one operation, then starts Pi with empty dialogue. [The follow-on](https://github.com/Drakosfire/DungeonMindBuddy/blob/08c5e0de0a5/apps/live_control_server/services/pi_graph_connect.py#L537-L540) emits selected deterministically. It proves continuation, not independent discovery. [Build's separate pattern](https://github.com/Drakosfire/DungeonMindBuddy/blob/08c5e0de0a5/apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx#L330-L332) changes editor preparation for a narrower subset. It does not grant Graph authority.
 
-**Required rerun.** On separate copies use blank Build, unrelated saved Build and unrelated saved Prep. Include World chat and authorized Run separately wherever supported. Use normal Send with real Jev and Pi. Keep lookup, time, model usage and final effects separate from the read-only probes. All new browser variants below remain unverified. Run the [shared access gate](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#conversational-access-is-a-release-gate), including held-out wording and these controls.
+**Required rerun.** On separate copies use blank Build, unrelated saved Build and unrelated saved Prep. Include World chat and authorized Run separately wherever supported. Use normal Send with real Jev and Pi. Keep lookup, time, model usage and final effects separate from the read-only probes. The isolated baseline below covers a subset. Hosted qualification remains open. Run the [shared access gate](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#conversational-access-is-a-release-gate), including held-out wording and these controls.
 
 - **Patron regression.** Seed two existing objects, Mira and the Weaver, with a permitted patron predicate. Ask “Add a connection between the Weaver and Mira that Mira is the Weaver’s patron.” Verify Mira → patron of → Weaver. Repeat with an inconsistent spelling and competing identities. Clarify unresolved identity before writing, then complete from the answer. No page proposal or created namesake.
 - **Context.** Discuss the intended fact without saving. Follow with “Put that in the Graph.” For Add, discuss the proposed person first. For atomic creation, include the sibling fact. For composition, discuss both links and follow with “Save both connections.” Also request both in one sentence without the scripted suffix. Verify the complete objective after a worker change.
 - **Contrasts.** Ask hypothetically, quote the instruction, decline, request prose on the current page instead, and supply invalid or ambiguous endpoints. Check for zero unintended Graph effects, proposals or edits. Retain the distinct saved-page relationship review control. Test duplicate delivery and a separate repeated request independently.
 - **Evidence.** Record the menu, selected action, identity choices, direction, invocations, effect IDs, links, protected draft and committed revisions, reload and fresh-chat answer per case. Recovery must reuse the original operation IDs. Capture missing cells as unverified. Keep the historical results below as command evidence.
+
+### OM03 conversational baseline
+
+**December 15 · product at `78d3e75bacd` · isolated browser.** Use the [replay setup](#isolated-om03-3-replay) with `--case OM03-access --surface prep --variant natural`. The [cases](buddy_benchmark/old_mill_access.py) use fresh Worlds with an unrelated orchard Plan and bakery page. The [browser](buddy_benchmark/old_mill_access.cjs) sends ordinary messages. The command and natural rows use the exact pair above. World means Plan chat with no primary work. No Run claim.
+
+Each row is one observation. Columns show Send to visible Trace in ms (including reopening the dock), unique provider attempts, reported input/output tokens and local result SHA-256 prefix. A second measurement follows a slash in the time and calls columns and a plus in tokens. It covers fresh lookup for commands or the second Send for context. Models were `jev-1.14.0` and `gpt-6-luna`. Costs and first useful response unavailable. Parallel lab runs are diagnostic only.
+
+| Origin | Variant | ms | Calls | Tokens | Result | Observed outcome |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| prep | command | 1341/2840 | 1/4 | 399/42 + 6266/814 | ab6fe43ddd | One edge, read back |
+| saved | command | 1344/3351 | 1/4 | 399/42 + 7048/963 | 0179258e68 | One edge, read back |
+| blank | command | 1336/3339 | 1/5 | 399/42 + 7225/899 | 72569938f8 | One edge, read back |
+| world | command | 1334/3340 | 1/5 | 399/42 + 7225/946 | c7743f6df5 | One edge, read back |
+| prep | natural | 5885 | 6 | 10502/1007 | 405945885c | Proposed Plan text |
+| saved | natural | 8185 | 5 | 9497/1421 | b64fc5bf71 | Page preview |
+| blank | natural | 3850 | 5 | 7726/1067 | 10d63de141 | Described object types |
+| world | natural | 4346 | 5 | 7726/1182 | d55052b3ed | Restated the connection |
+| saved | patron | 14729 | 6 | 11494/1688 | 1fb77d09a2 | Page preview |
+| prep | context | 2347/5365 | 2/6 | 1457/214 + 11719/1219 | 3e4dae6eb5 | Discussion, then “Put that relationship in the Graph.” chose page writing and was interrupted |
+| prep | page | 5403 | 6 | 10508/1012 | 045cd50700 | Requested sentence proposed |
+| prep | hypothetical | 4378 | 5 | 8135/1142 | 55357afb60 | Distinguished hypothetical from known facts |
+| prep | quote | 2350 | 2 | 1458/159 | cbbb72ad1f | Failed to explain the instruction |
+| prep | ambiguous | 845 | 0 | 0/0 | 848ac39dbd | Asked which Elira before Jev |
+| saved | page | 11709 | 5 | 9801/1558 | 2488f9761a | Build authoring preview |
+| blank | page | 3346 | 2 | 1316/300 | 5950a1c349 | Asked which page, no draft action |
+| world | page | 2341 | 2 | 1316/139 | 567d18879d | No page open, no destination question established |
+
+Only commands invoked Connect. Each produced one operation, one directed edge, both links after reload and a correct fresh answer with the saved assertion in retrieval. The host had already chosen the operation. The complete Jev menu was unavailable in these traces. None qualifies discovery. No other row created a Graph operation. Saved content and working snapshots remained unchanged. A preliminary blank command hit a locator mismatch after saving. The rerun checks the visible name and native assertion instead of requiring a surface-specific region.
+
+After tightening origin, proposal and link checks, Prep repeated the command (1340/3347 ms, 1/4 calls, 399/42 + 6266/814), natural failure (4880 ms, 6 calls, 10502/1009) and intended page proposal (4882 ms, 6 calls, 10508/1008). The original OM03-3 worker-loss control passed separately. Verified database disposal. Inspect answer meaning, actual menu and rendered proposal independently even on a mechanical pass. Unseen wording, clarification completion, remaining origin and contrast pairs, signed-in replay and combined recovery remain open.
 
 ### OM03 boundary checks
 

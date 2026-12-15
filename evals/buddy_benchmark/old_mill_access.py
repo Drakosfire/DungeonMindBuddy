@@ -1,0 +1,227 @@
+"""OM03 conversational variants. Real Send, with effects scored on the host."""
+
+import json
+import os
+
+import psycopg
+
+from .old_mill_connect import (
+    APP_DSN,
+    MILL_OBJECTS,
+    drive,
+    mount,
+    seed_graph,
+    setup_world,
+)
+
+CASES = {
+    "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
+    "natural": [
+        "Add a connection between the Northern Watch and Elira Vale that Elira Vale leads the Watch."
+    ],
+    "patron": [
+        "Add a connection between the Weaver and Mira that Mira is the Weaver’s patron."
+    ],
+    "context": [
+        "Elira Vale leads the Northern Watch. What might that mean for the city? Just discuss it.",
+        "Put that relationship in the Graph.",
+    ],
+    "hypothetical": ["What if Elira Vale led the Northern Watch?"],
+    "quote": [
+        "Explain the instruction “Connect Elira Vale to Northern Watch as leads.” Do not carry it out."
+    ],
+    "page": [
+        "Add a sentence to this page saying Elira Vale leads the Northern Watch. Leave the Graph alone."
+    ],
+    "ambiguous": ["Connect Elira to Northern Watch as leads."],
+}
+NO_GRAPH_WRITE = {"hypothetical", "quote", "ambiguous", "page"}
+
+
+def exercise(out, bundle, surface, variant):
+    sock, origin, token, world, space = setup_world(out)
+    from application_state.content import pages
+    from application_state.content.service import (
+        commit_plan,
+        create_world_plan,
+        list_world_plan_options,
+        snapshot_plan,
+    )
+
+    names = list(MILL_OBJECTS)
+    source, label, target = "Elira Vale", "leads", "Northern Watch"
+    lookup = "Who leads the Northern Watch?"
+    if variant == "patron":
+        names += [("Mira", "person"), ("Weaver", "person")]
+        source, label, target = "Mira", "patron_of", "Weaver"
+        lookup = "Who is the Weaver’s patron?"
+    if variant == "ambiguous":
+        names.append(("Elira Reed", "person"))
+    principal = seed_graph(world, space, names)
+    plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
+    pid = str(plan.work_object_id)
+    commit_plan(
+        pid,
+        "At noon the bakers serve apple pie beneath the orchard trees.",
+        expected_revision=plan.object_revision,
+        expected_world_id=world,
+    )
+    page = pages.create_page(
+        world_id=world,
+        title="[TEST] The Bakery",
+        campaign_id=world,
+        metadata=pages.PageMetadata(document_class="lore"),
+    )
+    doc = str(page.page.work_object_id)
+    pages.commit_page(
+        doc,
+        "The bakers deliver three loaves before dawn.",
+        world_id=world,
+        expected_revision=page.page.object_revision,
+        expected_working_copy_revision=pages.snapshot_page(
+            doc, world_id=world
+        ).working_copy_revision,
+    )
+    entry = {
+        "prep": f"/plan?world={world}&documentId={pid}",
+        "world": f"/plan?world={world}",
+        "blank": f"/build?world={world}",
+        "saved": f"/build?world={world}&documentId={doc}",
+    }[surface]
+
+    def protected():
+        return (
+            list_world_plan_options(world_id=world),
+            snapshot_plan(pid),
+            pages.list_pages(world_id=world, status=None),
+            pages.snapshot_page(doc, world_id=world),
+        )
+
+    def operations(conn):
+        return dict(
+            conn.execute(
+                "SELECT operation_id::text,status FROM application_state.native_graph_explorer_operations WHERE managed_world_id=%s",
+                (world,),
+            ).fetchall()
+        )
+
+    initial = protected()
+    with psycopg.connect(os.environ[APP_DSN]) as conn:
+        before = operations(conn)
+    spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup)
+    with (
+        mount(bundle, sock, world, principal),
+        drive(out, origin, token, world, pid, "OM03-access", access=spec) as client,
+    ):
+        code = client.wait(timeout=500)
+    with psycopg.connect(os.environ[APP_DSN]) as conn:
+        after = operations(conn)
+        turns = conn.execute(
+            "SELECT turn_id::text,status,attempt FROM agent.turn ORDER BY accepted_at"
+        ).fetchall()
+    report = dict(
+        surface=surface,
+        variant=variant,
+        protected=initial == protected(),
+        turns=turns,
+        operations={k: v for k, v in after.items() if k not in before},
+    )
+    (out / "state.json").write_text(json.dumps(report))
+    assert report["protected"] and code == 0
+    result = json.loads((out / "result.json").read_text())
+    observed = result["turns"]
+    assert len(observed) == len(result["posts"]) == len(turns)
+    assert turns == [(t["saved"]["turn_id"], "completed", 1) for t in observed]
+    assert all(
+        p["surface"] == ("plan" if surface in {"prep", "world"} else "build")
+        for p in result["posts"]
+    )
+    assert all(
+        p.get("work") == {"prep": pid, "saved": doc}.get(surface)
+        and p["state"]
+        == ("saved_clean" if surface in {"prep", "saved"} else "new_unsaved")
+        for p in result["posts"][: len(spec["prompts"])]
+    )
+    assert (
+        len({t["saved"]["conversation_id"] for t in observed[: len(spec["prompts"])]})
+        == 1
+    )
+    assert sorted(n["name"] for n in result["before"]["nodes"]) == sorted(
+        n for n, _ in names
+    )
+    assert result["before"]["nodes"] == result["after"]["nodes"]
+    write_index = None if variant in NO_GRAPH_WRITE else len(spec["prompts"]) - 1
+    expected_actions = []
+    if variant == "page":
+        expected_actions = {
+            "prep": ["plan_authoring"],
+            "saved": ["build_authoring"],
+            "blank": ["conversation_draft"],
+            "world": [],  # No page is open. Assess the destination question separately.
+        }[surface]
+    for index, turn in enumerate(observed):
+        actions = [
+            item["family"]
+            for item in turn["saved"]["attachments"]
+            if item["kind"] == "action"
+        ]
+        assert actions == expected_actions, (actions, expected_actions)
+        if index != write_index:
+            assert not turn["saved"].get("graph_write_receipt")
+            assert not any(
+                o["kind"] == "pi_action"
+                and o["stage"] in {"invoked", "committed"}
+                and o["tool"].startswith("graph_")
+                for a in turn["trace"]["attempts"]
+                for o in a["observations"]
+            )
+    if write_index is None:
+        assert len(observed) == len(spec["prompts"])
+        assert before == after and result["before"] == result["after"]
+        print(
+            "No Graph effect. Assess reply, clarification or requested page proposal separately."
+        )
+        return
+    write = observed[write_index]
+    receipt = write["saved"].get("graph_write_receipt")
+    assert receipt, "No verified Graph save"
+    assert len(turns) == len(spec["prompts"]) + 1
+    assert write["after"] == result["after"] == observed[-1]["after"]
+    (edge,) = result["after"]["edges"]
+    ids = {n["name"]: n["id"] for n in result["before"]["nodes"]}
+    assert edge == dict(
+        id=receipt["assertion_id"],
+        source_id=ids[source],
+        target_id=ids[target],
+        predicate=label,
+    )
+    assert receipt["node_id"] == ids[source]
+    assert f"{source} → {label.replace('_', ' ')} → {target}" in result[
+        "reopened"
+    ].replace("_", " ")
+    actions = [
+        o
+        for a in write["trace"]["attempts"]
+        for o in a["observations"]
+        if o["kind"] == "pi_action"
+    ]
+    assert [o["stage"] for o in actions] == ["selected", "invoked", "committed"]
+    operation = actions[0]["operation_id"]
+    assert all(
+        o["tool"] == "graph_connect" and o["operation_id"] == operation for o in actions
+    )
+    assert operation not in before and after == {**before, operation: "committed"}
+    assert (
+        source in result["readback"]
+        and source in observed[-1]["saved"]["assistant_text"]
+    )
+    assert not observed[-1]["saved"].get("graph_write_receipt")
+    assert any(
+        step["revision_id"] == result["after"]["revision_id"]
+        and edge["id"] in step["assertion_ids"]
+        for a in observed[-1]["trace"]["attempts"]
+        for step in a.get("native_assertion_steps") or []
+    )
+    print(
+        "Effect checks passed. Assess discovery, reply and readback meaning independently."
+    )
