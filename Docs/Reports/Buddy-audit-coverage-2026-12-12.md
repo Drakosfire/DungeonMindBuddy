@@ -1683,3 +1683,9 @@ Signed-in World library → Open in Build restored a page with a document ID and
 Use the existing same-World message page to keep history active on close. No new cache. First use still waits for demand and an unfinished first read is canceled on close. As for committed Build pages, reopening alone no longer checks for unrelated changes from another tab. Manual refresh, recovery and explicit conversation changes remain available. World sends still carry the expected conversation and pointer revision.
 
 Real Build page with mocked transport measured two active-message calls across open and reopen before, one after for a draft and one throughout for a committed page. The draft survives with Send immediately enabled. Failed refresh retries on reopen. 31 focused checks and tsc -b passed.
+
+### Streamed Build preview retirement at bfce2720771
+
+Reviewed planSurface/components/replyProsePaintBuffer.ts and its test in full, WorldPlanAgentConversation.tsx 3219–3236, 3250–3288, 5310–5328, 5349–5361, 5545–5567 and 7457–7462, agentInteraction/browserReplyTiming.ts 315–326 and WorldAgentConversation.planPlay.integration.test.tsx 157–168 and 2521–2560. Keep immediate first text and frame batching. Three tests previously failed on the second delta before exercising the interruption. Await its paint, queue more text before the interruption and drive a further frame with late input. Check that switching Worlds, switching conversations and returning, or losing transport leaves no preview.
+
+A disconnect with a known conversation starts recovery. Assert no premature failure timing, then supply a correlated saved failure, verify its render mark, no saved success mark, cleared recovery status and one dispatch. 15 focused integration cases, three paint buffer cases and tsc -b passed. No runtime change.

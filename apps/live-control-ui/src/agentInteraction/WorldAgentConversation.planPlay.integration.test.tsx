@@ -2538,10 +2538,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const preview = container.ownerDocument.querySelector("[data-build-reply-preview]");
     expect(preview).toHaveTextContent("A lantern");
     expect(preview?.querySelector("p")).toHaveAttribute("aria-live", "off");
-    await act(async () => observe({kind: "text", sequence: 2, text: " lights the path"}));
+    const nextPaint = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await act(async () => {
+      observe({kind: "text", sequence: 2, text: " lights the path"});
+      await nextPaint();
+    });
     expect(preview).toHaveTextContent("A lantern lights the path");
     expect(input).toHaveFocus();
 
+    observe({kind: "text", sequence: 3, text: " Queued text"});
     if (ending === "World switch") fireEvent.click(screen.getByRole("button", {name: "Switch World"}));
     else if (ending === "conversation switch") {
       fireEvent.click(screen.getByRole("button", {name: "Switch same World conversation fixture"}));
@@ -2550,13 +2555,36 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(container.ownerDocument.querySelector("[data-build-reply-preview]")).toBeNull();
     } else await act(async () => reject(new Error("Lost connection")));
     await waitFor(() => expect(container.ownerDocument.querySelector("[data-build-reply-preview]")).toBeNull());
-    await act(async () => observe({kind: "text", sequence: 3, text: "Late text"}));
-    expect(screen.queryByText(/Late text/)).not.toBeInTheDocument();
-    expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      observe({kind: "text", sequence: 4, text: " Late text"});
+      await nextPaint();
+    });
+    expect(container.ownerDocument.querySelector("[data-build-reply-preview]")).toBeNull();
+    expect(screen.queryByText(/Queued text|Late text/)).not.toBeInTheDocument();
     if (ending === "disconnect") {
+      expect(await screen.findByText("Buddy is checking saved history for this reply.")).toHaveAttribute("role", "status");
+      expect(performance.getEntriesByName("buddy-reply:build:failure-render")).toHaveLength(0);
+
+      // Losing transport is uncertain until history confirms this request failed.
+      const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+      const base = turn("plan", 2, "");
+      const terminal = {
+        ...base, lifecycle_status: "failed" as const, user_text: request.message, assistant_text: null,
+        idempotency_key: await expectedHistoryCorrelationKey(WORLD, request.turn_id),
+        provenance: {...base.provenance, surface_id: "build" as const, surface_instance_id: request.surface.instance_id,
+          primary_work: {...base.provenance.primary_work, kind: "build" as const,
+            object_id: request.primary_work.object_id, revision: String(request.primary_work.expected_revision),
+            object_revision: request.primary_work.expected_revision, content_sha256: request.primary_work.expected_content_sha256}},
+      };
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+        ...history([terminal]), schema: "dmb_agent_conversation_history_v3",
+      } as WorldAgentConversationHistoryResponse);
+      fireEvent.click(screen.getByRole("button", {name: "Refresh shared history fixture"}));
       await waitFor(() => expect(performance.getEntriesByName("buddy-reply:build:failure-render")).toHaveLength(1));
       expect(performance.getEntriesByName("buddy-reply:build:saved-reply-render")).toHaveLength(0);
+      expect(screen.queryByText("Buddy is checking saved history for this reply.")).toBeNull();
     }
+    expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
   });
 
   it.each([false,true])("reveals live discovery unless the reader scrolled away (%s)", async away => {
