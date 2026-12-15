@@ -1078,7 +1078,7 @@ Disposable PostgreSQL test_play_runtime_postgres.py 123–155 observed two manif
 
 Resolved the deferred route test mismatch above. Reviewed tests/test_hosted_auth.py 34–54, 152–162 and 1134–1162, main.py 540–544, hosted_native_graph_access.py 196–207 and hosted_auth.py 700–716. Explorer prepare, confirm and operation reads have registered World resolvers and reject empty context. Legacy query and campaign listing lack hosted resolvers. Assert each specific denial and keep the OpenAPI check. Removed redundant environment setup. Three focused tests passed across five 403 responses. No product access change.
 
-### Inventory refresh and session progress (aab463db5e7)
+### Inventory refresh and session progress (dde2b2d4794)
 
 Compared recursive path and blob identity to 767fe504f92. Of 9,972 paths, 9,137 are identical, 714 changed and 121 new. Another 19 were removed. Counted 116 NUL-containing blobs and 2,746,264 lines in the remaining files including final unterminated lines. This is inventory only. Unreviewed and changed ranges remain open.
 
