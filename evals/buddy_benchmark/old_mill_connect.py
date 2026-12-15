@@ -60,7 +60,7 @@ def empty_database(admin_key):
             print("verified dropped", name)
 
 
-def exercise(out, bundle, case):
+def setup_world(out):
     for k in [
         "DMB_MANAGED_WORLD_DATA_ROOT",
         "DUNGEONMIND_LIVE_SESSION_DIR",
@@ -100,11 +100,6 @@ def exercise(out, bundle, case):
     upgrade_to_head(dsn=os.environ[APP_DSN])
     from dungeonmind.application.vnext import initialize_empty_knowledge_space
 
-    from application_state.content.service import (
-        commit_plan,
-        create_world_plan,
-        current_committed_revision,
-    )
     from application_state.world_catalog.service import (
         NativeGraphBindingRecord,
         create_world,
@@ -139,6 +134,17 @@ def exercise(out, bundle, case):
         record.model_copy(update=dict(native_graph_binding=b)),
         expected_revision=row.revision,
     )
+    return sock, origin, token, world, space
+
+
+def exercise(out, bundle, case):
+    sock, origin, token, world, space = setup_world(out)
+    from application_state.content.service import (
+        commit_plan,
+        create_world_plan,
+        current_committed_revision,
+    )
+    from apps.live_control_server.services import native_graph_explorer as g
     from apps.live_control_server.models import native_graph_explorer as m
 
     principal = g.NativeGraphPrincipal("local_operator", "gm", "local_operator")
@@ -336,7 +342,7 @@ def mount(bundle, sock, world, principal):
         return (
             app
             if scope.get("path", "").startswith(
-                ("/adventure", "/plan", "/graph", "/assets/")
+                ("/adventure", "/plan", "/graph", "/assets/", "/build", "/play")
             )
             else api
         )(scope, receive, send)
