@@ -6,6 +6,7 @@ import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
@@ -400,19 +401,11 @@ def _validate_expected_sha(expected_playable_content_sha256: str) -> str:
 
 
 def _canonicalize_progress(progress: PlayRunProgress) -> PlayRunProgress:
-    return PlayRunProgress(
-        current_scene_id=progress.current_scene_id,
-        current_beat_id=progress.current_beat_id,
-        resolved_beat_ids=sorted(set(progress.resolved_beat_ids)),
-        selections=dict(progress.selections),
-        notes_by_element_id=dict(progress.notes_by_element_id),
-        group_scene_ids=dict(progress.group_scene_ids),
-        active_group=progress.active_group,
-        party_positions=dict(progress.party_positions),
-        group_locations=dict(progress.group_locations),
-        session_forks=progress.session_forks,
-        active_fork_id=progress.active_fork_id,
-    )
+    """Reuse validated progress unless resolved beats need sorting or deduplication."""
+    beats = progress.resolved_beat_ids
+    if all(left < right for left, right in pairwise(beats)):
+        return progress
+    return progress.model_copy(update={"resolved_beat_ids": sorted(set(beats))})
 
 
 def _progress_is_empty(progress: PlayRunProgress) -> bool:
