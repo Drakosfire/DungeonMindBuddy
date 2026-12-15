@@ -6,6 +6,7 @@ import type {
   StatblockRevisionResourceV1,
 } from "../../contracts/dungeonbuddy-statblocks-v1/client";
 
+import "./statblockCampaignTheme.css";
 import "./StatblockRenderer.css";
 import { WwnSheetProjection, type WwnSheetProjectionInput } from "./WwnSheetProjection";
 
