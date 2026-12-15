@@ -2150,7 +2150,9 @@ def test_glenmoor_native_successor(lane, tmp_path, monkeypatch, completed):
     wrapped = resolve(read, wording=f'The current sentence on “{page.title}” reads: “{line}”')
     assert not isinstance(wrapped, str), wrapped
     assert wrapped.content_sha256 == digest
-    for wording in (f'One says “Mint.” Another says “{line}”', f'One says “{line}” Another says “Mint.”'):
+    assert resolve(read, wording=f'Here’s the text: “{line}”') == wrapped
+    for wording in (f'One says “Mint.” Another says “{line}”', f'One says “{line}” Another says “Mint.”',
+                    f"One says 'Mint.' Another says “{line}”"):
         assert resolve(read, wording=wording) == "stale"
     assert resolve(read, principal=NS(role="player")) == "unavailable"
     from application_state.ingest import document_work

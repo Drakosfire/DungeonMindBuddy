@@ -283,12 +283,14 @@ def _successor_paragraph(conn, prior, ref, verify, statement, quote):
         return "unavailable"
     # A cited reply may introduce the exact sentence with the page title.
     # Narrow only to a visible quotation that is itself the entire paragraph.
+    import re
     pairs = (("“", "”"), ('"', '"'))
     prefix = statement[:-(len(quote) + 2)] if quote else ""
     for left, right in pairs:
         prefix = prefix.replace(left + page.title + right, "")
+    prefix = re.sub(r"(?<=\w)['’](?=\w)", "", prefix)
     if (quote and statement.count(quote) == 1
-            and not any(mark in prefix for mark in '“”"‘’«»')
+            and not any(mark in prefix for mark in '“”"‘’«»\'')
             and any(statement.endswith(left + quote + right) for left, right in pairs)):
         span = paragraph_span(read.markdown, [(section.byte_start, section.byte_end)], claim=quote)
         if isinstance(span, tuple) and read.markdown.encode()[span[0]:span[1]] == quote.encode():
