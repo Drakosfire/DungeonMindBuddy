@@ -28,12 +28,13 @@ from application_state.play.service import (
     _as_uuid,
     _require_world_id,
     _resolve_world_run_pin,
-    require_persisted_aggregate_integrity,
+    _verified_aggregate,
 )
 from application_state.unit_of_work import checked_unit_of_work
 
 
 if TYPE_CHECKING:
+    from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
     from apps.live_control_server.services.play_run_edition_structure import EditionStructure
 
 
@@ -99,10 +100,12 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         raise ApplicationStateNotFoundError("Play Run not found")
     source = _resolve_world_run_pin(conn, run, world_id=world_id)
     pinned = source.revision
-    manifest = require_persisted_aggregate_integrity(
+    stored, manifest, _ = _verified_aggregate(
         run, runs.get_manifest(conn, run_id)
     )
-    if manifest.manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
+    from apps.live_control_server.services.play_run_reference_manifest import PlayRunReferenceManifestV2
+
+    if not isinstance(manifest, PlayRunReferenceManifestV2):
         raise ApplicationStateValidationError(
             "Run content editions support World grammar v2 only"
         )
@@ -110,7 +113,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
 
     structure = _stored_structure(pinned.markdown, pinned.content_sha256)
     try:
-        structure.check_manifest(manifest.manifest)
+        structure.check_manifest(stored.manifest)
     except EditionStructureError as exc:
         raise ApplicationStateIntegrityError(str(exc)) from exc
     edition = editions.get_edition(conn, run_id, lock=True)
@@ -229,7 +232,7 @@ def read_content(
 class RunContextSnapshot(NamedTuple):
     run: PlayRun
     content: RunContent
-    manifest: dict
+    manifest: "PlayRunReferenceManifestV2"
     object_revision: int
 
 
@@ -251,7 +254,7 @@ def read_context_snapshot(
         run, manifest, source, *_ = state
         return RunContextSnapshot(
             run, _content(state, world_id, historical_revision),
-            manifest.manifest, source.object_revision,
+            manifest, source.object_revision,
         )
 
 

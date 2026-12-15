@@ -289,7 +289,7 @@ def _mock_atomic_play_context_snapshot(monkeypatch: Any) -> None:
         )
         manifest = play.get_world_play_run_reference_manifest(world_id=world_id, run_id=run_id)
         return play.RunContextSnapshot(
-            run, content, manifest.model_dump(mode="json", exclude_none=True), committed.object_revision,
+            run, content, manifest, committed.object_revision,
         )
 
     monkeypatch.setattr(play, "read_context_snapshot", snapshot)

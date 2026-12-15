@@ -879,7 +879,12 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
             root=tmp_path, world_id=world.world_id, run_id=run.run_id,
             run_revision=run.run_revision + 1, content_basis=basis,
         )
+    from apps.live_control_server.services import agent_play_surface_context as surface
+    from apps.live_control_server.services import play_run_reference_manifest as reference
+
     with (
+        patch.object(reference, "parse_manifest_payload", wraps=reference.parse_manifest_payload) as parses,
+        patch.object(surface, "compare_v2_sealed_structure", wraps=surface.compare_v2_sealed_structure) as rescans,
         patch.object(repository, "get_manifest", wraps=repository.get_manifest) as manifests,
         patch.object(playable_admission, "_lock_work_revision_for_share",
                      wraps=playable_admission._lock_work_revision_for_share) as pins,
@@ -888,6 +893,8 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
             root=tmp_path, world_id=world.world_id, run_id=run.run_id,
             run_revision=run.run_revision, content_basis=basis,
         )
+    parses.assert_called_once()
+    rescans.assert_not_called()
     manifests.assert_called_once()
     pins.assert_called_once()
     rendered = render_agent_play_surface_context(context)
