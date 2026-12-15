@@ -1722,3 +1722,31 @@ def test_locked_batch_checks_one_index_and_rejects_uncommitted_file(tmp_path, mo
         with store.locked_threat_drafts(tmp_path, [first.draft_id, second.draft_id]):
             pytest.fail("A partial or uncommitted batch reached the caller")
     assert error.value.status_code == 404
+
+
+def test_summary_models_only_built_for_requested_page(tmp_path, monkeypatch):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    drafts = [create_threat_draft(tmp_path, request) for request in (
+        _create_request(), _world_create_request(), _create_request(),
+    )]
+    drafts.sort(key=lambda draft: (draft.updated_at, draft.draft_id), reverse=True)
+    built = []
+
+    def track(model):
+        def construct(**row):
+            built.append(row["draft_id"])
+            return model(**row)
+        return construct
+
+    for name in ("ThreatDraftSummaryV1", "ThreatDraftSummaryV2"):
+        monkeypatch.setattr(store, name, track(getattr(store, name)))
+    picker = store.world_picker_drafts(tmp_path, "world_1")
+    assert [item["draft_id"] for item in picker] == [draft.draft_id for draft in drafts]
+    assert built == []
+    for offset, draft in enumerate(drafts):
+        page, total = list_threat_drafts(tmp_path, offset=offset, limit=1)
+        assert total == 3
+        assert page[0].campaign_id == draft.campaign_id
+        assert built == [draft.draft_id]
+        built.clear()

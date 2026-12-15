@@ -573,24 +573,30 @@ def list_threat_drafts(
         raise ThreatDraftStoreError("offset must be >= 0", status_code=422)
 
     summaries = _draft_summaries(root, world_id=world_id, campaign_id=campaign_id)
-    return summaries[offset : offset + limit], len(summaries)
+    page = []
+    for row in summaries[offset : offset + limit]:
+        model = ThreatDraftSummaryV2 if row["campaign_id"] is None else ThreatDraftSummaryV1
+        page.append(model(**row))
+    return page, len(summaries)
 
 
 def world_picker_drafts(root: Path, world_id: str) -> list[dict]:
     """Return only picker fields from a single locked inventory scan."""
     if not world_id or not world_id.strip():
         raise ThreatDraftStoreError("World required", status_code=422)
-    fields = {"draft_id", "version", "world_id", "name", "saved_revision_id"}
-    return [item.model_dump(include=fields) for item in _draft_summaries(root, world_id=world_id)]
+    rows = _draft_summaries(root, world_id=world_id, picker=True)
+    for row in rows:
+        del row["updated_at"]
+    return rows
 
 
 def _draft_summaries(
-    root: Path, *, world_id: str | None, campaign_id: str | None = None,
-) -> list[ThreatDraftSummary]:
+    root: Path, *, world_id: str | None, campaign_id: str | None = None, picker: bool = False,
+) -> list[dict]:
     with _store_lock(root):
         index = _load_index(root)
         store_root = _resolved_store(root)
-        summaries: list[ThreatDraftSummary] = []
+        summaries: list[dict] = []
         archived = set(index.archived_draft_ids)
         for draft_id in index.draft_ids:
             if draft_id in archived:
@@ -608,24 +614,18 @@ def _draft_summaries(
                 continue
             if world_id and draft.world_id != world_id:
                 continue
-            summary_model = (
-                ThreatDraftSummaryV2 if isinstance(draft, ThreatDraftV2)
-                else ThreatDraftSummaryV1
-            )
-            summaries.append(
-                summary_model(
-                    draft_id=draft.draft_id,
-                    version=draft.version,
-                    world_id=draft.world_id,
-                    campaign_id=draft.campaign_id,
-                    name=draft.name,
-                    threat_kind=draft.threat_kind,
-                    workflow_state=draft.workflow_state,
-                    saved_revision_id=(draft.accepted_mechanics_ref.revision_id if draft.accepted_mechanics_ref else None),
-                    updated_at=draft.updated_at,
-                )
-            )
-    summaries.sort(key=lambda item: (item.updated_at, item.draft_id), reverse=True)
+            row = {
+                "draft_id": draft.draft_id,
+                "version": draft.version,
+                "world_id": draft.world_id,
+                "name": draft.name,
+                "saved_revision_id": draft.accepted_mechanics_ref.revision_id if draft.accepted_mechanics_ref else None,
+                "updated_at": draft.updated_at,
+            }
+            if not picker:
+                row.update(campaign_id=draft.campaign_id, threat_kind=draft.threat_kind, workflow_state=draft.workflow_state)
+            summaries.append(row)
+    summaries.sort(key=lambda item: (item["updated_at"], item["draft_id"]), reverse=True)
     return summaries
 
 
