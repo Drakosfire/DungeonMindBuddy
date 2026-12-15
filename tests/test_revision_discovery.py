@@ -404,12 +404,14 @@ def test_skipping_leading_blank_lines_keeps_both_cited_paragraphs(discover):
     assert [body[p.start_byte:p.end_byte] for p in leads.passages] == ["The courier arrived.", "The courier left."]
 
 
-@pytest.mark.parametrize("mode", ["split", "gap", "formatted", "clipped", "repeated", "punctuated", "other"])
+@pytest.mark.parametrize("mode", ["split", "gap", "formatted", "clipped", "repeated", "punctuated", "other", "encoded_limit"])
 def test_graph_claim_can_nominate_only_a_complete_split_sentence(discover, mode):
     from application_state.agent_conversation.revision_destination import _current_paragraph
 
     left, right = "At dawn they crossed a frozen river", "and found a ruined mill."
     quote = "They crossed a frozen river and found a ruined mill."
+    if mode == "encoded_limit":
+        left = "🌿" * 1600 + left
     if mode == "formatted":
         left = "**At dawn** they crossed a frozen river"
     if mode == "punctuated":
@@ -427,6 +429,9 @@ def test_graph_claim_can_nominate_only_a_complete_split_sentence(discover, mode)
     origin = NativePageBasis(str(key), 2, discover.saved[key].content_sha256)
     result = _current_paragraph(None, "river", [(origin, witnesses)], original_account=False,
         claim=quote, split_quote="Another account." if mode == "other" else quote)
+    if mode == "encoded_limit":
+        assert result == "discovery_limit"
+        return
     if mode != "split":
         assert result == "unsupported"
         return

@@ -332,6 +332,7 @@ def split_sentence_span(markdown, start, boundary, end):
 
 def _split_sentence_lead(document_id, saved, witnesses, quote):
     """A unique literal bridge can nominate a split sentence for the existing comparison."""
+    import json
     from itertools import pairwise
     from .source_quote_binding import unique_quote_span
     from .revision_discovery import MAX_COMPARISON_PROSE_BYTES
@@ -342,8 +343,6 @@ def _split_sentence_lead(document_id, saved, witnesses, quote):
         if stop > boundary or raw[stop:boundary].strip(b"\r\n"):
             continue
         end = boundary + len(raw[boundary:end].rstrip(b"\r\n"))
-        if end - start > MAX_COMPARISON_PROSE_BYTES:
-            continue
         left, right = raw[start:stop].split(), raw[boundary:end].split()
         if min(len(left), len(right)) < 3:
             continue
@@ -352,6 +351,8 @@ def _split_sentence_lead(document_id, saved, witnesses, quote):
             continue
         if not split_sentence_span(saved.markdown, start, boundary, end):
             continue
+        if len(json.dumps([saved.title, raw[start:end].decode()]).encode()) > MAX_COMPARISON_PROSE_BYTES:
+            return "discovery_limit"
         digest = sha256(raw[start:end]).hexdigest()
         candidates.append(paragraph_identity(document_id, saved, start, end, digest).model_copy(
             update={"continuation_byte": boundary}))
