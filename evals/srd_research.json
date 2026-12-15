@@ -1,0 +1,53 @@
+{
+  "baseline": "historical-precision-v1",
+  "evidence_sha256": "a1c9a27f3a5251ea039e0f21cbb43925b59a3be1d10598356a6b64bbb1191840",
+  "question": "Can the original 3B failure be reproduced on a changed host?",
+  "prior_work": "3B paired evaluation and 3C attribution. Reuse the archive for unchanged conditions.",
+  "decision": "Check reproducibility only. This cannot promote the generic pipeline.",
+  "success": "Reproduce both frozen citation sets, reporting any host drift.",
+  "mode": "ablation",
+  "freeze": {
+    "benchmark": "58ab4b09098e4dce64d69ed5451d1f1db8176baa1f01c39c926b04d0c19947cf",
+    "evaluation": "d387a4c724e08b5af3aded372e9fa548a40a2b1a80b2b9aa70fe97e59c1058a0",
+    "scoring": "d3bb9e5d251cb90e3c8953fa1eb9d520b3ffb712e90514ef645d1825d978cbbc",
+    "crosswalk": "3e53d35d745b4dbb3a172d93068c50d907a21980eccf4830e44a4bfb76164db8",
+    "writer": "off"
+  },
+  "inherit": [
+    "search"
+  ],
+  "changes": {
+    "knowledge": {
+      "to": "paired-passage-links",
+      "why": "Isolate the two projected link indexes"
+    },
+    "index": {
+      "to": "passage",
+      "why": "Match the passage-only index"
+    },
+    "passages": {
+      "to": "native-items",
+      "why": "Recreate native item boundaries"
+    },
+    "seeds": {
+      "to": "top-8",
+      "why": "Restore the bounded seed control"
+    },
+    "reranking": {
+      "to": "ettin-filter-64",
+      "why": "Reproduce filtering before traversal"
+    },
+    "decomposition": {
+      "to": "absent",
+      "why": "Reproduce single-query ranking"
+    },
+    "dependencies": {
+      "to": "directed-bfs-2-24",
+      "why": "Replay the bounded directed walk"
+    },
+    "tables": {
+      "to": "whole-grid",
+      "why": "Match the prior table packaging"
+    }
+  }
+}
