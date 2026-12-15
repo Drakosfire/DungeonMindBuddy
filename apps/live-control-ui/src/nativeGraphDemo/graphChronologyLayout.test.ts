@@ -31,6 +31,20 @@ describe("chronology canvas geometry", () => {
         expect(Math.hypot(point.x - other.x, point.y - other.y)).toBeGreaterThanOrEqual(64);
       }
     }
+    const secondCampaign = { ...events[0], node: { ...events[0].node, id: "extra" },
+      placementSessions: new Map([["another", new Set([1])]]) };
+    const multiple = layoutGraphChronology([...events, secondCampaign], mode, {
+      ...graph, nodes: [...graph.nodes, secondCampaign.node],
+      edges: [...graph.edges, { ...graph.edges[0], id: "later", target_id: "extra" }],
+    });
+    expect(multiple.paths).toEqual(["another", "campaign"].map(campaign => ({
+      campaign,
+      points: multiple.markers.filter(marker => marker.campaign === campaign)
+        .map(({ point }) => `${point.x},${point.y}`).join(" "),
+    })));
+    const firstAnchor = multiple.positions.get("event-0")!;
+    expect(multiple.positions.get("person-0")!.y).toBeGreaterThan(multiple.positions.get("extra")!.y);
+    expect(multiple.positions.get("person-0")!.y).toBeLessThan(firstAnchor.y);
     const adjacent = layout.positions.get("event-18")!;
     for (const event of events.slice(0, 18)) {
       const point = layout.positions.get(event.node.id)!;

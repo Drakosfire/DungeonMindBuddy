@@ -2162,10 +2162,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                   ) : undefined,
                   layoutMarkerBounds: chronologyLabelBounds,
                   layoutMarkers: chronologyLayout ? <g pointerEvents="none">
-                    {[...new Set(chronologyLayout.markers.map(marker => marker.campaign))].map(campaign =>
-                      <polyline key={campaign} fill="none" stroke="#8a734b" strokeWidth={5}
-                        points={chronologyLayout.markers.filter(marker => marker.campaign === campaign)
-                          .map(({ point }) => `${point.x},${point.y}`).join(" ")} />)}
+                    {chronologyLayout.paths.map(({ campaign, points }) =>
+                      <polyline key={campaign} fill="none" stroke="#8a734b" strokeWidth={5} points={points} />)}
                     {chronologyLabels.map(({ key, point, text }) =>
                       <text key={key} x={point.x} y={point.y} fontSize={28}>{text}</text>)}
                   </g> : undefined,
