@@ -56,3 +56,12 @@ it("keeps a different session even when the URL includes an old Adventure select
   forgetHomeTarget("owner", "w", {folder:"adventures", id:"a"});
   expect(readHomeContinuation("owner")?.href).toBe(href);
 });
+
+it("matches Prep by document even when its URL retains an unrelated run", () => {
+  const href = "/adventure?world=w&documentId=a&run=s";
+  rememberHomeContinuation("owner", "Willow", href);
+  forgetHomeTarget("owner", "w", {folder:"sessions", id:"s", plan:"other"});
+  expect(readHomeContinuation("owner")?.href).toBe(href);
+  forgetHomeTarget("owner", "w", {folder:"adventures", id:"a"});
+  expect(readHomeContinuation("owner")?.href).toBe("/adventure?world=w");
+});

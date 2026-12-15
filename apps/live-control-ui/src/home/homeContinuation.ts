@@ -66,11 +66,11 @@ export function forgetHomeTarget(subject: string, worldId: string, target: Delet
       href = "/build?" + (pathname === "/build" ? query : new URLSearchParams({world: worldId}));
       break;
     case "sessions":
-      if (pathname !== "/adventure" || query.get("run") !== target.id) return;
+      if (pathname !== "/adventure" || query.get("mode") !== "run" || query.get("run") !== target.id) return;
       href = "/adventure?" + new URLSearchParams({world: worldId, documentId: target.plan});
       break;
     case "adventures":
-      if (pathname !== "/adventure" || query.get("documentId") !== target.id || query.has("run")) return;
+      if (pathname !== "/adventure" || query.get("documentId") !== target.id || query.get("mode") === "run") return;
       href = "/adventure?" + new URLSearchParams({world: worldId});
       break;
   }
