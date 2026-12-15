@@ -87,3 +87,25 @@ do not measure live retrieval recall. When testing a lookup supported by both a
 descriptor and a table, retain both citations and check for repeated names and
 ambiguous headings. Table membership alone does not establish a character grant.
 These are evaluation guidelines. The offline lookup is not enabled in Buddy.
+
+## 3C · Lantern 1024 retrieval decision
+
+**Hold adoption.** The saved SRD 5.2.1 evidence supports fast retrieval and strong fresh recall. Lantern missed both frozen quality gates and delivered 7.5 times as many tokens as historical precision. Preserve the 3B extraction. No Docling, Terra or Writer ran in this investigation.
+
+| Frozen 113 | Citation groups / 440 | Complete / 113 | Median evidence tokens |
+|---|---:|---:|---:|
+| Buddy direct | 164 | 20 | 549 |
+| Buddy with automatic links | 225 | 39 | 1,568 |
+| Buddy with reference links | 234 | 36 | 1,891 |
+| Historical precision | 436 | 110 | 16,839 |
+| Lantern 1024 | 429 | 103 | 125,640 |
+
+The historical rerun reproduced all 113 final ID sets. The original system protected a broad curated claim and passage base before adding dependencies. That intermediate packet already scored 372. Holding other recorded contributions fixed, removing its two residual Ettin selections lost two groups and removing named lookups lost six. These losses can overlap. The full pipeline used curated knowledge, so its score is a diagnostic reference.
+
+Lantern uses MPNet and BM25 with reciprocal rank fusion at depth 1,024. It returns section context, follows automatic links in both directions by best-first search for up to four hops and 96 additions, then adds table, clause-query and source-topic results. It groups repeated page and heading labels while retaining source references. No manual domain routes are enabled. Keep Ettin out of mandatory seed selection. At 128 of 256 candidates fusion reached 382 groups and Ettin reached 377. Three live Jev decision rounds added zero to the 428-group pre-menu path. On regression, 277 decisions reported 358,447 input and 45,467 output tokens. Cache and cost were unavailable.
+
+On 30 independently authored and separately verified questions Lantern recovered 53/54 premises and completed 29/30. The missed rule limits stacking of resistance. The historic crosswalk represented only 27/54 groups, including gaps in 25 heading references. Strict historical coverage was 26/54. A separate same-page normalized-text sensitivity reached 50/54. Coverage does not establish correct ownership, answer sufficiency or abstention.
+
+The isolated production benchmark used 1.5 CPUs, 3 GiB, no GPU and no container network. One thread yielded warm p50/p95 of 440/992 ms and 388/769 ms on repeat. Startup took 25.34 s. Peak process RSS was 1.57 GiB. Two concurrent requests sustained 2.17 requests/s. Both menu passes reproduced the local grades. Host load varied. These measurements exclude answer generation.
+
+**Next experiment** — test source-derived links to governing constraints and definitions on the saved evidence. All eleven missing witnesses have automatic bindings. Eight have no direct neighbor in the returned packet. Even adding all three adjacent misses would yield only 432/440 against a target of 436. Test discovery separately from neighbor priority and compare at matched packet sizes. The evidence rules out a neighbor reorder alone on the fixed final frontier. It cannot rule out every other retrieval algorithm. Defer new extraction until a required fact or binding is shown to be absent.
