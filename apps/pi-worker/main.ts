@@ -52,7 +52,8 @@ class HostFailure extends Error {}
 
 async function invoke(start: unknown) {
   const named = !!start && typeof start === "object" && "offer" in start;
-  fields(start, "phase", "messages", ...(named ? ["offer"] : []));
+  const chained = named && "nextOffer" in start;
+  fields(start, "phase", "messages", ...(named ? ["offer"] : []), ...(chained ? ["nextOffer"] : []));
   if (start.phase !== "decide" && start.phase !== "write") throw Error();
   let phase = start.phase;
   if (!Array.isArray(start.messages) || !(start.messages.length % 2)) throw Error();
@@ -95,6 +96,7 @@ async function invoke(start: unknown) {
   // The host supplies the finite signature for this decision. Pi validates
   // the selected aliases before the host checks the canonical call digest.
   let observation: string | undefined;
+  let advance = false;
   function offeredTool(offer: unknown): AgentTool {
     fields(offer, "name", "description", "choices");
     const { name, description, choices } = offer;
@@ -111,7 +113,11 @@ async function invoke(start: unknown) {
         try {
           const digest = createHash("sha256").update(JSON.stringify([name, args])).digest("hex");
           const result = await ask("invoke", digest);
-          fields(result, "outcome");
+          fields(result, "outcome", ...(next && result && typeof result === "object" && "advance" in result ? ["advance"] : []));
+          if ("advance" in result) {
+            if (result.advance !== true || result.outcome !== "committed" || !next) throw Error();
+            advance = true;
+          }
           if (typeof result.outcome !== "string") throw Error();
           observation = result.outcome;
           return { content: [{ type: "text", text: observation }], details: result };
@@ -122,9 +128,12 @@ async function invoke(start: unknown) {
       },
     };
   }
-  const tool = named ? offeredTool(start.offer) : acquire;
+  let tool = named ? offeredTool(start.offer) : acquire;
+  let next = chained ? offeredTool(start.nextOffer) : undefined;
+  if (next?.name === tool.name) throw Error();
+  const tools = next ? [tool, next] : [tool];
   let written = false;
-  await runAgentLoop(prompts, { messages: [], tools: [tool] }, {
+  await runAgentLoop(prompts, { messages: [], tools }, {
     model, toolExecution: "sequential",
     // The host holds evidence and the authorized candidate set. Keep Pi's
     // synthetic tool declarations, local calls and results out of that dialogue.
@@ -138,13 +147,20 @@ async function invoke(start: unknown) {
   }, async () => {}, controller.signal, async (_, context) => {
     if (written) throw Error();
     const stream = createAssistantMessageEventStream();
+    if (advance && next) {
+      tool = next;
+      next = undefined;
+      advance = false;
+      observation = undefined;
+    }
     if (observation !== undefined) {
-      // A verified single-step outcome needs no writer or further decision.
       written = true;
       stream.push({ type: "done", reason: "stop", message: assistant([], "stop") });
       return stream;
     }
-    const dialogue = context.messages.map(m => {
+    // Only the original dialogue crosses the host boundary. Prior local
+    // calls and tool results are carried by Pi, never serialized as user text.
+    const dialogue = (named ? prompts : context.messages).map(m => {
       if (m.role === "user" && typeof m.content === "string") return [m.role, m.content];
       if (m.role === "assistant" && m.content.length === 1 && m.content[0].type === "text")
         return [m.role, m.content[0].text];

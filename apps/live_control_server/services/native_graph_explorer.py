@@ -1842,6 +1842,37 @@ def confirm(
                 )
 
 
+class ChainedCreation(NativeGraphExplorerCreateAndConnectRequest):
+    """Internal binding. Public Graph input remains the closed single command."""
+    next_operation_id: str
+    next_target_id: str
+    next_predicate: str
+
+
+def connection_from_receipt(identity, principal, *, created, assertion):
+    """Read only the dependent operation bound before creation. Never re-resolve a name."""
+    _require_gm(principal)
+    _require_access(principal, identity.managed_world_id)
+    bound = _resolve_binding(identity.managed_world_id)
+    with _open_store(principal, identity.managed_world_id) as store:
+        with store.atomic():
+            record = store.get_operation(identity.operation_id)
+            if (not record or record["status"] != "committed"
+                    or (record["native_world_id"], record["binding_version"]) !=
+                       (bound["native_world_id"], bound["binding_version"])):
+                raise NativeGraphExplorerError("binding_changed", "Original Graph save unavailable.", 409)
+            request = ChainedCreation.model_validate(record["request"])
+            result = record["committed"]
+            if (request.operation_id != identity.operation_id or request.managed_world_id != identity.managed_world_id
+                    or result["created_node_id"] != created or result["assertion_id"] != assertion):
+                raise NativeGraphExplorerError("receipt_changed", "Original Graph receipt unavailable.", 409)
+            return NativeGraphExplorerConnectRequest(
+                managed_world_id=identity.managed_world_id, native_world_id=bound["native_world_id"],
+                binding_version=bound["binding_version"], operation_id=request.next_operation_id,
+                expected_revision_id=result["child_revision_id"], kind="connect", source_id=created,
+                target_id=request.next_target_id, predicate=request.next_predicate)
+
+
 def retry_prepare(
     identity: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
@@ -1865,6 +1896,8 @@ def retry_prepare(
             status = _operation_lookup(record, bound, principal, store)
             if status.get("recovery_action") != "retry_prepare":
                 return status
+            if kind == "create_and_connect" and "next_operation_id" in record["request"]:
+                model = ChainedCreation
             request = model.model_validate(record["request"])
     return prepare(request, principal)
 
@@ -1872,7 +1905,7 @@ def retry_prepare(
 def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
-    *, receipt_only: bool = False,
+    *, receipt_only: bool = False, expected_request: NativeGraphExplorerConnectRequest | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1890,6 +1923,8 @@ def operation(
                     "binding_version": bound["binding_version"],
                     "status": "not_found",
                 }
+            if expected_request is not None and record["request"] != _normalize_request(expected_request):
+                raise NativeGraphExplorerError("operation_id_conflict", "The saved operation has different input.", 409)
             if (record["native_world_id"], record["binding_version"]) != (
                 bound["native_world_id"],
                 bound["binding_version"],

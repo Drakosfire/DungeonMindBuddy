@@ -99,3 +99,19 @@ test("only an offered named Pi call with valid arguments reaches the host", () =
     assert.deepEqual(exchange([turn, answer(1, invalid)], 1).map(e => e.event), ["decide"]);
   }
 });
+
+test("a second tool is available only after the first commit", () => {
+  const offer = {name:"create",description:"Create",choices:{name:["new"]}};
+  const nextOffer = {name:"connect",description:"Connect",choices:{source:["created"]}};
+  const turn = {...start, offer, nextOffer};
+  const create = {name:"create",arguments:{name:"new"}};
+  const connect = {name:"connect",arguments:{source:"created"}};
+  const first = [turn, answer(1,create)];
+  const committed = answer(2,{outcome:"committed",advance:true});
+  assert.deepEqual(exchange([...first,committed,answer(3,connect),answer(4,{outcome:"committed"})])
+    .map(e => e.event), ["decide","invoke","decide","invoke","complete"]);
+  assert.deepEqual(exchange([turn,answer(1,connect)],1).map(e=>e.event), ["decide"]);
+  assert.deepEqual(exchange([...first,committed,answer(3,create)],1).map(e=>e.event), ["decide","invoke","decide"]);
+  assert.deepEqual(exchange([...first,answer(2,{outcome:"unknown",advance:true})],1)
+    .map(e=>e.event), ["decide","invoke"]);
+});

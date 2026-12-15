@@ -1,7 +1,7 @@
 """Bind a finite Graph offer to the current user's words and the authorized projection."""
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from time import perf_counter
 
@@ -45,6 +45,7 @@ class ConnectedRequest(GraphRequest):
     new_object_end: str
     predicate: str
     kinship: bool = False
+    link: tuple[str, str] | None = None
     tool = "graph_create_and_connect"
     kind = "create_and_connect"
     step = None  # This single native operation already owns the turn's root key.
@@ -68,6 +69,20 @@ def connected_offer(message):
 
     text = re.sub(r'"([^"\r\n]{1,120})"', protect, text)
     if "?" in text or '"' in text:
+        return None
+    link = None
+    instructions = re.split(r"\. also (?:link|connect) ", text, flags=re.I)
+    if len(instructions) == 2:
+        text, dependent = instructions
+        effect = re.fullmatch(r"(?:him|her|them|it) to (.+?) as (.+)", dependent, re.I)
+        if not effect:
+            return None
+        target_name, relation = effect.groups()
+        relation = re.sub(r"^(?:an? )", "", relation.lower())
+        if relation.endswith(" there"):
+            relation = relation[:-6] + " at"
+        link = (target_name, "_".join(relation.split()))
+    elif len(instructions) > 2:
         return None
     verb, _, rest = text.partition(" ")
     if verb.lower() not in {"add", "create"}:
@@ -122,7 +137,9 @@ def connected_offer(message):
             return span.strip()
         return ""
 
-    return ConnectedRequest(message, exact(name), kind, exact(existing), direction, label, kinship)
+    if link:
+        link = (exact(link[0]), link[1])
+    return ConnectedRequest(message, exact(name), kind, exact(existing), direction, label, kinship, link)
 
 
 def standalone(message):
@@ -234,7 +251,8 @@ def bind(message, graph):
 
 
 def permitted(caps, predicate):
-    return (caps["connect"] and bool(re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", predicate))
+    return (caps["connect"] and len(predicate) <= 64
+            and bool(re.fullmatch(r"[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*", predicate))
             and not set(predicate.split("_")) & {"and", "or", "then", "but", "if", "never", "unless", "not"}
             and (predicate in caps["allowed_predicates"] or caps["allows_custom_predicates"]))
 
@@ -345,7 +363,6 @@ class GraphConnect(GraphAction):
 
 
 def bind_add(command, graph):
-    from dataclasses import replace
 
     caps = graph["capabilities"]
     if not caps["create"] or (command.object_kind and command.object_kind not in caps["object_kinds"]):
@@ -404,7 +421,6 @@ class GraphAdd(GraphAction):
 
 
 def bind_connected(command, graph):
-    from dataclasses import replace
     if not command.name or not command.existing or len(command.name.encode()) > explorer.MAX_NAME_BYTES:
         return "What should I name the new object, and which existing object should I connect?"
     if not permitted(graph["capabilities"], command.predicate):
@@ -420,6 +436,21 @@ def bind_connected(command, graph):
         not command.kinship and wanted not in {alias.casefold() for alias in matches[0]["presentation"]["recorded_names"]}
     ):
         return f"Which existing object do you mean by “{command.existing}”? Please give its full name."
+    if command.link:
+        reference, label = command.link
+        if (not reference or not permitted(graph["capabilities"], label)
+                or set(label.split("_")) & {"without", "instead", "unless", "maybe", "later", "example"}):
+            return "Which additional object and relationship should I use? Nothing changed."
+        wanted = reference.casefold().removeprefix("the ")
+        targets = {node["id"] for node in graph["nodes"] if any(
+            value.casefold().removeprefix("the ") == wanted
+            for value in node["presentation"]["recorded_names"])}
+        if len(targets) != 1:
+            return f"Which additional object do you mean by “{reference}”? Nothing changed."
+        target = targets.pop()
+        if target == matches[0]["id"] and command.new_object_end == "source" and label == command.predicate:
+            return "Both connections look identical. Which other relationship should I use?"
+        command = replace(command, link=(target, label))
     return replace(command, existing=matches[0]["id"])
 
 
@@ -441,14 +472,106 @@ class GraphCreateConnected(GraphAction):
                    "discuss": "Hypothetical, quoted, negated or no instruction to save now."}
         state = dict(request=message, new_name=self.binding.name, new_kind=self.binding.object_kind,
                      relationship=self.binding.predicate.replace("_", " "), new_object_end=self.binding.new_object_end)
+        question = "Does the user ask to create this object and save this relationship together now?"
+        if self.binding.link:
+            state["additional_relationship_from_new_object"] = self.binding.link[1].replace("_", " ")
+            options[self.name] += " Then link that same new object to the second named target."
+            options["clarify"] = "Either relationship or its intended direction is unclear."
+            question = "Does the user explicitly ask for the creation and both of these connections now?"
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
             questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
-                question="Does the user ask to create this object and save this relationship together now?"),))
+                question=question),))
+
+    @property
+    def next_offer(self):
+        return dependent_offer() if self.binding.link else None
+
+    def following(self, reply):
+        return following(self.identity, self.principal, reply, self.renew, self.trace, self.calls,
+                         self.transport, self.observe)
 
     def request(self, arguments, **common):
-        return NativeGraphExplorerCreateAndConnectRequest(**common, kind=self.binding.kind,
+        model = NativeGraphExplorerCreateAndConnectRequest
+        if self.binding.link:
+            model = explorer.ChainedCreation
+            target, label = self.binding.link
+            common.update(next_operation_id=dependent_id(self.identity), next_target_id=target, next_predicate=label)
+        return model(**common, kind=self.binding.kind,
             object_kind=self.binding.object_kind, name=self.binding.name, existing_id=self.binding.existing,
             new_object_end=self.binding.new_object_end, predicate=self.binding.predicate)
+
+
+def dependent_id(identity):
+    from uuid import UUID, uuid5
+    return str(uuid5(UUID(identity.operation_id), "connect:2"))
+
+
+def dependent_offer():
+    return dict(name=GraphConnect.name, description="Connect the just-created object to the additional target.",
+                choices=dict(source=["created"], target=["additional"], predicate=["additional_relationship"]))
+
+
+def partial(first, explanation):
+    return replace(first, text=f"{first.text} {explanation}")
+
+
+class DependentConnection(GraphConnect):
+    """Use the pair already chosen by Jev. No new model call or name lookup."""
+    @property
+    def offer(self):
+        return dependent_offer()
+
+    async def choose(self, question):
+        record_action(self.observe, self.identity, "selected", tool=self.name)
+        return self.arguments(self.name)
+
+    def invoke(self, arguments):
+        try:
+            status, reply = super().invoke(arguments)
+        except explorer.NativeGraphExplorerError as exc:
+            if exc.status >= 500 or exc.status in (408, 429):
+                from .conversation_graph_write import GraphWriteUnverified
+                record_action(self.observe, self.identity, "unknown", tool=self.name)
+                raise GraphWriteUnverified("The additional connection needs verification.") from exc
+            status, reply = "rejected", None
+            record_action(self.observe, self.identity, status, tool=self.name)
+        return status, self.combine(status, reply)
+
+    def combine(self, status, reply):
+        from .conversation_graph_write import CommittedGraphWrite, GraphWriteUnverified
+        first = self.first
+        if status != "committed":
+            return partial(first, "The additional connection already exists." if status == "already_exists"
+                           else "I couldn't save the additional connection. Check the current Graph.")
+        if not isinstance(reply, CommittedGraphWrite):
+            return partial(first, "The additional connection was committed but isn't visible in Graph.")
+        if reply.receipt.node_id != first.receipt.node_id:
+            raise GraphWriteUnverified("The additional connection did not match the original person.")
+        receipt = type(first.receipt)(**first.receipt.model_dump(),
+                                      additional_assertion_id=reply.receipt.assertion_id)
+        return CommittedGraphWrite(f"{first.text} {reply.text}", receipt)
+
+
+def following(identity, principal, reply, renew, trace, calls, transport, observe):
+    from .conversation_graph_write import CommittedGraphWrite, GraphWriteUnverified
+    if not isinstance(reply, CommittedGraphWrite):
+        return None
+    try:
+        request = explorer.connection_from_receipt(identity, principal, created=reply.receipt.node_id,
+                                                   assertion=reply.receipt.assertion_id)
+    except (ValueError, explorer.NativeGraphExplorerError) as exc:
+        raise GraphWriteUnverified("I couldn't verify the saved instruction for the additional connection.") from exc
+    if request.operation_id != dependent_id(identity):
+        raise GraphWriteUnverified("The dependent operation changed.")
+    action = DependentConnection(
+        dict(native_world_id=request.native_world_id, binding_version=request.binding_version,
+             graph=dict(revision_id=request.expected_revision_id)),
+        (request.source_id, request.target_id, request.predicate),
+        identity.model_copy(update=dict(operation_id=request.operation_id)),
+        principal, renew, trace, calls, transport, observe)
+    action.first = reply
+    action.bound_request = request
+    return action
 
 
 def record_action(observe, identity, stage, reply=None, *, tool="graph_connect"):
@@ -481,32 +604,56 @@ def finish(result, identity, principal, renew, observe, tool):
     raise GraphWriteUnverified("The Graph hasn't confirmed this change yet.")
 
 
-def execute(command, identity, principal, *, renew, trace, calls, transport, observe=None):
-    from generationengine import GenerationEngineError
-    from .conversation_graph_write import GraphWriteUnverified
-    result = explorer.operation(identity, principal)
+def reconcile(identity, principal, kind, tool, renew, observe, **checks):
+    """Every step resumes from its own journal. Only a missing step may start."""
+    result = explorer.operation(identity, principal, **checks)
     if result.get("recovery_action") == "retry_prepare":
         renew()
-        result = explorer.retry_prepare(identity, principal, kind=command.kind)
-    if result["status"] != "not_found":
-        status, reply = finish(result, identity, principal, renew, observe, command.tool)
-        record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply, tool=command.tool)
-        return reply
-    envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
-    graph = envelope["graph"]
-    if isinstance(command, ConnectedRequest):
-        action_type = GraphCreateConnected
-        binding = bind_connected(command, graph)
-    elif isinstance(command, AddRequest):
-        action_type = GraphAdd
-        binding = bind_add(command, graph)
+        result = explorer.retry_prepare(identity, principal, kind=kind)
+    if result["status"] == "not_found":
+        return None
+    status, reply = finish(result, identity, principal, renew, observe, tool)
+    record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply, tool=tool)
+    return status, reply
+
+
+def execute(command, identity, principal, *, renew, trace, calls, transport, observe=None, verified=None):
+    from generationengine import GenerationEngineError
+    from .conversation_graph_write import GraphWriteUnverified
+    context = principal, renew, trace, calls, transport, observe
+    if verified is None:
+        recovered = reconcile(identity, principal, command.kind, command.tool, renew, observe)
+        if recovered is not None:
+            _, verified = recovered
+    if verified is not None:
+        if not isinstance(command, ConnectedRequest) or not command.link:
+            return verified
+        action = following(identity, principal, verified, renew, trace, calls, transport, observe)
+        if action is None:
+            return verified
+        try:
+            recovered = reconcile(action.identity, principal, "connect", action.name, renew, observe,
+                                  expected_request=action.bound_request)
+            if recovered is not None:
+                return action.combine(*recovered)
+        except explorer.NativeGraphExplorerError as exc:
+            raise GraphWriteUnverified("The additional connection needs verification.") from exc
     else:
-        action_type = GraphConnect
-        binding = bind(command.message, graph)
-    if isinstance(binding, str):
-        record_action(observe, identity, "unbound", tool=command.tool)
-        return binding
-    action = action_type(envelope, binding, identity, principal, renew, trace, calls, transport, observe)
+        envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
+        graph = envelope["graph"]
+        if isinstance(command, ConnectedRequest):
+            action_type = GraphCreateConnected
+            binding = bind_connected(command, graph)
+        elif isinstance(command, AddRequest):
+            action_type = GraphAdd
+            binding = bind_add(command, graph)
+        else:
+            action_type = GraphConnect
+            binding = bind(command.message, graph)
+        if isinstance(binding, str):
+            record_action(observe, identity, "unbound", tool=command.tool)
+            return binding
+        action = action_type(envelope, binding, identity, *context)
     try:
         return asyncio.run(pi_world_loop.run_loop(dialogue=[], question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))

@@ -4771,10 +4771,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each([
     ["build", "edge:tower"], ["plan", "edge:tower"], ["build", null], ["plan", null],
-  ] as const)("links saved Graph records after an interrupted %s command (edge %s)", async (initial, assertion_id) => {
+    ["plan", "edge:tower", "edge:mill"],
+  ] as const)("links saved Graph records after an interrupted %s command (edge %s)", async (initial, assertion_id, extra?: string) => {
     const message = assertion_id ? "Create a person named Witness and connect it to Tower as located in."
       : "Create Witness without any connections";
-    const receipt = {node_id:"person:witness",assertion_id};
+    const receipt = {node_id:"person:witness",assertion_id,...(extra ? {additional_assertion_id:extra} : {})};
     const root = "22222222-2222-4222-8222-222222222222";
     const prior = turn("plan", 2, "Saved Witness.");
     vi.mocked(postWorldQuestion).mockImplementation(async (req, _frames, _reply, observer) => {
@@ -4803,7 +4804,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"),{target:{value:message}});
     fireEvent.click(screen.getByRole("button",{name:"Send message"}));
     expect(await screen.findByRole("link",{name:"Open saved node"})).toHaveAttribute("href","/graph?world="+WORLD+"&node=person%3Awitness");
-    const relationship = screen.queryByRole("link", {name:"Open saved relationship"});
+    if (extra) expect(screen.getByRole("link", {name:"Open saved relationship 2"}))
+      .toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Amill");
+    const relationship = screen.queryByRole("link", {name:extra ? "Open saved relationship 1" : "Open saved relationship"});
     if (assertion_id) expect(relationship).toHaveAttribute("href","/graph?world="+WORLD+"&edge=edge%3Atower");
     else expect(relationship).toBeNull();
     expect(postWorldQuestion).toHaveBeenCalledTimes(1);

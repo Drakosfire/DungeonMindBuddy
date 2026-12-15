@@ -179,7 +179,9 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
         if rounds is not None or opening or write is not None:
             raise ValueError("A named action owns its decision and result")
         phase = "decide"
-    start = _encode({"phase": phase, "messages": messages, **({"offer": action.offer} if action else {})})
+    next_offer = getattr(action, "next_offer", None)
+    start = _encode({"phase": phase, "messages": messages, **({"offer": action.offer} if action else {}),
+                     **({"nextOffer": next_offer} if next_offer else {})})
     if len(start) > 1024 * 1024:
         raise PiUnavailable("Pi dialogue exceeds the worker frame limit")
     with _lease() as worker:
@@ -197,6 +199,14 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
                     worker.reply({"name": name, "arguments": arguments}, "invoke", signature)
                     with measure("pi_invoke_" + name):
                         outcome, completed = action.invoke(arguments)
+                    if next_offer and outcome == "committed":
+                        following = action.following(completed)
+                        if following is not None:
+                            if following.offer != next_offer:
+                                raise PiUnavailable("Unbound dependent action")
+                            worker.reply({"outcome": outcome, "advance": True}, "decide", digest)
+                            action, next_offer = following, None
+                            continue
                     break
                 if opening:
                     await resolve(opening)

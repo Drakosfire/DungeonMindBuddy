@@ -7955,6 +7955,9 @@ def execute_agent_turn(
                             canonical_world_id, str(graph_action_turn_id), step=graph_command.step)
                         conversation_graph_write.pi_graph_connect.record_action(
                             capture.observe, identity, "recovered", verified_reply, tool=graph_command.tool)
+                    if verified_reply is not None and getattr(graph_command, "link", None):
+                        context["verified"] = verified_reply
+                        verified_reply = None
                     reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
                         graph_command, principal=native_principal, world_id=canonical_world_id,
                         turn_id=str(graph_action_turn_id), **context,

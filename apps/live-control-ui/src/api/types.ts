@@ -1755,6 +1755,7 @@ export function isConversationLifecycle(value: unknown): value is AgentConversat
 
 export interface ConversationGraphWriteReceipt {
   node_id: string;
+  additional_assertion_id?: string;
   assertion_id: string | null;
 }
 
