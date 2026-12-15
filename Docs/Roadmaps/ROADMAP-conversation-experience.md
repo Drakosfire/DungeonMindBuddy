@@ -1,10 +1,27 @@
 # Conversation experience roadmap
 
-**Open · 2026-12-14.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) closed through D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
+**Open · 2026-12-15.** [Pi Agent Core is selected](../Design/DECISION-agent-runtime-and-semantic-adjudication.md#3-pi-direction). Milestone 4 requires **all existing benchmarks plus [DO-IT](../../evals/plan-authoring-benchmark.md#do-it) to pass**. [Recovery](ROADMAP-conversation-recovery.md) closed through D12. Historical requests must leave new conversations and newer replies usable. [Play streaming](#play-milestone-acceptance) continues independently under [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 
 ## Pi and cross-document editing
+
+### December 15 checkpoint
+
+**Next priority — keep ownership of an accepted edit.** A failed lookup currently lets the discussion writer end the task. The shared Pi revision flow should decide what Buddy can do next from the evidence it has and whether anything may already have changed. Apply this across World, Build, Prep and authorized GM Run.
+
+| Delivery | Evidence | Still open |
+| --- | --- | --- |
+| [#7243](https://github.com/Drakosfire/DungeonMindBuddy/pull/7243), [#7246](https://github.com/Drakosfire/DungeonMindBuddy/pull/7246), [#7248](https://github.com/Drakosfire/DungeonMindBuddy/pull/7248) | [Signed-in Build](https://github.com/Drakosfire/DungeonMindBuddy/pull/7248#issuecomment-7737233187) saved the intended paragraph from an unrelated page while indexing was pending. One revision, receipt and ingestion job. Reload and fresh chat preserved both the requested and intervening changes. | Both fresh-chat citations covered the full document. Passage precision and test chat cleanup remain open. |
+| [#7253](https://github.com/Drakosfire/DungeonMindBuddy/pull/7253) | [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49560706185) passed activation and public checks. Controlled Build tests preserved an accepted correction through a title answer and a further passage choice. 66 focused checks passed, followed by 18 final title and parser checks. | Verify a signed-in conversation after reload. The mounted sample retained the PAGE-EDIT-3 pass, with five matched cases unproven and 90 unobserved. |
+
+**Delivery order**
+
+1. Verify [the large-search handoff](../Reports/REPORT-pi-conversation.md#narrowing-an-uncited-search) in signed-in Build. Start on an unrelated page, accept an edit, reload before answering, then give only the title. Ask for a distinguishing detail only if multiple passages still fit. Check the saved link, one durable effect and unchanged neighbors. Verify cleanup by owned ID.
+2. Consolidate [objective recovery](#objective-recovery-before-p12) at the revision boundary. Replace each handoff to generic discussion as its outcome gains coverage. First prove that Buddy can resolve an identifiable source without asking the author to locate it. Test genuine ambiguity and uncertain effects alongside success.
+3. Prove the same behavior on every origin, including an admitted turn interrupted by deployment and forced worker loss. Finish [Longmont](#p10-delivery-record), all [benchmark gates](#benchmark-gate) and [release evidence](#release-evidence). Keep P12 open until the final Hermes consumer migrates and retirement is verified.
+
+### Acceptance scenario
 
 **DO-IT benchmark scenario.** I am working on *Maelthor’s return*, or running an Adventure. I ask about Mirathorn's founding. Buddy finds the original account and distinguishes it from recap evidence. I explain that airships are neither common nor rare in Lundeyll, and the founding crew were gnomish rebels using long-haul voyages to look for refuge. Buddy names the source and offers that specific revision. I say **“Do it.”** Buddy saves the revision once and links to the changed passage. I never have to open the target, quote a paragraph, choose before or after, switch modes or confirm again.
 
