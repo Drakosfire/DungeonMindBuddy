@@ -427,3 +427,47 @@ it('reuses the transcript during search and refreshes it on selection and detail
   await screen.findByText('Trace');
  } finally { group.mockRestore(); }
 });
+
+it('keeps the transcript after a failed refresh but clears it when retry returns an empty list',async()=>{
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}} onBulkLifecycle={vi.fn()} pointer={{revision:1,activeId:current}}/>);
+ await screen.findByText('Current question');
+ vi.mocked(api.listConversations).mockRejectedValueOnce(new Error('Offline')).mockResolvedValueOnce({
+  schema:'dmb_conversation_library_v1',world_id:'world-one',status:'recent',items:[],next_before:null,
+ });
+ fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));
+ const retry=await screen.findByRole('button',{name:'Retry list'});
+ expect(screen.getByText('Current question')).toBeVisible();
+ fireEvent.click(retry);
+ await screen.findByText('No recent conversations.');
+ expect(screen.queryByText('Current question')).not.toBeInTheDocument();
+ expect(screen.queryByLabelText('Conversation actions')).not.toBeInTheDocument();
+ expect(api.readConversationMessages).toHaveBeenCalledTimes(1);
+});
+
+it('cancels an unfinished transcript when a fresh list is empty and ignores late completion',async()=>{
+ let finish!:(value:ReturnType<typeof messages>)=>void;
+ vi.mocked(api.readConversationMessages).mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Loading messages…');
+ const signal=vi.mocked(api.readConversationMessages).mock.calls[0][3];
+ vi.mocked(api.listConversations).mockResolvedValueOnce({
+  schema:'dmb_conversation_library_v1',world_id:'world-one',status:'recent',items:[],next_before:null,
+ });
+ fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));
+ await screen.findByText('No recent conversations.');
+ expect(signal?.aborted).toBe(true);
+ await act(async()=>finish(messages()));
+ expect(screen.queryByText('Current question')).not.toBeInTheDocument();
+ expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument();
+});
+
+it('keeps the reader when only the continuation page is empty',async()=>{
+ const first={schema:'dmb_conversation_library_v1' as const,world_id:'world-one',status:'recent' as const,items:[meta()],next_before:'cursor'};
+ vi.mocked(api.listConversations).mockResolvedValueOnce(first).mockResolvedValueOnce({...first,items:[],next_before:null});
+ render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
+ await screen.findByText('Current question');
+ fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
+ await waitFor(()=>expect(screen.queryByText('More conversations')).not.toBeInTheDocument());
+ expect(screen.getByText('Current question')).toBeVisible();
+ expect(api.readConversationMessages).toHaveBeenCalledTimes(1);
+});

@@ -51,6 +51,13 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const [title,setTitle]=useState(''),[saving,setSaving]=useState(false),[notice,setNotice]=useState('');
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;listEpoch.current++;detailEpoch.current++;};},[]);
  const alive=(owner:typeof scope.current)=>mounted.current&&scope.current===owner;
+ function clearReader(){
+  detailEpoch.current++;
+  detailRequest.current?.abort();
+  detailRequest.current=null;
+  setSelected(null);setDetail(null);setTurns([]);setBefore(null);
+  setLoading(false);setRenaming(false);setSaving(false);setTitle('');setError('');setNotice('');
+ }
  function startDetailRead(){
   detailRequest.current?.abort();
   const request=new AbortController();
@@ -80,15 +87,16 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   try{const page=await listConversations(worldId,filter,older?next??undefined:undefined,request.signal);
    if(!alive(owner)||epoch!==listEpoch.current)return;
    setListOwner(worldId);setItems(old=>older?[...new Map([...old,...page.items].map(item=>[item.conversation_id,item])).values()]:page.items);setNext(page.next_before);
-   if(!older&&page.items.length){
+   if(!older){
     const initial=page.items.find(item=>item.status==='active')??page.items[0];
-    void select(initial.conversation_id,fullDetails,initial);
+    if(initial)void select(initial.conversation_id,fullDetails,initial);
+    else clearReader();
    }
   }catch(reason){if(alive(owner)&&epoch===listEpoch.current)setListError(message(reason));}
   finally{if(listRequest.current===request)listRequest.current=null;if(alive(owner)&&epoch===listEpoch.current){setListing(false);pageBusy.current=false;}}
  }
- useEffect(()=>{detailEpoch.current++;setLifecycleNotice('');setItems([]);
-  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setSelected(null);setDetail(null);setTurns([]);setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
+ useEffect(()=>{clearReader();setLifecycleNotice('');setItems([]);
+  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
  async function olderTurns(){
   if(!selected||before===null||loading)return;
   const owner=scope.current,epoch=detailEpoch.current,id=selected,cursor=before;setLoading(true);setError('');
@@ -142,8 +150,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    if(!alive(owner))return;
    pendingResume.current=null;pendingOperation.current=null;
    if(operation!=='reopen'){
-    detailEpoch.current++;detailRequest.current?.abort();
-    setSelected(null);setDetail(null);setTurns([]);setBefore(null);setLoading(false);setRenaming(false);
+    clearReader();
     setItems(old=>old.filter(item=>item.conversation_id!==id));
     setLifecycleNotice(operation==='archive'?'Conversation archived.':operation==='trash'?'Conversation moved to Trash.'
      :detail.library_archived?'Conversation restored to Archived.':'Conversation restored to Recent.');
@@ -193,10 +200,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     ? {...result,applied:[...previous.applied,...result.applied],failed:[...previous.failed,...result.failed]}
     :result);
    setItems(previous=>previous.filter(item=>!applied.has(item.conversation_id)));
-   if(selected&&applied.has(selected)){
-    detailEpoch.current++;detailRequest.current?.abort();
-    setSelected(null);setDetail(null);setTurns([]);setBefore(null);setRenaming(false);setLoading(false);
-   }
+   if(selected&&applied.has(selected))clearReader();
    void loadList();
   }catch(reason){if(alive(owner))setBulkError(message(reason));}
   finally{if(alive(owner)){bulkInFlight.current=false;setBulkBusy(false);}}

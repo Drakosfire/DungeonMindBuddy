@@ -1645,3 +1645,9 @@ Reviewed apps/live-control-ui/src/api/liveApi.ts 1–7, 25–27, 1890 signature,
 Same five guest flags, Node 22 Vite build, recursive JS static imports counted once per entry and gzip per chunk. BuddyApp six chunks 542408 to 533088 bytes, gzip 156321 to 153584. WorldPlanAgentConversation 53 chunks 2135489 to 2135268, gzip 630311 to 630328. Both stream decoder and sender are in the existing conversation chunk. No latency claim.
 
 tsc -b and 424 focused transport, stream, recovery, auth and guest tests passed, including terminal error identity and single dispatch. Separate mounted comparisons against archived base using the same dependencies: BuildCompose 2 failures vs 3 on base (uncertain earlier turn via click and Enter), PlanSurfacePage, WorldPlanAgentConversation.worldHistory and WorldAgentConversation.planPlay.integration together 86 failures vs 88 on base. Every candidate failure name also failed on base. No passing claim for mounted suites. Investigate pending-turn gating, history hydration and recovery fixtures separately.
+
+### Empty conversation list refresh at 46cbdee826e
+
+Reviewed apps/live-control-ui/src/agentInteraction/ConversationLibrary.tsx 25–116, 140–151, 163–228, 244–257 and 298–338. A successful empty replacement left the old transcript and actions mounted, and an older read could repopulate the reader. Use one reader reset for an empty replacement, World or filter change and removal of the selected row. Abort outstanding reads and invalidate their callbacks. Keep pagination, failures, batch receipts and retry state separate. No changes to the immediate chat deletion contract from #6357.
+
+ConversationLibrary.test.tsx 8–52, 186–219 and added cases. Two regressions failed on base including the still-live request signal. 31 cases and tsc -b passed after the fix. Failed refresh and empty continuation preserve the reader. Empty retry needs no second transcript request.
