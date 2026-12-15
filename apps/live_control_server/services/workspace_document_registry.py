@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, UUID4, model_validator
 
 if TYPE_CHECKING:
+    from application_state.content.types import ContentSnapshot
     from application_state.content.service import CurrentWorldPlanRead
 
 DEFAULT_REGISTRY_REL = "out/registries/workspace_documents.json"
@@ -902,9 +903,9 @@ def get_workspace_document_snapshot(
     from application_state.errors import ApplicationStateError
 
     try:
-        snap = pages.workspace_page_snapshot(document_id)
-        if snap is None:
-            return _postgres_plan_snapshot(document_id)
+        snap = pages.workspace_editor_snapshot(document_id)
+        if not isinstance(snap, pages.PageSnapshot):
+            return _playable_snapshot(snap)
         return WorkspaceDocumentSnapshot(
             record=_record_from_page(snap, from_working_copy=snap.from_working_copy),
             markdown=snap.markdown,
@@ -928,22 +929,7 @@ def get_workspace_document_snapshot(
         raise _map_application_state_error(exc) from exc
 
 
-def _postgres_plan_snapshot(document_id: str) -> WorkspaceDocumentSnapshotAny:
-    from application_state.content.service import snapshot_content
-    from application_state.errors import (
-        ApplicationStateError,
-        ApplicationStateNotFoundError,
-    )
-
-    try:
-        snap = snapshot_content(document_id)
-    except ApplicationStateNotFoundError as exc:
-        raise WorkspaceDocumentRegistryError(
-            f"workspace document not found: {_validate_document_id(document_id)}",
-            status_code=404,
-        ) from exc
-    except ApplicationStateError as exc:
-        raise _map_application_state_error(exc) from exc
+def _playable_snapshot(snap: ContentSnapshot) -> WorkspaceDocumentSnapshotAny:
     record = _record_from_work_object(
         snap.work_object, from_working_copy=snap.from_working_copy
     )
@@ -1370,7 +1356,7 @@ def get_committed_page_snapshot(
     from application_state.errors import ApplicationStateError
 
     try:
-        snap = pages.workspace_page_snapshot(document_id, committed=True)
+        snap = pages.workspace_committed_page(document_id)
         if snap is None:
             raise WorkspaceDocumentRegistryError(
                 "authored Page not found", status_code=404

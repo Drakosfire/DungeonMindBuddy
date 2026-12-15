@@ -310,16 +310,19 @@ def snapshot_content(document_id: str) -> ContentSnapshot:
         obj = repo.get_work_object(conn, work_object_id)
         if obj is None:
             raise ApplicationStateNotFoundError(f"workspace document not found: {document_id}")
-        obj = _require_kind(obj, None)
-        markdown, digest, from_working, _copy, committed = _snapshot_body(conn, obj)
-        layout = presentation.read(conn, committed) if obj.kind == "plan" else None
-        if layout is not None and from_working:
-            raise ApplicationStateConflictError(
-                "composed Plan has a divergent Markdown-only working copy"
-            )
-        return ContentSnapshot(work_object=obj, markdown=markdown, content_sha256=digest,
-                               loaded_revision=obj.object_revision, from_working_copy=from_working,
-                               page_presentation=layout)
+        return _content_snapshot(conn, _require_kind(obj, None))
+
+
+def _content_snapshot(conn, obj: WorkObject) -> ContentSnapshot:
+    markdown, digest, from_working, _copy, committed = _snapshot_body(conn, obj)
+    layout = presentation.read(conn, committed) if obj.kind == "plan" else None
+    if layout is not None and from_working:
+        raise ApplicationStateConflictError(
+            "composed Plan has a divergent Markdown-only working copy"
+        )
+    return ContentSnapshot(work_object=obj, markdown=markdown, content_sha256=digest,
+                           loaded_revision=obj.object_revision, from_working_copy=from_working,
+                           page_presentation=layout)
 
 
 def snapshot_plan(document_id: str) -> ContentSnapshot:

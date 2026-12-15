@@ -352,9 +352,9 @@ def test_missing_metadata_and_tampered_revision_fail_closed(
         )
     with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
         pages.get_page(ident(page), world_id=world)
-    for committed in (False, True):
+    for read in (pages.workspace_editor_snapshot, pages.workspace_committed_page):
         with pytest.raises(ApplicationStateIntegrityError, match="metadata"):
-            pages.workspace_page_snapshot(ident(page), committed=committed)
+            read(ident(page))
 
 
 def test_workspace_page_dispatch_reads_page_and_metadata_together(world, monkeypatch):
@@ -372,12 +372,41 @@ def test_workspace_page_dispatch_reads_page_and_metadata_together(world, monkeyp
     assert pages.find_page(ident(page)) == page
     assert len(queries) == 1
     assert pages.find_page(str(plan.work_object_id)) is None
-    for committed in (False, True):
+    for read in (pages.workspace_editor_snapshot, pages.workspace_committed_page):
         queries.clear()
-        snapshot = pages.workspace_page_snapshot(ident(page), committed=committed)
+        snapshot = read(ident(page))
         assert snapshot.page == page.page and snapshot.metadata == page.metadata
         assert len(queries) == 1
-        assert pages.workspace_page_snapshot(str(plan.work_object_id), committed=committed) is None
+    assert pages.workspace_committed_page(str(plan.work_object_id)) is None
+
+
+def test_workspace_editor_dispatch_reads_each_object_once(world, monkeypatch, tmp_path):
+    from apps.live_control_server.services import workspace_document_registry as registry
+
+    plan = service.create_world_plan(title="Adventure", world_id=world)
+    runbook = service.create_world_runbook(title="Play", world_id=world)
+    page = pages.create_page(world_id=world, title="Build").page
+    execute = psycopg.Cursor.execute
+    reads = []
+
+    def count(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and "FROM content.work_object" in query:
+            reads.append(query)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", count)
+    for obj in (plan, runbook, page):
+        reads.clear()
+        snapshot = registry.get_workspace_document_snapshot(tmp_path, str(obj.work_object_id))
+        assert snapshot.record.world_id == world
+        assert snapshot.record.kind == obj.kind
+        assert snapshot.loaded_revision == obj.object_revision
+        assert len(reads) == 1
+
+    for document_id, status in ((str(uuid4()), 404), ("invalid", 422)):
+        with pytest.raises(registry.WorkspaceDocumentRegistryError) as error:
+            registry.get_workspace_document_snapshot(tmp_path, document_id)
+        assert error.value.status_code == status
 
 
 def test_failed_commit_rolls_back_body_pointer_draft_and_revision(world, monkeypatch):
@@ -805,6 +834,8 @@ def test_plan_presentation_cold_read_refuses_divergent_markdown_only_draft(plain
         )
     with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
         service.snapshot_plan(str(composed.work_object_id))
+    with pytest.raises(ApplicationStateConflictError, match="divergent Markdown-only working copy"):
+        pages.workspace_editor_snapshot(str(composed.work_object_id))
 
 
 PLAN_MARKDOWN_WRITE = "/api/live/tiptap/markdown-write"
@@ -1297,7 +1328,7 @@ def test_committed_snapshot_projects_revision_and_preserves_stale_draft(world, m
         patch.setattr(repository, "get_working_copy", lambda *_: pytest.fail("committed snapshot read full draft"))
         basis = pages.committed_page(ident(drafted), world_id=world)
         patch.setattr(repository, "get_working_copy_revision", lambda *_: pytest.fail("workspace read draft counter"))
-        saved = pages.workspace_page_snapshot(ident(drafted), committed=True)
+        saved = pages.workspace_committed_page(ident(drafted))
         assert saved.model_dump() == basis.model_dump(exclude={"working_copy_revision"})
     assert basis.revision == revision and basis.working_copy_revision == (clean.working_copy_revision or 0) + 1
     pages.save_draft(
@@ -1311,8 +1342,8 @@ def test_committed_snapshot_projects_revision_and_preserves_stale_draft(world, m
         )
     current = pages.snapshot_page(ident(drafted), world_id=world)
     assert current.markdown == "newer draft" and current.from_working_copy
-    assert pages.workspace_page_snapshot(ident(drafted)) == current
-    assert pages.workspace_page_snapshot(str(uuid4()), committed=True) is None
+    assert pages.workspace_editor_snapshot(ident(drafted)) == current
+    assert pages.workspace_committed_page(str(uuid4())) is None
     assert pages.committed_page(ident(drafted), world_id=world).revision == revision
 
 
