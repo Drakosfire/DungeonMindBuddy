@@ -21,10 +21,12 @@ def expand(ids, edges, owners, supports):
 
 def audit(folder, prior, benchmark):
     snapshot = read(folder / "snapshot/inputs.json")
-    routes = snapshot.pop("field_routes")
-    snapshot.pop("index_fields", None)
+    routes = snapshot["field_routes"]
+    if snapshot.get("index_fields") is True:
+        del snapshot["index_fields"]
+    else:
+        del snapshot["field_routes"]
     before = read(prior / "snapshot/inputs.json")
-    before.pop("field_routes", None)
     if snapshot != before:
         raise ValueError("Unrelated knowledge change")
     questions = read(benchmark / "benchmark/evaluation.json")
@@ -66,7 +68,6 @@ def audit(folder, prior, benchmark):
             )
         )
         frontiers = [
-            set(row["shortlist"]),
             *expand(ids, routes, owners, supports),
             *expand(ids, edges, owners, supports),
             *expand(ids, snapshot["adjacent"], owners, supports),
@@ -80,12 +81,13 @@ def audit(folder, prior, benchmark):
                 continue
             missing = [opt - ids for opt in options]
             stage = "outside"
-            if all(any(not owners.get(t) for t in m) for m in missing):
+            if any(m <= set(row["shortlist"]) for m in missing):
+                stage = "shortlist"
+            elif all(any(not owners.get(t) for t in m) for m in missing):
                 stage = "missing binding"
             else:
                 for name, pool in zip(
                     (
-                        "shortlist",
                         "field1",
                         "field2",
                         "all1",

@@ -44,3 +44,43 @@ class FieldTests(TestCase):
         self.assertEqual(packet, set("pqr"))
         self.assertEqual([t["depth"] for t in trace], [1, 2])
         self.assertEqual(index.follow("anything", {"r"}), ({"r"}, []))
+
+    def test_index_pair_freezes_routes_and_shortlist_precedes_binding(self):
+        from .field_audit import audit, read
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import json
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            previous, current = root / "prior", root / "candidate"
+
+            def write(file, data):
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(json.dumps(data))
+
+            base = dict(owners={}, supports={}, source=dict(relations=[]), adjacent={})
+            snapshot = "snapshot/inputs.json"
+            routes = {"a": {"b": "object"}}
+            write(
+                current / snapshot, dict(base, field_routes=routes, index_fields=True)
+            )
+            for prior in (base, dict(base, field_routes={})):
+                write(previous / snapshot, prior)
+                with self.assertRaisesRegex(ValueError, "Unrelated"):
+                    audit(current, previous, root)
+            write(previous / snapshot, dict(base, field_routes=routes))
+            write(
+                root / "benchmark/evaluation.json", {"q": {"groups": [[["required"]]]}}
+            )
+            write(root / "map.json", {"required": ["ref"]})
+            write(root / "passages.json", {"p": {"refs": ["ref"]}})
+            for f in (previous, current):
+                write(
+                    f / "packets.jsonl",
+                    dict(id="q", ids=[], field_trace=[], routes=[], shortlist=["p"]),
+                )
+            audit(current, previous, root)
+            self.assertEqual(
+                read(current / "field-misses.json")[0]["boundary"], "shortlist"
+            )
