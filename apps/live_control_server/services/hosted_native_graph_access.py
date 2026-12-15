@@ -1250,9 +1250,9 @@ async def resolve_hosted_plan_inventory_page(request: Request) -> str:
             or not keys <= {"world_id", "limit", "title_query"} | cursor
             or (keys & cursor and not cursor <= keys) or await request.body()):
         raise _denied()
-    world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)
-    request.state.hosted_plan_context_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, _hosted_subject(request), world_id)
+    request.state.hosted_document_inventory_world = world_id
+    return world_id
 
 
 
@@ -1361,21 +1361,21 @@ async def resolve_hosted_build_page_inventory(request: Request) -> str:
     selectors = request.query_params.getlist("world_id")
     if len(selectors) != 1 or not selectors[0] or await request.body():
         raise _denied()
-    world = await run_in_threadpool(_owned_world, subject, selectors[0])
-    request.state.hosted_build_page_inventory_world = world.world_id
-    return world.world_id
+    await run_in_threadpool(_require_world_owner, subject, selectors[0])
+    request.state.hosted_document_inventory_world = selectors[0]
+    return selectors[0]
 
 
-def require_hosted_build_page_inventory(request: Request, world_id: str | None) -> None:
+def require_hosted_document_inventory(request: Request, world_id: str | None) -> None:
     if hosted_auth.deployment_environment() != hosted_auth.PRODUCTION_ENVIRONMENT:
         return
-    if not world_id or getattr(request.state, "hosted_build_page_inventory_world", None) != world_id:
+    if not world_id or getattr(request.state, "hosted_document_inventory_world", None) != world_id:
         raise _denied()
     if getattr(request.state, "guest_build_world", None) is not None:
         from apps.live_control_server.services.guest_build_access import require_guest_build_world
         require_guest_build_world(request, world_id)
         return
-    _owned_world(_hosted_subject(request), world_id)
+    _require_world_owner(_hosted_subject(request), world_id)
 
 
 async def resolve_hosted_world_lookup(request: Request) -> str:

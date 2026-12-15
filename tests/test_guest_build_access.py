@@ -1697,6 +1697,10 @@ def test_guest_create_save_and_reopen_isolated_document(guests, monkeypatch):
                                  "writer_confirm_token": receipt["writer_confirm_token"],
                                  "expected_revision": receipt["registry_revision"]})
     assert committed.status_code == 200, committed.text
+    inventory = first.get("/api/live/workspace-documents/pages/inventory",
+                          params={"world_id": world, "title_query": "Guest notes"})
+    assert inventory.status_code == 200, inventory.text
+    assert any(record["document_id"] == doc for record in inventory.json()["records"])
     opened = first.get(f"/api/live/workspace-documents/{doc}/snapshot")
     assert opened.status_code == 200, opened.text
     assert "A fresh clue." in opened.json()["markdown"]
@@ -1743,6 +1747,8 @@ def test_guest_plan_create_and_isolation(guests, monkeypatch):
     created = first.post(path, headers=headers, json=body)
     assert created.status_code == 200, created.text
     doc = created.json()["document_id"]
+    query = {"world_id": world, "title_query": "Guest plan"}
+    assert second.get(path + "/page", params=query).status_code == 403
     inventory = first.get(path, params={"world_id": world})
     assert inventory.status_code == 200, inventory.text
     assert any(record["document_id"] == doc for record in inventory.json()["records"])
@@ -1759,6 +1765,9 @@ def test_guest_plan_create_and_isolation(guests, monkeypatch):
     monkeypatch.setattr(guest_build_access, "MAX_GUEST_SAVED_BYTES", 16 * 1024 * 1024)
     saved = first.post("/api/live/tiptap/markdown-write/commit", headers=headers, json=commit)
     assert saved.status_code == 200, saved.text
+    matches = first.get(path + "/page", params=query)
+    assert matches.status_code == 200, matches.text
+    assert any(record["document_id"] == doc for record in matches.json()["records"])
     monkeypatch.setattr(guest_build_access, "MAX_GUEST_SAVED_BYTES", 1)
     assert first.post("/api/live/tiptap/markdown-write/commit", headers=headers, json=commit).status_code == 200
     snapshot = first.get(f"/api/live/workspace-documents/{doc}/snapshot")

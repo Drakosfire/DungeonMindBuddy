@@ -22,7 +22,7 @@ from apps.live_control_server.integrations.dungeonmind.native_world_source_admis
     get_native_world_source_status as read_native_world_source_status,
 )
 from apps.live_control_server.services.hosted_native_graph_access import (
-    require_hosted_build_page_inventory,
+    require_hosted_document_inventory,
     require_hosted_build_page_world,
     require_hosted_build_native_source,
     require_hosted_plan_world_context,
@@ -152,7 +152,7 @@ def get_workspace_page_inventory(
 ) -> WorkspacePageInventoryResponse:
     if title_query is not None and (not world_id or not title_query.strip()):
         raise HTTPException(422, "Title search requires a World and a nonblank query.")
-    require_hosted_build_page_inventory(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     before = None
     if before_updated_at is not None or before_document_id is not None:
         if before_updated_at is None or before_document_id is None or before_updated_at.utcoffset() is None:
@@ -174,7 +174,7 @@ def get_workspace_page_inventory(
                 )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    require_hosted_build_page_inventory(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     response.headers["Cache-Control"] = "no-store"
     records = inventory[:limit]
     boundary = records[-1] if len(inventory) > limit else None
@@ -267,7 +267,7 @@ def get_world_plan_inventory_page(
 ) -> WorldPlanInventoryPage:
     if title_query is not None and not title_query.strip():
         raise HTTPException(422, "Enter a nonblank document title.")
-    require_hosted_plan_world_context(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     before = None
     if before_updated_at is not None or before_document_id is not None:
         if before_updated_at is None or before_document_id is None or before_updated_at.utcoffset() is None:
@@ -288,7 +288,7 @@ def get_world_plan_inventory_page(
         next_before_updated_at=boundary.updated_at if boundary else None,
         next_before_document_id=boundary.document_id if boundary else None,
     )
-    require_hosted_plan_world_context(request, world_id)
+    require_hosted_document_inventory(request, world_id)
     return page
 
 
