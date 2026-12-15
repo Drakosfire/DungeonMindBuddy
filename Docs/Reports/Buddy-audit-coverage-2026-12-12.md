@@ -1147,3 +1147,9 @@ Separate Build recovery fixture follow-up for authoring owners: tests/test_build
 Reviewed src/application_state/agent_conversation/context_trace_store.py 152–241 and 450–504, context_trace.py 439–465 and tests/application_state/test_agent_conversation_context_trace_postgres.py 206–242. Opening prompts, source passages and regular appends replace observations immediately after dumping the old trace. Omit those discarded dictionaries. Keep full validation, replay checks, failure transitions and persisted JSON. Retain observations when closing or marking incomplete.
 
 Local Python model rebuild only, best of three runs of 50 calls, microseconds per call. Dump in Python mode and validate with the same ordered list of retrieved decisions, before and after excluding observations from the dump. Equal models at 0 (7.5 vs 7.7), 128 (242 vs 190) and 512 (952 vs 739) decisions. No claim about network or provider latency.
+
+### Closing Agent traces at 49feab8d296
+
+Reviewed src/application_state/agent_conversation/context_trace_store.py 245–324, repository.py 89–106, 391–420, 2326–2363, 2378–2386, 2406–2446, 2568–2590, 2598–2627 and 2992–3056, service.py 2170–2181, and migrations/versions/20261122_0186_active_plan_events.py 52–94. Terminal transitions exclude, retire or settle checkpoints before trace closure. Reuse the returned execution, including SQL NULL. Keep reconstruction when reclaiming an expired running attempt before a terminal write.
+
+Reviewed tests/application_state/test_agent_conversation_context_trace_postgres.py 48–72 and 245–278 and test_native_play_graph_postgres.py 327–397. Completed, failed and interrupted cases each went from one extra reconstruction SELECT to zero. The trace lock and save remain. Added missing graph and source evidence checks. 50 focused PostgreSQL cases passed including checkpoint interruption.

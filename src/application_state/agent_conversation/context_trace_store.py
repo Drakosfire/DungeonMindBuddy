@@ -250,6 +250,7 @@ def close_context_trace_locked(
     attempt: int,
     status: str,
     closed_at: datetime,
+    terminal_row: dict | None = None,
 ) -> None:
     row = _trace_row(conn, turn_id, attempt)
     if row is None:
@@ -261,12 +262,17 @@ def close_context_trace_locked(
         if trace.closed_at == closed_at and trace.terminal_status == status:
             return
         raise ApplicationStateConflictError("context trace is already closed")
-    execution_row = conn.execute(
-        "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
-        "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
-        (world_id, turn_id),
-    ).fetchone()
-    execution = execution_row[0] if execution_row is not None else None
+    if terminal_row is not None:
+        # Terminal writes exclude or settle checkpoints before closing the trace.
+        execution = terminal_row["graph_context_execution"]
+    else:
+        # Reclaim closes the old attempt while its checkpoint may still be active.
+        execution_row = conn.execute(
+            "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, graph_context_execution) "
+            "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
+            (world_id, turn_id),
+        ).fetchone()
+        execution = execution_row[0] if execution_row is not None else None
     observations = [
         item for item in trace.observations if isinstance(item, TraceSourcePassage)
     ]
