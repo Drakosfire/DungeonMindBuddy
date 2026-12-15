@@ -90,12 +90,13 @@ it.each([true, false])("validates a repeat capture without reloading PDF.js (loo
   vi.mocked(usesLoopbackLiveApi).mockReturnValue(local);
   const {getDocument} = await import("pdfjs-dist");
   const load = vi.mocked(getDocument).mockClear();
-  const getTextContent = vi.fn(async () => ({items: []}));
+  const heading = {str: "River crossing", transform: [1, 0, 0, 1, 20, 25], width: 25, height: 1};
+  const getTextContent = vi.fn(async () => ({items: [heading]})).mockResolvedValueOnce({items: []});
   load.mockReturnValue({
     promise: Promise.resolve({
       numPages: 2,
       getPage: async () => ({
-        getViewport: () => ({width: 100, height: 100}),
+        getViewport: () => ({width: 100, height: 100, convertToViewportPoint: (x: number, y: number) => [x, y]}),
         render: () => ({promise: Promise.resolve(), cancel: vi.fn()}),
         getTextContent,
       }),
@@ -164,7 +165,9 @@ it.each([true, false])("validates a repeat capture without reloading PDF.js (loo
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
     await screen.findByText("The PDF text layer could not be read.");
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
-    await screen.findByText(/No PDF text runs were selected/);
+    const field = await screen.findByDisplayValue("River crossing");
+    expect(field).toHaveAccessibleName("Text from the PDF layer");
+    expect(field).toHaveAccessibleDescription(/Check against the image/);
     expect(getTextContent).toHaveBeenCalledTimes(3);
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith("blob:recapture");
