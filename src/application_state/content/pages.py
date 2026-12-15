@@ -855,6 +855,21 @@ def workspace_editor_snapshot(document_id: str) -> PageSnapshot | ContentSnapsho
         return content._content_snapshot(conn, WorkObject.model_validate(row))
 
 
+def workspace_runbook_snapshot(document_id: str, *, world_id: str) -> ContentSnapshot:
+    """Check the exact World and kind before selecting any Runbook body."""
+    ident = content._require_uuid(document_id)
+    with page_read_snapshot() as conn:
+        obj = repo.get_work_object(conn, ident)
+        if (
+            not world_id
+            or not isinstance(obj, WorkObject)
+            or obj.kind != "runbook"
+            or obj.world_id != world_id
+        ):
+            raise ApplicationStateNotFoundError("Runbook is not owned by the selected World")
+        return content._content_snapshot(conn, obj)
+
+
 def workspace_committed_page(document_id: str) -> SavedPageContent | None:
     """Committed and passage views admit authored Pages only."""
     with page_read_snapshot() as conn:
