@@ -79,6 +79,7 @@ import type {
   WorldContainerRecord,
   WorldContainersListResponse,
   CreateWorldContainerRequest,
+  WorldPlanOption,
   WorldOwnedPlansResponseV2,
   WorldOwnedPlanRecordV2,
   WorldOwnedPlanSnapshotV2,
@@ -2964,8 +2965,8 @@ export async function createWorldContainer(
   });
 }
 
-export async function listWorldOwnedPlans(worldId: string): Promise<WorldOwnedPlansResponseV2> {
-  return apiFetch<WorldOwnedPlansResponseV2>(
+export async function listWorldOwnedPlans(worldId: string) {
+  return apiFetch<{ world_id: string; records: WorldPlanOption[] }>(
     `/api/live/workspace-documents/world-plans?world_id=${encodeURIComponent(worldId)}`,
   );
 }

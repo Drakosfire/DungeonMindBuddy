@@ -69,7 +69,7 @@ import {
   listWorldPlayRuns,
   prepareTiptapMarkdownWrite,
 } from "../api/liveApi";
-import type { WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
+import type { WorldOwnedCommittedRevisionV2, WorldPlanOption, WorldOwnedPlanSnapshotV2 } from "../api/types";
 import { DurableSaveStatus, type DurableSaveState } from "../components/DurableSaveStatus";
 import { DocumentImageStudio } from "../media/DocumentImageStudio";
 import { createDocumentMediaBridge, type DocumentMediaState } from "../media/documentMediaBridge";
@@ -657,11 +657,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     return { runId, forkId };
   });
   const initialLocalDraft = localDraft?.document_id === initialDocumentId ? localDraft : null;
-  const [records, setRecords] = useState<WorldOwnedPlanRecordV2[]>([]);
+  const [records, setRecords] = useState<WorldPlanOption[]>([]);
   const [inventoryStatus, setInventoryStatus] = useState<"loading" | "ready" | "error">("loading");
-  const inventoryRequest = useRef<Map<string, WorldOwnedPlanRecordV2> | null>(null);
+  const inventoryRequest = useRef<Map<string, WorldPlanOption> | null>(null);
   const loadPlanInventory = useCallback(async () => {
-    const edits = new Map<string, WorldOwnedPlanRecordV2>();
+    const edits = new Map<string, WorldPlanOption>();
     inventoryRequest.current = edits;
     setInventoryStatus("loading");
     try {
@@ -684,7 +684,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       if (inventoryRequest.current === edits) inventoryRequest.current = null;
     }
   }, [worldId]);
-  const retainInventoryRecord = (record: WorldOwnedPlanRecordV2) => {
+  const retainInventoryRecord = (record: WorldPlanOption) => {
     inventoryRequest.current?.set(record.document_id, record);
     setRecords(current => current.some(item => item.document_id === record.document_id)
       ? current.map(item => item.document_id === record.document_id ? record : item)

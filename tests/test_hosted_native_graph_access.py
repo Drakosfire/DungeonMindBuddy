@@ -3414,7 +3414,10 @@ def test_hosted_plan_inventory_reopens_an_exact_owned_plan(hosted, application_s
     snapshot = f"{base}/{plan.document_id}/snapshot"
     listed = hosted.client.request("GET", inventory)
     assert listed.status_code == 200, listed.text
-    assert [r["document_id"] for r in listed.json()["records"]] == [plan.document_id]
+    assert listed.json() == {
+        "world_id": "managed",
+        "records": [{"document_id": plan.document_id, "title": plan.title, "revision": plan.revision}],
+    }
     read = hosted.client.request("GET", snapshot)
     assert read.status_code == 200, read.text
     assert read.json()["record"]["document_id"] == plan.document_id
@@ -6346,6 +6349,22 @@ def test_hosted_frozen_source_spans_checks_owned_run_before_read(hosted, monkeyp
     denied = hosted.client.request("GET", path)
     assert denied.status_code == 403, denied.text
     assert "Private frozen source" not in denied.text
+
+
+def test_hosted_plan_options_recheck_owner_after_read(hosted, monkeypatch):
+    from apps.live_control_server.routes import workspace_documents
+
+    def transfer_during_read(_root, *, world_id):
+        hosted.records[world_id] = hosted.records[world_id].model_copy(
+            update={"owner_subject": OTHER_OWNER},
+        )
+        row = SimpleNamespace(document_id="one", title="Private title", revision=1)
+        return SimpleNamespace(world_id=world_id, records=[row])
+
+    monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2", transfer_during_read)
+    denied = hosted.client.request("GET", "/api/live/workspace-documents/world-plans?world_id=managed")
+    assert denied.status_code == 403, denied.text
+    assert "Private title" not in denied.text
 
 
 def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypatch):
