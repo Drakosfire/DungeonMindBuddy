@@ -91,9 +91,9 @@ Create a dedicated conversation for chat tests and hosted dogfood. Prefix its vi
 
 Save the evidence needed for review or replay, then permanently delete the exact test conversation IDs you created for this run. The user has already authorized this cleanup. Proceed without asking for permission again. Prefer Buddy’s authenticated deletion API when available.
 
-**When using the browser, you must click Delete yourself.** Select the owned conversations, open Buddy’s deletion dialog, check the selection against the run inventory, and click the final **Delete permanently** button yourself. Buddy’s confirmation dialog is an action for the agent. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
+**Both [conversation deletion controls](Docs/Design/DESIGN-conversation-experience.md) submit immediately.** There is no confirmation dialog. In the browser, stage cleanup by selecting only the owned conversations and checking their IDs and count against the run inventory. Stop before clicking either **Delete permanently** or **Delete selected permanently**.
 
-If the browser tool independently enforces action-time user confirmation, stage the exact batch and request only that required approval once. Carry it across turns. As soon as it arrives, click Buddy’s final button yourself and verify deletion.
+If the browser tool independently requires action-time user confirmation, request it once for that exact selection before clicking. Carry it across turns. Once authorized, recheck the selection and click the applicable deletion control yourself. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
 
 If testing Trash, restore, or permanent deletion, complete the required checks before cleanup. If a failed run needs its chat for debugging, keep its test label and record the reason and cleanup trigger. Leave user conversations and shared fixtures outside the run alone.
 
