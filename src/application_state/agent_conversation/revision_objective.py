@@ -321,7 +321,7 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     binding = execution.events[-1]
     reason = getattr(binding, "revision_no_change", None)
     saved = receipt(prior) if reason or getattr(binding, "revision_receipt", None) else None
-    if reason == "needs_detail":
+    if reason in ("needs_detail", "echoed_offer"):
         return response.objective.model_copy(update={
             "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
             "target": settled_destination(execution),

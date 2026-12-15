@@ -56,7 +56,7 @@ def receipt(turn):
         writer = producing_writer(execution)
         if (type(events[-1]) is not CompletionBindingEventV1 or turn.status != "completed"
                 or receipts or events[-1].revision_replay or not eligible(execution)
-                or writer is None or writer.prior_empty_wording is None
+                or writer is None or (writer.prior_empty_wording is None and reason != "echoed_offer")
                 or events[-1].provider_attempt_id != writer.provider_attempt_id
                 or turn.assistant_text != no_change_text(reason)):
             raise ValueError("No-change outcome differs from its completed reassessment")
@@ -151,7 +151,7 @@ def writer_input(conn, turn, readers):
 
 def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_write, write_paragraph):
     """Called only after the shared producer proof and captured answer match the locked turn."""
-    from .revision_output import FORMAT, producing_writer, verify_messages, wording
+    from .revision_output import FORMAT, producing_writer, verify_messages, resolve_wording
     from .source_writer_output import strict_json
     from application_state.content import pages
     from .revision_destination import paragraph_identity
@@ -159,13 +159,14 @@ def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_wr
     body = strict_json(proof.prepared_request_json)
     if body["text"]["format"]["name"] != FORMAT:
         raise ApplicationStateConflictError("Expected a verified passage writer")
-    result = wording(strict_json(proof.raw_output_json), producing_writer(turn.graph_context_execution))
-    replacement = result.replacement
     prepared = writer_input(conn, turn, readers)
-    if prepared.prompt() != verify_messages(turn.graph_context_execution, body):
+    packet = verify_messages(turn.graph_context_execution, body)
+    if prepared.prompt() != packet:
         raise ApplicationStateConflictError("Revision writer input changed")
-    if replacement is None:
-        return result.outcome
+    result = resolve_wording(strict_json(proof.raw_output_json), producing_writer(turn.graph_context_execution), packet)
+    if isinstance(result, str):
+        return result
+    replacement = result.replacement
 
     def authorize(tx, page, size):
         return (authorize_current_access(tx, turn, None) is True

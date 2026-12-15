@@ -34,7 +34,7 @@ def test_confirmed_no_change_contract(outcome):
         wording(reason, first)
 
 
-@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "second_unknown", "late_change"])
+@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "first_echo", "second_echo", "second_unknown", "late_change"])
 def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     case, send, snapshot, before, offer_id, source, old, new, correction = prepare(lane, tmp_path, monkeypatch)
     attempts = []
@@ -49,9 +49,11 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
             inputs.append((body.get("instructions"), body["input"]))
             if (fault, len(attempts)) in {("unknown", 1), ("second_unknown", 2)}:
                 raise httpx.ReadTimeout("lost writer reply", request=req)
-            empty = fault in {"still_empty", "late_change"} or (fault in {"no_wording", "second_unknown"} and len(attempts) == 1)
+            empty = fault in {"still_empty", "late_change"} or (fault in {"no_wording", "second_unknown", "second_echo"} and len(attempts) == 1)
             assert ("outcome" in candidate) == (len(attempts) == 2)
             candidate = dict(replacement=None if empty else new)
+            if fault in ("first_echo", "second_echo") and not empty:
+                candidate["replacement"] = old + " " + case.writer.discussion_segment["text"]
             if len(attempts) == 2:
                 candidate["outcome"] = "needs_detail" if empty else "revised"
                 if fault == "late_change":
@@ -107,6 +109,14 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
         assert after.page.object_revision == before.page.object_revision + 1
         assert after.revision.markdown == "The author's intervening revision."
         assert not any(getattr(e, "revision_no_change", None) for e in turn.graph_context_execution.events)
+        return
+    if fault in ("first_echo", "second_echo"):
+        assert len(attempts) == (1 if fault == "first_echo" else 2)
+        assert receipt is None and before == after
+        assert turn.graph_context_execution.events[-1].revision_no_change == "echoed_offer"
+        assert replayed.assistant_text == "Which wording should I change in that passage? Nothing was saved."
+        _, focus = service.list_build_dialogue(case.world, turn.conversation_id, with_objective=True)
+        assert focus.detail_replies == ("Do it.",) and focus.target.document_id == before.page.work_object_id
         return
     if fault == "still_empty":
         assert len(attempts) == 2 and inputs[0] != inputs[1]
@@ -413,3 +423,25 @@ def test_detail_after_empty(lane, tmp_path, monkeypatch, answer):
     with pages.page_read_snapshot() as conn:
         assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
             (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
+
+
+def test_question_in_prose_is_not_necessarily_an_echo():
+    from types import SimpleNamespace
+    from application_state.agent_conversation.revision_output import resolve_wording
+
+    writer = SimpleNamespace(prior_empty_wording=None)
+    question = "Which gate should I paint?"
+    packet = dict(accepted_offer=question, original_paragraph="The miller asked.",
+                  author_correction="Update the dialogue.", latest_author_reply="Do it.")
+    candidate = dict(replacement=f'“{question}” the miller asked.')
+    assert resolve_wording(candidate, writer, packet) == "echoed_offer"
+    for change in (dict(original_paragraph=f'The miller asked, “{question}”'),
+                   dict(author_correction=f'Have the miller ask “{question}”'),
+                   dict(accepted_offer="Should I make the miller ask about the gates?")):
+        assert resolve_wording(candidate, writer, packet | change).replacement == candidate["replacement"]
+    for change in (dict(original_paragraph=f'The miller asked, “{question}”'),
+                   dict(latest_author_reply=f'You asked “{question}” The south gate.'),
+                   dict(prior_author_replies=[f'You asked “{question}” The south gate.'])):
+        context = packet | change
+        appended = dict(replacement=context["original_paragraph"] + " " + question)
+        assert resolve_wording(appended, writer, context) == "echoed_offer"

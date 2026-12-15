@@ -483,7 +483,7 @@ def normalize_candidate(candidate, receipt, execution, authorization, evidence):
     from .plan_contextual_targets import is_question
     if getattr(evidence, "revision_input", None) is not None:
         from .revision_output import completion_for
-        return completion_for(candidate, receipt, execution, authorization)
+        return completion_for(candidate, receipt, execution, authorization, evidence.revision_input)
     if is_question(execution):
         from .plan_contextual_questions import decode_question
         text = decode_question(candidate, execution)
