@@ -1,3 +1,4 @@
+import { readHomeContinuation, rememberHomeContinuation } from "../home/homeContinuation";
 import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -5,6 +6,7 @@ import * as api from "../api/liveApi";
 import WorldLibrary from "./WorldLibrary";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 
+vi.mock("../auth/HostedAuthGate", () => ({ useHostedAuthStatus: () => ({status:"authenticated", subject:"owner"}) }));
 vi.mock("./workspaceTrashApi", () => ({ listWorkspaceTrash: async () => [] }));
 vi.mock("../api/liveApi", () => ({
   authenticatedApiFetch: vi.fn(), listWorldContainers: vi.fn(), listWorkspacePageInventory: vi.fn(), listWorldPlanInventoryPage: vi.fn(),
@@ -218,12 +220,15 @@ it("checks the selected Page and confirms its revision without touching the Adve
   await click("Pages");
   await click("Delete Brook");
   rememberBuildArticle("w", "a");
+  rememberHomeContinuation("owner", "Willow", "/build?world=w&documentId=a");
   rememberBuildArticle("other", "a");
   await screen.findByText(/Published graph data/);
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
   await screen.findByText("Deleted Brook.");
   expect(readLastBuildArticle("w")).toBeNull();
+  expect(readHomeContinuation("owner")?.href).toBe("/build?world=w");
+  localStorage.removeItem("buddy:home-continuation:owner");
   expect(readLastBuildArticle("other")).toBe("a");
   forgetBuildArticle("other","a");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","pages","a",7,{confirmation:"checked"});

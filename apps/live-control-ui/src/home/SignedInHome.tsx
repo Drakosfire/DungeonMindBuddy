@@ -1,3 +1,4 @@
+import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { AppChrome } from "../chrome/AppChrome";
 import { interceptPrimaryNavigationClick } from "../chrome/appNavigation";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -13,6 +14,8 @@ export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: b
   const auth = useHostedAuthStatus();
   const world = useSelectedWorld();
   const remembered = auth.subject ? readHomeContinuation(auth.subject) : null;
+  // A library deletion can change Continue while Home stays mounted.
+  useWorkspaceInventoryVersion(remembered?.worldId ?? null);
   const continuation = requestedWorldId === null ? remembered
     : world.kind === "managed" && world.worldId === requestedWorldId
       ? {

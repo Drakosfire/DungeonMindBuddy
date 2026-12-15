@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { homeDestination, readHomeContinuation, rememberHomeContinuation } from "./homeContinuation";
+import { forgetHomeBuildPage, homeDestination, readHomeContinuation, rememberHomeContinuation } from "./homeContinuation";
 
 afterEach(() => localStorage.clear());
 
@@ -26,4 +26,19 @@ it.each([
   "/statblock?world=elderwyld&draft=creature-a&revision=rev-a",
 ])("keeps the workspace target in %s", location => {
   expect(homeDestination(location, "elderwyld")).toBe(location);
+});
+
+it("removes only the deleted Build Page from the matching account and World", () => {
+  const href = "/build?world=w&documentId=a&pdf=book";
+  rememberHomeContinuation("owner", "Willow", href);
+  forgetHomeBuildPage("other", "w", "a");
+  forgetHomeBuildPage("owner", "other", "a");
+  forgetHomeBuildPage("owner", "w", "b");
+  expect(readHomeContinuation("owner")?.href).toBe(href);
+  forgetHomeBuildPage("owner", "w", "a");
+  expect(readHomeContinuation("owner")).toEqual({worldName:"Willow", worldId:"w", href:"/build?world=w&pdf=book"});
+  const adventure = "/adventure?world=w&documentId=a";
+  rememberHomeContinuation("owner", "Willow", adventure);
+  forgetHomeBuildPage("owner", "w", "a");
+  expect(readHomeContinuation("owner")?.href).toBe(adventure);
 });
