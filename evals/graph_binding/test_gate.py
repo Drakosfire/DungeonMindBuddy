@@ -61,6 +61,21 @@ class BindingGate(unittest.TestCase):
                     self.fail("Undeclared effect accepted")
 
     def test_no_inference_by_default(self):
+        from contextlib import nullcontext
+
+        gate = run.policy()
+        with (
+            patch("sys.argv", ["run", "finite"]),
+            patch.object(run, "policy", return_value=gate),
+            patch.object(gate, "experiment", return_value=nullcontext(None)) as admission,
+            patch.object(run, "capture") as capture,
+        ):
+            run.main()
+            admission.assert_called_once()
+            self.assertIs(admission.call_args.kwargs["check"], True)
+            capture.assert_not_called()
+
+    def test_known_work_stops_before_inference(self):
         with (
             patch("sys.argv", ["run", "command"]),
             patch.object(run, "capture") as capture,

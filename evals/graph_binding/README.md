@@ -30,4 +30,4 @@ python -m unittest evals.graph_binding.test_gate
 python -m evals.graph_binding.run finite
 ```
 
-The CLI defaults to preflight only. Use a fresh, justified repeat plan for known work before adding `--live-providers`. The runner stores per-case observations beside the local receipt. Audit the final status before using a result. A failed dispatch leaves an incomplete receipt. Never use expected arguments to generate a menu.
+The first command runs offline tests. The second is an intentional negative check. All four policies are registered as known work, so even preflight raises `Existing experiment` by default. For a justified repeat, add a fresh `repeat_reason` explaining the unresolved decision in the corresponding local plan (for example `finite.json`). Run the same command without flags for successful preflight before adding `--live-providers`. The runner stores per-case observations beside the local receipt. Audit the final status before using a result. A failed dispatch leaves an incomplete receipt. Never use expected arguments to generate a menu.
