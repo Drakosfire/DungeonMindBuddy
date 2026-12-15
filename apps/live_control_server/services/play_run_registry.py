@@ -412,19 +412,19 @@ def _canonicalize_progress(progress: PlayRunProgress) -> PlayRunProgress:
 
 
 def _progress_is_empty(progress: PlayRunProgress) -> bool:
-    canonical = _canonicalize_progress(progress)
+    # Sorting and deduplicating resolved beats cannot change emptiness.
     return (
-        canonical.current_scene_id is None
-        and canonical.current_beat_id is None
-        and canonical.resolved_beat_ids == []
-        and canonical.selections == {}
-        and canonical.notes_by_element_id == {}
-        and not canonical.group_scene_ids
-        and canonical.active_group is None
-        and not canonical.party_positions
-        and not canonical.group_locations
-        and not canonical.session_forks
-        and canonical.active_fork_id is None
+        progress.current_scene_id is None
+        and progress.current_beat_id is None
+        and not progress.resolved_beat_ids
+        and not progress.selections
+        and not progress.notes_by_element_id
+        and not progress.group_scene_ids
+        and progress.active_group is None
+        and not progress.party_positions
+        and not progress.group_locations
+        and not progress.session_forks
+        and progress.active_fork_id is None
     )
 
 
