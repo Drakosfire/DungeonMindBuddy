@@ -1771,6 +1771,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             try:
                 return await self._handle(req)
             except Exception as exc:
+                import traceback
                 traceback.print_exception(exc)
                 raise
         async def _handle(self, req):
