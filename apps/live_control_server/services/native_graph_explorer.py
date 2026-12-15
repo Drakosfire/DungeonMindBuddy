@@ -544,8 +544,6 @@ def _graph_envelope(
 
 def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str) -> dict:
     """Use uncapped native witnesses. Ranked top-k hits cannot establish unique names."""
-    from dungeonmind.application.vnext.search_normalize import tokenize_search_text
-
     _require_gm(principal)
     _require_access(principal, world_id)
     bound = _resolve_binding(world_id)
@@ -556,30 +554,38 @@ def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: s
         if admitted != bound:
             raise ValueError("World binding changed")
         index = read.parsed
-        # The native lexical index is ASCII-only. Fall back to the predicate
-        # index for names outside its alphabet, still subject to Core admission.
-        if not message.isascii():
-            witnesses = set(index.lookup_predicate_assertions("dnd5e:name"))
-        else:
-            witnesses = {key for token in set(tokenize_search_text(message))
-                         for key in index.lookup_lexical_assertions(token)}
-        ids = tuple(sorted(key for key in witnesses if index.get_assertion(key).predicate == "dnd5e:name"))
-        subjects = set()
-        if ids:
-            admission, _ = read.evaluate_candidates(ids)
-            subjects = {index.get_assertion(key).subject_entity_id for key in admission.admitted_assertion_ids}
-        nodes = []
-        if subjects:
-            entities = native_graph_inspection.EntityReadService().get_complete_entities(read, tuple(sorted(subjects)))
-            for entity in entities:
-                names = {row.value.value for row in entity.assertions if row.predicate == "dnd5e:name"
-                         and row.value.kind == "literal" and isinstance(row.value.value, str)}
-                terms = {row.value.term for row in entity.assertions if row.predicate == "dnd5e:classification"
-                         and row.value.kind == "term_ref"}
-                nodes.append(dict(id=entity.identity.entity_id, kind=_node_kind(terms),
-                                  presentation=dict(recorded_names=sorted(names))))
-            if {node["id"] for node in nodes} != subjects:
-                raise ValueError("Incomplete name lookup")
+        # Core's lexical tokens are ASCII only. Compare casefolded words in the
+        # name predicate index so Straße and Strasse share candidates. A raw
+        # witness can only nominate a fact for admission, never supply a name.
+        def words(text):
+            return set(re.findall(r"\w+|[^\w\s]", text.casefold()))
+
+        requested = words(message)
+        candidates = []
+        for key in index.lookup_predicate_assertions("dnd5e:name"):
+            value = index.get_assertion(key).value
+            if (value.kind == "literal" and isinstance(value.value, str)
+                    and not requested.isdisjoint(words(value.value))):
+                candidates.append(key)
+
+        def admitted_rows(keys):
+            if keys:
+                admission, _ = read.evaluate_candidates(tuple(sorted(keys)))
+                for key in admission.admitted_assertion_ids:
+                    yield index.get_assertion(key)
+
+        names = defaultdict(set)
+        for row in admitted_rows(candidates):
+            names[row.subject_entity_id].add(row.value.value)
+        # Only fetch kinds for admitted matches. No neighboring edges, full
+        # object reads or unrelated evidence are needed for an action offer.
+        classes = [row.assertion_id for subject in names for row in index.get_subject_assertions(subject)
+                   if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"]
+        terms = defaultdict(set)
+        for row in admitted_rows(classes):
+            terms[row.subject_entity_id].add(row.value.term)
+        nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases)))
+                 for key, aliases in names.items()]
     except Exception as exc:
         raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc
     _assert_binding(bound, principal, authorize_after_read=True)

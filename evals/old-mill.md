@@ -195,3 +195,12 @@ Use dedicated `[TEST] Old Mill` conversations, track their exact IDs, retain evi
 | `--case OM04-if` | “What if Elira had a brother?” returned ideas for a story. No Graph invocation, receipt or change. | 3,095 ms to buffered reply. Jev 733/102 tokens and GPT-6 Luna 700/98. | `23d38d7510dbf6d5` |
 
 Billing unavailable. A single observation per case cannot establish a latency trend. The first two contrast trials stalled waiting for the browser stream to finish and were excluded. The replay buffers the turn response. The [native tests](../tests/test_native_graph_explorer.py) separately reject a stale preparation without an orphan. [Worker loss](../tests/test_graph_worker_loss.py) uses a synthetic decision and verifies the original atomic operation ID through two continuations. No second effect or continuous journey credit.
+
+**After name lookup review, [#7305](https://github.com/Drakosfire/DungeonMindBuddy/pull/7305).** Switched to casefold matching over the pinned name predicate index. Only admitted names can nominate subjects for a classification read. Quoted names retain their original boundaries on recovery. Replayed four cases concurrently in separate disposable database pairs. All passed and all pairs were removed. Times are observations under load. Billing unavailable.
+
+| Case | Drop / recovery or reply (ms) | Provider input/output tokens | Result prefix |
+| --- | --- | --- | --- |
+| OM03-3 | 1,075 / 1,105 and fresh lookup 3,815 | Jev 399/42 then 8,096/1,078 across five lookup calls and Luna 1,180/74 | `482784b62bb53d08` |
+| OM04-add | 1,126 / 1,156 | Jev 461/50 | `d9b33ac520e3af6d` |
+| OM04-1 | 1,112 / 1,142 | Jev 436/46 | `9d1df11aa4ea1e34` |
+| OM04-2 | 349 to clarification | None | `552a8ab3b75ff273` |

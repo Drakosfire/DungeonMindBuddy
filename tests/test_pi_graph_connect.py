@@ -538,3 +538,42 @@ def test_placeholder_is_not_a_recorded_name(explorer):
                           renew=lambda: pytest.fail("unexpected call"), trace=None, calls=[], transport=None)
     assert "Which existing object" in answer
     assert _read(explorer).json()["graph"] == before
+
+
+@pytest.mark.parametrize("existing, requested", [("Straße", "Strasse"), ("Éowyn", "ÉOWYN")])
+def test_casefold_duplicate_is_not_an_add(explorer, existing, requested):
+    _seed_objects(explorer, person=existing, location="Other")
+    request = command(f"Create a person named {requested}")
+    answer = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                          renew=lambda: pytest.fail("duplicate Add"), trace=None, calls=[], transport=None)
+    assert "already exists" in answer
+
+
+def test_typographic_sibling_uses_only_admitted_name_candidates(explorer, monkeypatch):
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    monkeypatch.setattr(graph.native_graph_inspection.EntityReadService, "get_complete_entities",
+                        lambda *_: pytest.fail("unnecessary complete entity read"))
+    request = command(SIBLING.replace("'", "’"))
+    view = graph.action_candidates("managed", explorer.principal, request.message)["graph"]
+    node, = view["nodes"]
+    assert node["presentation"]["recorded_names"] == ["Elira Vale"]
+    assert connect.bind_connected(request, view).existing == node["id"]
+
+
+def test_previous_quoted_save_recovers_root_without_dispatch(monkeypatch):
+    request = command('Create a person named "Ask and connect?" and connect it to "High as Heaven" as located in.')
+    assert request.name == "Ask and connect?" and request.existing == "High as Heaven"
+    turn_id = str(uuid4())
+    root = chat._identity("managed", turn_id)
+
+    def committed(identity, principal, *, receipt_only):
+        assert identity == root and receipt_only
+        return {"status": "committed", "created_node_id": "person", "assertion_id": "saved",
+                "graph": {"graph": {"nodes": [{"id": "person", "name": request.name},
+                                              {"id": "place", "name": request.existing}],
+                                    "edges": [{"id": "saved", "source_id": "person", "target_id": "place",
+                                               "predicate": "located_in"}]}}}
+
+    monkeypatch.setattr(graph, "operation", committed)
+    reply = chat.recover_committed(request, principal=object(), world_id="managed", turn_id=turn_id)
+    assert reply.receipt.node_id == "person" and reply.receipt.assertion_id == "saved"

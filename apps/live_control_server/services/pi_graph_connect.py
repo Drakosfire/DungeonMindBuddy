@@ -55,7 +55,19 @@ def connected_offer(message):
     text = message.strip().removesuffix(".").strip()
     if text.lower().startswith("please "):
         text = text[7:]
-    if "?" in text:
+    # Keep delimiters within quoted names opaque, including on replay of
+    # older requests. Tokens are strictly local and never leave this function.
+    if "\x00" in text:
+        return None
+    quoted = {}
+
+    def protect(match):
+        token = f"\x00{len(quoted)}\x00"
+        quoted[token] = match[1].strip()
+        return token
+
+    text = re.sub(r'"([^"\r\n]{1,120})"', protect, text)
+    if "?" in text or '"' in text:
         return None
     verb, _, rest = text.partition(" ")
     if verb.lower() not in {"add", "create"}:
@@ -102,8 +114,8 @@ def connected_offer(message):
             return None
 
     def exact(span):
-        if len(span) >= 2 and span.startswith('"') and span.endswith('"') and '"' not in span[1:-1]:
-            return span[1:-1].strip()
+        if span in quoted:
+            return quoted[span]
         if re.fullmatch(r"[\w][\w '-]{0,119}", span) and not set(span.lower().split()) & {
             "and", "or", "then", "but", "except", "instead", "unless", "if", "not", "never", "without"
         }:
