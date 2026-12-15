@@ -59,7 +59,7 @@ def staged(surface, *, requested='discuss', rules=False, current_plan=False, dia
              **{k: v for k, v in work.items() if k != 'work_proof'})
     if surface == 'play':
         turn.play_context_receipt = context.work_context.play_basis
-    adapter = N(fence=N(turn=turn), budget={'outputReserveTokens': 4096, 'contextLimitTokens': 128000},
+    adapter = N(fence=N(turn=turn), native_principal=None, budget={'outputReserveTokens': 4096, 'contextLimitTokens': 128000},
                 _broker_execution=lambda: record)
     rule_owner = N(frame=lambda: N(ruleset='dnd_2024_srd_5_2_1', supports=(),
                                   lookups=(N(lookup=0, status='no_evidence'),) if rules else ()))
@@ -293,7 +293,18 @@ def test_dialogue_recall_uses_literal_questions_only_with_history(surface):
     assert writer.instructions.count(DIALOGUE_RECALL.text) == 1
     assert DIALOGUE_RECALL.text not in fresh.instructions
     assert question not in writer.instructions
-    assert writer.output_format == fresh.output_format
+    assert "prior_graph_save" not in json.dumps(writer.output_format)
+    if surface == "plan_current":
+        from application_state.agent_conversation.revision_offer import RevisionOffer
+        # History enables a correction offer. It cannot prove a saved operation.
+        from copy import deepcopy
+        expected = deepcopy(fresh.output_format)
+        expected["name"] = "surface_native_evidence_selectors_v12"
+        expected["schema"]["properties"]["answer_segments"]["items"]["anyOf"].insert(
+            -1, RevisionOffer.model_json_schema())
+        assert writer.output_format == expected
+    else:
+        assert writer.output_format == fresh.output_format
 
 
 def test_build_writer_keeps_prior_gm_decisions_in_provider_messages():

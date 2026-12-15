@@ -646,8 +646,10 @@ class PlanJevWriter:
         if task is not None:
             from application_state.agent_conversation.response_prompt import compose_response_prompt
             from application_state.agent_conversation.revision_objective import response_guidance
+            from application_state.agent_conversation.native_plan_opening import graph_save_readback
             prompt = compose_response_prompt(
                 prior_dialogue=bool(history or self.provider_work.get("dialogue_reference")),
+                graph_save_readback=bool(not rule_frame.lookups and graph_save_readback(turn.graph_context_execution, self.provider_work)),
                 revision_reply=response_guidance(turn.graph_context_execution),
                 world_discussion=receipt.work_context.surface_id == "world",
                 run_discussion=ordered_discussion and receipt.work_context.surface_id == "play",

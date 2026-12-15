@@ -178,6 +178,8 @@ class NativePlanActionV2(NativePlanActionV1):
     """Current Plan freezes the same saved-page capability used by Build."""
     action_version: Literal['plan_saved_authored_pages_v2'] = 'plan_saved_authored_pages_v2'
     related_page_catalog: tuple[PagePointer, ...] | None
+    prior_graph_save_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$",
+                                                exclude_if=lambda value: value is None)
 
     @field_validator("related_page_catalog", mode="before")
     @classmethod

@@ -2290,6 +2290,7 @@ class _PolicyExecutionAdapter:
         self.trace = trace
         self.admission_span_id = admission_span_id
         self.fence: _ClaimFence | None = None
+        self.prior_graph_save_sha256 = None
         self.context_capture: ContextTraceCollector | None = None
         self.context_compaction_report: ContextCompactionReport | None = None
         self.context_compaction_unavailable = False
@@ -2582,7 +2583,8 @@ class _PolicyExecutionAdapter:
                     from .plan_source_turn import freeze_plan_request
                     receipt, execution, membership = freeze_plan_request(self.request, self.work, self.playable_target,
                         self.budget, authority=self.native_source_authority, native_query=self.native_query,
-                        provenance=provenance, submitted_intent=self.submitted_intent, dialogue=plan_request_dialogue)
+                        provenance=provenance, submitted_intent=self.submitted_intent, dialogue=plan_request_dialogue,
+                        prior_graph_save_sha256=self.prior_graph_save_sha256)
                 elif self.native_source_authority is not None:
                     from .plan_source_turn import freeze
                     graph_receipt = graph_execution = None
@@ -9158,6 +9160,8 @@ def execute_agent_turn(
                     adapter.revision_access = _pending_build_app_access(
                         canonical_world_id, authorize_build_world, native_principal)
                 previous_turns = previous_turns[-WORLD_HISTORY_LIMIT:]
+                from application_state.agent_conversation.native_plan_opening import prior_graph_save
+                adapter.prior_graph_save_sha256 = prior_graph_save(previous_turns)
             capture = request.plan_authoring_capture
             if capture is not None and capture.saved_reply is not None:
                 from application_state.plan_action_dialogue.service import PlanActionDialogueService
