@@ -363,6 +363,16 @@ it('captures real work-plan NodeSelection as discussion context without inventin
   await act(async()=>{prepared=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333333',true);});
   expect(capture).not.toHaveBeenCalled();expect(prepared?.capability).toBeUndefined();
   expect(prepared?.draftContext?.snapshot.draft_markdown).toContain('Covered cedar box.');
+  await act(async()=>{
+    prepared=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333333',
+      false,false,false,undefined,true,true);
+  });
+  expect(prepared?.placementError).toBeUndefined();
+  expect(prepared?.draftContext?.snapshot.draft_markdown).toContain('Covered cedar box.');
+  expect(prepared?.capability).toBeUndefined();
+  const required=await hook.result.current.prepareHarnessTurn('33333333-3333-4333-8333-333333333333',
+    false,true,false,undefined,true);
+  expect(required.placementError).toMatch(/Select a text passage/);
   expect(editor.state.selection.constructor.name).toBe('NodeSelection');
   expect(JSON.stringify(editor.getJSON())).toBe(before);expect(changed).not.toHaveBeenCalled();hook.unmount();
  }finally{editor.destroy();}

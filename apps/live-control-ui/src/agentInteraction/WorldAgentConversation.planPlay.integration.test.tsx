@@ -2266,6 +2266,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.queryByRole("region", { name: "Page proposal unavailable" })).not.toBeInTheDocument();
   });
 
+  it.each(['What does this page say?', 'Do it.'])('sends %s once when the editor has no prose placement',async message=>{
+    const {NoProsePlacement}=await import('../buildSurface/buildComposeBridge');
+    const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),
+      capture:vi.fn(async()=>{throw new NoProsePlacement();}),insert:vi.fn()};
+    vi.mocked(postWorldBuildAgentTurn).mockImplementation(()=>new Promise(()=>{}));
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');
+    await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:message}});
+    fireEvent.click(screen.getByRole('button',{name:'Send message',exact:true}));
+    await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0]![0];
+    expect(request.message).toBe(message);
+    expect(request.build_draft_context?.snapshot).toEqual(draftSnapshot());
+    expect(request).not.toHaveProperty('build_write_capability');
+    expect(screen.queryByRole('region',{name:'Page proposal unavailable'})).not.toBeInTheDocument();
+    expect(bridge.insert).not.toHaveBeenCalled();
+  });
+
   it.each(['rejected','undefined'] as const)('preserves a Build placement request before dispatch when capture is %s',async mode=>{
     const capture=vi.fn(async()=>{throw new Error('Place the caret where the new text should go.');});
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture,insert:vi.fn()};

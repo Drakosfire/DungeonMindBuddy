@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Discuss a page without a selection.** Send a question or accept a saved-source revision on a newly created page with a non-text selection. Expect one dispatch with draft context and no local insertion capability. Explicit passage edits still need their target.
+
 **Recover an accepted passage edit.** [Keep the same turn](#objective-recovery) when the first writer explicitly returns no wording. Recheck the selected text and authority, then reassess once with changed instructions. Only the producing response can save. An uncertain result must never trigger another dispatch.
 
 **Reply about a saved Adventure edit.** [Resolve the exact clarification](../tests/application_state/test_plan_action_consultation.py) even after 50 later actions. Require the same conversation, pointer, saved revision, draft, directional selection and original instruction. Race two answers and allow only one successor. Use [Reply about this edit](../apps/live-control-ui/src/planSurface/WorldPlanAgentConversation.worldHistory.test.tsx) to restore the selection. Require one native capture with the saved question, no separate submission or automatic Apply and a [matching origin on reload](../apps/live-control-ui/src/api/planAuthoringReviewApi.test.ts). On the [ordinary Plan turn](../tests/test_plan_jev_authoring.py), inspect the decision and writer inputs for both prior messages and absence of host IDs. Retry after completion and after an uncertain writer outcome. Count one action and at most one writer.

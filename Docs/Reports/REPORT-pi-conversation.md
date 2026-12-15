@@ -1449,3 +1449,22 @@ Retain both calls for reporting and attribute failures to the current attempt.
 All 12 World, Prep and Run cases passed in 93.29 s after review, including
 the expired claim. All five Build outcomes passed again in 44.24 s. The
 additional Rules mismatch check passed in isolation. Clones removed.
+
+### Ordinary Build messages without prose placement
+
+[Release 711f3271c9b](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49467578833)
+shipped #7172 and #7175. Signed-in [TEST] Pi Reedglass 7175 on a newly
+saved page showed a client-side selection demand on a question, a correction
+and “Do it.” Each required Send as discussion. After that workaround Buddy
+saved the bell count from twice to three times. The link identified turn
+`8f5cd276-b32e-4eca-9cdb-77e10db2c35f`. The original tab showed the old
+paragraph until reload. Both neighbors and the link survived reload.
+Two jev-1.14.0 calls reported 2,387 input / 298 output tokens and $0.000100
+estimated total. One gpt-6-luna call reported 262 / 82, price unavailable.
+This was ordinary writer success, not a forced empty reply.
+
+The editor captured valid working text before rejecting a non-text or
+blank selection. An ordinary question or acceptance can use that snapshot
+alone. Withhold local prose authority when placement is unavailable.
+Keep explicit selection retries, stale snapshot errors and image handling
+separate. Verify ordinary Send before reloading a newly saved page.
