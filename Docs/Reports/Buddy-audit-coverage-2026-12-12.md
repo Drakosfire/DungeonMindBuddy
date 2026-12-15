@@ -1249,3 +1249,45 @@ Moving a crop off a heading previously increased the conversion spy count from f
 Reviewed BuildPdfPreview.tsx 328–358 and completePdfTextLines.ts and its test in full. Each crop built a page-sized classification array, filtered and remapped it, mapped transcription, collected whole lines and scanned for clipping. One traversal now produces all four results without the intermediate page arrays. Keep midpoint transcription separate from line completeness because a clipped digit can change a score. The production page 5 left creature warning persisted across margin changes despite correct fields. Exact triggering run unknown, so preserve overlap semantics.
 
 Compared all four outputs against the previous implementation on 10,000 seeded generated cases (seed 125, 0–49 runs, whitespace, edge contact and unterminated lines). All matched. 45 focused tests and both TypeScript checks passed. Traversal reduction only, no latency estimate.
+
+### PDF Event review before first publication at befae1d6dc7
+
+Reviewed apps/live_control_server/routes/pdf_adventure_events.py 1–73,
+services/pdf_adventure_event_review.py 1–203 under the same server root and
+tests/test_pdf_adventure_event_review.py 1–288. Keep the server binding,
+fresh authorization before writes, parent verification and recovery of an
+already committed child after interrupted catalog activation. The principal,
+prepared operations, source and receipt checks serve different purposes.
+The second token decode for a fresh commit checks expiry after receipt lookup.
+Revisit repeated verification when the atomic contract settles.
+
+**First-use v2 review fails before WorldKeeper preparation.** The unchanged
+test module on disposable PostgreSQL 16 with vector, pinned Core 74ec488
+migrations and WorldKeeper 1eeb283 gave four passes and one failure.
+The provisioning case expected 200 at prepare and got 409 with
+“PDF evidence registration requires a native Graph parent”.
+Core native_pdf_access.py 103–116 requires and emits v1 at both the pin and
+063b7a7. The two intent-only tests reuse existing evidence, so passing both
+cannot prove first-use registration works.
+
+For reproduction, start with the provider-free route fixture. Immediately
+before the successful prepare at line 135 record the native head, presence of
+the exact bound region reference on that head, and assertion count. Discard
+the first packet and prepare again with a fresh operation ID. Sample after
+the revoked confirmation, successful commit and replay. For the active v2
+control run publish_audience_graph_migration on the initialized empty v1
+parent before saving the active binding. Compare only within each fixture.
+
+| Fixture | Before review | After first review | Subsequent observations |
+| --- | --- | --- | --- |
+| Active v1 | No region evidence, zero assertions | New head, evidence present, zero assertions | Second review and refused confirmation retained that head and evidence. Commit added three assertions on another head. Replay reused it. |
+| Active migrated v2 | No region evidence, zero assertions | 409, same head, no evidence or assertions | No packet |
+| Provisioning v2 after upload | No region evidence, zero assertions | 409, same head, no evidence or assertions | No packet |
+
+The v2 controls asserted the refusal to isolate its cause. They do not
+replace the failing success expectation. Both schemas need read-only review,
+one atomic child on explicit first publication, unchanged schema and exact
+replay. Verify concurrent withdrawal, sibling deletion eligibility and
+interrupted activation separately. Do not force v1 or extend the standalone
+prepare write. [Sent evidence to the owners](https://github.com/Drakosfire/DungeonOverMind/issues/119#issuecomment-7725896459).
+No hosted mutation or release change.
