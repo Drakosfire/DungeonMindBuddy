@@ -1554,3 +1554,9 @@ passes and five unproven cases. Manifest SHA-256
 `d303ea7fd4a402ae25f321d97b657db5aeea20e4dc503a240467ab295831d5bc`.
 13 jev-1.14.0 calls used 16,036 / 2,034 tokens (median 520 ms) and seven
 gpt-6-luna calls used 11,596 / 1,488 (median 1,856 ms). No cost available.
+
+105 focused checks passed. Seven passage cases passed after adding the
+excluded title as a deliberately misclassified answer. Check all candidate
+titles before narrowing. Interrupted mounted run narrow7193-c4458066 is
+excluded. All five remaining idle database identities matched the manifests.
+Removal of the databases and dedicated reader verified.

@@ -154,7 +154,7 @@ def prepare(lane, tmp_path, monkeypatch, *, competing=False):
     return case, send, snapshot, before, offer_id, source, old, new, correction
 
 
-@pytest.mark.parametrize("answer", ["detail", "unclear", "misclassified", "changed", "other_changed", "single"])
+@pytest.mark.parametrize("answer", ["detail", "unclear", "misclassified", "other_title", "changed", "other_changed", "single"])
 def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     from application_state.agent_conversation.revision_objective import response_guidance
 
@@ -192,8 +192,9 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     case.writer.revision_relation = "unclear" if answer == "unclear" else "passage"
     case.writer.replacement = new
     votes = len(case.decisions.calls)
-    turn = submit("tREATy" if answer in ("unclear", "misclassified") else "The one at dusk.")
-    if answer == "misclassified":
+    answers = {"unclear": "Treaty", "misclassified": "tREATy", "other_title": "Aside"}
+    turn = submit(answers.get(answer, "The one at dusk."))
+    if answer in ("misclassified", "other_title"):
         assert len(case.decisions.calls) == votes + 1
         assert "distinguishing" in response_guidance(turn.graph_context_execution)
         assert not hasattr(case.writer, "revision_input")

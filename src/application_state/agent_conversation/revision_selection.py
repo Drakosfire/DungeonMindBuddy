@@ -120,18 +120,19 @@ def request_for(opening, passages, *, clarification=None):
     goal = opening.revision_response.objective
     passage_answer = opening.revision_response.relation == "passage"
     if passage_answer:
-        from .revision_destination import exact_title
         from .revision_objective import competing_passages
         document = goal.passage_document_id
         if not document and competing_passages(opening):
             document = opening.revision_destination.passages[0].document_id
         if not clarification or not document:
             return "unavailable"
+        # A title from any candidate is not a choice between passages.
+        key_text = clarification.strip().casefold()
+        if not key_text or any(key_text == (p["title"] or "").strip().casefold() for p in passages.values()):
+            return "competing"
         passages = {key: passages[key] for key in passage_map(opening.revision_destination, document)}
         if len(passages) < 2:
             return "unavailable"
-        if exact_title(clarification, {document: next(iter(passages.values()))["title"]}) is not None:
-            return "competing"
     elif clarification is not None:
         passages = named_passages(opening.revision_destination, passages, clarification,
                                   exact=opening.revision_response.relation == "unclear")
