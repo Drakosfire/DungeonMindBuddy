@@ -453,17 +453,10 @@ def derive_sealed_manifest(
 ) -> AnyPlayRunReferenceManifest:
     if detect_playable_grammar_version(markdown) == 2:
         membership = derive_play_run_reference_elements_v2(markdown)
-        return PlayRunReferenceManifestV2(
-            run_id=run_id,
-            playable_artifact_id=playable_artifact_id,
-            playable_revision=playable_revision,
-            playable_content_sha256=playable_content_sha256,
+        return membership.seal(
+            run_id=run_id, playable_artifact_id=playable_artifact_id,
+            playable_revision=playable_revision, playable_content_sha256=playable_content_sha256,
             sealed_at=sealed_at,
-            beats=membership.beats,
-            scenes=membership.scenes,
-            choices=membership.choices,
-            options=membership.options,
-            edges=membership.edges,
         )
     elements = sorted(
         derive_play_run_reference_elements(markdown),
@@ -609,6 +602,23 @@ class DerivedV2Membership(NamedTuple):
     options: list[PlayRunManifestV2Option]
     edges: list[PlayRunManifestV2Edge]
 
+    def seal(
+        self, *, run_id: str, playable_artifact_id: str, playable_revision: int,
+        playable_content_sha256: str, sealed_at: str,
+    ) -> PlayRunReferenceManifestV2:
+        return PlayRunReferenceManifestV2(
+            run_id=run_id,
+            playable_artifact_id=playable_artifact_id,
+            playable_revision=playable_revision,
+            playable_content_sha256=playable_content_sha256,
+            sealed_at=sealed_at,
+            beats=self.beats,
+            scenes=self.scenes,
+            choices=self.choices,
+            options=self.options,
+            edges=self.edges,
+        )
+
 
 def detect_playable_grammar_version(markdown: str) -> int:
     """Return 2 when v2 structural directives are present, else 1.
@@ -664,6 +674,15 @@ def _parse_v2_marker(line: str) -> tuple[str, str, dict[str, str]] | None:
 
 
 def derive_play_run_reference_elements_v2(markdown: str) -> DerivedV2Membership:
+    return scan_playable_v2(markdown).membership
+
+
+class PlayableScanV2(NamedTuple):
+    membership: DerivedV2Membership
+    opening_beat_id: str | None
+
+
+def scan_playable_v2(markdown: str) -> PlayableScanV2:
     """Fail-closed Beat-first (v2) marker/membership scan.
 
     Grammar: beat on H2; scene/choice on H3 as Beat-owned siblings; option as
@@ -819,13 +838,17 @@ def derive_play_run_reference_elements_v2(markdown: str) -> DerivedV2Membership:
         if edge.target_id not in known:
             fail(f"transition edge targets an unknown id: {edge.target_id}")
 
-    return DerivedV2Membership(
+    # Resolve the opening from admitted document order before sorting for storage.
+    opening = next((beat.beat_id for beat in beats if beat.beat_kind == "spine"),
+                   beats[0].beat_id if beats else None)
+    membership = DerivedV2Membership(
         beats=sorted(beats, key=lambda beat: beat.beat_id),
         scenes=sorted(scenes, key=lambda scene: scene.scene_id),
         choices=sorted(choices, key=lambda choice: choice.choice_id),
         options=sorted(options, key=lambda option: option.option_id),
         edges=sorted(edges, key=lambda edge: (edge.option_id, edge.effect, edge.target_id)),
     )
+    return PlayableScanV2(membership, opening)
 
 
 def get_play_run_reference_manifest(run_id: str) -> AnyPlayRunReferenceManifest:
