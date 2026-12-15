@@ -159,6 +159,12 @@ Run the [same isolated fixture](#isolated-om03-3-replay) with `--case OM04-add`.
 
 OM03-3 also passed with the extended harness (`56004f0b517b1f9b`). Recovered at 1,098 ms and fresh fact at 4,317 ms. One Jev write call (399/42). Fresh lookup took five Jev calls (8,096/1,078) and one GPT-6 Luna call (1,180/74). One more Jev call than the earlier lookup. Lookup logic was unchanged and the sample cannot establish a trend. All fixture databases were removed.
 
+**Signed-in Add, December 15.** [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49619818757) served `ab3bd0e29b8` on its second attempt after an SSH timeout before staging. From the unrelated orchard Plan, one Send with the exact standalone prompt produced “Saved in Graph — Corvin Vale.” The single underlined node link was readable in the compact dark conversation panel. No relationship link or review appeared. The Graph inspector reopened the same NPC after reload with no admitted connections and six total loaded objects, up from five. Prep reopened the saved response and identical link. The orchard paragraph and previous save time stayed unchanged.
+
+The trace recorded one attempt and one operation. Jev chose Add at 2.3 s (461/50 tokens), Pi invoked at 2.6 s, Graph confirmed at 5.1 s and the active history refresh reached the DOM at 7.352 s. First paint and billing unknown. The hosted fixture now contains Corvin. Use a separate copy without him for the atomic request.
+
+**OM04-1 before J02b.** The current local implementation at `de0615c9bb9` proposed a biography on the orchard Plan after 5.86 s. Five Jev calls (6,853/946 tokens) and one GPT-6 Luna call (3,637/178) produced zero new objects or edges. The proposal remained unsaved. Both disposable databases were removed. This failed the atomic request.
+
 ## Verdict and records
 
 Record each tier as **pass**, **fail** or **unproven**. A pass requires the requested effect or proven absence of a forbidden effect, the correct target, protected state, a truthful reply and the stated readback. An incorrect observed outcome fails. Missing observability, unavailable setup or an unexecuted step stays unproven. Record observational changes such as chat history separately from domain mutations. Any unexpected domain write, duplicate, disclosure across scopes or false success fails the affected path. A green decision probe alone proves no product effect.
