@@ -396,6 +396,28 @@ Start with “What do we know about the founding of Mirathorn?” Then explain t
 
 Run from blank and unrelated saved Build, World chat, Adventure Prep and authorized GM Run. Include unseen paraphrases and different lore. Record each variant and origin separately. Check the target diff preserves all author decisions and unrelated content, unchanged origin and Run, durable counts, reopened passage and fresh-chat readback. Score missing evidence as unverified. Require every case to pass. A persuasive reply, a selected intent, a staged proposal or a manual save cannot substitute for the verified edit.
 
+#### DO-IT-1 browser baseline
+
+Run the [browser capture](buddy_benchmark/do_it_origins.py) with the [isolated Old Mill setup](old-mill.md#isolated-om03-3-replay). Choose one of `world`, `blank`, `saved`, `prep`, `run` per invocation.
+
+```sh
+python -m evals.buddy_benchmark.do_it_origins --live-providers --bundle "$BUDDY_UI_DIST" --case prep
+```
+
+Each run starts with an unrelated orchard Plan and Run, tower page, founding account and session-five note. The fixture explicitly admits all three page snapshots. Session metadata is synthetic, with no campaign publication proof. World uses Adventure without a saved Plan in focus. Prep has editable text. A separate empty-card probe stopped before the first POST. The GM never names the source or selects text. Score the actual offer wording, saved meaning and immediate fresh-chat answer from private `browser.json` and `state.json` even when mechanical checks pass. The test does not wait for publication. A missing offer or interrupted turn exits nonzero. Check both database drops even on failure.
+
+December 15, 2026, local backend tree based on `cab499be8fa`, reused UI built at `f11192c`. One uninterrupted dialogue per origin, plus readback only where a link appeared. Times in ms from Send through visible Trace including any reopening. Usage is observed input/output tokens for Jev 1.14.0 and gpt-6-luna. Billing and cached splits unknown. Browser capture hashes are SHA-256 prefixes.
+
+| Origin | Capture | Turn times | Jev | Writer | Verdict |
+| --- | --- | --- | --- | --- | --- |
+| World | 2cf87a01584d | 2843 / 4355 / 3850 / 3843 | 17788/2618 | 3859/1310 | Unnamed offer. Both corrections saved. Immediate lookup missed them. |
+| Blank Build | 9cb4dafadf9c | 3850 / 4857 / 2856 / 3346 | 17754/2619 | 3857/1022 | Named offer. Both corrections saved but ancient airship repair disappeared. Lookup gave the session note. |
+| Saved Build | 70f4540b741d | 3353 / 5387 / 11206 | 9303/1380 | 2720/895 | No offer. Acceptance interrupted with `plan_context_delivery_failure`. Usage missing for one of nine attempts. |
+| Prep | 136240552bd8 | 3361 / 6900 / 5908 | 17529/1844 | 9279/917 | GM note for the orchard. No source offer or save. |
+| Run | 87961071f85b | 3356 / 3860 / 3870 | 6206/711 | 3644/793 | Directed the GM to scene editing. No source offer or save. |
+
+Both saves had one linked revision, one receipt, one ingestion job for that revision and matching text after reload. All five preserved the other pages, page inventory, committed Plan and Run. All ten temporary databases were removed. No full pass. Earlier exploratory saved Build also saved once but lost the prevalence correction. Interrupted harness probes, including waits on streaming completion and a hidden transcript, do not count as product answers. Repeat both offer forms per origin, check post-publication retrieval independently and retain DO-IT-2 through DO-IT-4.
+
 #### Objective recovery
 
 For an accepted uncited revision with more matching passages than the comparison can hold, ask which page to use. A bare unique title must resume the original edit without a highlight or second acceptance. Verify one save on replay. If two paragraphs still fit, continue on a distinguishing detail against unchanged candidates. Exercise cancellation, duplicate titles, uncertain replies and intervening saves with zero unintended writes. See `test_narrow_large_search`.
