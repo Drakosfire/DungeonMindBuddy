@@ -2153,6 +2153,20 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
     setCreatePhase((prev) => (prev === "idle" ? "draft_created" : prev));
   }, [clearThreatDraftAuthority]);
 
+  const applyVerifiedDraftSnapshot = useCallback((draft: ThreatDraft) => {
+    threatDraftRef.current = draft;
+    setThreatDraft(draft);
+    setDraftSnapshotUnavailable(false);
+    patchStoredWorkbenchJoin({
+      draft_id: draft.draft_id,
+      version: draft.version,
+      name: draft.name,
+    });
+    const storedAttempt = readStoredReviseAttempt(draft.draft_id);
+    setReviseAttempt(storedAttempt);
+    setReviseInstructionsRaw(storedAttempt?.raw_instructions ?? "");
+  }, [patchStoredWorkbenchJoin]);
+
   const refreshThreatDraftSnapshot = useCallback(async (draftId: string) => {
     const trimmed = draftId.trim();
     if (!trimmed) return;
@@ -2170,17 +2184,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
       }
       if (draft.draft_id !== trimmed) throw new Error("ThreatDraft response identity does not match the requested draft.");
       assertDraftScope(draft, scope);
-      threatDraftRef.current = draft;
-      setThreatDraft(draft);
-      setDraftSnapshotUnavailable(false);
-      patchStoredWorkbenchJoin({
-        draft_id: draft.draft_id,
-        version: draft.version,
-        name: draft.name,
-      });
-      const storedAttempt = readStoredReviseAttempt(trimmed);
-      setReviseAttempt(storedAttempt);
-      setReviseInstructionsRaw(storedAttempt?.raw_instructions ?? "");
+      applyVerifiedDraftSnapshot(draft);
     } catch (error) {
       if (
         generation !== draftSnapshotGenerationRef.current ||
@@ -2198,7 +2202,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
         setDraftSnapshotPending(false);
       }
     }
-  }, [patchStoredWorkbenchJoin, scope]);
+  }, [applyVerifiedDraftSnapshot, scope]);
 
   const persistActiveCandidateWorkingCopy = useCallback(() => {
     const candidateId = activeCandidateIdRef.current;
@@ -2378,7 +2382,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
         return false;
       }
     },
-    [applyCreatedDraftIdentity, beginCandidateOp, bumpEditorEpoch, clearThreatDraftAuthority, invalidateValidationOwnership, isCurrentCandidateOp, persistActiveCandidateWorkingCopy, refreshThreatDraftSnapshot],
+    [applyCreatedDraftIdentity, beginCandidateOp, bumpEditorEpoch, clearThreatDraftAuthority, invalidateValidationOwnership, isCurrentCandidateOp, persistActiveCandidateWorkingCopy, scope, readStoredWorkbenchJoin, writeStoredWorkbenchJoin],
   );
 
   // One-time session restore. Do not depend on loadCandidate identity — that callback
@@ -2414,7 +2418,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
           if (!identity) throw new Error("Restored draft identity unavailable.");
           applyCreatedDraftIdentity(identity);
           if (draft.schema === "dmb_threat_draft_v2" && draft.workflow_state === "mechanics_saved") {
-            await refreshThreatDraftSnapshot(draftId);
+            applyVerifiedDraftSnapshot(draft);
             return;
           }
           if (restoreCandidate) {
@@ -2432,7 +2436,7 @@ function ScopedStatblockWorkbench({ scope: launchScope }: { scope: StatblockDraf
             await loadCandidate(completed.candidate_id, { opId });
             return;
           }
-          await refreshThreatDraftSnapshot(draftId);
+          applyVerifiedDraftSnapshot(draft);
         } catch (error) {
           if (isCurrentCandidateOp(opId)) {
             setDraftSnapshotUnavailable(true);

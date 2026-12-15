@@ -281,6 +281,7 @@ describe("World-scoped mounted Workbench", () => {
     expect(screen.queryByRole("region",{name:"Associate World creature"})).toBeNull();
     expect(screen.queryByRole("region",{name:"Create World creature"})).toBeNull();
     const open=await screen.findByRole("button",{name:"Open statblock"});
+    expect(h.getDraft).toHaveBeenCalledExactlyOnceWith("draft-a");
     expect(screen.queryByRole("region",{name:"Associate World creature"})).toBeNull();
     await userEvent.click(open);
     const association=await screen.findByRole("region",{name:"Associate World creature"});
@@ -312,11 +313,22 @@ describe("World-scoped mounted Workbench", () => {
     expect(h.create).not.toHaveBeenCalled();expect(h.generate).not.toHaveBeenCalled();
   });
 
+  it("restores a draft without a candidate from one read", async () => {
+    const h = harness();
+    localStorage.setItem(scopedWorkbenchJoinKey(a), JSON.stringify({ draft_id: "draft-a", version: 1 }));
+    render(<StatblockWorkbenchModule />);
+    expect(await screen.findByTestId("refresh-proposal-history")).toBeEnabled();
+    expect(h.getDraft).toHaveBeenCalledExactlyOnceWith("draft-a");
+    expect(h.getCandidate).not.toHaveBeenCalled();
+  });
+
   it("shows a read-only retry when saved draft refresh fails without an active candidate",async()=>{
     const h=harness(),saved={...draft(),workflow_state:"mechanics_saved" as const};h.drafts.set("draft-a",saved);
     h.getDraft.mockResolvedValueOnce(saved).mockRejectedValueOnce(new Error("Saved draft refresh unavailable"));
     localStorage.setItem(scopedWorkbenchJoinKey(a),JSON.stringify({draft_id:"draft-a",version:1,candidate_id:"cand_expired"}));
     render(<StatblockWorkbenchModule/>);
+    expect(await screen.findByRole("button", { name: "Open statblock" })).toBeEnabled();
+    await userEvent.click(screen.getByRole("button", { name: "Refresh proposal history" }));
     expect(await screen.findByTestId("draft-snapshot-unavailable")).toHaveTextContent("Saved draft refresh unavailable");
     expect(screen.getByTestId("create-and-generate-submit")).toBeDisabled();
     expect(screen.queryByRole("button",{name:"Open statblock"})).toBeNull();
