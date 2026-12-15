@@ -1149,8 +1149,16 @@ def test_hosted_launch_denies_deferred_product_apis(monkeypatch):
         response = client.post(path, json={}, headers={"Origin": "https://buddy.dungeonmind.net"})
         assert response.status_code == 403, (path, response.text)
         assert response.json()["detail"]["code"] == HOSTED_WORLD_ROUTE_POLICY_ERROR
-    assert client.get("/api/live/play-runs").status_code == 403
     assert app.openapi_url is None
+
+
+def test_hosted_launch_denies_campaign_session_listing():
+    from apps.live_control_server.main import create_app
+
+    app = create_app()
+    app.state.dms_principal_resolver = _resolver(DmsPrincipal(subject="synthetic-owner"))
+    client = _AsyncASGITestClient(app)
+    assert client.get("/api/live/play-runs").status_code == 403
 
 
 def test_hosted_recap_ingest_only_mounts_exact_saved_source_forms(monkeypatch):
