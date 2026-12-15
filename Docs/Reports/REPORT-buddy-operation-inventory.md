@@ -2,6 +2,8 @@
 
 **Inventory baseline · December 15, 2026 · [05da92060577](https://github.com/Drakosfire/DungeonMindBuddy/tree/05da920605778b285c5c87c5ad565e306fd32cb0)**
 
+See the [Pi access audit](REPORT-pi-operation-access.md) and [operation matrix](pi-operation-access.csv) for conversation support and execution limits.
+
 This register identifies 455 operation entries in 68 groups, including conditional and local controls. It counts the user’s requested outcome, grouping equivalent field changes, gestures and entry points. It includes reading, recovery and deliberate handoffs. A numbered entry such as **R4.8** means keeping a played fork in the Adventure. **R4.3** changes only the session copy. Those require separate authority and proof.
 
 Use the linked implementation at the baseline to check availability. Entries describe the action a control or workflow requests. A route, a visible button or a historical benchmark cannot establish successful execution by Pi. Record missing evidence separately. The denominator excludes test harnesses, backend maintenance, internal provider calls, automatic background jobs and features with only design evidence. Track automatic effects such as ingestion on the triggering operation.
