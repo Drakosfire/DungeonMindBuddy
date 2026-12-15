@@ -752,8 +752,13 @@ durable turn, checks the rendered review and exact selected target, parses the
 proposed playable structure with Buddy's parser, and compares committed Plan
 snapshots through the terminal turn. The snapshot comparison covers the
 selected Plan's committed state. Observed additional source acquisition fails
-the source restriction. With only the partial turn trace, a quiet observation
-leaves the restriction unproven.
+the source restriction. For new captures pin the exact SDK request referenced
+by the proposal's producing attempt and context trace. Check its byte count,
+digest and three input messages. Extra saved blocks, dialogue, draft,
+Rules or Graph evidence fail the restriction even without a trace read.
+Report `selection_only_writer_messages` separately. It covers the messages,
+not every instruction or schema string. Missing prompt evidence or clean
+messages with only a partial acquisition trace leave the gate unproven.
 
 The mounted clarification capture also records request-scoped attempts at
 Build proposal reservation, conversation draft creation, committed page

@@ -768,3 +768,7 @@ proposal still targets the captured range. Check acquisition separately.
 [Signed-in #7138](../Docs/Reports/REPORT-pi-conversation.md#selection-only-release-proof)
 verified the outbound text against the hash on the writer authorization.
 A clean writer request alone leaves source acquisition unproven.
+
+PLAN-CARDS-1 now [checks the saved SDK messages](../Docs/Reports/REPORT-pi-conversation.md#mounted-plan-writer-messages)
+against the proposal's producing attempt. Retain the independent acquisition
+requirement even when the messages are clean.

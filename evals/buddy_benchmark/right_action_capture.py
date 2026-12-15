@@ -259,12 +259,22 @@ def retain_member_assessment(directory, case, kind, variant):
         })
         path = directory / "clarification-assessment.json"
     elif kind == "plan_cards":
-        from .plan_cards import EVIDENCE, FIXTURE
+        from uuid import UUID
+        from .plan_cards import EVIDENCE, FIXTURE, writer_reference
 
-        immutable_save(directory, "plan-cards-observation", {
+        observation = {
             name: pin((directory.parent if name == "browser-timing" else directory) / f"{name}.json")
             for name in EVIDENCE
-        } | {"fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest()})
+        } | {"fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest()}
+        trace = json.loads((directory / "context-trace.json").read_bytes())
+        answer = json.loads((directory / "answer-http.json").read_bytes())
+        reference = writer_reference(trace, answer["body"].get("plan_proposal"))
+        if reference:
+            prompts = directory.parent / "runtime-artifacts/out/agent_request_evidence"
+            prompt = prompts / f"{UUID(reference['evidence_id'])}.json"
+            if prompt.is_file() and not prompt.is_symlink():
+                observation["writer_prompt"] = pin(prompt)
+        immutable_save(directory, "plan-cards-observation", observation)
         immutable_save(directory, "plan-cards-assessment", {
             "schema": "dmb_aw_assessment_v1",
             "cases": [{"id": case, "kind": kind, "observation": pin(directory / "plan-cards-observation.json"),
