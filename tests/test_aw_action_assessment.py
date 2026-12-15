@@ -869,6 +869,12 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
     clean = assess("writer_clean", packet())
     assert clean["selection_only_writer_messages"] is True
     assert clean["status"] == "unproven" and clean["checks"]["selected_source_only"] is None
+    for i, saved_proposal in enumerate([None, dict(proposal, replacement_markdown="Different")]):
+        turn["plan_proposal"] = saved_proposal
+        lost = assess(f"lost_{i}", packet())
+        assert lost["status"] == "fail" and lost["checks"]["staged_plan_proposal"] is False
+        assert lost["selection_only_writer_messages"] is True
+    turn["plan_proposal"] = proposal
     for i, (frame, key, value) in enumerate([
         (frames[0]["native_body_evidence"], "excerpts", ["extra"]),
         (frames[1], "lookups", ["extra"]),

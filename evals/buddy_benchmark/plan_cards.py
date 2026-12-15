@@ -151,7 +151,9 @@ def assess_plan_cards(case, observation, base):
     terms = ("ferry bell", "mara", "boathouse")
     messages = None
     if "writer_prompt" in observation:
-        reference = writer_reference(trace, proposal if staged else None)
+        # The SDK evidence belongs to the HTTP proposal even when the saved
+        # history lost or changed that proposal. Score persistence separately.
+        reference = writer_reference(trace, proposal)
         if reference is None:
             raise ValueError("Pinned Plan writer prompt lacks its producing reference")
         messages = _selection_messages(read_pin(observation["writer_prompt"], base), reference, fixture)
