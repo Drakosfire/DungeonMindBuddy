@@ -318,6 +318,15 @@ class WorldPlayRunRecord(BaseModel):
         return payload
 
 
+class SessionSummary(BaseModel):
+    world_id: str
+    run_id: str
+    run_revision: int
+    playable_artifact_id: str
+    created_at: str
+    title: str | None
+
+
 class WorldPlayRunsListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -828,7 +837,8 @@ def list_world_play_runs(
     world_id: str,
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
-) -> WorldPlayRunsListResponse:
+    library: bool = False,
+) -> WorldPlayRunsListResponse | list[SessionSummary]:
     from application_state.errors import ApplicationStateError
     from application_state.play.service import list_world_play_run_aggregates
 
@@ -846,6 +856,21 @@ def list_world_play_runs(
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc
+    if library:
+        # The aggregate reader already verified ownership, source pins, manifests and progress.
+        summaries = []
+        for item in aggregates:
+            run = item.run
+            if run.run_revision < 1 or (
+                run.rebased_from_run_revision is not None and run.rebased_from_run_revision < 1
+            ):
+                raise PlayRunRegistryError("Invalid saved session revision")
+            summaries.append(SessionSummary(
+                world_id=item.world_id, run_id=str(run.run_id), run_revision=run.run_revision,
+                playable_artifact_id=str(run.playable_work_object_id), created_at=_iso_z(run.created_at),
+                title=item.active_source_title or None,
+            ))
+        return summaries
     return WorldPlayRunsListResponse(
         records=[_world_record_from_aggregate(aggregate) for aggregate in aggregates],
         source_titles={
