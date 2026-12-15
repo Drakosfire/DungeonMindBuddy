@@ -6373,6 +6373,22 @@ def test_hosted_plan_options_recheck_owner_after_read(hosted, monkeypatch):
     assert "Private title" not in denied.text
 
 
+@pytest.mark.parametrize("path", [access.BUILD_PAGE_INVENTORY_PATH, "/api/live/workspace-documents/world-plans/page"])
+def test_document_inventory_owner_projection(hosted, monkeypatch, path):
+    def forbidden(*args):
+        pytest.fail("inventory authorization loaded full World metadata")
+
+    monkeypatch.setattr(catalog, "get_world", forbidden)
+    monkeypatch.setattr(workspace_documents, "list_workspace_documents", lambda *a, **kw: [])
+    monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2",
+                        lambda *a, **kw: SimpleNamespace(world_id="managed", records=[]))
+    hosted.catalog_reads.clear()
+    result = hosted.client.request("GET", path + "?world_id=managed&title_query=Warehouse")
+    assert result.status_code == 200, result.text
+    assert result.headers["cache-control"] == "no-store"
+    assert hosted.catalog_reads == ["managed"] * 3
+
+
 def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypatch):
     from apps.live_control_server.routes import workspace_documents
 
@@ -6406,7 +6422,7 @@ def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypa
     monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2", transfer_during_inventory)
     denied = hosted.client.request("GET", path + "&limit=2")
     assert denied.status_code == 403, denied.text
-    assert calls == [("managed", 3, None), ("managed", 3, None)]
+    assert calls == [("managed", 3, None, None), ("managed", 3, None, "Warehouse"), ("managed", 3, None, None)]
 
 
 def test_hosted_worldbuilding_review_context_binds_exact_source(hosted, monkeypatch):
@@ -8223,7 +8239,7 @@ def test_hosted_catalog_authorizers_run_blocking_reads_off_event_loop(monkeypatc
         collection = await access.hosted_owner_collection(get_request(access.WORLD_COLLECTION_PATH))
         inventory = get_request(access.BUILD_PAGE_INVENTORY_PATH, b"world_id=elderwyld")
         assert await access.resolve_hosted_build_page_inventory(inventory) == "elderwyld"
-        assert inventory.state.hosted_build_page_inventory_world == "elderwyld"
+        assert inventory.state.hosted_document_inventory_world == "elderwyld"
         assert collection == {"owner_listing": True}
         assert len(catalog_threads) == 2
         assert all(thread != event_loop_thread for thread in catalog_threads)

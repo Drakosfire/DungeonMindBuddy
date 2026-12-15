@@ -336,7 +336,7 @@ async def admit_guest_build_request(request: Request) -> str:
                     or request.query_params.get("campaign_id", world_id) != world_id
                     or await request.body()):
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
-            request.state.hosted_build_page_inventory_world = world_id
+            request.state.hosted_document_inventory_world = world_id
         elif path == _PLAN_INVENTORY:
             keys = {key for key, _ in query}
             cursor = {"before_updated_at", "before_document_id"}
@@ -345,7 +345,7 @@ async def admit_guest_build_request(request: Request) -> str:
                     or request.query_params.get("world_id") != world_id
                     or await request.body()):
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
-            request.state.hosted_plan_context_world = world_id
+            request.state.hosted_document_inventory_world = world_id
         elif path in {_PLANS, _PLAN_VIEW}:
             if request.method == "GET":
                 allowed = {"world_id"} if path == _PLANS else {"world_id", "scope_mode"}
