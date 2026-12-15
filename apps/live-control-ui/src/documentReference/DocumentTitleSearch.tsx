@@ -15,10 +15,10 @@ function nextPage(value: Inventory): Cursor | null {
 }
 
 async function searchPage(surface: DocumentReference['surface'], worldId: string, titleQuery: string,
-  signal: AbortSignal, before?: Cursor): Promise<Page> {
+  signal: AbortSignal, before?: Cursor, onServerMs?: (ms: number) => void): Promise<Page> {
   const response = surface === 'build'
-    ? await listWorkspacePageInventory({ worldId, status: 'active', titleQuery, limit: pageSize }, before, signal)
-    : await listWorldPlanInventoryPage(worldId, before, signal, { titleQuery, limit: pageSize });
+    ? await listWorkspacePageInventory({ worldId, status: 'active', titleQuery, limit: pageSize }, before, signal, onServerMs)
+    : await listWorldPlanInventoryPage(worldId, before, signal, { titleQuery, limit: pageSize }, onServerMs);
   const results: Result[] = [];
   for (const record of response.records) {
     if (record.world_id !== worldId || record.status !== 'active') continue;
@@ -29,7 +29,10 @@ async function searchPage(surface: DocumentReference['surface'], worldId: string
   return { results, next: nextPage(response) };
 }
 
-type Matches = { build: SearchPage; plan: SearchPage };
+type ReadTiming = { elapsed?: number; server?: number };
+type Matches = { build: SearchPage; plan: SearchPage;
+  timing?: { delay: number; build: ReadTiming; plan: ReadTiming };
+};
 
 const TitleResults = memo(function TitleResults({ current }: { current: Matches }) {
   const results = [...current.build.results, ...current.plan.results].sort((a, b) =>
@@ -91,12 +94,18 @@ export function DocumentTitleSearch({ worldId, inputRef, onResultsReady, visible
     timer.current = undefined;
     const abort = new AbortController();
     pending.current = abort;
+    const started = performance.now();
+    const timing = { delay: started - requestedAt.current, build: {} as ReadTiming, plan: {} as ReadTiming };
     async function read(surface: DocumentReference['surface']): Promise<SearchPage> {
-      try { return { ...await searchPage(surface, worldId, title, abort.signal), failed: false }; }
-      catch { return { results: [], next: null, failed: true }; }
+      try {
+        const page = await searchPage(surface, worldId, title, abort.signal, undefined,
+          ms => { timing[surface].server = ms; });
+        timing[surface].elapsed = performance.now() - started;
+        return { ...page, failed: false };
+      } catch { return { results: [], next: null, failed: true }; }
     }
     void Promise.all([read('build'), read('plan')]).then(([build, plan]) => {
-      if (!abort.signal.aborted) setCurrent({ build, plan });
+      if (!abort.signal.aborted) setCurrent({ build, plan, timing });
     });
   }
 
@@ -131,7 +140,14 @@ export function DocumentTitleSearch({ worldId, inputRef, onResultsReady, visible
     setLoadingMore(false);
   }
 
-  return <div hidden={!visible} data-document-search-ms={visible && !incomplete && hasResults ? searchMs?.toFixed(1) : undefined}>
+  const sample = visible && !incomplete && hasResults && searchMs !== undefined ? current.timing : undefined;
+  return <div hidden={!visible}
+    data-document-search-ms={sample && searchMs?.toFixed(1)}
+    data-search-delay-ms={sample?.delay.toFixed(1)}
+    data-search-build-ms={sample?.build.elapsed?.toFixed(1)}
+    data-search-plan-ms={sample?.plan.elapsed?.toFixed(1)}
+    data-search-build-server-ms={sample?.build.server?.toFixed(1)}
+    data-search-plan-server-ms={sample?.plan.server?.toFixed(1)}>
     <label>
       Document title
       <input ref={inputRef} type="search" value={query} maxLength={120}

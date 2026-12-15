@@ -3222,6 +3222,22 @@ it.each(['prepare','confirm'])('refuses non-loopback first-World %s before sendi
   vi.restoreAllMocks();vi.unstubAllEnvs();
 });
 
+it("reads only numeric Buddy inventory durations from optional Server-Timing", async () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch");
+  const record = vi.fn();
+  try {
+    for (const value of ["edge;dur=2, buddy;dur=12.3", "buddy;dur=invalid", "otherbuddy;dur=45", ""]) {
+      fetchSpy.mockResolvedValueOnce(Response.json({ records: [] }, { headers: { "Server-Timing": value } }));
+      await listWorkspacePageInventory({}, undefined, undefined, record);
+    }
+    fetchSpy.mockResolvedValueOnce(Response.json({ records: [] }, { headers: { "Server-Timing": "buddy;dur=0.0" } }));
+    await listWorldPlanInventoryPage("world", undefined, undefined, undefined, record);
+    expect(record.mock.calls).toEqual([[12.3], [0]]);
+  } finally {
+    fetchSpy.mockRestore();
+  }
+});
+
 it("forwards exact World Plan cursor timestamps and cancellation", async () => {
   const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
     world_id: "world one", records: [], next_before_updated_at: null, next_before_document_id: null,
