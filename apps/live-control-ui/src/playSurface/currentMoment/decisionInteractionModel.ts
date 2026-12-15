@@ -3,9 +3,9 @@ import type {
   NativeRunbookChoiceV2,
   NativeRunbookOptionV2,
   NativeRunbookReadyV2,
+  NativeRunbookSceneV2,
 } from "../runbook/nativeRunbookProjection";
 import type { AuthoredRelevance } from "../runbook/v2RuntimeProjection";
-import type { PlayRunReferenceManifestV2 } from "../../api/types";
 
 export type DecisionSelectionPlan =
   | { kind: "noop" }
@@ -16,6 +16,7 @@ export type BranchRelevance = {
   targetId: string;
   title: string;
   relevance: AuthoredRelevance;
+  destination?: NativeRunbookSceneV2;
 };
 
 export function operableDecisions(
@@ -72,38 +73,40 @@ export function planClearSelection(
   return { kind: "write", selections: next };
 }
 
-export function humanTitleForTarget(deck: NativeRunbookReadyV2, targetId: string): string {
-  for (const beat of deck.beats) {
-    if (beat.id === targetId) return beat.title;
-    const scene = beat.scenes.find((entry) => entry.id === targetId);
-    if (scene) return scene.title;
-  }
-  return targetId;
-}
-
-export function choiceTargetIds(
-  choice: NativeRunbookChoiceV2,
-  edges: PlayRunReferenceManifestV2["edges"],
-): string[] {
-  const optionIds = new Set(choice.options.map((option) => option.id));
-  const seen = new Set<string>();
-  const ids: string[] = [];
-  for (const edge of edges) {
-    if (!optionIds.has(edge.option_id)) continue;
-    if (seen.has(edge.target_id)) continue;
-    seen.add(edge.target_id);
-    ids.push(edge.target_id);
-  }
-  return ids;
-}
-
 export function choiceBranchRelevance(
   deck: NativeRunbookReadyV2,
   choice: NativeRunbookChoiceV2,
+  selectedOptionId: string | undefined,
 ): BranchRelevance[] {
-  return choiceTargetIds(choice, deck.manifest.edges).map((targetId) => ({
-    targetId,
-    title: humanTitleForTarget(deck, targetId),
-    relevance: deck.relevanceByTargetId[targetId] ?? "default",
-  }));
+  const optionIds = new Set(choice.options.map(option => option.id));
+  const rows = new Map<string, BranchRelevance>();
+  const activated = new Set<string>();
+  for (const { option_id, target_id, effect } of deck.manifest.edges) {
+    if (!optionIds.has(option_id)) continue;
+    if (!rows.has(target_id)) rows.set(target_id, {
+      targetId: target_id, title: target_id, relevance: deck.relevanceByTargetId[target_id] ?? "default",
+    });
+    if (option_id === selectedOptionId && effect === "activate") activated.add(target_id);
+  }
+
+  // Keep manifest order even when the destination appears earlier in the deck.
+  const ordered = [...rows.values()];
+  for (const beat of deck.beats) {
+    if (!rows.size) break;
+    const parent = rows.get(beat.id);
+    if (parent) {
+      parent.title = beat.title;
+      if (activated.has(beat.id)) parent.destination = beat.scenes[0];
+      rows.delete(beat.id);
+    }
+    for (const scene of beat.scenes) {
+      if (!rows.size) break;
+      const row = rows.get(scene.id);
+      if (!row) continue;
+      row.title = scene.title;
+      if (activated.has(scene.id)) row.destination = scene;
+      rows.delete(scene.id);
+    }
+  }
+  return ordered;
 }
