@@ -53,14 +53,17 @@ it("opens with current World first, filters Worlds, and only pages through an ex
   expect(screen.queryByText("Grove")).toBeNull();
 });
 
-it("reuses the matching World folder through search and deletion preview", async ({ onTestFinished }) => {
+it("reuses the matching World folder through search, pagination and deletion preview", async ({ onTestFinished }) => {
   const read = vi.fn();
-  const folder = vi.spyOn(library, "readFolder").mockResolvedValue({
+  const folder = vi.spyOn(library, "readFolder").mockResolvedValueOnce({
+    next: { updatedAt: "t", documentId: "39" },
     items: Array.from({ length: 40 }, (_, i) => ({
       get name() { read(i); return `Page ${i}`; },
       href: `/build?world=w&documentId=${i}`,
       removal: { folder: "pages" as const, id: String(i), revision: 1 },
     })),
+  }).mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
+    items: [{ name: "Last Page", href: "/build?world=w&documentId=40" }],
   });
   onTestFinished(() => folder.mockRestore());
   vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp");
@@ -71,13 +74,32 @@ it("reuses the matching World folder through search and deletion preview", async
   fireEvent.change(screen.getByRole("searchbox"), {target:{value:" WiLL "}});
   expect(screen.queryByText("Alpine")).toBeNull();
   expect(read).not.toHaveBeenCalled();
+  await click("Load more");
+  await click("Retry");
+  expect(await screen.findByText("Last Page")).toBeVisible();
+  expect(read).not.toHaveBeenCalled();
   await click("Delete Page 0");
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Cancel");
   expect(read.mock.calls.filter(([i]) => i !== 0)).toHaveLength(0);
   expect(link).toBeVisible();
-  expect(folder).toHaveBeenCalledOnce();
+  expect(folder).toHaveBeenCalledTimes(3);
   expect(api.workspaceDeletion).toHaveBeenCalledOnce();
+});
+
+it("drops a late page after switching folders during pagination", async () => {
+  let finish!: (result: typeof page) => void;
+  const inventory = vi.mocked(api.listWorkspacePageInventory)
+    .mockResolvedValueOnce({ ...page, next_before_document_id: "a", next_before_updated_at: "t" } as never)
+    .mockImplementationOnce(() => new Promise(resolve => { finish = result => resolve(result as never); }));
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  await click("Load more");
+  await click("Statblocks");
+  expect(inventory.mock.calls[1][2]?.aborted).toBe(true);
+  await act(async () => finish({ ...page, records: [{ ...record, document_id: "b", title: "Late" }] }));
+  expect(await screen.findByText("Owl")).toBeVisible();
+  expect(screen.queryByText(/Brook|Late/)).toBeNull();
 });
 
 it("rejects mismatched World data and preserves unsaved review guards", async () => {
