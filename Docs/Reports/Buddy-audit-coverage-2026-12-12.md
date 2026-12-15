@@ -1351,3 +1351,10 @@ that crop with the original digest, without uploading again. For a single
 later crop this avoids sending two regions instead of one and removes the
 manual removal step. 56 viewer and extraction tests, 11 selected catalog
 tests and both TypeScript checks passed. No OCR throughput claim.
+
+Independent review identified a second synthetic selection. Whole-document
+extraction persisted its first page locally even if extraction failed. A
+two-page regression observed one shortcut write before and zero after,
+with both full pages still submitted. Keep existing stored entries since an
+explicit full-page selection is indistinguishable from the old shortcut.
+57 viewer and extraction cases passed after this change.

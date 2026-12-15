@@ -392,7 +392,7 @@ it("retries a failed source when the reviewer reselects its region", async () =>
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it("extracts only the chosen crop after paging through a catalog PDF", async () => {
+async function mockTwoPagePdf() {
   const { getDocument } = await import("pdfjs-dist");
   const draw = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
   vi.mocked(getDocument).mockReturnValueOnce({
@@ -402,6 +402,11 @@ it("extracts only the chosen crop after paging through a catalog PDF", async () 
     }),
     destroy: async () => {},
   } as unknown as ReturnType<typeof getDocument>);
+  return draw;
+}
+
+it("extracts only the chosen crop after paging through a catalog PDF", async () => {
+  const draw = await mockTwoPagePdf();
   const fetch = vi.mocked(authenticatedApiFetch).mockClear();
   const headers = { "X-Pdf-Sha256": region.content_sha256, "X-Pdf-Created-At": "2026-12-12T00:00:00Z" };
   fetch.mockResolvedValueOnce({ response: new Response("%PDF-fixture", { headers }), csrf: null, requestEpoch: 1 });
@@ -438,4 +443,23 @@ it("extracts only the chosen crop after paging through a catalog PDF", async () 
     if (read) Object.defineProperty(File.prototype, "arrayBuffer", read);
     else Reflect.deleteProperty(File.prototype, "arrayBuffer");
   }
+});
+
+it("extracts every page without saving page one as a region shortcut", async () => {
+  await mockTwoPagePdf();
+  const file = new File(["%PDF-fixture"], "fixture.pdf");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode("%PDF-fixture").buffer });
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear();
+  const receipt = { source_revision_id: region.source_revision_id, content_sha256: region.content_sha256 };
+  fetch.mockResolvedValueOnce({ response: Response.json(receipt), csrf: null, requestEpoch: 1 });
+  fetch.mockResolvedValueOnce({ response: new Response(null, { status: 503 }), csrf: null, requestEpoch: 1 });
+  const saveShortcut = vi.fn();
+  render(<PdfPages file={file} worldId="whole" onRetained={saveShortcut} />);
+  fireEvent.click(await screen.findByText("Extract whole PDF"));
+  await screen.findByRole("alert");
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toMatchObject({
+    whole_pdf: true,
+    regions: [1, 2].map(page => ({ ...receipt, page, left: 0, top: 0, right: 1, bottom: 1 })),
+  });
+  expect(saveShortcut).not.toHaveBeenCalled();
 });
