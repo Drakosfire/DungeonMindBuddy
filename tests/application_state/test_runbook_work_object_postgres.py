@@ -169,6 +169,43 @@ def test_object_revision_can_advance_while_revision_n_stays(
     assert current.work_object.object_revision == drafted.object_revision
 
 
+def test_revision_reads_skip_draft_text_and_reuse_the_current_pin(
+    application_state_dsn, monkeypatch,
+):
+    import psycopg
+    from application_state.content import service
+
+    book = service.create_runbook(title="Read count", campaign_id="longmont-c2")
+    ident = str(book.work_object_id)
+    service.commit_runbook(ident, "First")
+    _, latest = service.commit_runbook(ident, "Second")
+    execute = psycopg.Cursor.execute
+    queries = []
+
+    def track(cursor, query, *args, **kwargs):
+        if isinstance(query, str):
+            queries.append(query.lower())
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", track)
+    for state in ("clean", "dirty", "absent"):
+        if state == "dirty":
+            service.autosave_runbook(ident, "Draft " * 10000)
+        elif state == "absent":
+            with psycopg.connect(application_state_dsn) as conn:
+                conn.execute("DELETE FROM content.working_copy WHERE work_object_id = %s",
+                             (book.work_object_id,))
+        for pin in (None, 2, 1):
+            queries.clear()
+            result = (service.current_committed_revision(ident) if pin is None
+                      else service.exact_committed_revision(ident, pin))
+            assert result.has_divergent_working_copy is (state == "dirty")
+            if pin != 1:
+                assert result.work_revision == latest
+            assert not any("from content.working_copy" in q and "markdown" in q for q in queries)
+            assert sum("from content.work_revision" in q for q in queries) == (2 if pin == 1 else 1)
+
+
 def test_divergent_working_copy_blocks_start_run_but_not_existing_run_n(
     tmp_path: Path, application_state_dsn: str
 ) -> None:

@@ -347,6 +347,19 @@ def upsert_working_copy(conn: psycopg.Connection, copy: WorkingCopy) -> WorkingC
     return replace_working_copy(conn, copy)
 
 
+def working_copy_differs(conn: psycopg.Connection, current: WorkRevision) -> bool:
+    """Compare the stored digest without transferring the draft Markdown."""
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT EXISTS (
+                SELECT 1 FROM content.working_copy
+                WHERE work_object_id = %s AND content_sha256 IS DISTINCT FROM %s
+            ) AS divergent""",
+            (current.work_object_id, current.content_sha256),
+        )
+        return cur.fetchone()["divergent"]
+
+
 def get_working_copy_revision(
     conn: psycopg.Connection, work_object_id: UUID
 ) -> int | None:
