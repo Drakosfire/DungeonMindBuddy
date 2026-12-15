@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { authenticatedApiFetch } from "../api/liveApi";
 import { pdfRegionKey, type PdfLocator } from "../api/retainedPdfRegions";
+import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
+
+function regionPosition({ left, top, right, bottom }: PdfLocator) {
+  const row = bottom <= 0.5 ? "top" : top >= 0.5 ? "bottom" : "";
+  const column = right <= 0.5 ? "left" : left >= 0.5 ? "right" : "";
+  return [row, column].filter(Boolean).join(" ") || (right - left === 1 && bottom - top === 1 ? "whole page" : "center");
+}
 
 export function StartPdfStatblockReview({
   worldId, regions, onRemoveRegion, prepareRegions, prepareWholePdf,
@@ -91,15 +98,25 @@ export function StartPdfStatblockReview({
   if (!regions.length && !prepareRegions && !prepareWholePdf && !pending && !saved && !conflict && !error) return null;
 
   return <section aria-label="Statblock review source regions">
-    {regions.length > 0 && <h4>Selected statblock regions</h4>}
-    <ul>
-      {regions.map(region => <li key={pdfRegionKey(region)}>
-        Page {region.page}
-        <button type="button" onClick={() => onRemoveRegion(region)} disabled={pending || saved}>
-          Remove
-        </button>
+    {regions.length > 0 && <ul className="pdf-selected-regions" aria-label="Selected statblock regions">
+      {regions.map((region, index) => <li key={pdfRegionKey(region)}>
+        <svg aria-hidden="true" width="18" height="24" viewBox="0 0 18 24">
+          <rect x="1" y="1" width="16" height="22" rx="1" fill="none" stroke="currentColor" />
+          <rect x={1 + region.left * 16} y={1 + region.top * 22}
+            width={(region.right - region.left) * 16} height={(region.bottom - region.top) * 22}
+            fill="currentColor" stroke="currentColor" />
+        </svg>
+        Region {index + 1} · Page {region.page}
+        <SurfaceNavbarIconButton icon="remove" disabled={pending || saved}
+          label={`Remove region ${index + 1} from page ${region.page}, ${regionPosition(region)}`}
+          onClick={event => {
+            const item = event.currentTarget.closest("li");
+            const neighbor = item?.nextElementSibling ?? item?.previousElementSibling;
+            (neighbor?.querySelector("button") ?? item?.closest("section")?.querySelector("summary"))?.focus();
+            onRemoveRegion(region);
+          }} />
       </li>)}
-    </ul>
+    </ul>}
     {saved || conflict ? <>
       <a target="_blank" rel="noopener" href={`/build?${new URLSearchParams({ world: worldId, pdfReview: id }).toString()}`}>
         {conflict ? "Open existing statblock review" : "Open statblock review"}

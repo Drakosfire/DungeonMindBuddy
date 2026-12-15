@@ -47,3 +47,65 @@
   width: 100%;
   resize: vertical;
 }
+
+.pdf-extractor-toolbar .pdf-selected-regions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+  padding: 0;
+  list-style: none;
+}
+
+.pdf-selected-regions li {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  padding-inline-start: .375rem;
+  font-size: .875rem;
+  color: #e5edf8;
+  background: #222e41;
+  border-radius: .375rem;
+}
+
+.pdf-selected-regions li > svg {
+  color: #efc16d;
+}
+
+.pdf-extractor-toolbar .pdf-selected-regions button {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid #596980;
+  border-radius: .375rem;
+  background: #182130;
+  color: #e5edf8;
+}
+
+.pdf-selected-regions button:hover:not(:disabled) {
+  border-color: #efc16d;
+  color: #efc16d;
+}
+
+.pdf-selected-regions button:focus-visible {
+  outline: 2px solid #efc16d;
+  outline-offset: 1px;
+}
+
+.pdf-selected-regions li:focus-within {
+  position: relative;
+}
+
+.pdf-selected-regions button:focus-visible::after {
+  content: attr(aria-label);
+  position: absolute;
+  inset: 0 calc(2rem + 3px) 0 0;
+  display: grid;
+  place-items: center;
+  padding-inline: .25rem;
+  background: #222e41;
+  font-size: .75rem;
+  line-height: 1.1;
+  pointer-events: none;
+}

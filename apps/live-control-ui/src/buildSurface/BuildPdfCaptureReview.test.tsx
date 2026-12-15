@@ -208,7 +208,7 @@ it.each([[true, true], [false, true], [false, false]])(
     expect(convertToViewportPoint).toHaveBeenCalledTimes(conversions);
     expect(getTextContent).toHaveBeenCalledTimes(3);
     fireEvent.click(screen.getByText("Add another region"));
-    const [first, second] = screen.getAllByText("Remove");
+    const [first, second] = screen.getAllByRole("button", { name: /^Remove region / });
     fireEvent.click(first);
     expect(screen.getByText("Region added")).toBeDisabled();
     expect(screen.getByText("Extract statblock")).toBeEnabled();
@@ -338,7 +338,7 @@ it("waits for the restored PDF page to render before enabling capture", async ()
   expect(capture).toBeDisabled();
   finish();
   await waitFor(() => expect(capture).toBeEnabled());
-  fireEvent.click(screen.getByText("Remove"));
+  fireEvent.click(screen.getByRole("button", { name: /^Remove region / }));
   expect(capture).toBeDisabled();
   expect(screen.queryByText("Extract statblock")).toBeNull();
 });
@@ -432,7 +432,7 @@ it("extracts only the chosen crop after paging through a catalog PDF", async () 
   try {
     render(<BuildPdfPreview worldId="catalog" initialRetained={region.source_revision_id} persistShortcuts={false} />);
     await screen.findByLabelText("PDF page 1");
-    expect(screen.queryByText("Selected statblock regions")).toBeNull();
+    expect(screen.queryByRole("list", { name: "Selected statblock regions" })).toBeNull();
     expect(screen.queryByText("Clear selection")).toBeNull();
     expect(screen.queryByText("Extract statblock")).toBeNull();
     expect(screen.getByText("Extract whole PDF")).toBeEnabled();

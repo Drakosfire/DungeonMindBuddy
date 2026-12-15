@@ -32,11 +32,22 @@ it("creates a review from multiple selected source regions and guidance", async 
   );
 });
 
-it("lets the author remove a selected region before extraction", () => {
+it("distinguishes same-page regions and moves focus to the remaining action", () => {
   const onRemoveRegion = vi.fn();
-  render(<StartPdfStatblockReview worldId="elderwyld" regions={[first, second]} onRemoveRegion={onRemoveRegion} />);
-  fireEvent.click(screen.getAllByRole("button", { name: "Remove" })[0]);
+  const right = { ...second, page: first.page };
+  const view = (regions: typeof first[]) =>
+    <StartPdfStatblockReview worldId="elderwyld" prepareWholePdf={async () => [first]} regions={regions} onRemoveRegion={onRemoveRegion} />;
+  const { rerender } = render(view([first, right]));
+  const leftButton = screen.getByRole("button", { name: "Remove region 1 from page 1, left" });
+  const rightButton = screen.getByRole("button", { name: "Remove region 2 from page 1, right" });
+  fireEvent.click(leftButton);
   expect(onRemoveRegion).toHaveBeenCalledWith(first);
+  rerender(view([right]));
+  expect(rightButton).toHaveFocus();
+  fireEvent.click(rightButton);
+  expect(onRemoveRegion).toHaveBeenLastCalledWith(right);
+  rerender(view([]));
+  expect(screen.getByText("Extraction options")).toHaveFocus();
 });
 
 it("shows incomplete extraction details without opening or saving a review", async () => {

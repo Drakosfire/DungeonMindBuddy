@@ -1374,3 +1374,20 @@ Three retention configurations reproduced the stale Extract statblock action.
 After the change all 57 focused cases passed, including removing the other
 crop first and clearing a restored selection before capture. Both TypeScript
 checks passed. No change to whole-file extraction or service availability.
+
+### Distinguishing PDF regions at eeef2f754bf
+
+Reviewed apps/live-control-ui/src/buildSurface/StartPdfStatblockReview.tsx
+1–19 and 90–end, its test 1–40, BuildPdfCaptureReview.test.tsx 205–220,
+335–345 and 428–440 and BuildPdfPreview.css in full. On 49486763941
+both adjacent crops read Page 5 with identical Remove buttons. Their list
+pushed the canvas from y 229 to 317. Use the existing toolbar, number
+regions in extraction order and show normalized bounds without producing
+thumbnails. Keep the page number and describe the location on each action.
+The shared minus button removes only that selection. Focus follows the next
+row, previous row or extraction options.
+
+Local browser fixture with four regions showed one row at 900 CSS pixels
+and clean wrapping at 350. Fixed pale button contrast on the dark toolbar.
+Keyboard traversal exposed the action label with a gold focus outline and
+four removals returned focus to Extraction options. 57 focused cases passed.
