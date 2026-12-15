@@ -16,14 +16,19 @@ from tests.test_saved_turn_recovery import world_chat, TURN_URL, _outcome, _stat
 from tests.turn_worker_loss import kill_worker_at
 
 
-@pytest.mark.parametrize("operation", ["atomic", "connect", "add"])
-def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, monkeypatch, operation):
+@pytest.mark.parametrize("operation,draft", [
+    ("atomic", False), ("connect", False), ("connect", True), ("add", False),
+])
+def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, monkeypatch, operation, draft):
     chat = world_chat
     step = f"{operation}:1" if operation != "atomic" else None
     from tests.test_pi_graph_connect import SAVE, ADD, Wire
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     chat.app.state.native_statement_writer_transport = Wire(
         {"add": "add_person", "connect": "graph_connect", "atomic": "graph_create_and_connect"}[operation])
+    if operation == "connect":
+        from apps.live_control_server.services.play_jev_harness import WorldPiRuntime
+        chat.app.state.agent_turn_runtime = WorldPiRuntime(decision_transport=chat.app.state.native_statement_writer_transport)
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     monkeypatch.setattr(graph, "NativeGraphExplorerStore", NativeGraphExplorerStore)
     principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
@@ -48,6 +53,9 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     }
     if operation != "atomic":
         payload.update(message=ADD if operation == "add" else SAVE, surface={"surface_id": "plan", "instance_id": key})
+    if draft:
+        payload.update(surface={"surface_id": "build", "instance_id": key},
+                       working_text=dict(title="Orchard", text="Apple pie", selection="", truncated=False))
     parent, worker = multiprocessing.Pipe()
 
     def ask_owner(command, **kwargs):
@@ -83,6 +91,13 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     status = _status(chat.client, chat.world, key).json()
     assert status["continuation"] and status["status"] == "effect_uncertain"
     identity = {k: status[k] for k in ("conversation_id", "turn_id", "revision")}
+    if draft:
+        excerpt = payload.pop("working_text")
+        changed = chat.client.post(TURN_URL, json={
+            **payload, "continuation": identity, "working_text": {**excerpt, "text": "Different page"},
+        })
+        assert changed.status_code == 409, changed.text[:300]
+        assert changed.json()["detail"]["code"] == "turn_idempotency_conflict"
     for _ in range(2):
         response = chat.client.post(TURN_URL, json={**payload, "continuation": identity})
         assert response.status_code == 200, response.text[:300]

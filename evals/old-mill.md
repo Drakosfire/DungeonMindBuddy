@@ -174,6 +174,19 @@ December 15, 2026. [#7336](https://github.com/Drakosfire/DungeonMindBuddy/pull/7
 
 This proves a recognized command with the source mentioned first. Reversed mention order in natural language, dialogue, retry on this release and access from other origins remain unverified. Keep G03 partial.
 
+### OM03 shared opening
+
+December 15 · isolated candidate on `49632704063`. Use the [baseline setup](#om03-conversational-baseline) with each surface and variant below. Ordinary Send, real providers, one directed assertion with the exact predicate, both links, Graph reload, fresh chat lookup and unchanged documents in all 12. The fixture isolates the background Markdown reader to prevent unrelated bakery ingestion during the pinned check. It does not test concurrent ingestion. The earlier command-only implementation missed all four natural requests. Times are Send to visible Trace in ms, followed by local result SHA-256 prefixes.
+
+| Origin | natural | long-role | patron |
+| --- | --- | --- | --- |
+| saved Build | 2350 f161005723 | 2350 45b4545b35 | 2348 ad2bb8c4ff |
+| blank Build | 2340 301ad37ef0 | 2342 9968e50f43 | 1836 c5c60d78c0 |
+| saved Adventure | 2350 8a971a119e | 2357 cf23fd685e | 1852 e33ff48180 |
+| empty Adventure | 2334 877f35a50b | 1834 995d4fb366 | 2336 e43814a998 |
+
+Including lookup, 84 Jev 1.14.0 calls (119135 input, 21823 output) and 12 GPT-6 Luna calls (18016 input, 1385 output). Billing unavailable. Earlier candidates shortened explicit roles or included articles in derived predicates. Keep both controls together. The four independently prepared variants (ownership, guard, residence, already) have now been opened and are regression cases. No hosted qualification here.
+
 ### OM03 conversational baseline
 
 **December 15 · product at `78d3e75bacd` · isolated browser.** Use the [replay setup](#isolated-om03-3-replay) with `--case OM03-access --surface prep --variant natural`. The [cases](buddy_benchmark/old_mill_access.py) use fresh Worlds with an unrelated orchard Plan and bakery page. The [browser](buddy_benchmark/old_mill_access.cjs) sends ordinary messages. The command and natural rows use the exact pair above. World means Plan chat with no primary work. No Run claim.

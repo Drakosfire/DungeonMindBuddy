@@ -146,6 +146,14 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
         return await write(driver.measured_proof() if driver is not None else None)
 
     try:
+        if rounds is not None and getattr(getattr(rounds.current, "parent", None), "offer_connect", False):
+            # Resolve the opening before starting Pi, as for saved work. Keep
+            # the same rounds and client for any subsequent source decisions.
+            await rounds.decide()
+            event = rounds.current.selection_event
+            if event.world_action:
+                return event
+            rounds.apply()
         return await run_loop(dialogue=dialogue, question=adapter.request.message, rounds=rounds,
                               write=deliver, trace=getattr(adapter, "trace", None),
                               revision=lambda: pending(adapter), resolve=resolve)

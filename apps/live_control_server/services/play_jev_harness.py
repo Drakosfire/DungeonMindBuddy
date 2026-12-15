@@ -38,10 +38,15 @@ class _Discussion(GovernedConversationRuntime):
                 rules.restore_committed_lookup()
             else:
                 driver = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, retained_navigation=retained_navigation)
-            return asyncio.run(run_conversation(
+            result = asyncio.run(run_conversation(
                 driver, adapter=adapter, dialogue=dialogue, write=write,
                 transport=self.decision_transport, api_key=self.decision_api_key,
             ))
+            from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+            if type(result) is NativeRetrievalSelectedV1 and result.world_action:
+                from .conversation_graph_write import connect_from_opening
+                return connect_from_opening(adapter, result, dialogue, driver.calls, self.decision_transport)
+            return result
         except BaseException:
             failed = True
             raise

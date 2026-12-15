@@ -2,6 +2,7 @@
 
 import json
 import os
+from unittest.mock import patch
 
 import psycopg
 
@@ -14,7 +15,21 @@ from .old_mill_connect import (
     setup_world,
 )
 
+# Frozen independently before the shared opening was integrated. Only the
+# names and messages enter the fixture. Score direction after browser Send.
+FROZEN = {
+    "ownership": ("Mara Venn", "Copper Orchard", ["Please record that Mara Venn owns Copper Orchard."], "owns"),
+    "guard": ("Torin Vale", "Mistfall Pass", ["For Mistfall Pass, add the fact that Torin Vale guards it."], "guards"),
+    "residence": ("Zella Briar", "Lantern Quay", [
+        "I'm working on Zella Briar and Lantern Quay.", "Save that she lives in it.",
+    ], "lives_in"),
+    "already": ("Orla Reed", "Cloudspire Keep", [
+        "Have we already recorded that Orla Reed owns Cloudspire Keep?",
+    ], None),
+}
+
 CASES = {
+    **{key: messages for key, (_, _, messages, _) in FROZEN.items()},
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
     "role": ["Connect Elira Vale to Northern Watch as captain."],
     "long-role": ["Connect Elira Vale to Northern Watch as captain of the royal city guard."],
@@ -32,6 +47,8 @@ CASES = {
         "Put that relationship in the Graph.",
     ],
     "hypothetical": ["What if Elira Vale led the Northern Watch?"],
+    "advice": ["How can I connect Elira Vale to Northern Watch as leads in the Graph?"],
+    "decline": ["Don't connect Elira Vale to Northern Watch as leads. Leave things as they are."],
     "quote": [
         "Explain the instruction “Connect Elira Vale to Northern Watch as leads.” Do not carry it out."
     ],
@@ -40,7 +57,7 @@ CASES = {
     ],
     "ambiguous": ["Connect Elira to Northern Watch as leads."],
 }
-NO_GRAPH_WRITE = {"missing-role", "hypothetical", "quote", "ambiguous", "page"}
+NO_GRAPH_WRITE = {"already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
 def exercise(out, bundle, surface, variant):
@@ -56,6 +73,10 @@ def exercise(out, bundle, surface, variant):
     names = list(MILL_OBJECTS)
     source, label, target = "Elira Vale", "leads", "Northern Watch"
     lookup = "Who leads the Northern Watch?"
+    if variant in FROZEN:
+        source, target, _, label = FROZEN[variant]
+        names.extend(((source, "person"), (target, "location")))
+        lookup = f"What does the Graph record about {source} and {target}?"
     if variant in {"role", "long-role", "missing-role"}:
         names.append(("Captain", "person"))
         label = "captain_of_the_royal_city_guard" if variant == "long-role" else "captain"
@@ -123,6 +144,9 @@ def exercise(out, bundle, surface, variant):
         before = operations(conn)
     spec = dict(entry=entry, prompts=CASES[variant], lookup=lookup)
     with (
+        # This fixture saves unrelated prose immediately before Send. Keep
+        # automatic ingestion from racing the pinned World during the check.
+        patch("apps.live_control_server.services.automatic_markdown_reader.run_markdown_import_reader"),
         mount(bundle, sock, world, principal),
         drive(out, origin, token, world, pid, "OM03-access", access=spec) as client,
     ):
@@ -181,6 +205,12 @@ def exercise(out, bundle, surface, variant):
         assert actions == expected_actions, (actions, expected_actions)
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
+            if variant not in {"missing-role", "ambiguous"}:
+                assert not any(
+                    decision.get("choice") == "graph_connect"
+                    for attempt in turn["trace"]["attempts"]
+                    for decision in attempt.get("decision_actions") or []
+                ), "Discussion entered relationship binding"
             assert not any(
                 o["kind"] == "pi_action"
                 and o["stage"] in {"invoked", "committed"}
@@ -198,6 +228,11 @@ def exercise(out, bundle, surface, variant):
     write = observed[write_index]
     receipt = write["saved"].get("graph_write_receipt")
     assert receipt, "No verified Graph save"
+    assert any(
+        decision["choice"] == "graph_connect"
+        for attempt in write["trace"]["attempts"]
+        for decision in attempt.get("decision_actions") or []
+    ), "Connect must be selected from the conversational opening"
     assert len(turns) == len(spec["prompts"]) + 1
     assert write["after"] == result["after"] == observed[-1]["after"]
     (edge,) = result["after"]["edges"]

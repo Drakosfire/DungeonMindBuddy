@@ -672,7 +672,7 @@ class TurnContinuation:
     client_turn_id: str
 
     @staticmethod
-    def frozen_intent(turn, submitted):
+    def frozen_intent(turn, submitted, *, conn=None):
         """The browser deliberately keeps the editor excerpt out of local storage."""
         from .native_execution import NativeWorldActionV1
         from .types import WorldQuestionIntentV1
@@ -682,6 +682,12 @@ class TurnContinuation:
             action = getattr(getattr(execution, "policy", None), "action", None)
             if type(action) is NativeWorldActionV1:
                 return submitted.model_copy(update={"working_text": action.intent.working_text})
+            if conn is not None and isinstance(turn, Turn) and turn.provenance.direct_graph_write:
+                # The Graph owner retained the opening. Fill only the omitted
+                # excerpt for the fingerprint check, never for a new dispatch.
+                excerpt = repo.graph_opening_excerpt(conn, turn)
+                if excerpt is not None:
+                    return submitted.model_copy(update={"working_text": excerpt})
         return submitted
 
     @staticmethod
@@ -1603,8 +1609,8 @@ class AgentConversationService:
             turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
             turn_meta = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
             _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
-        if self.continuation is not None:
-            submitted_intent = self.continuation.frozen_intent(turn, submitted_intent)
+            if self.continuation is not None:
+                submitted_intent = self.continuation.frozen_intent(turn, submitted_intent, conn=conn)
         if isinstance(submitted_intent, GovernedTurnIntent):
             digest_v1 = None
             digest_v2 = submitted_turn_intent_fingerprint_v2(submitted_intent)
@@ -2337,6 +2343,21 @@ class AgentConversationService:
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
         return updated, True
+
+    def claim_opening_connect(self, world_id, conversation_id, turn_id, *,
+                              expected_revision, expected_attempt, observation_id):
+        """Transfer an unopened source request to the Graph owner under the same live claim."""
+        from .retry import require_leaf
+        from .surface_action_catalog import require_connect_selection
+
+        with self._transaction(_ready_dsn()) as conn:
+            turn = _ordinary_mutation_turn(repo.lock_turn(conn, _world_id(world_id), turn_id), conversation_id)
+            if (turn is None or turn.conversation_id != conversation_id or turn.status != "running"
+                    or turn.revision != expected_revision or turn.attempt != expected_attempt):
+                raise ApplicationStateConflictError("The Graph request lost its claim")
+            require_leaf(conn, turn)
+            require_connect_selection(turn, observation_id)
+            return repo.claim_opening_connect(conn, turn), True
 
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):

@@ -27,6 +27,9 @@ def trace_decision_actions(execution, *, start, stop):
         if kind in {"build_opening_intent_selected_v1", "native_play_intent_selected_v1"}:
             action = "opening_validated"
             choice = event.get("requested_work")
+        elif kind == "native_retrieval_selected_v1" and event.get("world_action"):
+            action = "opening_validated"
+            choice = event["world_action"]
         elif kind in {"build_requested_work_resolved_v1", "plan_requested_work_selected_v1",
                       "plan_requested_work_selected_v2", "plan_requested_work_selected_v3",
                       "native_plan_opening_selected_v1", "native_plan_opening_selected_v2",
@@ -39,6 +42,7 @@ def trace_decision_actions(execution, *, start, stop):
             action = "source_prepared"
         elif kind == "native_plan_author_scope_observed_v1":
             action = "scope_recorded"
+            choice = event.get("scope_observation", {}).get("requested_work")
         elif kind == "native_plan_graph_need_observed_v1":
             action = "graph_need_validated"
             choice = event.get("choice")

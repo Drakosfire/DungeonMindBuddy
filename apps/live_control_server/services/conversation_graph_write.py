@@ -13,6 +13,88 @@ from . import native_graph_explorer as explorer, pi_graph_connect
 command_for_turn = pi_graph_connect.discover
 
 
+def has_write_authority(request, principal):
+    scope = request.owner_scope
+    return (
+        getattr(principal, "role", None) == "gm"
+        and getattr(principal, "auth_method", None) == "hosted_owner"
+        and scope is not None and scope.kind == "world"
+        and getattr(request.graph_request, "world_id", None) in (None, scope.world_id)
+    )
+
+
+def can_connect(request, principal):
+    return (
+        has_write_authority(request, principal)
+        and request.surface.surface_id in {"plan", "build", "index"}
+        and not request.plan_requested_operation and not request.clarification_choice
+        and not request.reviewed_step and not request.native_statement_selection
+    )
+
+
+def connect_from_opening(adapter, observed, dialogue, calls, transport):
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+
+    if not can_connect(adapter.request, adapter.native_principal):
+        raise AgentTurnServiceError("Connect requires the signed-in World owner.",
+                                    code="conversation_graph_write_denied", status_code=403)
+    fence = adapter.fence
+    turn = _require_fresh_execution_append(fence.commit("claim_opening_connect", observation_id=observed.event_id))
+    command = pi_graph_connect.ConnectRequest(turn.user_text, tuple(dialogue[-2:]))
+    try:
+        adapter.turn = complete_claim(
+            fence, command, principal=adapter.native_principal, calls=calls,
+            transport=transport, capture=adapter.context_capture,
+        )
+        return adapter.turn
+    finally:
+        adapter.fence = None
+
+
+def complete_claim(fence, command, *, principal, calls, transport, capture=None, verified_reply=None):
+    """One fenced execution, receipt and failure path, including resumed writes."""
+    from application_state.agent_conversation.types import TurnFailure, TurnResult
+    from .agent_context_trace_collector import ContextTraceCollector
+    from .agent_turn_service import AgentTurnServiceError, ApplicationStateError
+
+    current = fence.turn
+    root = str(current.provenance.graph_write_root_turn_id or current.turn_id)
+    try:
+        try:
+            capture = capture or ContextTraceCollector(fence)
+            context = dict(renew=fence.renewer.renew_now, trace=fence.trace, calls=calls,
+                           transport=transport, observe=capture.observe)
+            if verified_reply is not None:
+                identity = _identity(current.world_id, root, step=command.step)
+                pi_graph_connect.record_action(capture.observe, identity, "recovered", verified_reply, tool=command.tool)
+                if getattr(command, "link", None):
+                    context["verified"] = verified_reply
+                    verified_reply = None
+            reply = verified_reply if verified_reply is not None else execute(
+                command, principal=principal, world_id=current.world_id, turn_id=root, **context,
+            )
+        finally:
+            current, error = fence.stop()
+            if error is not None:
+                raise ApplicationStateError("Graph turn claim expired") from error
+    except GraphWriteUnverified as exc:
+        fence.service.fail_turn(TurnFailure(
+            world_id=current.world_id, conversation_id=current.conversation_id,
+            turn_id=current.turn_id, expected_revision=current.revision,
+            failure_code="conversation_graph_write_unverified",
+        ))
+        raise AgentTurnServiceError(
+            str(exc), code="conversation_graph_write_unverified",
+            status_code=503, provider_dispatched=bool(calls),
+        ) from exc
+    return fence.service.complete_turn(TurnResult(
+        world_id=current.world_id, conversation_id=current.conversation_id,
+        turn_id=current.turn_id, expected_revision=current.revision,
+        assistant_text=reply.text if isinstance(reply, CommittedGraphWrite) else reply,
+        graph_write_receipt=reply.receipt if isinstance(reply, CommittedGraphWrite) else None,
+    ))
+
+
 class GraphReceiptUnavailable(RuntimeError):
     """The owner could not finish verification. Keep the same operation for another read."""
 

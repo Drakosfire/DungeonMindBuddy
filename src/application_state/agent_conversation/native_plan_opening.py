@@ -137,6 +137,8 @@ class NativePlanIntentInputV1(Strict):
 
     source_use_version: Literal["v1", "v2", "v3", "v4", "v5", "v6"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
+    offer_connect: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
 
@@ -150,7 +152,7 @@ class NativePlanIntentInputV1(Strict):
         if self.requested_operation is not None:
             state["explicit_editor_operation"] = self.requested_operation
         request = prepare_opening_intent(
-            "plan", state, plan_operation=self.requested_operation, retained_plan_menu=self.source_use_version not in {"v5", "v6"},
+            "plan", state, plan_operation=self.requested_operation, offer_connect=self.offer_connect, retained_plan_menu=self.source_use_version not in {"v5", "v6"},
         )
         if self.source_use_version is None:
             return request
@@ -414,7 +416,7 @@ class NativePlanAuthorScopeParentV1(NativePlanAuthorScopeInputV1):
         return t.canonical_sha256(self.model_dump(mode='json', by_alias=True))
 
 
-def plan_intent_input(action, dialogue, *, source_use_version=None):
+def plan_intent_input(action, dialogue, *, source_use_version=None, offer_connect=None):
     capture = action.authoring_capture
     selected = (getattr(capture, "selection_witness_text", None)
                 or (getattr(capture, "selected_text", None) if author_editor_focus(action) == "text_selection" else None))
@@ -422,7 +424,7 @@ def plan_intent_input(action, dialogue, *, source_use_version=None):
         question=action.intent.message, page_title=getattr(action, "document_title", None),
         selected_text=selected or None, dialogue=tuple(dialogue),
         requested_operation=getattr(action.intent, "plan_requested_operation", None),
-        source_use_version=source_use_version,
+        source_use_version=source_use_version, offer_connect=offer_connect,
     )
 
 
@@ -673,7 +675,8 @@ def validate_author_scope_parent(context, execution, parent, authorization):
         raise ValueError("Plan intent authorization differs from its exact producer")
     if is_intent_opening and (
         parent.intent_opening != plan_intent_input(
-            execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version
+            execution.policy.action, parent.dialogue, source_use_version=parent.intent_opening.source_use_version,
+            offer_connect=parent.intent_opening.offer_connect
         )
         or parent.prior_scope_event_id is not None or parent.scope_review is not None
     ):
@@ -705,7 +708,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        from .surface_action_catalog import opening_action_menu
+        from .surface_action_catalog import opening_action_menu, GRAPH_ADVICE
 
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
@@ -714,8 +717,10 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             questions.update(name for name, _, _ in reply_questions(request.revision_objective.pending_prompt()))
         answers = validated_choice_answers(result, questions)
         choice = answers["requested_work"]
-        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
+        if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation, offer_connect=intent_input.offer_connect):
             raise ValueError("Plan did not offer this requested work")
+        if choice == GRAPH_ADVICE:
+            choice = "discuss"
         source_use = answers.get("source_use")
         limited = source_use == "selection_only"
         if limited and (intent_input.source_use_version != "v6" or not intent_input.selected_text):

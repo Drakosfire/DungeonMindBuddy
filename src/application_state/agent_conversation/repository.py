@@ -2273,6 +2273,47 @@ def lock_turn_claim_owner(
     ).fetchone() is not None
 
 
+def graph_opening_excerpt(conn, turn):
+    from .types import WorkingText
+
+    row = conn.execute(
+        """SELECT opening #> '{execution,policy,action,intent,working_text}'
+             FROM agent.turn_graph_write
+            WHERE turn_id = %s AND root_turn_id = %s""",
+        (turn.turn_id, turn.provenance.graph_write_root_turn_id),
+    ).fetchone()
+    return WorkingText.model_validate(row[0]) if row and row[0] is not None else None
+
+
+def claim_opening_connect(conn, turn):
+    """Close the unused read path. Keep the submitted fingerprint, attempt, trace and turn key."""
+    finish_retrieval_checkpoint(conn, turn)
+    conn.execute(
+        """INSERT INTO agent.turn_graph_write (turn_id, root_turn_id, opening)
+           SELECT turn_id, turn_id, jsonb_build_object(
+               'attempt', attempt, 'receipt', graph_context_receipt, 'execution', graph_context_execution)
+           FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
+        (turn.world_id, turn.turn_id),
+    )
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            UPDATE agent.turn
+               SET graph_context_receipt = NULL, graph_context_execution = NULL,
+                   revision = revision + 1, updated_at = clock_timestamp()
+             WHERE world_id = %s AND turn_id = %s AND status = 'running'
+               AND revision = %s AND attempt = %s AND claim_expires_at > clock_timestamp()
+               AND NOT EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id = %s)
+            RETURNING {_TURN_COLS}
+            """,
+            (turn.world_id, turn.turn_id, turn.revision, turn.attempt, turn.turn_id),
+        )
+        row = cur.fetchone()
+    if row is None:
+        raise ApplicationStateConflictError("Graph request claim expired before transfer")
+    return _turn_from_row(conn, row)
+
+
 def renew_turn_claim(
     conn: psycopg.Connection,
     *,

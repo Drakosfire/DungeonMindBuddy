@@ -265,7 +265,7 @@ def source_need_question(*, contextual=False):
 
 def opening_discussion_source_question(*, saved_page_scope=False, menu_digest=None):
     question = source_need_question()
-    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST):
+    if not saved_page_scope and menu_digest in (None, SCOPED_BUILD_MENU_DIGEST, WORLD_MENU):
         question["instructions"] = (
             "Choose anchored when the author supplies a correction or asks for an offer "
             "based on it, unless they also ask you to research it. A correction supplies "
@@ -493,7 +493,7 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     # A reply to the previous source never grants an edit of the open page.
     if answers.get("revision_reply") in {"repeat", "accept", "page_title", "passage", "redirect", "explain", "preview", "cancel", "unclear"}:
         return "discuss"
-    return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
+    return "discuss" if choice in (RESOLVE_FROM_DIALOGUE, GRAPH_ADVICE) else choice
 
 
 def _resolve_dialogue_first(response):
@@ -523,6 +523,10 @@ def opening_discussion_scope(execution, request, response, requested_work):
             or (not explicit and has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None)))
             or any(type(event) is BuildReasoningAuthorizedV1 for event in execution.events)):
         raise ValueError("Opening scope cannot replace a decision that uses newly resolved context")
+    # How-to guidance needs no evidence. Validate the parallel vote without granting a read.
+    if response["answers"]["requested_work"]["selected"] == GRAPH_ADVICE:
+        source_need(request, response, tie_fallback="anchored")
+        return "anchored"
     try:
         return source_need(request, response, clarify_scope_tie=True)
     except UnresolvedDiscussionSource:
@@ -573,7 +577,8 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
 
 def selected(response, *, menu=None, tie_fallback=None):
     options = WORK if menu is None else _menu_work(menu)
-    return _selected_choice(response["answers"]["requested_work"], options, tie_fallback=tie_fallback)
+    choice = _selected_choice(response["answers"]["requested_work"], options, tie_fallback=tie_fallback)
+    return "discuss" if choice == GRAPH_ADVICE else choice
 
 
 def opening_image_choice(policy, response, answers, question):
@@ -987,7 +992,22 @@ only for a direction to write on the active page. Its presence alone never selec
 _RESEARCH_MENU_DIGEST = digest(question(guidance=_RESEARCH_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
+from .surface_action_catalog import GRAPH_ADVICE, ADVICE_DESCRIPTION, GRAPH_CONNECT, CONNECT_DESCRIPTION
+
+_WORLD_WORK = MappingProxyType({
+    GRAPH_ADVICE: Work("discuss", ADVICE_DESCRIPTION),
+    GRAPH_CONNECT: Work("create", CONNECT_DESCRIPTION, GRAPH_CONNECT),
+    **_SCOPED_BUILD_WORK,
+})
+_WORLD_GUIDANCE = (
+    "Choose the destination the user requested. The active page and its available editor "
+    "operations do not constrain World actions.\n" + _SCOPED_BUILD_GUIDANCE
+)
+WORLD_MENU = digest(question(guidance=_WORLD_GUIDANCE, work_options=_WORLD_WORK))
+WORLD_RESOLVER = _resolver_digest(_WORLD_WORK)
+
 _MENU_CONTRACTS = MappingProxyType({
+    WORLD_MENU: (_WORLD_GUIDANCE, _WORLD_WORK, WORLD_RESOLVER),
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
     _RESEARCH_MENU_DIGEST: (_RESEARCH_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
@@ -1571,7 +1591,7 @@ def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     instructions = decision_instructions(menu_digest)
     criteria = dict.fromkeys(_menu_work(menu_digest))
     if contextual:
-        if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _RESEARCH_MENU_DIGEST):
+        if menu_digest not in (SCOPED_BUILD_MENU_DIGEST, _RESEARCH_MENU_DIGEST, WORLD_MENU):
             raise ValueError("Contextual opening requires a scoped Build menu with contextual support")
         instructions += _CONTEXTUAL_OPENING_GUIDANCE
         criteria[RESOLVE_FROM_DIALOGUE] = None

@@ -23,6 +23,7 @@ class GraphRequest:
 
 @dataclass(frozen=True)
 class ConnectRequest(GraphRequest):
+    dialogue: tuple[dict, ...] = ()
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -184,7 +185,6 @@ def discover(request):
             or request.clarification_choice or request.native_statement_selection or request.plan_requested_operation):
         return None
     message = request.message.strip().rstrip(".").strip()
-    words = message.casefold().removeprefix("please ")
     if len(message) <= 512 and "\n" not in message and "\r" not in message:
         atomic = connected_offer(request.message)
         if atomic:
@@ -192,12 +192,6 @@ def discover(request):
         add = standalone(request.message)
         if add:
             return add
-    if (len(message) > 512 or any(c in message for c in '?!"“”‘’`\n\r;:')
-            or re.search(r"\b(if|never|not|don't|without|unless|example|instead|might|would|could|should)\b", words)):
-        return None
-    if ((words.startswith(("connect ", "link ")) and " to " in words and " as " in words)
-            or words.endswith((". save that relationship", ". save this relationship"))):
-        return ConnectRequest(request.message)
     return None
 
 
@@ -309,6 +303,7 @@ class GraphAction:
     calls: list
     transport: object = None
     observe: Callable | None = None
+    previous_user_messages: tuple[str, ...] = ()
 
     def arguments(self, choice):
         if choice == self.name:
@@ -401,7 +396,7 @@ class GraphConnect(GraphAction):
     def question(self, message, options, instructions):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
         state = dict(objects=dict(zip(self.binding.aliases, self.binding.names, strict=True)),
-                     previous_user_messages=[], request=message)
+                     previous_user_messages=list(self.previous_user_messages), request=message)
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
             questions=(ChoiceDecisionQuestion(name="action", options=tuple(options),
                 option_descriptions=options, question=instructions),))
@@ -427,9 +422,9 @@ class GraphConnect(GraphAction):
             question="Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent.")
         wording = ChoiceDecisionQuestion(name="wording", options=("literal", "describe"),
             option_descriptions={
-                "literal": "The user directs you to link two objects with a supplied role or verb phrase, of any length.",
-                "describe": "The user states a fact in a sentence and wants that statement translated into a link.",
-            }, question="Is this a linking instruction with a label, or a statement of fact to translate?")
+                "literal": "The user supplies a label, role or verb phrase of any length, without stating a full fact.",
+                "describe": "A sentence supplies a fact to translate, even within an instruction to link the objects.",
+            }, question="Does the request include a statement of fact to translate or just a label?")
         return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
 
     async def selection(self, message, answers):
@@ -449,15 +444,17 @@ class GraphConnect(GraphAction):
                     r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal):
                 continue
             for subject, target in ((a, b), (b, a)):
-                key = f"{subject}{len(facts) // 2}"
+                key = f"{subject}{len(facts) // 2}" if answers["wording"] == "literal" else f"{subject}_{label}"
                 options[key] = f"{names[subject]} → {label.replace('_', ' ')} → {names[target]}"
                 facts[key] = dict(source=subject, target=target, predicate=label)
         if not facts or len(facts) > 2 * 96:
             return None
         decision = self.question(message, options,
-            "Which single directed relationship should be recorded? Preserve an explicit label verbatim. "
-            "Use inferred wording only to translate a described fact into a directed relationship. "
-            "Keep internal modifiers. Exclude introductory words and the instructions from the label.")
+            "Which single directed relationship should be recorded? " + (
+                "Preserve an explicit label verbatim. Use inferred wording only to translate a described fact into a directed relationship. "
+                "Keep internal modifiers. Exclude introductory words and the instructions from the label."
+                if answers["wording"] == "literal" else
+                "Exclude instructions, articles and object names from the label. Use a minimal verb phrase or a role with _of."))
         return facts.get((await self.decide(decision))["action"])
 
     def request(self, arguments, **common):
@@ -758,7 +755,9 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         except explorer.NativeGraphExplorerError as exc:
             raise GraphWriteUnverified("The additional connection needs verification.") from exc
     else:
-        envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
+        prior = tuple(row["content"] for row in getattr(command, "dialogue", ()) if row["role"] == "user")
+        mentions = "\n".join((*prior, command.message))
+        envelope = explorer.action_candidates(identity.managed_world_id, principal, mentions)
         graph = envelope["graph"]
         if isinstance(command, ConnectedRequest):
             action_type = GraphCreateConnected
@@ -768,13 +767,13 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             binding = bind_add(command, graph)
         else:
             action_type = GraphConnect
-            binding = bind(command.message, graph)
+            binding = bind(mentions, graph)
         if isinstance(binding, str):
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding
-        action = action_type(envelope, binding, identity, *context)
+        action = action_type(envelope, binding, identity, *context, previous_user_messages=prior)
     try:
-        return asyncio.run(pi_world_loop.run_loop(dialogue=[], question=command.message, rounds=None,
+        return asyncio.run(pi_world_loop.run_loop(dialogue=getattr(command, "dialogue", ()), question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))
     except (GenerationEngineError, OSError, ValueError, pi_world_loop.PiUnavailable) as exc:
         raise GraphWriteUnverified("I couldn't verify the Graph change. Retry this request to check it.") from exc
