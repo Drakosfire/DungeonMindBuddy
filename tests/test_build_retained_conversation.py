@@ -1475,6 +1475,13 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     assert prepared.target == target
     assert prepared.prompt() == dict(original_paragraph=read.markdown.rstrip(),
         author_correction=turn.user_text, accepted_offer=focus.proposal.text, latest_author_reply=accepted.user_text)
+    # Even a clean counter advance after preparation cannot move the locked target.
+    pages.save_draft(document_id, before.markdown, world_id=case.world,
+        expected_revision=before.page.object_revision,
+        expected_working_copy_revision=before.working_copy_revision)
+    with pages.page_read_snapshot() as conn, pytest.raises(ApplicationStateConflictError, match="cited passage changed"):
+        writer_input(conn, accepted, readers)
+    assert receipt(accepted) is None
     save_page(tmp_path, document_id, "Subsequent edit.")
     with pages.page_read_snapshot() as conn, pytest.raises(ApplicationStateConflictError):
         writer_input(conn, accepted, readers)
