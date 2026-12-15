@@ -180,7 +180,9 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     case.writer.mistaken_first = True
     if answer == "title_accept":
         case.writer.replacement = new
+        votes = len(case.decisions.calls)
         submit("Treaty")
+        assert len(case.decisions.calls) == votes + 1  # Opening decision only, no passage ballot.
         assert snapshot() == before and not hasattr(case.writer, "revision_input")
         return
     if answer in ("inline", "after_unclear"):
