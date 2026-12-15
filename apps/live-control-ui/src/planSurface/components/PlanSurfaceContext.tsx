@@ -1,7 +1,7 @@
 import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
-import type { WorldOwnedPlanRecordV2 } from "../../api/types";
+import type { WorldPlanOption } from "../../api/types";
 import {
   SurfaceContextModule,
   SurfaceContextSelect,
@@ -17,7 +17,7 @@ export interface WorldPlanSurfaceContextProps {
   documentId: string | null;
   documentTitle?: string;
   localDraftId: string | null;
-  records: WorldOwnedPlanRecordV2[];
+  records: WorldPlanOption[];
   inventoryStatus?: "loading" | "ready" | "error";
   onRetryInventory?: () => void;
   disabled?: boolean;

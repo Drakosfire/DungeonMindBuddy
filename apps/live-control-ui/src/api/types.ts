@@ -2758,6 +2758,8 @@ export interface WorldOwnedPlanRecordV2 {
   updated_at: string;
 }
 
+export type WorldPlanOption = Pick<WorldOwnedPlanRecordV2, "document_id" | "title" | "revision">;
+
 export interface WorldOwnedPlansResponseV2 {
   schema_version: "dmb_workspace_document_registry_v2";
   scope_mode: "world";
