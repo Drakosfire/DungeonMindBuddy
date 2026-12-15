@@ -2079,3 +2079,74 @@ def test_paragraph_retry_needs_the_original_editor_and_new_operation():
     fresh.basis = basis
     fresh.boundary_editor_json = None
     assert not _same_prose_retry(original, fresh)
+
+
+def test_glenmoor_native_successor(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
+    from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+        workspace_admission_id, WHOLE_DOCUMENT_SPAN_REF, ORIGIN_NAMESPACE)
+    from application_state.agent_conversation.build_related_pages import PageReference, RelatedPageRead
+    from application_state.agent_conversation.native_corpus import resolve_retained_body_citation
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.revision_destination import resolve_cited_page
+    from application_state.content import pages
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
+    from tests.page_fixtures import save_page
+    from tests.test_native_plan_assertions import NOW, GM
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    monkeypatch.setattr(native, "turn_source_repository", lambda **kwargs: lane.repo)
+    line = "The source describes a source-local episode. 🌿"
+    body = "## Garden\n\nMint.\n\n## Inventory\n\n" + line + "\n"
+    case = _fresh_case(lane, tmp_path, monkeypatch, "quoted_native_offer", False, False, False,
+        native_body="direct_support", authored_source="full_document", native_source_text=body,
+        message="Check the source-local episode. It should be a flood. Offer to correct the account.",
+        requested_work="discuss", source_need="source_lookup", capture_pending=True)
+    turn = case.turn
+    citation, = turn.completion.native_body_citations
+    _, objective = AgentConversationService().list_build_dialogue(world_id=case.world,
+        conversation_id=turn.conversation_id, with_objective=True)
+    acceptance = NS(world_id=case.world, conversation_id=turn.conversation_id, sequence=turn.sequence + 1)
+    execution = turn.graph_context_execution
+    catalog, _, _ = resolve_retained_body_citation(execution, citation)
+    page, = [s.page for s in pages.list_pages(world_id=case.world) if s.page.title == "Episode original"]
+    basis = PageReference(world_id=case.world, document_id=page.work_object_id, registry_revision=page.object_revision,
+                          content_sha256=sha256(body.encode()).hexdigest(), title=page.title, visibility="internal")
+    read = RelatedPageRead(page=basis, read_id=uuid4(), event_id=uuid4(), selection_event_id=uuid4(),
+                           sequence=1, markdown=body)
+    updated = body.replace("Mint.", "Mint and sage.")
+    current = save_page(tmp_path, str(page.work_object_id), updated)
+    raw = updated.encode()
+    digest = sha256(raw).hexdigest()
+    key = workspace_admission_id(catalog.authority, case.world, page.work_object_id, current.revision, digest)
+    request = NativeTextSourceAdmissionV1(space_id=case.world, admission_id=key,
+        origin=dict(namespace=ORIGIN_NAMESPACE, object_id=str(page.work_object_id),
+                    revision_id=f"registry-revision:{current.revision}"),
+        expected_parent_revision_id=lane.repo.get_head(case.world).head_revision_id, created_at=NOW,
+        body_text=updated, expected_body_sha256=digest, source_classification="dungeonbuddy.source:worldbuilding",
+        authority="primary", visibility=dict(kind="labels_any", labels=["dungeonbuddy.visibility:gm"]),
+        spans=[dict(client_ref=WHOLE_DOCUMENT_SPAN_REF, evidence_role="context", start_byte=0,
+                    end_byte=len(raw), expected_slice_sha256=digest)])
+    def resolve(*reads, principal=GM):
+        prior = turn.model_copy(update=dict(graph_context_execution=execution.model_copy(
+            update=dict(events=[*execution.events, *reads]))))
+        with pages.page_read_snapshot() as conn:
+            return resolve_cited_page(conn, acceptance, objective, {turn.turn_id: prior},
+                native_origin=lambda *_: None,
+                verify_successor=lambda *args: native.verified_page_successor(principal, *args))
+
+    assert resolve(read) == "unavailable"
+    receipt = publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
+        semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=request)
+    assert resolve(read, principal=NS(role="player")) == "unavailable"
+    assert resolve(read, read) == "unavailable"
+    wrong = basis.model_copy(update={"registry_revision": basis.registry_revision - 1})
+    assert resolve(read.model_copy(update={"page": wrong})) == "unavailable"
+    result = resolve(read)
+    assert result.content_sha256 == digest
+    assert result.start_byte == raw.index(line.encode())
+    lane.repo.withdraw_native_source(space_id=case.world, source_artifact_id=receipt.source_artifact_id,
+                                    source_revision_id=receipt.source_revision_id)
+    assert resolve(read) == "unavailable"

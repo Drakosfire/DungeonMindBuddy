@@ -1747,3 +1747,10 @@ The active message feed and full conversation each showed one matching turn and 
 A change anywhere on a cited page used to end the request before the writer ran. For a single verified related-page read, compare the original and current plain paragraph and the preamble, heading and introductory text along its heading path. Relocate unique identical bytes when a sibling changes. A broad read also has to identify the same paragraph on the new page. This uses the retained read and the current saved snapshot without another provider or retrieval call.
 
 Bind the new committed revision and working copy before writing. Keep the existing exact checks at dispatch and commit. Dirty drafts, changed context, recaps, competing sources and uncertain effects gain no new write authority. The [Build replay](../../tests/test_build_retained_conversation.py) preserves an added section. [Discovery checks](../../tests/test_revision_discovery.py) cover shifted UTF-8 offsets, changed scope, protected prose and competing copies.
+
+
+### Glenmoor dual citation
+
+[Signed-in #7243](https://github.com/Drakosfire/DungeonMindBuddy/pull/7243#issuecomment-7735622338) exposed a difference between what Buddy read and what it cited. Build retained the editable page and a direct corpus read of the same bytes. The writer offered to change six cups to seven. After a Garden edit, “Do it” selected acceptance at 0.86. The corpus citation returned unavailable and the discussion answer denied editing. No receipt or extra page revision resulted. The old digest ceases to support current World evidence when a new save supersedes it.
+
+For this case only, use the earlier publication receipt to establish the link to the separately read Build page. Require an exact successor receipt and current GM access to that publication before comparing sections. A missing current admission, revoked access or different receipt cannot authorize an edit. Normal citation resolution still runs first. The retained citation stays historical.

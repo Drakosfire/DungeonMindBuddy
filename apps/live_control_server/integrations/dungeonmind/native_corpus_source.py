@@ -627,6 +627,56 @@ def cited_workspace_origin(world_id, principal, catalog):
     return workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision)
 
 
+def verified_page_successor(principal, catalog, page, saved):
+    """An old receipt proves identity only. Require current access to its successor."""
+    from dungeonmind.application.vnext import list_admitted_native_text_sources
+    from .native_world_source_admission import ORIGIN_NAMESPACE, WHOLE_DOCUMENT_SPAN_REF, workspace_admission_id
+
+    authority = catalog.authority
+    world = page.world_id
+    if authority.managed_world_id != world or page.content_sha256 != catalog.source.revision.content_sha256:
+        return False
+    context = prepare_native_source_context(managed_world_id=world, principal=principal,
+                                            repository=turn_source_repository(read_only=True))
+    changing = {"revision_id", "acquisition_epoch"}
+    if context.authority.model_dump(exclude=changing) != authority.model_dump(exclude=changing):
+        return False
+
+    def admission(revision, digest):
+        key = workspace_admission_id(authority, world, page.document_id, revision, digest)
+        receipt = context.repository.get_native_source_admission_receipt(authority.native_world_id, key)
+        if (receipt is None or receipt.space_id != authority.native_world_id or receipt.admission_id != key
+                or receipt.origin is None or receipt.origin.namespace != ORIGIN_NAMESPACE
+                or receipt.origin.object_id != str(page.document_id)
+                or receipt.origin.revision_id != f"registry-revision:{revision}"
+                or len(receipt.bindings) != 1 or receipt.bindings[0].client_ref != WHOLE_DOCUMENT_SPAN_REF):
+            return None
+        return receipt
+
+    old = admission(page.registry_revision, page.content_sha256)
+    if (old is None or old.source_artifact_id != catalog.source.artifact.source_artifact_id
+            or old.source_revision_id != catalog.source.revision.source_revision_id
+            or old.bindings[0].evidence_ref_id != catalog.source.evidence_ref_id):
+        return False
+    current = admission(saved.object_revision, saved.content_sha256)
+    if current is None:
+        return False
+    evidence = current.bindings[0].evidence_ref_id
+    selected = list_admitted_native_text_sources(context.access, evidence_ref_ids=(evidence,))
+    if not selected.complete or len(selected.sources) != 1:
+        return False
+    entry, = selected.sources
+    if (entry.evidence_ref_ids != (evidence,) or entry.origin != current.origin
+            or is_recap_artifact(entry.source_artifact)
+            or entry.source_artifact.source_artifact_id != current.source_artifact_id
+            or entry.source_revision.source_revision_id != current.source_revision_id
+            or entry.source_revision.content_sha256 != saved.content_sha256
+            or workspace_page_basis(entry.origin, entry.source_artifact, entry.source_revision) is None):
+        return False
+    _guest_access(principal, world)
+    return context.resolve_identity(world) == context.binding
+
+
 def workspace_page_basis(origin, artifact, revision):
     """Only a primary workspace Markdown revision can identify a saved page."""
     from .native_world_source_admission import ORIGIN_NAMESPACE, SOURCE_CLASSIFICATION

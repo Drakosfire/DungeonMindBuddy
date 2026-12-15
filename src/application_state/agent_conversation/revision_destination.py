@@ -172,6 +172,7 @@ class RevisionReaders:
     native_origin: Callable
     graph_claim: Callable
     may_search_pages: Callable[[str], bool]
+    verify_successor: Callable | None = None
 
 
 def _retry_destination(destination, basis):
@@ -222,6 +223,7 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
     # Revalidate them, even if the title answer alone says nothing about recaps.
     searching = response.objective.awaiting_source not in (None, "cited")
     destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=readers.native_origin,
+                                     verify_successor=getattr(readers, "verify_successor", None),
                                      graph_claim=readers.graph_claim, original_account=searching or response.original_account is True)
     if retry:
         return decision.model_copy(update={"revision_destination": _retry_destination(
@@ -248,7 +250,44 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
     return decision.model_copy(update={"revision_destination": destination})
 
 
-def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph_claim=None, original_account=False):
+def _successor_paragraph(conn, prior, ref, verify, statement):
+    """A direct citation and a separate Build read must identify the same original."""
+    from .build_related_pages import records
+    from .native_corpus import acquired_body_reads, resolve_retained_body_citation
+    from application_state.content import pages
+
+    execution = prior.graph_context_execution
+    citations = [c for c in prior.completion.native_body_citations if c.segment_index == ref.segment_index]
+    if len(citations) != 1:
+        return None
+    citation, = citations
+    if (citation.prior_reference is not None or citation.source_artifact_id != ref.artifact
+            or citation.native_source_revision_id != ref.revision
+            or citation.selector_policy != "native_full_document_v1"
+            or not any(event.event_id == citation.read_event_id for event in acquired_body_reads(execution))):
+        return None
+    matches = [read for read in records(execution) if read.page.world_id == prior.world_id
+               and read.page.content_sha256 == citation.content_sha256]
+    if len(matches) != 1:
+        return None
+    read, = matches
+    page = read.page
+    saved = pages.saved_prose_snapshot(conn, page.document_id, world_id=prior.world_id)
+    if saved is None or saved.content_sha256 == page.content_sha256:
+        return None
+    catalog, section, _ = resolve_retained_body_citation(execution, citation)
+    try:
+        if not verify(catalog, page, saved):
+            return "unavailable"
+    except ValueError:
+        return "unavailable"
+    return _current_paragraph(conn, prior.world_id, [(page, [(section.byte_start, section.byte_end)])],
+                              original_account=False, previous_markdown=read.markdown, claim=statement,
+                              snapshots={page.document_id: saved})
+
+
+def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph_claim=None,
+                       verify_successor=None, original_account=False):
     """Populate this decision's row cache with the exact cited turns."""
     from .build_related_pages import RelatedPageClaim, records, validate_claims
     from . import repository
@@ -307,6 +346,11 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
             if not any(c.segment_index == ref.segment_index for c in prior.completion.native_body_citations):
                 continue
         claim = _native_body_claim(prior, ref, native_origin, origins)
+        if (claim == "unavailable" and verify_successor and len(objective.citations) == 1
+                and not graph_by_turn and not objective.awaiting_source):
+            successor = _successor_paragraph(conn, prior, ref, verify_successor, segment.text)
+            if successor is not None:
+                return successor
         if claim == "recap":
             continue
         if isinstance(claim, str):
@@ -416,7 +460,7 @@ def _split_sentence_lead(document_id, saved, witnesses, quote):
 
 
 def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None, split_quote=None,
-                       previous_markdown=None):
+                       previous_markdown=None, snapshots=None):
     from application_state.content import pages
     from .build_related_pages import PageReference
 
@@ -427,7 +471,7 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
         except ValueError:
             return "unavailable"
         if document_id not in candidates:
-            saved = pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
+            saved = (snapshots or {}).get(document_id) or pages.saved_prose_snapshot(conn, document_id, world_id=world_id)
             if saved is None:
                 return "unavailable"
             candidates[document_id] = (saved, [])
