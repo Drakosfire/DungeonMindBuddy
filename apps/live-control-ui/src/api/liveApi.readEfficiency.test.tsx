@@ -284,7 +284,7 @@ describe("protected read acquisition",()=>{
   expect(fetch.mock.calls.filter(([url])=>String(url)===historyPath)).toHaveLength(2);expect(fetch.mock.calls.filter(([url])=>String(url).endsWith("/turn"))).toHaveLength(2);during.resolve(Response.json({}));await old;
  });
  it.each([{operation:"generate_recap_memory"},{operation:"build_graph_preview_bundle"},{operation:"inspect_status",managed_world_id:"elderwyld",native_recap_run_id:"source-run"}])("retains a fresh wave for command/unknown inspection shape %j",async body=>{
-  api.setNativeGraphAccessToken("inspection-command-test");const gate=deferred<Response>();const fetch=vi.spyOn(globalThis,"fetch").mockReturnValue(gate.promise);const request={schema:"dmb_managed_world_graph_projection_request_v1" as const,managedWorldId:"elderwyld"};
+  api.setNativeGraphAccessToken("inspection-command-test");const gate=deferred<Response>();const fetch=vi.spyOn(globalThis,"fetch").mockImplementation(async () => { await gate.promise; return Response.json({}); });const request={schema:"dmb_managed_world_graph_projection_request_v1" as const,managedWorldId:"elderwyld"};
   const first=api.postManagedWorldGraphProjection(request);const command=api.authenticatedApiFetch("/api/live/recap-ingest",{method:"POST",body:JSON.stringify({campaign_id:"longmont-c2",session:29,...body})});const second=api.postManagedWorldGraphProjection(request);
   await waitFor(()=>expect(fetch.mock.calls.filter(([url])=>String(url).endsWith("managed-projection"))).toHaveLength(2));gate.resolve(Response.json({}));await Promise.all([first,command,second]);
  });
@@ -306,6 +306,27 @@ describe("protected read acquisition",()=>{
   api.setNativeGraphAccessToken("before-dispatch");const fetch=vi.spyOn(globalThis,"fetch").mockResolvedValue(Response.json({}));
   const old=api.authenticatedApiFetch(historyPath).catch(error=>error.code);api.setNativeGraphAccessToken("after-dispatch");
   expect(await old).toBe("local_graph_session_changed");expect(fetch).not.toHaveBeenCalled();
+ });
+ it.each([1, 3])("provides one body per active reader with %i readers", async count => {
+  api.setNativeGraphAccessToken("shared-body");
+  const original = Response.json({version: 1});
+  const clone = vi.spyOn(original, "clone");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(original);
+  const results = await Promise.all(Array.from({length: count}, () => api.authenticatedApiFetch(historyPath)));
+  expect(fetch).toHaveBeenCalledOnce();
+  for (const {response} of results.reverse()) expect(await response.json()).toEqual({version: 1});
+  expect(clone).toHaveBeenCalledTimes(count - 1);
+  expect(original.bodyUsed).toBe(true);
+ });
+ it("isolates a copy failure from the reader receiving the original body", async () => {
+  api.setNativeGraphAccessToken("copy-failure");
+  const original = Response.json({version: 1});
+  vi.spyOn(original, "clone").mockImplementationOnce(() => { throw new Error("copy failed"); });
+  vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(original);
+  const first = api.authenticatedApiFetch(historyPath);
+  const last = api.authenticatedApiFetch(historyPath);
+  await expect(first).rejects.toThrow("copy failed");
+  expect(await (await last).response.json()).toEqual({version: 1});
  });
  it("keeps transport alive for the other owner when one history subscriber cancels",async()=>{
   api.setNativeGraphAccessToken("cancel-test");const gate=deferred<Response>();const fetch=vi.spyOn(globalThis,"fetch").mockReturnValue(gate.promise);const firstController=new AbortController();

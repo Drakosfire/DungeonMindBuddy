@@ -47,7 +47,7 @@ it.each(['before','after'])('invalidates before a bubble refresh consumer regist
  }finally{window.removeEventListener(WORLD_GRAPH_REVISION_COMMITTED_EVENT,consumer)}
 });
 it('moves invalidation ownership to a replacement event target',async()=>{
- api.setNativeGraphAccessToken('projection-window');vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({capture:'bound'}));await read('native');
+ api.setNativeGraphAccessToken('projection-window');vi.spyOn(globalThis,'fetch').mockImplementation(async () => Response.json({capture:'bound'}));await read('native');
  const prior=window;const replacement=Object.assign(new EventTarget(),{location:prior.location});vi.stubGlobal('window',replacement);await read('managed');
  const version=getReadWaveVersion();prior.dispatchEvent(new Event(WORLD_GRAPH_REVISION_COMMITTED_EVENT));expect(getReadWaveVersion()).toBe(version);
  replacement.dispatchEvent(new Event(WORLD_GRAPH_REVISION_COMMITTED_EVENT));expect(getReadWaveVersion()).toBe(version+1);

@@ -797,7 +797,7 @@ it("reads captured diagnostic prompts through the hosted session", async () => {
   const api = await setup();
   hostedOrigin();
   api.setNativeGraphAccessToken("local-bearer");
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ results: [] }));
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ results: [] }));
   const id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
   await api.getWorldAgentTurnPrompt("elderwyld", id, id, id);
   await api.getWorldAgentTurnPrompts("elderwyld", id, [{ trace_id: id, provider_attempt_id: id }]);
