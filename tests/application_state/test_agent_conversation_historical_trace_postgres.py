@@ -215,7 +215,7 @@ def test_current_attempt_fence_precedes_historical_lookup(historical_pair, appli
     assert service.list_context_trace_attempts(world_id=ref.world_id, turn_id=current.turn_id)[0].capture_status == "recording"
 
 
-@pytest.mark.parametrize("invalid", [None, "route", "passage"])
+@pytest.mark.parametrize("invalid", [None, "route", "passage", "duplicate"])
 def test_shared_trace_read_checks_each_material(historical_pair, monkeypatch, invalid):
     service, _, _, _, identity, ref, passage = historical_pair
     snapshot = _snapshot(ref, TraceRoute(world_id=ref.world_id, route_id="original", graph_revision=passage.graph_revision))
@@ -228,6 +228,27 @@ def test_shared_trace_read_checks_each_material(historical_pair, monkeypatch, in
             route=TraceRoute(world_id=ref.world_id, route_id=f"route-{index}", graph_revision=(
                 "wrong-revision" if last and invalid == "route" else passage.graph_revision)),
         ))
+    from application_state.agent_conversation import context_trace_store as store
+
+    scans = 0
+    load = store._load_trace
+
+    class Observations(list):
+        def __iter__(self):
+            nonlocal scans
+            scans += 1
+            return super().__iter__()
+
+    def observe_history(payload):
+        trace = load(payload)
+        if trace.trace_id != ref.trace_id:
+            return trace
+        observations = Observations(trace.observations)
+        if invalid == "duplicate":
+            observations.append(passage)
+        return trace.model_copy(update={"observations": observations})
+
+    monkeypatch.setattr(store, "_load_trace", observe_history)
     reads = 0
     execute = psycopg.Connection.execute
 
@@ -242,6 +263,7 @@ def test_shared_trace_read_checks_each_material(historical_pair, monkeypatch, in
     assert saved.capture_status == ("incomplete" if invalid else "recording")
     assert saved.observations == ([] if invalid else [snapshot])
     assert reads == 1
+    assert scans == 1
 
 
 def test_shared_attempt_does_not_share_same_turn_permission(historical_pair, application_state_dsn, monkeypatch):

@@ -752,19 +752,19 @@ def _historical_sources_available(conn, trace: TurnContextTraceV1,
                 or source_trace.turn_id != turn_id or source_trace.attempt != attempt
                 or source_trace.trace_id != trace_id):
             return False
+        # A repeated exact identity is ambiguous, even if both rows agree.
+        passages: dict[tuple[UUID, str, str], TraceSourcePassage | None] = {}
+        for item in source_trace.observations:
+            if isinstance(item, TraceSourcePassage):
+                identity = (item.source_read_event_id, item.source_read_id, item.content_sha256)
+                passages[identity] = None if identity in passages else item
         for index, ref in references:
-            passages = [
-                item for item in source_trace.observations
-                if isinstance(item, TraceSourcePassage)
-                and item.source_read_event_id == ref.source_read_event_id
-                and item.source_read_id == ref.source_read_id
-                and item.content_sha256 == ref.content_sha256
-            ]
-            if len(passages) != 1:
+            passage = passages.get((ref.source_read_event_id, ref.source_read_id, ref.content_sha256))
+            if passage is None:
                 return False
             route = snapshot.materials[index].route
             if index in unmatched_routes and all(
-                getattr(route, key) in (None, getattr(passages[0], key))
+                getattr(route, key) in (None, getattr(passage, key))
                 for key in ("world_id", "graph_revision", "anchor_id", "evidence_ref_id",
                             "source_artifact_id", "source_revision_id", "content_sha256")
             ):
