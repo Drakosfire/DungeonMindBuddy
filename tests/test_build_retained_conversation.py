@@ -1383,7 +1383,8 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     from application_state.agent_conversation.dialogue_projection import semantic_pairs
 
     missing = change == "missing_choice"
-    case = _fresh_case(lane, tmp_path, monkeypatch, "related_offer", True, False, False,
+    mode = "quoted_related_offer" if change == "same_text" else "related_offer"
+    case = _fresh_case(lane, tmp_path, monkeypatch, mode, True, False, False,
         message="The note needs a correction. Check the optional page and offer to revise it.",
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
         extra_optional_pages={"Optional lore": "At dawn the linen inventory lists six towels."} if missing else {},
@@ -1394,6 +1395,11 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     read, = [e for e in turn.graph_context_execution.events if isinstance(e, t.RelatedPageRead)]
     passage, = claim.passages
     assert read.page == claim.page
+    if mode == "quoted_related_offer":
+        offer = turn.completion.revision_offer
+        assert offer.basis_quote == read.markdown and offer.basis_quote not in claim.text
+        for other in ("six towels.", "The linen inventory lists ten towels."):
+            assert list(claim.account_texts(offer.model_copy(update={"basis_quote": other}))) == [claim.text]
     assert read.markdown.encode()[passage.start_byte:passage.end_byte] == read.markdown.encode()
     scope = dict(world_id=case.world, conversation_id=turn.conversation_id)
     history, focus = AgentConversationService().list_build_dialogue(**scope, with_objective=True)

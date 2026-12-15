@@ -57,8 +57,10 @@ def cited_claims(turn):
         page = segment.page
         if page.world_id != turn.world_id:
             raise ValueError("Related claim escaped its World")
-        yield segment.text, AccountCitation(turn.turn_id, turn.attempt, index,
+        ref = AccountCitation(turn.turn_id, turn.attempt, index,
             f"page:{page.document_id}", f"{page.registry_revision}:{page.content_sha256}")
+        for text in segment.account_texts(getattr(completion, "revision_offer", None)):
+            yield text, ref
     for cite in getattr(completion, "saved_source_citations", ()):
         segment = completion.answer_segments[cite.segment_index]
         if segment.kind != "saved_source_claim" or segment.text not in (turn.assistant_text or ""):

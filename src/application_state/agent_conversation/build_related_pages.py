@@ -132,6 +132,17 @@ class RelatedPageClaim(RelatedPageDraftClaim):
     page: PageReference
     passages: list[RelatedPagePassage] = Field(default_factory=list, exclude_if=lambda value: not value)
 
+    def account_texts(self, offer):
+        """Keep a paraphrase and its exact quoted basis on the same citation."""
+        yield self.text
+        if offer is None or offer.basis_quote in self.text:
+            return
+        quote = offer.basis_quote.encode("utf-8")
+        digest = sha256(quote).hexdigest()
+        if any(p.end_byte - p.start_byte == len(quote) and p.content_sha256 == digest
+               for p in self.passages):
+            yield offer.basis_quote
+
 
 def question_name(index):
     return f"related_page_{index}"
