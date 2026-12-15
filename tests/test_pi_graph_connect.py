@@ -45,11 +45,16 @@ class Wire(httpx2.AsyncBaseTransport):
             if "connect" in labels:
                 assert set(labels) == {"connect", "discuss", "page", "advice"}
             else:
-                assert labels["a_leads"] == "Elira Vale → leads → Northern Watch"
-                assert labels["b_leads"] == "Northern Watch → leads → Elira Vale"
+                assert "Elira Vale → leads → Northern Watch" in labels.values()
+                assert "Northern Watch → leads → Elira Vale" in labels.values()
         selected = self.selected
         if body["state"]["request"] == SAVE and selected in {"graph_connect", "clarify"}:
-            selected = "connect" if "connect" in labels else ("a_leads" if selected == "graph_connect" else "none")
+            if "connect" in labels:
+                selected = "connect"
+            elif selected == "graph_connect":
+                selected = next(k for k, text in labels.items() if text == "Elira Vale → leads → Northern Watch")
+            else:
+                selected = "none"
         choices = {"action": selected, "endpoints": "ab", "wording": "describe"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
@@ -143,8 +148,8 @@ def test_connect_binding_from_ordinary_language(explorer, monkeypatch, fact):
                 selected = {"action": "connect", "wording": "describe", "endpoints": "missing" if fact == "missing" else "ab"}
             else:
                 assert fact != "missing"
-                assert criteria["b_patron_of"] == "Zara → patron of → Harbor"
-                selected = {"action": fact}
+                key = next(k for k, text in criteria.items() if text == "Zara → patron of → Harbor")
+                selected = {"action": key if fact == "b_patron_of" else "none"}
             assert set(body["questions"]) == set(selected)
             return httpx2.Response(200, request=request, json={"model": body["model"],
                 "usage": {"input_tokens": 132, "output_tokens": 14},
@@ -201,13 +206,34 @@ def test_hyphenated_identity_is_not_two_names(dash):
     assert connect.bind(message, view).ids == ("full", "Tower")
 
 
-def test_role_name_is_available_only_on_independent_pairs():
-    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
-                       for name in ("Alice", "Captain", "Tower")],
+def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=key, presentation=dict(recorded_names=[name]))
+                       for key, name in (("person", "Elira Vale"), ("role", "Captain"), ("watch", "Northern Watch"))],
                 completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
-    binding = connect.bind("Connect Alice to Tower as captain.", view)
-    assert "captain" in binding.pairs["Alice", "Tower"]
-    assert "captain" not in binding.pairs["Alice", "Captain"]
+    message = "Connect Elira Vale to Northern Watch as captain of the royal city guard."
+    binding = connect.bind(message, view)
+    label = "captain_of_the_royal_city_guard"
+    assert label in binding.pairs["person", "watch"]
+    assert label not in binding.pairs["role", "person"]
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
+
+    async def decide(request):
+        question, = request.questions
+        options = question.option_descriptions
+        assert all(not key.startswith("a") for key in options)
+        expected = "Elira Vale → captain of the royal city guard → Northern Watch"
+        return {"action": next(k for k, text in options.items() if text == expected)}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(message, dict(action="connect", endpoints="bc", wording="literal")))
+    common = dict(managed_world_id="managed", native_world_id="world", binding_version=1,
+                  expected_revision_id="rev", operation_id=str(uuid4()))
+    request = action.request(args, **common)
+    assert (request.source_id, request.target_id, request.predicate) == ("person", "watch", label)
+    with pytest.raises(ValueError, match="Unbound directed relationship"):
+        action.request(dict(args, target="a"), **common)
 
 
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):

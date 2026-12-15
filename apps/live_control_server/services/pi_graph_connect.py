@@ -264,16 +264,12 @@ def bind(message, graph):
     # each candidate pair, keeping the other terms available as predicates.
     ids = tuple(sorted(mentions, key=mentions.get))
     pairs = {}
-    budget = 96
     for left, right in combinations(ids, 2):
         remaining = list(text)
         for (start, end), entity in occupied.items():
             if entity in (left, right):
                 remaining[start:end] = "|" * (end - start)
         labels = relation_labels("".join(remaining), graph["capabilities"])
-        budget -= len(labels)
-        if budget < 0:
-            return "Which two objects and relationship should I use?"
         if labels:
             pairs[left, right] = labels
     if not pairs:
@@ -431,9 +427,9 @@ class GraphConnect(GraphAction):
             question="Which two existing objects are being connected? Exclude the relationship label, even if it matches an object name. Choose missing when either endpoint is absent.")
         wording = ChoiceDecisionQuestion(name="wording", options=("literal", "describe"),
             option_descriptions={
-                "literal": "The user supplies the label to put on the connection. Keep those words exactly.",
-                "describe": "The user describes a fact. Express it as a directed relationship between the objects.",
-            }, question="Did the user specify a label or describe a fact?")
+                "literal": "The user directs you to link two objects with a supplied role or verb phrase, of any length.",
+                "describe": "The user states a fact in a sentence and wants that statement translated into a link.",
+            }, question="Is this a linking instruction with a label, or a statement of fact to translate?")
         return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
 
     async def selection(self, message, answers):
@@ -453,15 +449,15 @@ class GraphConnect(GraphAction):
                     r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal):
                 continue
             for subject, target in ((a, b), (b, a)):
-                key = f"{subject}_{label}"
+                key = f"{subject}{len(facts) // 2}"
                 options[key] = f"{names[subject]} → {label.replace('_', ' ')} → {names[target]}"
                 facts[key] = dict(source=subject, target=target, predicate=label)
-        if not facts:
+        if not facts or len(facts) > 2 * 96:
             return None
         decision = self.question(message, options,
             "Which single directed relationship should be recorded? Preserve an explicit label verbatim. "
             "Use inferred wording only to translate a described fact into a directed relationship. "
-            "Exclude instructions, articles and object names from the label.")
+            "Keep internal modifiers. Exclude introductory words and the instructions from the label.")
         return facts.get((await self.decide(decision))["action"])
 
     def request(self, arguments, **common):

@@ -17,6 +17,7 @@ from .old_mill_connect import (
 CASES = {
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
     "role": ["Connect Elira Vale to Northern Watch as captain."],
+    "long-role": ["Connect Elira Vale to Northern Watch as captain of the royal city guard."],
     "missing-role": ["Connect Elira Vale to Missing Watch as captain."],
     "reverse": ["Connect Northern Watch to Elira Vale as led by."],
     "reports": ["Connect Northern Watch to Elira Vale as reports to."],
@@ -55,9 +56,9 @@ def exercise(out, bundle, surface, variant):
     names = list(MILL_OBJECTS)
     source, label, target = "Elira Vale", "leads", "Northern Watch"
     lookup = "Who leads the Northern Watch?"
-    if variant in {"role", "missing-role"}:
+    if variant in {"role", "long-role", "missing-role"}:
         names.append(("Captain", "person"))
-        label = "captain"
+        label = "captain_of_the_royal_city_guard" if variant == "long-role" else "captain"
         lookup = "What does the Graph record about the Northern Watch and Elira Vale?"
     if variant in {"reverse", "reports"}:
         source, target = target, source
