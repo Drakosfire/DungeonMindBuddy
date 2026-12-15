@@ -304,7 +304,8 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
         claims.append(claim)
     return _current_paragraph(conn, turn.world_id, claims, original_account=original_account,
                               answer=turn.user_text if objective.awaiting_source == "cited" else None,
-                              split_quote=objective.proposal.basis_quote if graph_by_turn and len(objective.citations) == 1 else None,
+                              split_quote=objective.proposal.basis_quote if len(objective.citations) == 1 and (
+                                  graph_by_turn or len(claims) == 1 and len(claims[0][1]) == 1) else None,
                               claim=next(iter(statements)) if len(statements) == 1 else None)
 
 
@@ -356,8 +357,26 @@ def _split_sentence_lead(document_id, saved, witnesses, quote):
     from .revision_discovery import MAX_COMPARISON_PROSE_BYTES
 
     raw = saved.markdown.encode()
+    ranges = sorted(set(witnesses))
+    if len(ranges) == 1:
+        # A broad section is evidence only for the exact quoted sentence.
+        # Require the quote itself to cover two whole blocks, never just a bridge.
+        import re
+        match = unique_quote_span(saved.markdown, quote)
+        if not match:
+            return None
+        start = len(saved.markdown[:match[0]].encode())
+        end = start + len(saved.markdown[match[0]:match[1]].encode())
+        left, right = ranges[0]
+        if (left, right) != (0, len(raw)):
+            return None
+        breaks = list(re.finditer(rb"(?:\r?\n){2,}", raw[start:end]))
+        if len(breaks) != 1:
+            return None
+        gap, = breaks
+        ranges = [(start, start + gap.start()), (start + gap.end(), end)]
     candidates = []
-    for (start, stop), (boundary, end) in pairwise(sorted(set(witnesses))):
+    for (start, stop), (boundary, end) in pairwise(ranges):
         if stop > boundary or raw[stop:boundary].strip(b"\r\n"):
             continue
         end = boundary + len(raw[boundary:end].rstrip(b"\r\n"))
