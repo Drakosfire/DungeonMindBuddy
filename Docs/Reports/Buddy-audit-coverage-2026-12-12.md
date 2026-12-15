@@ -1651,3 +1651,9 @@ tsc -b and 424 focused transport, stream, recovery, auth and guest tests passed,
 Reviewed apps/live-control-ui/src/agentInteraction/ConversationLibrary.tsx 25–116, 140–151, 163–228, 244–257 and 298–338. A successful empty replacement left the old transcript and actions mounted, and an older read could repopulate the reader. Use one reader reset for an empty replacement, World or filter change and removal of the selected row. Abort outstanding reads and invalidate their callbacks. Keep pagination, failures, batch receipts and retry state separate. No changes to the immediate chat deletion contract from #6357.
 
 ConversationLibrary.test.tsx 8–52, 186–219 and added cases. Two regressions failed on base including the still-live request signal. 31 cases and tsc -b passed after the fix. Failed refresh and empty continuation preserve the reader. Empty retry needs no second transcript request.
+
+### Build recovery test timing at 373fecb5d68
+
+Reviewed apps/live-control-ui/src/buildSurface/BuildCompose.integration.test.tsx 1–15, 38–48, 54–65, 125–137, 175–206 and 209–235. Traced planSurface/components/WorldPlanAgentConversation.tsx 392–443, 479–499, 5188–5230 and 7263–7290, agentInteraction/pendingTurnSlot.ts 1–52 and 64–87, test/setup.ts 1–7 and combat/testLocks.ts in full. Both click and Enter tests previously sampled the busy state after automatic retention could finish. Queue behind the World lock, verify neither submission route dispatches, release and verify Send recovers with byte-identical retained and original records. Keep the storage and lock implementation unchanged. Wait for Save in the current review region because the region can mount first.
+
+On base both pending cases failed. First revision passed both and exposed the separate missing Save timing issue. All 11 BuildCompose tests passed twice after adjusting that helper. tsc -b passed. No shipping change. Remaining history failures from #7261 require separate investigation.
