@@ -602,20 +602,35 @@ def test_refresh_across_sibling_changes(discover):
         assert resolve(changed) == "stale"
 
 
-def test_refresh_rechecks_unique_sentence_in_broad_read(discover):
+@pytest.mark.parametrize("broad", [True, False])
+def test_refresh_rechecks_unique_sentence(discover, broad):
     from application_state.agent_conversation.build_related_pages import PageReference
     from application_state.agent_conversation.revision_destination import _current_paragraph
 
     claim = "The courier carries a ledger."
     old = "# Road\n\nAt dawn. " + claim + "\n\n# Inn\n\nWine."
-    for sibling in ("Ale.", "At dusk. " + claim):
+    a = old.index(claim)
+    witness = (0, len(old)) if broad else (a, a + len(claim))
+    for sibling in ("Ale.", "At dusk. " + claim, "At dusk. " + claim.replace(" ", "  ")):
         body = old.replace("Wine.", sibling)
         key = discover.add(body, object_revision=3, visibility_state="internal")
         ref = PageReference(world_id="river", document_id=key, registry_revision=2,
                             content_sha256=sha256(old.encode()).hexdigest(), title="Courier", visibility="internal")
-        result = _current_paragraph(None, "river", [(ref, [(0, len(old))])],
+        result = _current_paragraph(None, "river", [(ref, [witness])],
                                     original_account=False, previous_markdown=old, claim=claim)
-        if claim in sibling:
+        if sibling != "Ale.":
             assert result == "stale"
         else:
             assert result.start_byte == old.index("At dawn.")
+
+
+def test_repeated_heading_cannot_transfer_a_revision():
+    from application_state.content.markdown_source_blocks import unchanged_section_span
+
+    line = "The courier carries a ledger."
+    old = f"## Road\n\n{line}\n\n## Road\n\nLetter."
+    new = old.replace(line, "Box.").replace("Letter.", line)
+    for before, after in ((old, new), (old.replace("## Road", "## Inn", 1), new),
+                          (old, new.replace("## Road", "## Inn", 1))):
+        start = before.index(line)
+        assert unchanged_section_span(before, after, start, start + len(line)) is None

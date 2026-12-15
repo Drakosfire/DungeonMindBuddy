@@ -93,17 +93,25 @@ def _section_path(raw, parsed, position):
     """Keep the preamble and each enclosing heading's own prose, excluding siblings."""
     blocks, offsets, tokens = parsed
     roots = {left for left, _ in blocks}
-    headings = [(int(t.tag[1:]), offsets[t.map[0]]) for t in tokens
+    headings = [(int(t.tag[1:]), offsets[t.map[0]], tokens[i + 1].content)
+                for i, t in enumerate(tokens)
                 if t.type == "heading_open" and t.level == 0 and offsets[t.map[0]] in roots]
-    path = []
-    sections = [(0, 0), *headings]
-    for (depth, left), (_, right) in zip(sections, [*headings, (0, len(raw))]):
-        if left > position:
-            break
+    path, seen, repeated = [], set(), set()
+    sections = [(0, 0, ""), *headings]
+    for (depth, left, title), (_, right, _) in zip(sections, [*headings, (0, len(raw), "")]):
         while path and path[-1][0] >= depth:
             path.pop()
-        path.append((depth, raw[left:right].rstrip(b"\r\n")))
-    return path
+        path.append((depth, " ".join(title.casefold().split()), left, right))
+        key = tuple(row[:2] for row in path)
+        if key in seen:
+            repeated.add(key)
+        seen.add(key)
+        if left <= position < right:
+            selected = key
+            context = [raw[a:b].rstrip(b"\r\n") for _, _, a, b in path]
+    if any(selected[:i] in repeated for i in range(1, len(selected) + 1)):
+        return None
+    return selected, context
 
 
 def unchanged_section_span(previous, current, start, end):
@@ -117,7 +125,8 @@ def unchanged_section_span(previous, current, start, end):
     span = at, at + len(fragment)
     if _prose_span(new, parsed, [span], ()) != span:
         return None
-    if _section_path(old, _partition(previous), start) != _section_path(new, parsed, at):
+    original = _section_path(old, _partition(previous), start)
+    if original is None or original != _section_path(new, parsed, at):
         return None
     return span
 

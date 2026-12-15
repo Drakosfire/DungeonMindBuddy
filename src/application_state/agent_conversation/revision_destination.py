@@ -457,7 +457,12 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
                 return "stale"
             # A broad citation relied on a unique statement. Recheck that
             # statement across the new page, including any new siblings.
+            from .source_quote_binding import unique_quote_span
+
             raw = previous_markdown.encode()
+            for a, b in reads:
+                if start <= a and b <= end and unique_quote_span(saved.markdown, raw[a:b].decode()) is None:
+                    return "stale"
             if any(raw[a:start].strip() or raw[end:b].strip() for a, b in reads):
                 whole = [(0, len(saved.markdown.encode()))]
                 if paragraph_span(saved.markdown, whole, claim=claim) != (*current, digest):
