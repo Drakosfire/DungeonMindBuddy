@@ -91,13 +91,14 @@ it.each([[true, true], [false, true], [false, false]])(
   vi.mocked(usesLoopbackLiveApi).mockReturnValue(local);
   const {getDocument} = await import("pdfjs-dist");
   const load = vi.mocked(getDocument).mockClear();
+  const convertToViewportPoint = vi.fn((x: number, y: number) => [x, y]);
   const heading = {str: "River crossing", transform: [1, 0, 0, 1, 20, 25], width: 25, height: 1};
   const getTextContent = vi.fn(async () => ({items: [heading]})).mockResolvedValueOnce({items: []});
   load.mockReturnValue({
     promise: Promise.resolve({
       numPages: 2,
       getPage: async () => ({
-        getViewport: () => ({width: 100, height: 100, convertToViewportPoint: (x: number, y: number) => [x, y]}),
+        getViewport: () => ({width: 100, height: 100, convertToViewportPoint}),
         render: () => ({promise: Promise.resolve(), cancel: vi.fn()}),
         getTextContent,
       }),
@@ -125,17 +126,17 @@ it.each([[true, true], [false, true], [false, false]])(
   });
   try {
     const view = render(<BuildPdfPreview worldId="repeat-fixture" initialFile={file} persistShortcuts={shortcuts} />);
-    async function selectCrop(page: number) {
+    async function selectCrop(page: number, start = 10) {
       const canvas = await screen.findByLabelText(`PDF page ${page}`);
       canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
-      Object.defineProperty(canvas, "setPointerCapture", {value: vi.fn()});
+      Object.defineProperty(canvas, "setPointerCapture", {configurable: true, value: vi.fn()});
       function point(type: string, x: number) {
         const event = new MouseEvent(type, {bubbles: true, clientX: x, clientY: x});
         Object.defineProperty(event, "pointerId", {value: 1});
         fireEvent(canvas, event);
       }
       await waitFor(() => {
-        point("pointerdown", 10);
+        point("pointerdown", start);
         point("pointerup", 60);
         expect(screen.getByRole("button", {name: "Capture region"})).toBeEnabled();
       });
@@ -198,6 +199,12 @@ it.each([[true, true], [false, true], [false, false]])(
     }
     expect(field).toHaveAccessibleName("Text from the PDF layer");
     expect(field).toHaveAccessibleDescription(/Check against the image/);
+    const conversions = convertToViewportPoint.mock.calls.length;
+    expect(conversions).toBeGreaterThan(0);
+    await selectCrop(2, 40);
+    fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
+    await screen.findByText(/No PDF text runs were selected/);
+    expect(convertToViewportPoint).toHaveBeenCalledTimes(conversions);
     expect(getTextContent).toHaveBeenCalledTimes(3);
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith("blob:recapture");

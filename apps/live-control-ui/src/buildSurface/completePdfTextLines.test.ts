@@ -21,8 +21,8 @@ it("warns about text on a clipped line without counting entirely outside lines",
 
 it("detects overlap when a text run midpoint is outside the crop", () => {
   const crop = { left: 0.7, top: 0.2, width: 0.2, height: 0.2 };
-  const corners = [[0.1, 0.25], [0.8, 0.25], [0.1, 0.3], [0.8, 0.3]] as const;
-  const overlaps = pdfTextBoundsOverlap(corners, crop);
+  const bounds = { left: 0.1, right: 0.8, top: 0.25, bottom: 0.3 };
+  const overlaps = pdfTextBoundsOverlap(bounds, crop);
   expect(hasClippedPdfTextLine([{ text: "Range 30 ft.", complete: false, overlaps, endOfLine: true }])).toBe(true);
-  expect(pdfTextBoundsOverlap(corners, { ...crop, left: 0.8 })).toBe(false);
+  expect(pdfTextBoundsOverlap(bounds, { ...crop, left: 0.8 })).toBe(false);
 });

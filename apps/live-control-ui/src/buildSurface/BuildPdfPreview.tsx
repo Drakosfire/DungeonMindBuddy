@@ -113,15 +113,49 @@ function CropPreviewImage({ canvas, page }: { canvas: HTMLCanvasElement; page: n
   return <img src={url} alt={`Captured region of page ${page}`} style={{ maxWidth: "100%" }} />;
 }
 
-function capturePage(source: PDFPageProxy, page: number) {
-  let text: ReturnType<PDFPageProxy["getTextContent"]> | undefined;
+function projectText(
+  items: Awaited<ReturnType<PDFPageProxy["getTextContent"]>>["items"],
+  viewport: ReturnType<PDFPageProxy["getViewport"]>,
+) {
+  return items.flatMap(item => {
+    if (!("str" in item)) return [];
+    const [a, b, c, d, x, y] = item.transform;
+    const vertical = item.dir === "ttb";
+    const advanceScale = vertical ? Math.hypot(c, d) : Math.hypot(a, b);
+    const extent = vertical ? item.height : item.width;
+    const advance = advanceScale ? extent / advanceScale : 0;
+    const point = (along: number, across: number): [number, number] => {
+      const [viewX, viewY] = viewport.convertToViewportPoint(
+        vertical ? x + a * across - c * along : x + a * along + c * across,
+        vertical ? y + b * across - d * along : y + b * along + d * across,
+      );
+      return [viewX / viewport.width, viewY / viewport.height];
+    };
+    const corners = [point(0, 0), point(advance, 0), point(0, 1), point(advance, 1)];
+    const xs = corners.map(([nx]) => nx);
+    const ys = corners.map(([, ny]) => ny);
+    return [{
+      text: item.str,
+      endOfLine: item.hasEOL,
+      center: point(advance / 2, 0.5),
+      hasExtent: advance > 0,
+      bounds: { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) },
+    }];
+  });
+}
+
+function capturePage(source: PDFPageProxy, page: number, isCurrent: () => boolean) {
+  const viewport = source.getViewport({ scale: 1 });
+  let text: Promise<ReturnType<typeof projectText>> | undefined;
   return {
     page,
-    viewport: source.getViewport({ scale: 1 }),
-    readText: () => text ??= source.getTextContent().catch(error => {
-      text = undefined;
-      throw error;
-    }),
+    viewport,
+    readText: () => text ??= source.getTextContent()
+      .then(({ items }) => isCurrent() ? projectText(items, viewport) : [])
+      .catch(error => {
+        text = undefined;
+        throw error;
+      }),
   };
 }
 
@@ -272,7 +306,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
         const source = await pdf.getPage(page);
         const target = canvas.current;
         if (cancelled || !target) return;
-        const ready = capturePage(source, page);
+        const ready = capturePage(source, page, () => !cancelled);
         const natural = ready.viewport;
         const viewport = source.getViewport({ scale: 1000 / Math.max(natural.width, natural.height) });
         target.width = Math.ceil(viewport.width);
@@ -296,53 +330,25 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
     let cancelled = false;
     async function readRegion(ready: ReturnType<typeof capturePage>, region: PageRectangle) {
       try {
-        const { viewport } = ready;
-        const { items } = await ready.readText();
+        const items = await ready.readText();
         if (cancelled) return;
-        const runs = items.flatMap(item => {
-          if (!("str" in item)) return [];
-          const [a, b, c, d, x, y] = item.transform;
-          const vertical = item.dir === "ttb";
-          const advanceScale = vertical ? Math.hypot(c, d) : Math.hypot(a, b);
-          const extent = vertical ? item.height : item.width;
-          const advance = advanceScale ? extent / advanceScale : 0;
-          const point = (along: number, across: number): [number, number] => {
-            const [viewX, viewY] = viewport.convertToViewportPoint(
-              vertical ? x + a * across - c * along : x + a * along + c * across,
-              vertical ? y + b * across - d * along : y + b * along + d * across,
-            );
-            return [viewX / viewport.width, viewY / viewport.height];
-          };
-          const inside = ([nx, ny]: [number, number]) =>
-            nx >= region.left && nx <= region.left + region.width
-              && ny >= region.top && ny <= region.top + region.height;
-          const corners = [point(0, 0), point(advance, 0), point(0, 1), point(advance, 1)];
-          const xs = corners.map(([nx]) => nx);
-          const ys = corners.map(([, ny]) => ny);
-          return [{
-            text: item.str,
-            endOfLine: item.hasEOL,
-            included: inside(point(advance / 2, 0.5)),
-            complete: advance > 0 && corners.every(inside),
-            overlaps: advance > 0 && pdfTextBoundsOverlap(corners, region),
-            bounds: {
-              left: Math.min(...xs),
-              right: Math.max(...xs),
-              top: Math.min(...ys),
-              bottom: Math.max(...ys),
-            },
-          }];
-        });
-        if (!cancelled) {
-          setCapturedRuns(runs.filter(run => run.included && run.text.trim()).map(run => ({
-            text: run.text,
-            ...run.bounds,
-          })));
-          setCapturedText(runs.map(run => (run.included ? run.text : " ")
-            + (run.endOfLine ? "\n" : "")).join("").trim());
-          setCompleteLines(completePdfTextLines(runs));
-          setClippedText(hasClippedPdfTextLine(runs));
-        }
+        const right = region.left + region.width;
+        const bottom = region.top + region.height;
+        const runs = items.map(({ text, endOfLine, center: [x, y], bounds, hasExtent }) => ({
+          text, endOfLine, bounds,
+          included: x >= region.left && x <= right && y >= region.top && y <= bottom,
+          complete: hasExtent && bounds.left >= region.left && bounds.right <= right
+            && bounds.top >= region.top && bounds.bottom <= bottom,
+          overlaps: hasExtent && pdfTextBoundsOverlap(bounds, region),
+        }));
+        setCapturedRuns(runs.filter(run => run.included && run.text.trim()).map(run => ({
+          text: run.text,
+          ...run.bounds,
+        })));
+        setCapturedText(runs.map(run => (run.included ? run.text : " ")
+          + (run.endOfLine ? "\n" : "")).join("").trim());
+        setCompleteLines(completePdfTextLines(runs));
+        setClippedText(hasClippedPdfTextLine(runs));
       } catch {
         if (!cancelled) setTextError(true);
       }
