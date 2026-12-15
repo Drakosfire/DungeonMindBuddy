@@ -1501,3 +1501,9 @@ In tests/application_state/test_world_catalog_postgres.py 580–628 the joined g
 Traced apps/live-control-ui/index.html 1–28 and src/main.tsx 1–16 to the blocking stylesheet. Reviewed src/styles.css 823–1619 for ingestion and corpus selector reachability. Removed 94 unused rules for retired ingestion steps, reconciliation, previews, proof and corpus status. Kept live pane, evidence, roster and shared toast styles. Checked tracked TS/TSX including constructed class names and searched removed names across non-Markdown files. The Mireward demo uses separate recap-prefixed classes and prep.css.
 
 Local Vite production index CSS 54,834 → 47,175 bytes, Python gzip 10,892 → 9,576 bytes. No elapsed-time claim. IngestionModule, savedRuns, IngestionUsage and PartyRegistryModule passed 45 focused cases with React act warnings.
+
+### Recap and party styles at 581bdf4335c
+
+Reviewed apps/live-control-ui/src/styles.css 823–1006, 1569–1582 and 2069–2149 against modules/IngestionModule.tsx 1413 and 1510–1511, modules/PartyRegistryModule.tsx 397–419 and ingestSurface/MemoryIngestPage.tsx 311–344. Elderwyld recap and party panels own their deferred styles. Retained the replace-row margin in the base sheet because the equal-specificity local nav margin must still win. Dropped obsolete toast variants and the absent warning button. The wizard chip is outside this move.
+
+Vite production manifest comparison with #7225 shows index CSS 47,175 → 43,328 bytes (Python gzip 9,576 → 8,903). Recap CSS grows from 563 to 1,985 bytes and Party gains a 2,235-byte stylesheet on demand. No elapsed-time claim. 68 focused MemoryIngestPage, IngestionModule, savedRuns, IngestionUsage and PartyRegistryModule cases passed.
