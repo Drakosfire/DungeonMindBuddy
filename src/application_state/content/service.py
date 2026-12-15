@@ -770,10 +770,7 @@ def current_committed_revision(
                 "committed workspace document is missing its WorkRevision"
             )
         _require_revision_owner(obj, committed)
-        working = repo.get_working_copy(conn, work_object_id)
-        divergent = (
-            working is not None and working.content_sha256 != committed.content_sha256
-        )
+        divergent = repo.working_copy_differs(conn, committed)
         return CommittedPlayableRevision(
             work_object=obj,
             work_revision=committed,
@@ -823,15 +820,15 @@ def exact_committed_revision(
         _require_revision_owner(obj, revision)
         if expected_sha256 is not None and revision.content_sha256 != expected_sha256:
             raise ApplicationStateConflictError("playable content SHA mismatch")
-        working = repo.get_working_copy(conn, work_object_id)
+        # Historical reads compare drafts against the current commit, not the pin.
         current = None
-        if obj.current_revision_id is not None:
+        if obj.current_revision_id == revision.work_revision_id:
+            current = revision
+        elif obj.current_revision_id is not None:
             current = repo.get_work_revision(conn, obj.current_revision_id)
             if current is not None:
                 _require_revision_owner(obj, current)
-        divergent = False
-        if current is not None and working is not None:
-            divergent = working.content_sha256 != current.content_sha256
+        divergent = current is not None and repo.working_copy_differs(conn, current)
         return CommittedPlayableRevision(
             work_object=obj,
             work_revision=revision,
@@ -919,10 +916,7 @@ def read_current_world_plan_revision(
                 "World Plan current revision SHA does not match the requested pin"
             )
 
-        working = repo.get_working_copy(conn, work_object_id)
-        divergent = (
-            working is not None and working.content_sha256 != committed.content_sha256
-        )
+        divergent = repo.working_copy_differs(conn, committed)
         return CurrentWorldPlanRead(
             world_id=expected_world,
             document_id=obj.work_object_id,
