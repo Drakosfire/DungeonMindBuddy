@@ -67,6 +67,9 @@ def _write_execution(output, recipe, targets, isolation):
     plan = json.loads(PLAN_FIXTURE.read_bytes())
     specs = [(case, clarification_file, "primary", {"clarification": True})
              for case in json.loads(clarification_file.read_bytes())["cases"]]
+    discussion_file = PAGE_FIXTURE.with_name("discussion.json")
+    specs.extend((case, discussion_file, "primary", {"discussion": True})
+                 for case in json.loads(discussion_file.read_bytes())["cases"])
     specs.extend((page, PAGE_FIXTURE, variant, {
         "selection_text": page["selection"], "confirm_save": True, option: True,
     }) for variant, option in (("primary", "lose_confirm_ack"), ("stale_target", "stale_page_edit")))

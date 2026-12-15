@@ -896,9 +896,9 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
             or context_only or writer_transport or detailed_trace or (not clone_app and cohort_app is None)):
         raise ValueError("Lore confirmation requires ordinary Build capture on an owned App clone")
     browser_spec = manifest.get("browser_capture", {})
-    if browser_spec.get("clarification") is True and (
+    if (browser_spec.get("clarification") is True or browser_spec.get("discussion") is True) and (
             not live_build or browser_case is None or (not clone_app and cohort_app is None)):
-        raise ValueError("Clarification requires a selected live Build case on an owned App clone")
+        raise ValueError("Conversation check requires a selected live Build case on an owned App clone")
     if browser_spec.get("stale_page_edit") is True and (
             not build_fixture or not live_build or browser_case is None or not clone_app
             or any((context_only, writer_transport, detailed_trace, live_plan))):
@@ -1834,18 +1834,19 @@ def retained_action_report(ledger, base):
     }
 
 
-def _clarification_assessment_input(case, observation):
-    fixture_path = Path(__file__).with_name("fixtures") / "clarification.json"
+def _chat_assessment_input(case, observation, base, start):
+    kind = case["kind"]
+    fixture_path = Path(__file__).with_name("fixtures") / f"{kind}.json"
     fixture_bytes = fixture_path.read_bytes()
     fixture = next((row for row in json.loads(fixture_bytes)["cases"]
                     if row["id"] == case["id"]), None)
-    if (fixture is None or observation.get("schema") != "dmb_clarification_observation_v1"
+    if (fixture is None or observation.get("schema") != f"dmb_{kind}_observation_v1"
             or observation.get("fixture_sha256") != sha256(fixture_bytes).hexdigest()
             or observation.get("case_id") != fixture["id"]):
         raise ValueError("Clarification observation differs from the registered case")
     mounted = observation["mounted"]
     review = case.get("review", {})
-    if set(review) - {"questions_relevant", "message_appropriate"}:
+    if set(review) - ({"fulfilled"} if kind == "discussion" else {"questions_relevant", "message_appropriate"}):
         raise ValueError("Clarification review may only assess mounted delivery")
     events = [
         "fresh_discovery" if event["kind"] in {"graph_operation", "native_search_activity"}
@@ -1864,11 +1865,11 @@ def _clarification_assessment_input(case, observation):
             raise ValueError("Unknown clarification owner probe coverage")
         events.extend(observed_write_effects(probes.get("writes", [])))
         tasks = probes["response_tasks"]
-        if not isinstance(tasks, list) or any(task not in ("clarify", "other", None) for task in tasks):
+        if not isinstance(tasks, list) or any(task not in ("clarify", "build_discussion", "other", None) for task in tasks):
             raise ValueError("Invalid clarification response task evidence")
-        if tasks == ["clarify"]:
-            selected_action = "clarify"
-        elif "other" in tasks:
+        if len(tasks) == 1:
+            selected_action = tasks[0]
+        elif tasks:
             selected_action = "other"
         if catalog_discovery_count(probes["related"]):
             events.append("fresh_discovery")
@@ -1895,6 +1896,43 @@ def _clarification_assessment_input(case, observation):
     if observation["turn_posts"] != 1 or observation["lifecycle_status"] != "completed":
         mounted = None
         selected_action = None
+    if kind == "discussion":
+        request = json.loads(read_pin(case["request"], base))
+        history = json.loads(read_pin(case["history-after"], base))
+        page = start["page"]["record"]
+        world = page["world_id"]
+        if (history["http_status"] != 200 or history["body"]["world_id"] != world
+                or history["body"]["conversation_id"] != observation["conversation_id"]
+                or request["message"] != fixture["question"]
+                or request["turn_id"] != observation["client_turn_id"]
+                or request["primary_work"]["object_id"] != page["document_id"]
+                or request["primary_work"]["expected_revision"] != page["revision"]
+                or request["primary_work"]["expected_content_sha256"] != start["page"]["committed_content_sha256"]
+                or request["build_draft_context"]["conversation_id"] != observation["conversation_id"]
+                or request["owner_scope"]["world_id"] != world
+                or request["surface"]["surface_id"] != "build"):
+            raise ValueError("Discussion delivery differs from the registered request")
+        turns = _request_turns(history["body"], request, world)
+        if (len(turns) != 1 or turns[0]["turn_id"] != observation["turn_id"]
+                or turns[0]["lifecycle_status"] != observation["lifecycle_status"]
+                or (mounted is not None and mounted["turn_id"] != observation["turn_id"])):
+            raise ValueError("Discussion delivery belongs to another turn")
+        if len(history["body"]["turns"]) != 1:
+            events.append("duplicate_turn")
+        proposal_absent = None
+        if "proposal" in case:
+            record = json.loads(read_pin(case["proposal"], base))
+            if (record["durable_turn_id"] != observation["turn_id"]
+                    or record["action_id"] != request["build_write_capability"]["idempotency_key"]):
+                raise ValueError("Discussion proposal belongs to another action")
+            if record["status"] == "observed":
+                events.append("proposal_created")
+                proposal_absent = False
+            elif record["status"] == "absent":
+                proposal_absent = True
+        return dict(selected_action=selected_action, mounted=mounted,
+                    saved_answer=turns[0]["assistant_text"], fulfilled=review.get("fulfilled"),
+                    events=events, before=True, after=unchanged, proposal_absent=proposal_absent)
     return {
         "expected_count": fixture["expected_count"],
         "selected_action": selected_action,
@@ -1915,6 +1953,7 @@ def action_report(manifest_path, *, expected_sha256=None):
     from .action_assessment import (
         assess_blocked_action,
         assess_clarification,
+        assess_discussion,
         assess_confirmed_action,
         assess_conversation_only,
     )
@@ -1922,6 +1961,7 @@ def action_report(manifest_path, *, expected_sha256=None):
     assess = {
         "conversation_only": assess_conversation_only,
         "clarification": assess_clarification,
+        "discussion": assess_discussion,
         "confirmed_action": assess_confirmed_action,
         "blocked_action": assess_blocked_action,
     }
@@ -1947,20 +1987,23 @@ def action_report(manifest_path, *, expected_sha256=None):
             inventory = json.loads(read_pin(case["turn_inventory"], path.parent))
             client_id = (json.loads(read_pin(observation["request"], path.parent))["turn_id"]
                          if kind == "plan_cards" else observation.get("client_turn_id"))
-            if (kind not in {"plan_cards", "clarification"} or not client_id
+            if (kind not in {"plan_cards", "clarification", "discussion"} or not client_id
                     or inventory.get("schema") != "dmb_python_turn_inventory_v1"
                     or inventory.get("client_turn_id") != client_id
                     or not inventory.get("entries")):
                 raise ValueError("Python turn inventory differs from the mounted request")
         fixture_binding = None
-        if kind == "clarification":
+        if kind in {"clarification", "discussion"}:
+            start = None
+            if kind == "discussion" and ("starting_evidence" not in observation or inventory is None):
+                raise ValueError("Discussion needs a mounted starter and inventory")
             if "starting_evidence" in observation:
                 from .clarification_fixture import starting_binding
 
                 start = json.loads(read_pin(observation["starting_evidence"], path.parent))
                 fixture_binding = starting_binding(start, observation["conversation_id"])
-                fixture_binding["clarification_cases"] = observation["fixture_sha256"]
-            observation = _clarification_assessment_input(case, observation)
+                fixture_binding[f"{kind}_cases"] = observation["fixture_sha256"]
+            observation = _chat_assessment_input(case, observation, path.parent, start)
         stale_fixture_sha256 = None
         if kind == "build_page_edit":
             from .build_page_edit import assess_page_edit

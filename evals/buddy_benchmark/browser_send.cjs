@@ -411,13 +411,14 @@ async function run() {
       });
     }
     const loreSpec = JSON.parse(process.env.DMB_BENCHMARK_LONG_CHAT_PAGE || "null");
+    const discussionMode = process.env.DMB_BENCHMARK_DISCUSSION === "1";
     const clarificationMode = process.env.DMB_BENCHMARK_CLARIFICATION === "1";
     const imageFlowEditor = page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
     const imageFlowDocument = () => imageFlowEditor.evaluate(element => element.pmViewDesc.node.toJSON());
     const originalImagePage = imageFixture ? await imageFlowDocument() : null;
     const loreWorld = process.env.DMB_BENCHMARK_WORLD;
     const loreBefore = loreSpec ? await readLorePages(page, loreWorld) : null;
-    if (!clarificationMode && !imageFixture && !loreSpec && !reviewedWork && !imageMove && (build || process.env.DMB_BENCHMARK_LIVE_BROWSER === "1")) {
+    if (!clarificationMode && !discussionMode && !imageFixture && !loreSpec && !reviewedWork && !imageMove && (build || process.env.DMB_BENCHMARK_LIVE_BROWSER === "1")) {
       const selected = process.env.DMB_BENCHMARK_SELECTION;
       const documentStart = process.env.DMB_BENCHMARK_DOCUMENT_START === "1";
       const editor = page.locator((build ? ".build-surface-shell" : ".world-plan-visual-editor") + " .ProseMirror[contenteditable=true]:visible");
@@ -1074,6 +1075,19 @@ async function run() {
     }
     const long_chat_page = loreSpec
       ? await captureLongChatPage(page, loreWorld, loreSpec, loreBefore) : undefined;
+    let discussion;
+    if (discussionMode) {
+      const reply = page.locator("article[data-turn-id] .world-plan-agent-conversation__message--assistant .world-plan-agent-answer:visible");
+      await reply.waitFor({timeout: 5000}).catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
+      if (await reply.count() === 1) {
+        discussion = {
+          turn_id: await reply.evaluate(node => node.closest("article").dataset.turnId),
+          text: await reply.innerText(),
+        };
+      }
+    }
     let clarification;
     if (clarificationMode) {
       const card = page.getByRole("region", {name: "Clarifying questions", exact: true});
@@ -1087,7 +1101,7 @@ async function run() {
       };
     }
     writeFileSync(process.env.DMB_BENCHMARK_BROWSER_RESULT, JSON.stringify({
-      before, after, browserMarks, confirmation, clarification, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
+      before, after, browserMarks, confirmation, clarification, discussion, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
       playwrightVersion: require(require("node:path").join(process.env.DMB_BENCHMARK_PLAYWRIGHT, "package.json")).version,
       request: delivered.request().postDataJSON(), turnNetworkFailures,
       plan_keyboard_send: keyboardSend ? { turn_posts: turnPosts } : undefined,
