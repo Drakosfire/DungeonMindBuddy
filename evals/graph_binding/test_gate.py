@@ -1,0 +1,70 @@
+"""Checks for the isolated Graph comparison. No inference or database."""
+
+import unittest
+from unittest.mock import patch
+
+from . import run
+
+
+class BindingGate(unittest.TestCase):
+    def test_no_expected_values_or_other_metadata(self):
+        state = run.request_state(["Ada", "Bay"], ["Earlier", "Now"])
+        self.assertEqual(
+            state,
+            dict(
+                objects={"a": "Ada", "b": "Bay"},
+                previous_user_messages=["Earlier"],
+                request="Now",
+            ),
+        )
+
+    def test_wrong_direction_is_not_a_miss(self):
+        self.assertEqual(
+            run.grade(["Bay", "leads", "Ada"], ["Ada", "leads", "Bay"]), "direction"
+        )
+        self.assertEqual(run.grade(["Bay", "leads", "Ada"], None), "unrequested")
+
+    def test_actual_policy_and_frozen_inputs(self):
+        gate = run.policy()
+        for arm in ("command", "finite", "selective", "writer"):
+            actual, frozen = run.facts(gate, arm)
+            manifest = run.HERE / (arm + ".json")
+            record = gate.load(gate.ROOT / "catalog.json")[run.FAMILY]
+            self.assertEqual(gate.digest(run.EVIDENCE), record["evidence_sha256"])
+            with self.assertRaisesRegex(ValueError, "Existing experiment"):
+                gate.validate(record, gate.load(manifest), actual, frozen)
+            gate.validate(
+                record,
+                dict(gate.load(manifest), repeat_reason="Validation only"),
+                actual,
+                frozen,
+            )
+            with self.assertRaisesRegex(ValueError, "Frozen"):
+                with gate.experiment(
+                    run.FAMILY,
+                    manifest,
+                    run.EVIDENCE,
+                    actual,
+                    dict(frozen, cases="altered"),
+                    check=True,
+                ):
+                    self.fail("Changed inputs accepted")
+            with self.assertRaisesRegex(ValueError, "Inheritance"):
+                with gate.experiment(
+                    run.FAMILY,
+                    manifest,
+                    run.EVIDENCE,
+                    dict(actual, effects="on"),
+                    frozen,
+                    check=True,
+                ):
+                    self.fail("Undeclared effect accepted")
+
+    def test_no_inference_by_default(self):
+        with (
+            patch("sys.argv", ["run", "command"]),
+            patch.object(run, "capture") as capture,
+        ):
+            with self.assertRaisesRegex(ValueError, "Existing experiment"):
+                run.main()
+            capture.assert_not_called()
