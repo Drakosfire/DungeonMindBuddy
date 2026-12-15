@@ -159,7 +159,7 @@ def request_for(opening, passages, *, reply):
         scope = ("The destination answer identifies a passage on this page. Choose original only if this "
                  "passage tells that account and matches the identifying detail. Choose mention for another "
                  "passage. If the detail cannot distinguish them, choose unclear. ")
-    elif options and clarification is None:
+    elif clarification is None:
         scope = ("Use distinguishing details from the correction, visible offer and latest author reply. "
                  "Choose mention for a different alternative. Choose original for the requested account, even when it disagrees "
                  "with the correction. If a destination answer is present and contradicts the page, choose unclear. ")
@@ -170,7 +170,7 @@ def request_for(opening, passages, *, reply):
     return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
         state=dict(author_correction=goal.correction, accepted_offer=goal.proposal.text,
                    passages=passages,
-                   **({"latest_author_reply": reply} if options and clarification is None else {}),
+                   **({"latest_author_reply": reply} if clarification is None else {}),
                    **({} if options else {"earlier_account": goal.proposal.basis_quote}),
                    **({"destination_answer": clarification} if clarification else {})),
         questions=questions + tuple(ChoiceDecisionQuestion(name=name, options=OPTIONS, question=(

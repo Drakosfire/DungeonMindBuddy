@@ -71,7 +71,8 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     replayed = service.inspect_turn(world_id=case.world, turn_id=turn_ids[0])
     assert replayed.status == turn.status and revision_commit.receipt(replayed) == receipt
     assert all(item["original_paragraph"] == old and item["author_correction"] == correction
-                            for item in attempts)
+               and item["latest_author_reply"] == request["message"]
+               for item in attempts)
     print(f"{fault}: attempts={len(attempts)} status={turn.status} receipt={bool(receipt)} "
           f"revision_delta={after.page.object_revision-before.page.object_revision}")
     if fault == "still_empty":
@@ -250,3 +251,24 @@ def test_two_pages_one_passage_each(lane, tmp_path, monkeypatch, detail):
         assert snapshot().page.object_revision == before.page.object_revision + 1
     else:
         assert snapshot() == before
+
+@pytest.mark.parametrize("dusk_present", [True, False])
+def test_choice_in_one_candidate(lane, tmp_path, monkeypatch, dusk_present):
+    case, send, snapshot, before, _, _, _, _, _ = prepare(lane, tmp_path, monkeypatch)
+    dawn = "The truce was sealed by an oath at dawn."
+    dusk = "The truce was sealed by an oath at dusk."
+    text = dawn + (" " + dusk if dusk_present else "")
+    save_page(tmp_path, str(before.page.work_object_id), text)
+    original = snapshot()
+    reply = "Do it, the one at dusk."
+    data = case.request | dict(turn_id=str(uuid4()), message=reply)
+    case.writer.replacement = dawn + " The oath was broken at dusk."
+    assert send(case.client, case.world, data, case.decisions).status_code == 200
+    if not dusk_present:
+        assert not hasattr(case.writer, "revision_input")
+        assert snapshot() == original
+        return
+    assert case.writer.revision_input["latest_author_reply"] == reply
+    assert case.writer.revision_input["original_paragraph"] == text
+    assert snapshot().revision.markdown == case.writer.replacement
+    assert snapshot().page.object_revision == original.page.object_revision + 1

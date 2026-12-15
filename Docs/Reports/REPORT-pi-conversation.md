@@ -1621,3 +1621,24 @@ when two alternatives remained. The other eight retained their classifications.
 Sixteen existing contrasts passed for each of World (22,267 / 1,839) and Build
 (33,691 / 4,110). These are classifier checks only. Live acceptance requires
 the question itself to carry the offer and the next answer to save exactly once.
+
+### Preserve the accepting reply through the writer
+
+[Post 7203](https://github.com/Drakosfire/DungeonMindBuddy/pull/7203#issuecomment-7728090230)
+verified a direct offer in blank Build, one “Do it” and a durable edit of
+the unnamed account. The mounted sample retained both page-edit passes.
+That control had only one possible edit.
+
+A passage identity alone loses the author's choice when a paragraph contains
+two accounts. Carry the accepting message as data through comparison, writing,
+reassessment and verification. Validate against the admitted action and the
+locked turn. Preserve the earlier correction and authorize no extra task.
+For a direct citation the writer sees the reply even without a comparison.
+A missing alternative requires a null replacement. The host verifies input
+identity and destination, not the semantics of generated prose.
+
+Six jev-1.14.0 comparisons (3,529 input, 246 output, price unavailable)
+used both “The one at dusk” and “Do it, the one at dusk”. The single
+dawn-only hit was rejected both times. Dusk alone and both crossings in
+one paragraph reached the writer boundary. These probes do not test
+acceptance classification or the generated replacement.

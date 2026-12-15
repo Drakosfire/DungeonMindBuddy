@@ -1805,7 +1805,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             body = json.loads(req.content)
             if body.get("text", {}).get("format", {}).get("name") == "revise_paragraph":
                 revision, rules = [json.loads(row["content"]) for row in body["input"]]
-                assert set(revision) == {"original_paragraph", "author_correction", "accepted_offer"}
+                assert set(revision) == {"original_paragraph", "author_correction", "accepted_offer", "latest_author_reply"}
+                assert revision["latest_author_reply"] == self.adapter.turn.user_text
                 assert not rules["lookups"]
                 self.revision_input = revision
                 return self.output_response(req, body, dict(replacement=getattr(self, "replacement", None)))

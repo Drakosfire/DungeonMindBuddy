@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Preserve the accepting reply.** Put dawn and dusk in one paragraph. Verify the writer receives the original correction and exact choice. Reject a forged reply at verification. With only dawn available a dusk request must leave the source unchanged. Repeat after a confirmed empty writer result.
+
 **Keep an offered choice executable (open).** With two saved accounts, correct one unspecified crossing. Require one revision offer asking which crossing to change. Answer with the time. Check the saved passage and the untouched account after reload. A prose-only question, manual handoff, unsupported inability claim or second confirmation fails.
 
 **Distinguish competing passages.** [Compare both accounts](../tests/do_it_recovery_benchmark.py) against the accepted correction. When dawn and dusk remain plausible, ask for one distinguishing detail even if an internal quote or original-account vote favors dawn. Reverse the passage order and require the same result. Add an incidental mention on another page. Revalidate both pages while asking only which passage to change. “Do it, the one at dusk” or “The one at dusk” after an unclear reply must save only that paragraph once, including after replay. A page title alone cannot distinguish passages on that page. Changed candidates cannot authorize a write. With dawn and dusk on separate pages, require “Do it, the one at dusk” to save only dusk. A bare acceptance must leave both unchanged. Preserve explicit title resolution.
