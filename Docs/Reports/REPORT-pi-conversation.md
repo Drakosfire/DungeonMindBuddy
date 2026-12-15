@@ -952,6 +952,39 @@ the retrieval owner can resolve the sealed campaign snapshot and return
 the corresponding authorized facts and passages. Do not rewrite the
 accepted revision, infer an opening grant from an ID or use current head.
 
+### P10c.3b Campaign exclusion diagnosis
+
+After [#7151](https://github.com/Drakosfire/DungeonMindBuddy/pull/7151),
+restore the verified dump into a temporary loopback database, migrate the
+copy to 0025 and compare the direct GM projection and Torbin search for
+Campaign 1 at the Session 10 pin. For the second read, use the ten original
+registry descriptors and byte-verified Markdown bodies. Put their mapped GM
+artifacts and historical source revision IDs into the disposable source
+catalog only. Reopen the reader and recheck the accepted chain.
+
+| Observation | Accepted copy | With ten recap pairs restored |
+| --- | ---: | ---: |
+| Recorded source pairs | 1/11 | 11/11 |
+| Objects with unknown scope | 310 | 0 |
+| In-scope evidence domain rejections | 6 | 132 |
+| Admitted objects / relationships | 0 / 0 | 0 / 0 |
+| Torbin hits | 0 | 0 |
+
+Both searches returned the exact Session 10 revision. The chain and recap
+witness matched after the comparison. Rejections are counted by the reader,
+not one per evidence reference. The disposable database was removed.
+No provider calls. No benchmark answer score.
+
+The historical export bound evidence to `other`. The verified recap
+producer binds it to `session_recap`. DungeonMind [requires both domain
+fields to match](../Plans/HANDOFF-CUTOVER-first-world-provenance-compatibility.md#observable-split-buddy-651-witness).
+The [recap admission repair](REPORT-DOGFOOD-CONTINUITY-recap-source-provenance-admission-v1.md)
+covers later publications. A catalog backfill alone cannot repair this pin.
+A new publication changes revision identity. Keep that comparison separate.
+The direct diagnostic does not establish mounted native HTTP or Pi behavior.
+Preserve the original transport check and report historical answerability
+as blocked pending an authoritative historical provenance resolution.
+
 ### P11a Saved clarification identity
 
 Fresh Adventure Prep selections already use Plan turns. The local operator can still reply to a historical selection question through the separate consultation endpoint. Hosted access has no corresponding POST. The editor also filters by its current action page. Removing that UI dependency belongs to P11b.

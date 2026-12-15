@@ -187,6 +187,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [P10c.1](../Reports/REPORT-pi-conversation.md#p10c1-longmont-evidence-boundary) excludes request echoes and stops on scope or source drift.
 - [P10c.2](../Reports/REPORT-pi-conversation.md#p10c2-historical-fixture-recovery) verifies the restored chain and exact historical graph before evaluation. Source coverage and Agent answerability remain open.
 - [P10c.3a](../Reports/REPORT-pi-conversation.md#p10c3a-original-recap-paragraphs) verifies 127 historical paragraph bindings from ten original recaps. Native source opening remains unproven.
+- [P10c.3b](../Reports/REPORT-pi-conversation.md#p10c3b-campaign-exclusion-diagnosis) isolated a source-domain conflict. Restoring 11/11 source pairs still admitted zero objects. Preserve the accepted pin and strict source validation. Historical answerability remains blocked.
 - P10c.3 moves the [Longmont gauntlet](../../evals/graph_benchmark/run_current_corpus_question_gauntlet.py) off the retired endpoint. Preserve campaign isolation and the sealed revision, fresh conversations, no gold in prompts, observed provider calls and independent scoring. Do not substitute current World head for the pinned corpus.
 
 ### P11 delivery record
