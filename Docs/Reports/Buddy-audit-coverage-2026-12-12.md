@@ -1463,3 +1463,9 @@ PlayCurrentMomentCockpit.test.tsx measured 900 scene ID reads before and 40 afte
 Reviewed apps/live-control-ui/src/playSurface/currentMoment/decisionInteractionModel.ts 1–109, decisionInteractionModel.test.ts 180–233 and 269–end, PlayCurrentMomentCockpit.tsx 311–340, 410–416 and 1054–1063. Keep choice membership checks, selection no-ops, authored order, final relevance, fallback labels, deduplicated follow actions and read-only inspection. Replace separate title, target ID and activation scans with one edge pass per selected choice and a deck walk that stops when all targets resolve. Reuse while deck, choice and selection are unchanged.
 
 For three edges PlayCurrentMomentCockpit.test.tsx measured option ID reads of 12 on mount and 12 while opening and editing a note before, 3 and 0 after. The new draft exposed storage leaking into the later note gate case. Reset test storage before every case in that file. All 176 focused cases and both TypeScript checks passed. No wall-clock estimate.
+
+### World library search and confirmation at d43ebccac7c
+
+Reviewed apps/live-control-ui/src/workspaceLifecycle/WorldLibrary.tsx 58–125, 129–150, 166–195 and 252–282, WorldLibrary.test.tsx 38–54 and 339–378. Keep folder-local loading, abort, pagination and neighbor focus. Normalize the World query once and bypass filtering for empty search. Reuse matching branches and their open files while searching. Reuse the hidden tree during confirmation. Folder state updates, changed current World and new records still render. No request cache or deletion authority changes.
+
+With 40 Pages loaded, a matching search read file names 80 times before and zero after. Preview and cancel read the other 39 names 234 times before and zero after. The folder was fetched once. Counts measure render work, not latency. 61 library, Trash and navigation cases plus both TypeScript checks passed.
