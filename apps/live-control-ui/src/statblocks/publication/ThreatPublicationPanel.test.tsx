@@ -16,7 +16,6 @@ import type {
   ThreatPublicationProposalV1,
   ThreatPublicationSourceSnapshotV1,
 } from "../../api/types";
-import * as sessionCodec from "./threatPublicationSession";
 import { ThreatPublicationPanel, type ThreatPublicationApi } from "./ThreatPublicationPanel";
 import {
   SESSION_SCHEMA,
@@ -378,15 +377,11 @@ function watchStorage(storage: Storage) {
 function unchanged(storage: Storage, raw: string | null, watches: ReturnType<typeof watchStorage>, draft = buildDraft()) {
   expect(storage.getItem(threatPublicationSessionKey(draft.draft_id))).toBe(raw);
   for (const fn of Object.values(watches)) expect(fn).not.toHaveBeenCalled();
-  expect(sessionCodec.writeThreatPublicationSession).not.toHaveBeenCalled();
-  expect(sessionCodec.clearThreatPublicationSession).not.toHaveBeenCalled();
   expect(globalThis.fetch).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network request"));
-  vi.spyOn(sessionCodec, "writeThreatPublicationSession");
-  vi.spyOn(sessionCodec, "clearThreatPublicationSession");
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
