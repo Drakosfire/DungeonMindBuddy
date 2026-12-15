@@ -84,9 +84,19 @@ WORLD_RELATIONSHIPS = MappingProxyType({
 })
 
 
-def conversation_work(choice):
-    """Saved work already has an independent source decision for replies."""
-    return "discuss" if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) else choice
+def conversation_work(choice, probabilities):
+    """Only the selected effect can advance. A split vote stays in conversation.
+
+    A menu splits non-Connect work across discussion, guidance, reading and
+    local edits. Winning a plurality among them does not settle a write.
+    Never infer another effect from the distribution or change the raw vote.
+    """
+    if choice in (GRAPH_ADVICE, GRAPH_LOOKUP):
+        return "discuss"
+    if choice == GRAPH_CONNECT:
+        if not probabilities or not 0.5 < probabilities.get(choice, 0) <= 1:
+            return "discuss"
+    return choice
 
 
 def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):

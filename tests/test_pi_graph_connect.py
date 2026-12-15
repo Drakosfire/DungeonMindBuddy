@@ -82,6 +82,38 @@ def test_discussion_never_enters_mutation_path(message):
     assert command(message) is None
 
 
+@pytest.mark.parametrize("choice,scope", [
+    ("inspect_relationship", "other_source_lookup"), ("how_to_connect", "anchored"),
+])
+def test_saved_build_relationship_scope_ignores_inactive_source_vote(choice, scope):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_intentional_response as build
+
+    action = SimpleNamespace(
+        shared_saved_page_ballot=True, intent=SimpleNamespace(build_draft_context_sha256="a"*64),
+        requested_work_menu_sha256=build.WORLD_MENU, image_move_capture=None, related_page_catalog=None,
+    )
+    execution = SimpleNamespace(policy=SimpleNamespace(action=action), events=())
+    question = build.opening_discussion_source_question(saved_page_scope=True)
+    request = {"questions": {"source_need": question}}
+    response = {"answers": {
+        "requested_work": {"selected": choice},
+        "source_need": {"selected": "anchored",
+                        "probabilities": {k: float(k == "anchored") for k in question["criteria"]}},
+    }}
+    assert build.opening_discussion_scope(execution, request, response, "discuss") == scope
+
+
+@pytest.mark.parametrize("share,expected", [(0.31, "discuss"), (0.5, "discuss"), (0.81, "graph_connect")])
+def test_shared_opening_split_vote_never_creates_another_effect(share, expected):
+    from application_state.agent_conversation.surface_action_catalog import conversation_work
+    votes = {"graph_connect": share, "discuss": (1-share)/3,
+             "how_to_connect": (1-share)/3, "inspect_relationship": (1-share)/3}
+    assert conversation_work("graph_connect", votes) == expected
+    assert conversation_work("discuss", votes) == "discuss"
+    assert conversation_work("graph_connect", None) == "discuss"
+
+
 def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypatch):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")

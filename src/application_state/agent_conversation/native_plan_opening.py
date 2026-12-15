@@ -719,7 +719,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         choice = answers["requested_work"]
         if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation, offer_connect=intent_input.offer_connect):
             raise ValueError("Plan did not offer this requested work")
-        choice = conversation_work(choice)
+        choice = conversation_work(choice, result.answers["requested_work"].probabilities)
         source_use = answers.get("source_use")
         limited = source_use == "selection_only"
         if limited and (intent_input.source_use_version != "v6" or not intent_input.selected_text):

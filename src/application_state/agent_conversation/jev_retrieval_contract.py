@@ -538,9 +538,11 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
 
 
 def selected_world_action(request, result):
-    from .surface_action_catalog import GRAPH_CONNECT
-    if (type(request) is NativeRetrievalDecisionInputV2 and request.offer_connect
-            and result.answers["requested_work"].selected == GRAPH_CONNECT):
+    from .surface_action_catalog import GRAPH_CONNECT, conversation_work
+    if type(request) is NativeRetrievalDecisionInputV2 and request.offer_connect:
+        answer = result.answers["requested_work"]
+        if conversation_work(answer.selected, answer.probabilities) != GRAPH_CONNECT:
+            return None
         if request.revision_objective is not None:
             from .native_retrieval import revision_response
             if revision_response(request, result).relation != "new_topic":

@@ -203,6 +203,11 @@ def exercise(out, bundle, surface, variant):
             if item["kind"] == "action"
         ]
         assert actions == expected_actions, (actions, expected_actions)
+        if variant == "already":
+            assert any(
+                item["kind"] == "citation" and item.get("family") == "native_assertion_source"
+                for item in turn["saved"]["attachments"]
+            ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
             if variant not in {"missing-role", "ambiguous"}:
