@@ -27,10 +27,25 @@ Every row starts **planned**. On merge update the row with PR, deleted path, evi
 
 ## 1. Prove the loop on real Graph work
 
-**J01 evidence.** [#7278](https://github.com/Drakosfire/DungeonMindBuddy/pull/7278) merged at `230ee3d870d`. Connect now returns the verified visible assertion on commit and replay. The [OM03 controls](../../tests/test_pi_graph_connect.py) exercise a named Pi tool and the same prepare and confirm operations used by Graph. Saved Prep can settle a direct Graph receipt without a retrieval answer. Build stops re-parsing the message to identify the response. The existing atomic creation shortcut still owns its original operation keys until J02.
+**J01 evidence.** [#7278](https://github.com/Drakosfire/DungeonMindBuddy/pull/7278) merged at `230ee3d870d`. Connect now returns the verified visible assertion on commit and replay. [#7282](https://github.com/Drakosfire/DungeonMindBuddy/pull/7282) merged at `c5f40ff69c1`. The [OM03 controls](../../tests/test_pi_graph_connect.py) exercise a named Pi tool and the same prepare and confirm operations used by Graph. Saved Prep can settle a direct Graph receipt without a retrieval answer. Build stops re-parsing the message to identify the response. The existing atomic creation shortcut still owns its original operation keys until J02.
 
-The seven-variant mounted baseline used the `e95129c11ca` UI and `7e93d751a2b` server. PAGE-EDIT-3 passed. DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1 remain unproven. Jev 1.14.0 made 13 calls (16,036 input and 2,034 output tokens, 518 ms median). GPT-6 Luna made seven (11,596 and 1,775, 2,768 ms median). Cost unavailable. Two separate real Jev decisions reached Pi for the direct and reversed requests (399/42 tokens at 690 ms and 398/42 at 284 ms). Those probes stopped before mutation. The [worker loss test](../../tests/test_graph_worker_loss.py) uses a synthetic decision. Keep G03 unqualified pending matched results and signed-in OM03 readback, ambiguity and recovery.
+The seven-variant mounted baseline used the `e95129c11ca` UI and `7e93d751a2b` server. PAGE-EDIT-3 passed. DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1 remain unproven. Jev 1.14.0 made 13 calls (16,036 input and 2,034 output tokens, 518 ms median). GPT-6 Luna made seven (11,596 and 1,775, 2,768 ms median). Cost unavailable. Two separate real Jev decisions reached Pi for the direct and reversed requests (399/42 tokens at 690 ms and 398/42 at 284 ms). Those probes stopped before mutation. The [worker loss test](../../tests/test_graph_worker_loss.py) uses a synthetic decision. An interrupted preparation resumes only the retained operation. An expired or changed conversation pointer cannot admit a new Prep write. The focused checks passed (55 backend, six worker, six UI).
 
+**Matched mounted controls.** The first candidate attempt was invalidated by a changed source tree. Its one captured member is excluded. The clean run at `bcf43add348` reproduced the baseline verdicts with 13 Jev calls (16,036/2,034 tokens, 534 ms median) and seven writer calls (11,596/1,519 tokens, 2,700 ms median). No available billing. Each run used the same seven variants. Times below are milliseconds, median / nearest-rank p95. With seven observations p95 is the maximum.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| First Jev dispatch from server start | 300 / 320 | 307 / 336 |
+| Summed provider duration | 3810 / 4933 | 3976 / 4696 |
+| Server duration less provider duration | 320 / 525 | 312 / 514 |
+| HTTP completion | 4094 / 5524 | 4373 / 5277 |
+
+Median HTTP time rose 279 ms while the host residual and tail fell. No additional model calls were observed. The sample does not establish a latency improvement. The capture lacks a first-visible browser mark. Coverage manifest hashes start with `d02db62a3ec0` and `227d17ee33da`. Disposable seed and reader cleanup verified.
+
+
+**Signed-in comparison.** Before the release, “Connect Elira Vale to Northern Watch as allied with.” proposed a sentence on the unrelated orchard Plan. Discarding the proposal left two objects and zero edges. After [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49598671594) at `c5f40ff69c1`, the same request saved one edge between the same objects. Both links opened and reload preserved the edge. The browser reported transcript DOM commit at 33.87 s before and 13.18 s after (one sample each, different outcomes). The [successor](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49599721878) at `04339536f07` retained the Graph implementation. The later exact `leads` write took 6.38 s to transcript commit and fresh lookup took 29.37 s. These are browser completion marks, not first token or first paint.
+
+**Remaining J01 evidence.** [OM03](../../evals/old-mill.md#om03-boundary-checks) establishes G03 product availability. Keep J01 open for a joined interrupted run and a persisted Pi trace. Investigate the failed same-chat follow-up. Preserve RELATIONSHIP's separate saved-page review controls and CLARIFY's unresolved scores. Four owned chats (seven turns) were deleted. Refreshed recent and archived lists were empty. The selected batch action executed immediately. Require action-time confirmation before that control. The disposable World retains its isolated Graph fixtures.
 
 | Slice · prerequisites | Outcome and reuse | Remove in this slice | Additional benchmark and exit proof |
 | --- | --- | --- | --- |

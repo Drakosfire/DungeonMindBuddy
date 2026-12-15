@@ -1,6 +1,6 @@
 # The Old Mill
 
-**buddy.old-mill.v1 · End-to-end campaign benchmark · OM03 boundary checks · No qualified journey**
+**buddy.old-mill.v1 · End-to-end campaign benchmark · OM03 signed-in evidence · No qualified journey**
 
 [Slice assignments](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) · [Right Action](right-action-coverage.md) · [Adventure to follow-up](adventure-to-follow-up-benchmark.md) · [GM actions](../Docs/Reports/REPORT-agent-actions.md)
 
@@ -115,7 +115,15 @@ Some slices require operations outside the central story or earlier than the ful
 
 ### OM03 boundary checks
 
-[Existing endpoints](../tests/test_pi_graph_connect.py) and [worker loss](../tests/test_graph_worker_loss.py) use the exact direct prompt with synthetic Jev and actual Pi. They exercise the native writer, lost acknowledgement and saved-turn replay. A separate hosted-model selection check without effects cannot qualify this journey. Keep the three OM03 verdicts open until independently verified with the signed-in user action.
+**December 15, 2026 · J01 · isolated observations.** Signed-in owner, unrelated saved orchard Plan at revision 1. The fixture was seeded manually. The fresh World initially supported only two relationship labels. The existing World capability review enabled `leads` for this disposable World alone. No saved source provided the answer. These observations do not establish the full two-campaign checkpoint or the continuous journey.
+
+| Case | Observation | Verdict |
+| --- | --- | --- |
+| OM03-1 | Started with Elira Vale, Northern Watch, Old Mill and the prior alliance. The exact prompt returned both Graph links in one Send. Reload showed three objects, one alliance and one directed `leads` assertion from Vale to the Watch. Orchard text and revision stayed unchanged. | Direct effect passed. Trace panel did not capture the tool call. |
+| OM03-2 | Before the leadership write, the hypothetical returned discussion and the alliance alone remained. After adding a second person named Elira, the short-name request asked for a full name. Reload retained only the two previous edges. A similarly named location was also present because Add retained the previous object type. | No-write controls passed in these variants. No clean isolated two-person rerun. |
+| OM03-3 | The saved relationship link selected the expected edge through reload. A new empty chat answered “Elira Vale leads the Northern Watch” from an asserted Graph fact. [Worker loss](../tests/test_graph_worker_loss.py) separately killed the HTTP worker after owner commit and verified two continuations recovered one edge. | Joined recovery unproven. The kill test used synthetic Jev. The hosted chat did not lose its reply. |
+
+[Endpoint and recovery controls](../tests/test_pi_graph_connect.py) cover ambiguous and incomplete listings, interrupted preparation, saved Build and Prep, pointer changes and no duplicate decision after an owner receipt. An extra same-chat probe, “What did I just save?”, failed with no answer. Track this separately from successful independent retrieval. [Roadmap and timings](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#1-prove-the-loop-on-real-graph-work).
 
 ## Verdict and records
 
