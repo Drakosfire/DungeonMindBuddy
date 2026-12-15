@@ -1513,3 +1513,11 @@ Vite production manifest comparison with #7225 shows index CSS 47,175 → 43,328
 Reviewed apps/live-control-ui/src/BuddyApp.tsx 207–340, ingestSurface/MemoryIngestPage.tsx 1–25, 85–205 and 311–345, planSurface/graphReviewWorkbench/graphReviewRunSelection.ts 1–52 and ui/deferredComponent.tsx 1–82. Live Elderwyld selection showed World workspace then recap ingestion. The editor request previously waited for the workspace, Ingest page and controller. Start it alongside the workspace for admitted recap entries. Keep all data reads and exact-run validation in their original owners. Share identity names across review detection and controller remounting.
 
 A test holds LocalWorkspace unresolved and observes the editor import. Other Worlds, mismatched campaigns and every exact-run parameter are excluded. 64 focused tests passed. Vite static JavaScript union for index and BuddyApp remains six files, 551,006 → 551,751 bytes. Sharing only identity detection avoids moving the full review parser to startup. No wall-clock estimate.
+
+### Graph Review styles and inventory refresh at 3c68f4c99f2
+
+Git tree versus 767fe504f92 contains 9,978 paths (9,087 unchanged blobs at their paths, 762 changed, 129 added), 21 baseline paths removed, 116 binary candidates and 2,750,406 lines in files without NUL. This measures inventory only.
+
+Checked graph-prefixed selectors in apps/live-control-ui/src/planSurface/planSurface.css 2714–6264 against tracked sources and dynamic class construction. Inspected graphReviewWorkbench/GraphMergeReconciliationMaterializationPanel.tsx 1–34, GraphReviewAuthoringRail.tsx 233–236 and GraphReviewWorkbenchHeader.tsx 113. Retain the retirement notice, workflow tabs, session label and live branches of mixed rules. Removed selectors requiring 71 absent classes. PostCSS comparison of selector, enclosing condition and declarations preserved all 1,011 remaining selector occurrences in order out of 1,124.
+
+Vite shared Adventure and Ingest CSS 108,643 → 99,511 bytes, Python gzip 17,611 → 16,231. 89 focused cases passed across chrome, reader, authoring rail, retirement, workbench, header and published recap. No latency estimate.
