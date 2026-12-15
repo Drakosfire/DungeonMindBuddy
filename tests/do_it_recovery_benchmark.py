@@ -48,10 +48,12 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     case.writer.revision_relation = "accept"
     attempts = []
     inputs = []
+    turn_ids = []
     original = case.writer.output_response
 
     def respond(req, body, candidate):
         if "replacement" in candidate:
+            turn_ids.append(case.writer.adapter.turn.turn_id)
             attempts.append(case.writer.revision_input)
             inputs.append((body.get("instructions"), body["input"]))
             if len(attempts) == 1 and fault == "unknown":
@@ -61,22 +63,27 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
 
     monkeypatch.setattr(case.writer, "output_response", respond)
     request = case.request | dict(turn_id=str(uuid4()), message="Do it.")
+    initial_calls = len(case.writer.calls)
     response = send(case.client, case.world, request, case.decisions)
     dispatched = len(case.writer.calls), len(case.decisions.calls)
+    assert attempts and len(case.writer.calls) - initial_calls == len(attempts)
+    assert len(set(turn_ids)) == 1
     after = snapshot()
     service = AgentConversationService()
-    turn = service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+    turn = service.inspect_turn(world_id=case.world, turn_id=turn_ids[0])
     receipt = revision_commit.receipt(turn)
     retry = send(case.client, case.world, request, case.decisions)
     assert (len(case.writer.calls), len(case.decisions.calls)) == dispatched
     assert snapshot() == after
-    assert attempts and all(item["original_paragraph"] == old and item["author_correction"] == correction
+    replayed = service.inspect_turn(world_id=case.world, turn_id=turn_ids[0])
+    assert replayed.status == turn.status and revision_commit.receipt(replayed) == receipt
+    assert all(item["original_paragraph"] == old and item["author_correction"] == correction
                             for item in attempts)
     print(f"{fault}: attempts={len(attempts)} status={turn.status} receipt={bool(receipt)} "
           f"revision_delta={after.page.object_revision-before.page.object_revision}")
     if fault == "unknown":
         assert len(attempts) == 1
-        assert receipt is None and before == after and turn.status != "completed"
+        assert receipt is None and before == after and turn.status == "interrupted"
         return
     assert response.status_code == retry.status_code == 200
     assert receipt is not None, "Accepted objective ended without a verified save"
