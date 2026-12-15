@@ -528,3 +528,39 @@ it('keeps a live sender fenced on a truncated transcript until its lock releases
   expect(postWorldQuestion).toHaveBeenCalledTimes(2);
   expect(localStorage.length).toBe(2);
 });
+
+it('scans storage twice regardless of how many older questions are off the page', async () => {
+  vi.stubGlobal('navigator', {locks:createTestLocks()});
+  for (let i = 0; i < 16; i++) {
+    const turn_id = 'old-' + i;
+    localStorage.setItem('dmb:world-question:v2:gm:managed:' + turn_id, JSON.stringify({...request, turn_id}));
+  }
+  for (let i = 0; i < 48; i++) localStorage.setItem('unrelated-' + i, 'unrelated');
+  const count = localStorage.length;
+  const keys = vi.spyOn(Storage.prototype, 'key');
+  try {
+    vi.mocked(postWorldQuestion).mockRejectedValueOnce(new Error('lost stream'));
+    await expect(deliverWorldQuestion('gm', {...request, truncated:true, hasInstance:()=>false}, vi.fn()))
+      .rejects.toThrow('lost stream');
+    expect(postWorldQuestion).toHaveBeenCalledOnce();
+    expect(localStorage.length).toBe(count + 1);
+    expect(keys.mock.calls.length).toBeLessThanOrEqual(2 * count);
+  } finally { keys.mockRestore(); }
+});
+
+it.each(['new', 'replaced'])('checks a %s question again under the World lock after probing', async change => {
+  vi.stubGlobal('navigator', {locks:createTestLocks()});
+  const prefix = 'dmb:world-question:v2:gm:managed:';
+  for (const turn_id of ['a', 'b']) localStorage.setItem(prefix + turn_id, JSON.stringify({...request, turn_id}));
+  let first = '';
+  const hasInstance = (turn:string) => {
+    if (!first) first = turn;
+    else {
+      const turn_id = change === 'new' ? 'peer' : first;
+      localStorage.setItem(prefix + turn_id, JSON.stringify({...request, turn_id, message:'Peer changed this'}));
+    }
+    return false;
+  };
+  await expect(deliverWorldQuestion('gm', {...request, truncated:true, hasInstance}, vi.fn())).rejects.toThrow('previous');
+  expect(postWorldQuestion).not.toHaveBeenCalled();
+});
