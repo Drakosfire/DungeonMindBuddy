@@ -201,11 +201,22 @@ it.each([[true, true], [false, true], [false, false]])(
     expect(field).toHaveAccessibleDescription(/Check against the image/);
     const conversions = convertToViewportPoint.mock.calls.length;
     expect(conversions).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("Add another region"));
     await selectCrop(2, 40);
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
     await screen.findByText(/No PDF text runs were selected/);
     expect(convertToViewportPoint).toHaveBeenCalledTimes(conversions);
     expect(getTextContent).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByText("Add another region"));
+    const [first, second] = screen.getAllByText("Remove");
+    fireEvent.click(first);
+    expect(screen.getByText("Region added")).toBeDisabled();
+    expect(screen.getByText("Extract statblock")).toBeEnabled();
+    fireEvent.click(second);
+    expect(screen.queryByText("Extract statblock")).toBeNull();
+    expect(screen.queryByText("Clear selection")).toBeNull();
+    expect(screen.queryByText("Crop tools")).toBeNull();
+    expect(screen.getByText("Extract whole PDF")).toBeEnabled();
     view.unmount();
     expect(revokeUrl).toHaveBeenCalledWith("blob:recapture");
     expect(localActions.map(Boolean)).toEqual([local, local]);
@@ -321,12 +332,15 @@ it("waits for the restored PDF page to render before enabling capture", async ()
   } as unknown as ReturnType<typeof getDocument>);
   const file = new File(["%PDF-fixture"], "fixture.pdf");
   Object.defineProperty(file, "arrayBuffer", {value: async () => new TextEncoder().encode("%PDF-fixture").buffer});
-  render(<PdfPages file={file} restored={region} />);
+  render(<PdfPages file={file} restored={region} worldId="restored" />);
   await waitFor(() => expect(draw).toHaveBeenCalledOnce());
   const capture = screen.getByRole("button", {name: "Capture region"});
   expect(capture).toBeDisabled();
   finish();
   await waitFor(() => expect(capture).toBeEnabled());
+  fireEvent.click(screen.getByText("Remove"));
+  expect(capture).toBeDisabled();
+  expect(screen.queryByText("Extract statblock")).toBeNull();
 });
 
 it("jumps between review regions without reopening the PDF or resetting zoom", async () => {

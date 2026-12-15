@@ -254,15 +254,31 @@ export function PdfPages({ file, worldId, restored, initialReceipt, onRetained, 
     height: Math.abs(region.start.y - region.end.y),
   };
 
-  function changePage(next: number) {
+  function clearSelection() {
     drag.current = undefined;
     setRegion(undefined);
     setCapture(undefined);
+  }
+
+  function changePage(next: number) {
+    clearSelection();
     setRenderedPage(undefined);
     setPage(next);
   }
 
   const selectedRegion = rectangle?.width && rectangle.height ? rectangle : undefined;
+
+  const activeRegion = selectedRegion ?? capture?.region;
+  const capturedLocator = capture && receipt && captureLocator(receipt, page, capture.region);
+  const capturedKey = capturedLocator && pdfRegionKey(capturedLocator);
+  const alreadyAdded = !!capturedKey && statblockRegions.some(item => pdfRegionKey(item) === capturedKey);
+
+  function removeRegion(removed: PdfLocator) {
+    if (receipt && activeRegion && pdfRegionKey(removed) === pdfRegionKey(captureLocator(receipt, page, activeRegion))) {
+      clearSelection();
+    }
+    setStatblockRegions(current => current.filter(item => item !== removed));
+  }
 
   function captureRegion() {
     const source = canvas.current;
@@ -402,20 +418,15 @@ export function PdfPages({ file, worldId, restored, initialReceipt, onRetained, 
           {!readOnly && <><button type="button" disabled={renderedPage?.page !== page || !rectangle?.width || !rectangle.height} onClick={captureRegion}>
             Capture region
           </button>
-          {region && <button type="button" onClick={() => { setRegion(undefined); setCapture(undefined); }}>
+          {region && <button type="button" onClick={clearSelection}>
             Clear selection
           </button>}
           {capture && (
             <section aria-label={`Capture from page ${page}`}>
-              {worldId && receipt && <button type="button" onClick={() => {
-                const locator = captureLocator(receipt, page, capture.region);
-                setStatblockRegions(current => current.some(region => pdfRegionKey(region) === pdfRegionKey(locator))
-                  ? current : [...current, locator]);
-              }} disabled={statblockRegions.some(region =>
-                pdfRegionKey(region) === pdfRegionKey(captureLocator(receipt, page, capture.region)))}>
-                {statblockRegions.some(region =>
-                  pdfRegionKey(region) === pdfRegionKey(captureLocator(receipt, page, capture.region)))
-                  ? "Region added" : "Add another region"}
+              {worldId && capturedLocator && <button type="button"
+                onClick={() => setStatblockRegions(current => [...current, capturedLocator])}
+                disabled={alreadyAdded}>
+                {alreadyAdded ? "Region added" : "Add another region"}
               </button>}
               <details>
                 <summary>Crop tools</summary>
@@ -436,19 +447,19 @@ export function PdfPages({ file, worldId, restored, initialReceipt, onRetained, 
                     </div>
                   ) : <p role="status">No PDF text runs were selected. The crop may still contain visible text.</p>}
                 {clippedText && <p role="status">Some PDF text lines may extend outside the capture. Widen the selection or check the image before using the extracted fields.</p>}
-                {receipt && capturedText && <PdfStatblockCandidate
+                {capturedLocator && capturedText && <PdfStatblockCandidate
                   key={JSON.stringify([page, capture.region, capturedText])}
                   text={completeLines}
-                  locator={captureLocator(receipt, page, capture.region)}
+                  locator={capturedLocator}
                 />}
-                {receipt && capturedText && <PdfTableCandidate
+                {capturedLocator && capturedText && <PdfTableCandidate
                   key={JSON.stringify([page, capture.region, capturedText, clippedText])}
                   items={capturedRuns}
-                  locator={captureLocator(receipt, page, capture.region)}
+                  locator={capturedLocator}
                   clipped={clippedText}
                 />}
-                {worldId && receipt && (textError || capturedText !== undefined) && usesLoopbackLiveApi() && (
-                  <CropOcr key={capture.id} worldId={worldId} region={captureLocator(receipt, page, capture.region)} hasPdfText={Boolean(capturedText)} />
+                {worldId && capturedLocator && (textError || capturedText !== undefined) && usesLoopbackLiveApi() && (
+                  <CropOcr key={capture.id} worldId={worldId} region={capturedLocator} hasPdfText={Boolean(capturedText)} />
                 )}
               </details>
             </section>
@@ -463,17 +474,16 @@ export function PdfPages({ file, worldId, restored, initialReceipt, onRetained, 
           return Array.from({ length: document.numPages }, (_, index) =>
             captureLocator(source, index + 1, fullPage));
         } : undefined}
-        prepareRegions={selectedRegion || capture || statblockRegions.length ? async () => {
-          const activeRegion = selectedRegion ?? capture?.region;
+        prepareRegions={activeRegion || statblockRegions.length ? async () => {
           if (!activeRegion) return statblockRegions;
           if (sourcePending) throw new Error("Wait for the PDF source to finish opening.");
           const locator = captureLocator(await retainSource(), page, activeRegion);
           onRetained?.(locator);
-          return statblockRegions.some(region => pdfRegionKey(region) === pdfRegionKey(locator))
+          const key = pdfRegionKey(locator);
+          return statblockRegions.some(region => pdfRegionKey(region) === key)
             ? statblockRegions : [...statblockRegions, locator];
         } : undefined}
-        onRemoveRegion={removed => setStatblockRegions(current =>
-          current.filter(region => pdfRegionKey(region) !== pdfRegionKey(removed)))}
+        onRemoveRegion={removeRegion}
       />}
           </header>
           <div style={{ position: "relative", width: readOnly ? `${zoom}%` : "fit-content", maxWidth: readOnly ? undefined : "100%" }}>
