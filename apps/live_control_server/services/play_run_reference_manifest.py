@@ -13,8 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_serial
 from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
     WorldPlayRunRecord,
-    _world_record_from_aggregate,
-    read_world_play_run_aggregate,
+    _world_record,
+    read_world_play_run,
 )
 
 PLAY_RUN_REFERENCE_MANIFEST_SCHEMA = "dmb_play_run_reference_manifest_v1"
@@ -870,19 +870,15 @@ class WorldPlayRunOpening(BaseModel):
 
 
 def get_world_play_run_opening(*, world_id: str, run_id: str) -> WorldPlayRunOpening:
-    aggregate = read_world_play_run_aggregate(world_id=world_id, run_id=run_id)
-    record = _world_record_from_aggregate(aggregate)
-    return WorldPlayRunOpening(
-        run=record,
-        manifest=parse_manifest_payload(aggregate.manifest.manifest, run_id=record.run_id),
-    )
+    read = read_world_play_run(world_id=world_id, run_id=run_id)
+    return WorldPlayRunOpening(run=_world_record(read.aggregate, read.progress), manifest=read.manifest)
 
 
 def get_world_play_run_reference_manifest(
     *, world_id: str, run_id: str
 ) -> AnyPlayRunReferenceManifest:
     from application_state.errors import ApplicationStateError, ApplicationStateNotFoundError
-    from application_state.play.service import get_world_play_run_manifest
+    from application_state.play.service import read_world_run
     from apps.live_control_server.services.play_run_registry import (
         _validate_run_id,
         _validate_world_id,
@@ -891,11 +887,11 @@ def get_world_play_run_reference_manifest(
     canonical_run_id = _validate_run_id(run_id)
     canonical_world_id = _validate_world_id(world_id)
     try:
-        stored = get_world_play_run_manifest(
+        read = read_world_run(
             canonical_run_id, world_id=canonical_world_id
         )
     except ApplicationStateNotFoundError as exc:
         raise PlayRunRegistryError(str(exc), status_code=exc.status_code) from exc
     except ApplicationStateError as exc:
         raise PlayRunReferenceManifestError(str(exc), status_code=exc.status_code) from exc
-    return parse_manifest_payload(stored.manifest, run_id=str(stored.run_id))
+    return read.manifest

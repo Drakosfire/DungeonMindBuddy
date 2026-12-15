@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
 from application_state.content.playable_admission import (
@@ -28,6 +29,19 @@ from application_state.play.types import (
     WorldPlayRunAggregate,
 )
 from application_state.unit_of_work import checked_unit_of_work
+
+if TYPE_CHECKING:
+    from apps.live_control_server.services.play_run_reference_manifest import AnyPlayRunReferenceManifest
+    from apps.live_control_server.services.play_run_registry import PlayRunProgress
+
+
+class WorldRunRead(NamedTuple):
+    """One verified snapshot with the parsed values used to admit it."""
+
+    aggregate: WorldPlayRunAggregate
+    manifest: AnyPlayRunReferenceManifest
+    progress: PlayRunProgress
+
 
 EMPTY_PROGRESS: dict = {
     "current_scene_id": None,
@@ -184,9 +198,9 @@ def _require_same_grammar(
         )
 
 
-def require_persisted_progress_integrity(
-    progress: dict, manifest_payload: dict, *, run_id: UUID
-) -> None:
+def _verified_aggregate(
+    run: PlayRun, manifest: PlayRunManifest | None
+) -> tuple[PlayRunManifest, AnyPlayRunReferenceManifest, PlayRunProgress]:
     """Reject unreadable stored manifests and corrupt stored progress.
 
     Empty progress does not skip manifest-document proof. Stored progress is
@@ -199,15 +213,16 @@ def require_persisted_progress_integrity(
         _progress_is_empty,
     )
 
-    parsed_manifest = _parse_manifest_document(manifest_payload, run_id=run_id)
+    stored = _require_coherent_manifest(run, manifest)
+    parsed_manifest = _parse_manifest_document(stored.manifest, run_id=run.run_id)
     try:
-        parsed_progress = PlayRunProgress.model_validate(progress)
+        parsed_progress = PlayRunProgress.model_validate(run.progress)
     except Exception as exc:
         raise ApplicationStateIntegrityError(
             f"persisted Play Run progress is malformed: {exc}"
         ) from exc
     if _progress_is_empty(parsed_progress):
-        return
+        return stored, parsed_manifest, parsed_progress
     try:
         admitted = _admit_progress(
             parsed_progress, manifest=parsed_manifest, status_code=500
@@ -218,17 +233,15 @@ def require_persisted_progress_integrity(
         raise ApplicationStateIntegrityError(
             "persisted resolved_beat_ids must be duplicate-free and lexicographically sorted"
         )
+    return stored, parsed_manifest, parsed_progress
 
 
 def require_persisted_aggregate_integrity(
     run: PlayRun, manifest: PlayRunManifest | None
 ) -> PlayRunManifest:
     """Fail-closed proof of a readable, replayable, or mutable Runtime aggregate."""
-    coherent = _require_coherent_manifest(run, manifest)
-    require_persisted_progress_integrity(
-        run.progress, coherent.manifest, run_id=run.run_id
-    )
-    return coherent
+    stored, _, _ = _verified_aggregate(run, manifest)
+    return stored
 
 
 def _readable_aggregate(run: PlayRun, manifest: PlayRunManifest | None) -> PlayRunAggregate:
@@ -431,6 +444,10 @@ def get_play_run_aggregate(run_id: UUID | str) -> PlayRunAggregate:
 def get_world_play_run_aggregate(
     run_id: UUID | str, *, world_id: str
 ) -> WorldPlayRunAggregate:
+    return read_world_run(run_id, world_id=world_id).aggregate
+
+
+def read_world_run(run_id: UUID | str, *, world_id: str) -> WorldRunRead:
     canonical_run_id = _as_uuid(run_id, field_name="run_id")
     canonical_world_id = _require_world_id(world_id)
     with checked_unit_of_work() as conn:
@@ -438,22 +455,16 @@ def get_world_play_run_aggregate(
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
         _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-        aggregate = _readable_aggregate(run, repo.get_manifest(conn, canonical_run_id))
-        return WorldPlayRunAggregate(
-            run=aggregate.run,
-            manifest=aggregate.manifest,
-            world_id=canonical_world_id,
+        stored, manifest, progress = _verified_aggregate(run, repo.get_manifest(conn, canonical_run_id))
+        return WorldRunRead(
+            WorldPlayRunAggregate(run=run, manifest=stored, world_id=canonical_world_id),
+            manifest,
+            progress,
         )
 
 
 def get_play_run_manifest(run_id: UUID | str) -> PlayRunManifest:
     return get_play_run_aggregate(run_id).manifest
-
-
-def get_world_play_run_manifest(
-    run_id: UUID | str, *, world_id: str
-) -> PlayRunManifest:
-    return get_world_play_run_aggregate(run_id, world_id=world_id).manifest
 
 
 def replay_play_run_manifest(run_id: UUID | str) -> PlayRunManifest:

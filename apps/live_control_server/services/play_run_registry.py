@@ -18,7 +18,7 @@ from pydantic import (
 )
 
 if TYPE_CHECKING:
-    from application_state.play.types import WorldPlayRunAggregate
+    from application_state.play.service import WorldRunRead
 
 PLAY_RUN_RECORD_SCHEMA = "dmb_play_run_record_v1"
 PLAY_RUNS_LIST_SCHEMA = "dmb_play_runs_list_v1"
@@ -326,6 +326,10 @@ class WorldPlayRunsListResponse(BaseModel):
 
 
 def _world_record_from_aggregate(aggregate: object) -> WorldPlayRunRecord:
+    return _world_record(aggregate, getattr(aggregate, "run").progress)
+
+
+def _world_record(aggregate: object, progress: PlayRunProgress | dict) -> WorldPlayRunRecord:
     run = getattr(aggregate, "run")
     world_id = getattr(aggregate, "world_id")
     if run.world_id != world_id or run.campaign_id is not None:
@@ -344,7 +348,7 @@ def _world_record_from_aggregate(aggregate: object) -> WorldPlayRunRecord:
         lifecycle_status=getattr(run, "lifecycle_status", "active"),
         created_at=_iso_z(run.created_at),
         updated_at=_iso_z(run.updated_at),
-        progress=PlayRunProgress.model_validate(run.progress),
+        progress=progress,
         rebased_from_run_revision=getattr(run, "rebased_from_run_revision", None),
     )
 
@@ -844,14 +848,14 @@ def list_play_runs(
     return [_record_from_play_run(aggregate.run) for aggregate in aggregates]
 
 
-def read_world_play_run_aggregate(*, world_id: str, run_id: str) -> WorldPlayRunAggregate:
+def read_world_play_run(*, world_id: str, run_id: str) -> WorldRunRead:
     from application_state.errors import ApplicationStateError
-    from application_state.play.service import get_world_play_run_aggregate
+    from application_state.play.service import read_world_run
 
     canonical_run_id = _validate_run_id(run_id)
     canonical_world_id = _validate_world_id(world_id)
     try:
-        return get_world_play_run_aggregate(
+        return read_world_run(
             canonical_run_id, world_id=canonical_world_id
         )
     except ApplicationStateError as exc:
@@ -859,7 +863,8 @@ def read_world_play_run_aggregate(*, world_id: str, run_id: str) -> WorldPlayRun
 
 
 def get_world_play_run(*, world_id: str, run_id: str) -> WorldPlayRunRecord:
-    return _world_record_from_aggregate(read_world_play_run_aggregate(world_id=world_id, run_id=run_id))
+    read = read_world_play_run(world_id=world_id, run_id=run_id)
+    return _world_record(read.aggregate, read.progress)
 
 
 def list_world_play_runs(
