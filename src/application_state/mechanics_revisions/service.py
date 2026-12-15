@@ -1,4 +1,5 @@
 """Claim-fenced durable append intents; no producer IO or mechanics ownership."""
+from contextlib import closing
 from datetime import UTC,datetime
 from uuid import UUID
 from psycopg.types.json import Jsonb
@@ -67,17 +68,14 @@ def history_page(*, world_id, draft_id, limit, offset):
 def locked_pdf_operations(scope: LockedPdfInventory):
     """Include prior and unresolved intents even when the draft is unavailable."""
     matches = []
-    with scope.conn.cursor(name="pdf_revision_operations") as rows:
-        rows.execute(
-            "SELECT payload FROM mechanics_revision.operation WHERE world_id=%s ORDER BY operation_id",
-            (scope.world_id,),
-        )
+    with scope.conn.cursor() as cursor, closing(cursor.stream(
+        "SELECT payload FROM mechanics_revision.operation WHERE world_id=%s ORDER BY operation_id",
+        (scope.world_id,),
+    )) as rows:
         for row in rows:
             record = _load(row)
             review = record.request_body["accepted_through"].get(PDF_REVIEW_PROVENANCE)
-            if review is None:
-                continue
-            if scope.matches_regions(review["regions"]):
+            if review is not None and scope.matches_regions(review["regions"]):
                 matches.append((str(record.operation_id), record.request_digest))
     return matches
 
