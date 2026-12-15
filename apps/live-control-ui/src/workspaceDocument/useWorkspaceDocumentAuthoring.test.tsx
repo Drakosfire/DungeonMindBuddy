@@ -1619,4 +1619,20 @@ describe("saved passage refresh", () => {
       expect(result.current.documentKey===key).toBe(scenario!=="clean");
       expect(result.current.dirty).toBe(["already dirty","edited during read"].includes(scenario));
     });
+
+  it.each([true,false])("keeps the newest overlapping refresh (first read finishes first: %s)",async first=>{
+    localStorage.clear();
+    const finish: Array<(snapshot:WorkspaceDocumentSnapshot)=>void>=[];
+    const readSnapshot=vi.fn().mockResolvedValueOnce(committed(1))
+      .mockImplementation(()=>new Promise<WorkspaceDocumentSnapshot>(done=>finish.push(done)));
+    const {result}=renderHook(()=>useWorkspaceDocumentAuthoring({
+      documentId:BUILD_DOC_ID,surface:"build",kind:"worldbuilding_source",readSnapshot,
+    }));
+    await waitFor(()=>expect(result.current.phase).toBe("ready_clean"));
+    const reads=[0,1].map(()=>result.current.refreshSavedPassage("world",()=>true));
+    for(const i of first?[0,1]:[1,0]) {
+      await act(async()=>{finish[i]!(committed(i+2));await reads[i];});
+    }
+    expect(result.current.snapshot?.loaded_revision).toBe(3);
+  });
 });

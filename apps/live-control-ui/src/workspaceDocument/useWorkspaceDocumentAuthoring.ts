@@ -885,14 +885,16 @@ export function useWorkspaceDocumentAuthoring(
 
   // Unlike an explicit reload, keep the editor usable until a newer committed
   // snapshot has been verified. Never discard an intervening edit or save.
+  const refreshGeneration = useRef(0);
   const refreshSavedPassage = useCallback(async (worldId: string, stillCurrent: () => boolean) => {
     const before = snapshotRef.current;
     const local = localStateRef.current;
     const generation = editorMutationGenerationRef.current;
     const opening = openGenerationRef.current;
     const saving = saveGenerationRef.current;
-    const current = () => recoveryMounted.current && requestedDocument.current === args.documentId
-      && phaseRef.current === "ready_clean" && !localDirtyRef.current && !local?.dirty
+    const refresh = ++refreshGeneration.current;
+    const current = () => refreshGeneration.current === refresh && recoveryMounted.current
+      && requestedDocument.current === args.documentId && phaseRef.current === "ready_clean" && !localDirtyRef.current && !local?.dirty
       && snapshotRef.current === before && localStateRef.current === local
       && editorMutationGenerationRef.current === generation && openGenerationRef.current === opening
       && saveGenerationRef.current === saving && stillCurrent();

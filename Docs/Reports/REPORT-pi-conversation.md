@@ -1478,6 +1478,7 @@ completed passage receipt in active history to read the matching clean
 page once. Verify the World, document, revision and editor state again after
 the read. Retain local work and the saved link if adoption fails.
 
-Seven focused checks passed. The wider authoring run passed 104 checks.
+Nine focused checks passed, including late completion behind a newer question
+and both overlapping read orders. The initial wider run passed 104 checks.
 The remaining queued starter test also failed on untouched 8f2d99ef712
 with an obsolete unscoped session key.
