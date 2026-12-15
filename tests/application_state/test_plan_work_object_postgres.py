@@ -73,7 +73,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, application_state_ds
         lambda: tmp_path,
         raising=False,
     )
-    return TestClient(create_app())
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    return TestClient(create_app(), base_url="http://127.0.0.1", client=("127.0.0.1", 50000))
 
 
 def test_create_commit_reload_and_file_absent(
@@ -555,16 +557,29 @@ def test_runbook_fails_closed_when_app_state_is_down(
 def test_unfiltered_document_list_fails_closed_when_app_state_is_down(
     tmp_path: Path, client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    world = create_workspace_document(
+    from apps.live_control_server.services.world_container_registry import create_world_container
+
+    world_id = create_world_container(name="Inventory outage").world_id
+    page = create_workspace_document(
         tmp_path,
         title="Visible lore",
-        campaign_id="eldyrwild",
+        world_id=world_id,
+        campaign_id=None,
         kind="worldbuilding_source",
         source_domain="worldbuilding",
         document_class="lore",
         authority_state="draft",
         visibility_state="internal",
     )
+    path = "/api/live/workspace-documents"
+    pages = {"kind": "worldbuilding_source", "world_id": world_id}
+    filters = ({}, {"kind": "plan"}, {"kind": "runbook"}, {"kind": "worldbuilding_source"}, pages)
+    for params in filters:
+        available = client.get(path, params=params)
+        assert available.status_code == 200, (params, available.text)
+        ids = {row["document_id"] for row in available.json()["records"]}
+        assert (page.document_id in ids) == (params.get("kind") in (None, "worldbuilding_source"))
+
     monkeypatch.setenv(
         "DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL",
         "postgresql://dungeonmind:dungeonmind-dev@127.0.0.1:1/dungeonbuddy_app_state_down",
@@ -572,17 +587,10 @@ def test_unfiltered_document_list_fails_closed_when_app_state_is_down(
     with pytest.raises(WorkspaceDocumentRegistryError) as excinfo:
         list_workspace_documents(tmp_path)
     assert excinfo.value.status_code == 503
-    unfiltered = client.get("/api/live/workspace-documents")
-    assert unfiltered.status_code == 503, unfiltered.text
-    filtered = client.get("/api/live/workspace-documents", params={"kind": "runbook"})
-    assert filtered.status_code == 503, filtered.text
-    worldbuilding = client.get(
-        "/api/live/workspace-documents", params={"kind": "worldbuilding_source"}
-    )
-    assert worldbuilding.status_code == 200, worldbuilding.text
-    assert [row["document_id"] for row in worldbuilding.json()["records"]] == [
-        world.document_id
-    ]
+    for params in filters:
+        unavailable = client.get(path, params=params)
+        assert unavailable.status_code == 503, (params, unavailable.text)
+        assert page.document_id not in unavailable.text
 
 
 def test_authoring_canonicalizes_trailing_newlines_and_rejects_whitespace_only(
