@@ -371,6 +371,18 @@ Start with “What do we know about the founding of Mirathorn?” Then explain t
 
 Run from blank and unrelated saved Build, World chat, Adventure Prep and authorized GM Run. Include unseen paraphrases and different lore. Record each variant and origin separately. Check the target diff preserves all author decisions and unrelated content, unchanged origin and Run, durable counts, reopened passage and fresh-chat readback. Score missing evidence as unverified. Require every case to pass. A persuasive reply, a selected intent, a staged proposal or a manual save cannot substitute for the verified edit.
 
+#### Objective recovery
+
+Run `python -m pytest -q -s tests/do_it_recovery_benchmark.py` explicitly with an isolated App database and the bundled Pi worker. The controlled Build transport supplies the same accepted correction and the same authorized source. Change only the first writer outcome. Count provider calls and compare durable records after an identical client retry. Preserve this as a separate execution check alongside the four mounted DO-IT families.
+
+| First response | Required evidence |
+| --- | --- |
+| Valid replacement | One wording attempt, one matching receipt, one revision and one ingestion job |
+| Acknowledged null on an applicable correction | Reassess the original passage within the same turn. One further wording attempt with materially changed input, same authority and the same final evidence as the control. |
+| Timeout after dispatch | One attempted call, no second dispatch, no receipt and no page change |
+
+For mounted samples, include an already satisfied correction and a conflicting edit. Verify the first against the current page with zero writes. Ask about the specific conflict in the second. Record intervening reads, visible questions, original and final targets, provider attempts, latency, usage and durable effects independently. Fail a recoverable stop, a redundant user instruction, an unsupported success claim or a repeated effect. A fresh offer after a refusal is a new run.
+
 ### Right Action at the Right Time
 
 The [coverage matrix](right-action-coverage.md) sets three increasing

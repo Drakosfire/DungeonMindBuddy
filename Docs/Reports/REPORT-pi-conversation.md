@@ -1357,3 +1357,43 @@ blocks inside that read before offering them together for comparison.
 Preserve the existing source checks, comparison budget and locked save.
 111 focused checks passed, including duplicate, clipped, partial, punctuated,
 three-block and CRLF cases. The disposable database was removed.
+
+### Objective recovery audit
+
+[Production verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/7167#issuecomment-7723292505)
+found one saved revision after a new offer. The earlier refusal remains a failed
+attempt. The test page was moved to Trash and the owned conversation and all
+11 turns were verified absent. The original user conversation was read only.
+
+The [Pi host](../../apps/live_control_server/services/pi_world_loop.py) advances
+from a passage comparison to a terminal writer. The [writer contract](../../src/application_state/agent_conversation/revision_output.py)
+uses the same null for ambiguity, insufficient scope and an already satisfied
+change. The [commit owner](../../src/application_state/agent_conversation/revision_commit.py)
+correctly skips mutation. The [completion path](../../src/application_state/agent_conversation/service.py)
+can still complete the conversation turn. [Objective projection](../../src/application_state/agent_conversation/revision_objective.py)
+then discards the accepted edit because the destination was already resolved.
+This explains why repeating the instruction can lose its subject.
+
+[Retained completion](../../src/application_state/agent_conversation/native_completion.py)
+requires a unique producing writer. Preserve that invariant. Any intermediate
+assessment must have its own acknowledged evidence and recovery rules.
+A loop around the provider call would bypass this proof. The broad
+[placement fallback](../../src/application_state/agent_conversation/revision_objective.py)
+also treats competing passages as a request for a page title. Preserve
+[access and revision checks](../../apps/live_control_server/services/revision_selection.py)
+while giving Pi the evidence needed to resolve the smaller question.
+
+The [controlled Build benchmark](../../tests/do_it_recovery_benchmark.py)
+ran on base `a99680b87a8` with disposable state and synthetic provider
+responses. No paid calls. The first measured run took 23.30 seconds
+including fixture work. All three identical client replays added zero
+writer or decision calls. The database clone was removed.
+
+| First outcome | Wording attempts | Turn | Receipts | Revision delta | Verdict |
+| --- | ---: | --- | ---: | ---: | --- |
+| Replacement | 1 | Completed | 1 | 1 | Pass |
+| Acknowledged null | 1 | Completed | 0 | 0 | Fail |
+| Timeout | 1 | Interrupted | 0 | 0 | Pass |
+
+This isolates one execution failure. It does not establish live model
+quality, mounted action selection, successful recovery or cross-surface parity.
