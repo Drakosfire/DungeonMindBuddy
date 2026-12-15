@@ -4110,8 +4110,12 @@ def test_terminal_records_fresh_readback_immutable_and_downgrade_refused(
                         f"INSERT INTO agent.{table} SELECT * FROM jsonb_populate_recordset(NULL::agent.{table}, %s)",
                         (rows,),
                     )
-        with pytest.raises(DBAPIError, match="terminal command resolution records must be retained"):
+        with pytest.raises(DBAPIError) as refused:
             migration.downgrade(config, "20261007_0018")
+        assert refused.value.orig.sqlstate == "P0001"
+        assert refused.value.orig.diag.message_primary == (
+            "terminal command resolution records must be retained; downgrade refused"
+        )
         assert _current_and_head(dsn)[0] == "20261008_0019"
         migration.upgrade(config, "head")
         assert service.get_command_resolution(request) == record
