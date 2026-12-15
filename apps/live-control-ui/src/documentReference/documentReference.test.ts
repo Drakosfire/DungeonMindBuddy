@@ -60,6 +60,7 @@ describe('owner-backed saved document reads', () => {
     const api = reads();
     await expect(resolveDocumentReference({...target,surface:'plan',revisionN:3,digest},'elderwyld',api)).resolves.toMatchObject({revisionLabel:expect.stringContaining('historical')});
     expect(api.plan).toHaveBeenCalledWith(ID,3);
+    await expect(resolveDocumentReference({...target,surface:'plan'},'elderwyld',api)).resolves.toMatchObject({revisionLabel:'Saved Adventure · content revision 3'});
     await expect(resolveDocumentReference({...target,surface:'plan',revisionN:4},'elderwyld',api)).rejects.toThrow('does not match');
   });
   it.each([

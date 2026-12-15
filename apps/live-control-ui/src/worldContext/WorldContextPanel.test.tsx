@@ -229,11 +229,11 @@ it("saves ordinary Plan typing through the document window without submitting a 
     };
   });
   render(<DocumentReferenceProvider worldId={worldId} sourceIdentity="play" editorAccount="plan-test-owner"
-    load={async () => ({ title: record.title, markdown, digest, revisionLabel: "Saved Plan" })}>
+    load={async () => ({ title: record.title, markdown, digest, revisionLabel: "Saved Adventure" })}>
     <a data-document-reference href={`/adventure?world=${worldId}&documentId=${id}`}>Read Plan</a>
   </DocumentReferenceProvider>);
   fireEvent.click(screen.getByRole("link", { name: "Read Plan" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Edit Plan" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Adventure" }));
   await screen.findByLabelText("Saved Adventure body");
   const mounted = await waitFor(() => {
     if (!documentEditor) throw new Error("Plan editor is loading");

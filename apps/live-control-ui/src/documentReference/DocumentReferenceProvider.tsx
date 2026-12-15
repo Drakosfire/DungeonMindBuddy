@@ -353,7 +353,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
             return <button type="button" data-edit-saved-document onClick={() => {
               closeButton.current?.focus({ preventScroll: true });
               setEditing({ entry: active, target: latest, title: data.title, digest: pinned ? undefined : data.digest, scroll: pane.current?.scrollTop ?? 0 });
-            }}>{pinned ? 'Edit current version' : active.target.surface === 'plan' ? 'Edit Plan' : 'Edit page'}</button>;
+            }}>{pinned ? 'Edit current version' : active.target.surface === 'plan' ? 'Edit Adventure' : 'Edit page'}</button>;
           })()}
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
           <div data-document-reading-body>

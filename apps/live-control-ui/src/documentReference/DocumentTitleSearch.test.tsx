@@ -1,3 +1,4 @@
+import { DocumentTitleSearch } from './DocumentTitleSearch';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { DocumentReferenceProvider } from './DocumentReferenceProvider';
@@ -45,6 +46,8 @@ it('opens an unattached result and returns to its search without changing the wo
     await waitFor(() => expect(screen.getAllByRole('link', { name: title })).toHaveLength(2));
     const matches = await screen.findAllByRole('link', { name: title });
     expect(matches).toHaveLength(2);
+    expect(screen.getByText(new RegExp(id))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(olderId))).toBeInTheDocument();
     const older = matches.find(link => link.getAttribute('href')?.includes(olderId))!;
     fireEvent.click(older);
     expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
@@ -88,5 +91,33 @@ it('chooses a World inside the Home dialog using the toolbar shortcut', async ()
   } finally {
     view.unmount();
     toolbar.remove();
+  }
+});
+
+it('keeps unchanged results mounted without reformatting them during inspection', async () => {
+  const updated_at = '2026-12-10T00:00:00Z';
+  const record = { document_id: id, title, world_id: worldId, status: 'active', updated_at };
+  vi.mocked(listWorkspacePageInventory).mockResolvedValue({
+    records: [{ ...record, kind: 'worldbuilding_source', content_status: 'committed' }],
+  } as Awaited<ReturnType<typeof listWorkspacePageInventory>>);
+  vi.mocked(listWorldPlanInventoryPage).mockResolvedValue({
+    records: [{ ...record, document_id: 'ed282c2b-90d2-4b7a-aae5-944cf1ef6062', kind: 'plan' }],
+  } as Awaited<ReturnType<typeof listWorldPlanInventoryPage>>);
+  const format = vi.spyOn(Date.prototype, 'toLocaleString');
+  const props = { worldId, query: 'exchange', onQueryChange: vi.fn(), onResultsReady: vi.fn() };
+  const view = render(<DocumentTitleSearch {...props} />);
+  try {
+    const links = await screen.findAllByRole('link', { name: title });
+    expect(links).toHaveLength(2);
+    format.mockClear();
+    view.rerender(<DocumentTitleSearch {...props} visible={false} />);
+    view.rerender(<DocumentTitleSearch {...props} />);
+    expect(format).not.toHaveBeenCalled();
+    expect(screen.getAllByRole('link', { name: title })[0]).toBe(links[0]);
+    expect(screen.getByText(/^Adventure ·/)).not.toHaveTextContent('ed282c2b');
+    expect(screen.getByText(/^Build page ·/)).not.toHaveTextContent(id);
+  } finally {
+    view.unmount();
+    format.mockRestore();
   }
 });
