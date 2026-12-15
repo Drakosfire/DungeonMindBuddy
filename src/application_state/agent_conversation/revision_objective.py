@@ -440,7 +440,7 @@ def response_guidance(execution):
         "preview": "Show only a preview of the proposed wording. Leave the decision open.",
         "unclear": "Resolve only the material ambiguity. Never infer acceptance.",
         "accept": "Use the author's correction over any paraphrase in the offer. Keep identities, memberships "
-                  "and qualifications exact. The offered change was requested. This discussion cannot save it. Be explicit about what remains unsaved.",
+                  "and qualifications exact. The offered change was requested. Describe the specific unresolved step and what remains unsaved. Never infer a general inability to edit.",
         "cancel": "Acknowledge the cancellation. Do not repeat or revive the offer.",
         "amend": "Use the new correction. Preserve earlier details the author did not change.",
         "new_topic": "Follow the new topic. Leave the earlier revision closed.",
