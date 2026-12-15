@@ -1646,10 +1646,22 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if self.deny_routing and name=='requested_work':
                     raise AssertionError('The reviewed operation must not be reselected by a model')
                 choices = question['criteria']
+                if name == "intended_passage":
+                    assert "earlier_account" not in body["state"]
+                    query = body["state"].get("destination_answer")
+                    choice = "unresolved"
+                    if query or failure == "native_offer":
+                        detail = "at dusk" if query else "source-local episode"
+                        choice = next(k for k,v in body["state"]["passages"].items() if detail in v["text"])
+                    answers[name] = dict(type="choice", choice=choice, confidence=1,
+                        probabilities={key: float(key == choice) for key in choices})
+                    continue
                 if name.startswith("passage") and "author_correction" in body["state"]:
                     assert set(body["state"]["passages"][name]) == {"title", "text"}
                     answer = body["state"].get("destination_answer")
                     choice = "original" if not answer or body["state"]["passages"][name]["title"] in answer else "mention"
+                    if getattr(writer, "mistaken_first", False):
+                        choice = "original" if "at dawn" in body["state"]["passages"][name]["text"] else "mention"
                     if getattr(writer, "revision_relation", None) == "passage":
                         assert "identifies a passage" in question["instructions"]
                         choice = "original" if "at dusk" in body["state"]["passages"][name]["text"] else "mention"
