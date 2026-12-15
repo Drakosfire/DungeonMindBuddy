@@ -56,3 +56,24 @@ class Parity(unittest.TestCase):
         self.queries[0]["question"] = "changed"
         with self.assertRaises(ValueError):
             self.scores()
+
+    def test_cell_types(self):
+        self.row["selected_cells"] = [{"columns": [1]}]
+        self.packets[0]["selected_cells"] = [{"columns": [True]}]
+        with self.assertRaises(ValueError):
+            self.scores()
+
+    def test_file_replacement(self):
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        import hashlib
+        from .__main__ import query_snapshot
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "questions"
+            data = b'[{"question":"original"}]'
+            path.write_bytes(data)
+            digest, queries = query_snapshot(path)
+            path.write_text("[]")
+            self.assertEqual(digest, hashlib.sha256(data).hexdigest())
+            self.assertEqual(queries, [dict(question="original")])

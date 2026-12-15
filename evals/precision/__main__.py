@@ -27,6 +27,11 @@ PROFILE = {
 }
 
 
+def query_snapshot(path):
+    data = path.read_bytes()
+    return hashlib.sha256(data).hexdigest(), json.loads(data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "fixture", "benchmark", "evidence", "output"):
@@ -49,8 +54,9 @@ def main():
     if hashlib.sha256(inventory.encode()).hexdigest() != MODELS:
         raise ValueError("Model snapshot mismatch")
     b = args.benchmark
+    digest, queries = query_snapshot(b / "benchmark/queries.json")
     frozen = dict(
-        benchmark=gate.digest(b / "benchmark/queries.json"),
+        benchmark=digest,
         evaluation=gate.digest(b / "benchmark/evaluation.json"),
         scoring=gate.digest(b / "score.py"),
         crosswalk=gate.digest(b / "map.json"),
@@ -74,7 +80,7 @@ def main():
 
         init = time.perf_counter() - start
         with (args.output / "packets.jsonl").open("x") as stream:
-            for j, q in enumerate(gate.load(b / "benchmark/queries.json"), 1):
+            for j, q in enumerate(queries, 1):
                 row = search(q["question"])
                 print(json.dumps(dict(id=q["id"], **row)), file=stream, flush=True)
                 if j % 10 == 0:

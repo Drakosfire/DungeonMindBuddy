@@ -36,7 +36,10 @@ def compare(queries, evaluation, archive, packets):
         if set(expected) != set(actual):
             raise ValueError("Trace schema mismatch")
         differences = sorted(
-            k for k in expected.keys() - TIMES if expected[k] != actual[k]
+            k
+            for k in expected.keys() - TIMES
+            if json.dumps(expected[k], sort_keys=True, allow_nan=False)
+            != json.dumps(actual[k], sort_keys=True, allow_nan=False)
         )
         if differences:
             raise ValueError(f"{case['id']} changed {differences}")
