@@ -45,3 +45,17 @@ reranking callables. Keep the same passage IDs across the index and graph.
 The hit list has count limits. Stage timings cover each query and exclude
 index and model initialization. This implementation ports the stage order.
 Corpus-specific coverage and production performance require separate evidence.
+
+## Evaluating rule evidence
+
+For a rules experiment, record whether the required passage reaches the final
+packet, whether the citation points to the right owner and page, and whether
+the relationship is independently addressable. A bundled passage may answer a
+question while leaving a character validator unable to select the relevant fact.
+
+The [2Q source audit](https://github.com/Drakosfire/RulesIngestion/blob/6d5d2d35b287d32a9a7e3f61966fcf3c3112b574/Docs/Research/Docling-SRD/FAILURE-PATTERNS.md)
+found that the earlier inventory assumed basic retrieval sufficiency. Its counts
+do not measure live retrieval recall. When testing a lookup supported by both a
+descriptor and a table, retain both citations and check for repeated names and
+ambiguous headings. Table membership alone does not establish a character grant.
+These are evaluation guidelines. The offline lookup is not enabled in Buddy.
