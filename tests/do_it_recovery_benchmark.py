@@ -171,6 +171,8 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
         assert counts == (len(case.writer.calls), len(case.decisions.calls))
         return service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
 
+    # Replay the wrong unique original vote from Crossing 7186.
+    case.writer.mistaken_first = True
     first = submit("Do it.")
     assert snapshot() == before
     assert "distinguishing" in response_guidance(first.graph_context_execution)

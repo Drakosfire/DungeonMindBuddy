@@ -1513,3 +1513,17 @@ checks passed. Review added a forced misclassification of the bare title.
 All four passage cases passed in 33.08 s with duplicate submissions and
 disposable database cleanup. The bare title did not reach comparison or
 the edit writer, even when classified as a passage answer.
+
+### A support quote cannot choose between two passages
+
+[Crossing 7186](https://github.com/Drakosfire/DungeonMindBuddy/pull/7186#issuecomment-7725466890)
+failed live. The visible offer asked which crossing to change. The internal
+quote singled out dawn. The user only said “Do it”. The comparison chose
+dawn and saved the wrong passage. The hidden quote may locate support,
+but it cannot supply a missing author decision. For a comparison within
+one page, omit that quote and ask which passage the visible exchange
+identifies in the same request. Require agreement with the unique original.
+
+Replaying that visible exchange through jev-1.14.0 in both paragraph orders
+left the target unresolved twice. “The one at dusk” correctly selected dusk
+in both orders. Four calls, 3,258 input and 509 output tokens. Cost unavailable.

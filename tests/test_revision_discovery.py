@@ -247,10 +247,16 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
         return ChoiceDecisionAnswer(selected=label, probabilities={
             key: float(key == label) for key in ("original", "mention", "unclear")})
     original = vote("original")
-    votes = dict(passage2=original, passage3=original)
+    def intent(label):
+        return ChoiceDecisionAnswer(selected=label, probabilities={
+            key: float(key == label) for key in ("unresolved", "passage2", "passage3")})
+    votes = dict(passage2=original, passage3=original, intended_passage=intent("passage3"))
     assert decide(result(answers=votes), leads, named_document_id=document) == "competing"
     votes["passage2"] = vote("mention")
     assert decide(result(answers=votes), leads, named_document_id=document) == leads.passages[2]
+    for label in ("passage2", "unresolved"):
+        assert decide(result(answers=votes | {"intended_passage": intent(label)}),
+                      leads, named_document_id=document) == "competing"
     with pytest.raises(ValueError, match="unexpected decision answers"):
         decide(result(answers=votes | {"passage1": original}), leads, named_document_id=document)
 
