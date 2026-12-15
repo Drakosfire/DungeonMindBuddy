@@ -12,7 +12,7 @@ import {
   getThreatPublicationCommit,
   getThreatPublicationOperation,
   getThreatPublicationProposal,
-} from "../../api/liveApi";
+} from "../../api/threatPublicationApi";
 import {
   parseThreatPublicationSession,
   threatPublicationSessionKey,
