@@ -1,5 +1,5 @@
 import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
-import { useMemo, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import type { WorldOwnedPlanRecordV2 } from "../../api/types";
 import {
@@ -14,7 +14,6 @@ import "./PlanSurfaceContext.css";
 /** World-owned Plan context uses its real World/document key, never campaign/session aliases. */
 export interface WorldPlanSurfaceContextProps {
   worldId: string;
-  worldName: string;
   documentId: string | null;
   documentTitle?: string;
   localDraftId: string | null;
@@ -46,29 +45,38 @@ export function WorldPlanSurfaceContext({
     localDraftId,
   }), [documentId, localDraftId, worldId]);
 
+  // Keep selection guards current without rebuilding every option on each editor change.
+  const actions = useRef({ onSelect, onNewPlan });
+  useLayoutEffect(() => { actions.current = { onSelect, onNewPlan }; }, [onSelect, onNewPlan]);
+  const listed = useMemo(() => documentId && records.some(record => record.document_id === documentId), [records, documentId]);
+  const fallbackTitle = documentId && !listed ? documentTitle || "Untitled Adventure" : null;
+  const selector = useMemo(() => (
+    <SurfaceContextSelect
+      id="world-plan-document-select"
+      data-testid="world-plan-document-select"
+      aria-label="Adventure document"
+      aria-busy={inventoryStatus === "loading"}
+      value={documentId ?? ""}
+      disabled={disabled}
+      onChange={(event) => event.target.value ? actions.current.onSelect(event.target.value) : actions.current.onNewPlan()}
+    >
+      <option value="">New Adventure</option>
+      {inventoryStatus === "loading" && <option disabled>Loading saved Adventures…</option>}
+      {documentId && fallbackTitle && (
+        <option value={documentId}>{fallbackTitle}</option>
+      )}
+      {records.map((record) => (
+        <option key={record.document_id} value={record.document_id}>
+          {record.title || "Untitled Adventure"}
+        </option>
+      ))}
+    </SurfaceContextSelect>
+  ), [disabled, documentId, fallbackTitle, inventoryStatus, records]);
+
   const content = useMemo(() => (
     <SurfaceContextModule className="plan-surface-context">
       <div className="plan-surface-context__row" data-testid="world-plan-surface-context">
-        <SurfaceContextSelect
-          id="world-plan-document-select"
-          data-testid="world-plan-document-select"
-          aria-label="Adventure document"
-          aria-busy={inventoryStatus === "loading"}
-          value={documentId ?? ""}
-          disabled={disabled}
-          onChange={(event) => event.target.value ? onSelect(event.target.value) : onNewPlan()}
-        >
-          <option value="">New Adventure</option>
-          {inventoryStatus === "loading" && <option disabled>Loading saved Adventures…</option>}
-          {documentId && !records.some(record => record.document_id === documentId) && (
-            <option value={documentId}>{documentTitle || "Untitled Adventure"}</option>
-          )}
-          {records.map((record) => (
-            <option key={record.document_id} value={record.document_id}>
-              {record.title || "Untitled Adventure"}
-            </option>
-          ))}
-        </SurfaceContextSelect>
+        {selector}
         {inventoryStatus === "error" && (
           <SurfaceContextStatus tone="warning">
             <button type="button" disabled={disabled} onClick={event => {
@@ -83,7 +91,7 @@ export function WorldPlanSurfaceContext({
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, documentTitle, inventoryStatus, onNewPlan, onRetryInventory, onSelect, records, toolbar]);
+  ), [disabled, documentId, inventoryStatus, onNewPlan, onRetryInventory, selector, toolbar]);
 
   useSurfaceContextContribution({
     id: "plan-world-context",
