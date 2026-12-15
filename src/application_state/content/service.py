@@ -778,6 +778,27 @@ def current_committed_revision(
         )
 
 
+def _require_revision_n(revision_n: int) -> None:
+    if not isinstance(revision_n, int) or isinstance(revision_n, bool) or revision_n <= 0:
+        raise ApplicationStateValidationError("revision_n must be a positive integer")
+
+
+def _read_revision_pin(
+    conn, obj: WorkObject, revision_n: int, expected_sha256: str | None,
+    validated_current: WorkRevision | None = None,
+) -> WorkRevision:
+    if validated_current is not None and validated_current.revision_n == revision_n:
+        revision = validated_current
+    else:
+        revision = repo.get_work_revision_by_n(conn, obj.work_object_id, revision_n)
+        if revision is None:
+            raise ApplicationStateNotFoundError("historical revision bytes were never retained")
+        _require_revision_owner(obj, revision)
+    if expected_sha256 is not None and revision.content_sha256 != expected_sha256:
+        raise ApplicationStateConflictError("playable content SHA mismatch")
+    return revision
+
+
 def exact_committed_revision(
     document_id: str,
     revision_n: int,
@@ -786,12 +807,7 @@ def exact_committed_revision(
     expected_sha256: str | None = None,
     expected_world_id: str | None = None,
 ) -> CommittedPlayableRevision:
-    if (
-        not isinstance(revision_n, int)
-        or isinstance(revision_n, bool)
-        or revision_n <= 0
-    ):
-        raise ApplicationStateValidationError("revision_n must be a positive integer")
+    _require_revision_n(revision_n)
     work_object_id = _require_uuid(document_id)
     with checked_unit_of_work() as conn:
         obj = repo.get_work_object(conn, work_object_id)
@@ -812,14 +828,7 @@ def exact_committed_revision(
                 raise ApplicationStateConflictError(
                     f"workspace document is not owned by selected World {expected_world}"
                 )
-        revision = repo.get_work_revision_by_n(conn, work_object_id, revision_n)
-        if revision is None:
-            raise ApplicationStateNotFoundError(
-                "historical revision bytes were never retained"
-            )
-        _require_revision_owner(obj, revision)
-        if expected_sha256 is not None and revision.content_sha256 != expected_sha256:
-            raise ApplicationStateConflictError("playable content SHA mismatch")
+        revision = _read_revision_pin(conn, obj, revision_n, expected_sha256)
         # Historical reads compare drafts against the current commit, not the pin.
         current = None
         if obj.current_revision_id == revision.work_revision_id:

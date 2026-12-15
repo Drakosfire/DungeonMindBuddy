@@ -47,6 +47,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     create_workspace_document,
     discard_workspace_document,
     get_committed_playable_revision,
+    get_world_runbook_revision,
     get_workspace_document,
     get_workspace_document_snapshot,
     get_committed_page_snapshot,
@@ -511,11 +512,9 @@ def get_world_owned_runbook_current_revision(
             detail=f"World Runbook revision read accepts only world_id; unsupported selectors: {', '.join(unsupported)}",
         )
     try:
-        get_world_owned_runbook_v2(
-            _managed_world_root(), world_id=world_id, document_id=document_id
-        )
-        committed = get_committed_playable_revision(
-            document_id, expected_world_id=world_id, kind="runbook"
+        _managed_world_root()
+        committed = get_world_runbook_revision(
+            document_id, world_id=world_id
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
@@ -546,15 +545,12 @@ def get_world_owned_runbook_exact_revision(
             detail=f"World Runbook revision read accepts only world_id and expected_sha256; unsupported selectors: {', '.join(unsupported)}",
         )
     try:
-        get_world_owned_runbook_v2(
-            _managed_world_root(), world_id=world_id, document_id=document_id
-        )
-        committed = get_committed_playable_revision(
+        _managed_world_root()
+        committed = get_world_runbook_revision(
             document_id,
             revision_n=revision_n,
             expected_sha256=expected_sha256,
-            expected_world_id=world_id,
-            kind="runbook",
+            world_id=world_id,
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

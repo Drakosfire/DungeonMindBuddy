@@ -23,6 +23,7 @@ from application_state.content import page_presentation as presentation
 from application_state.content.page_presentation import PagePresentation
 from application_state.content.types import (
     AuthoredPageObject,
+    CommittedPlayableRevision,
     ContentSnapshot,
     WorkObject,
     WorkRevision,
@@ -855,19 +856,44 @@ def workspace_editor_snapshot(document_id: str) -> PageSnapshot | ContentSnapsho
         return content._content_snapshot(conn, WorkObject.model_validate(row))
 
 
+def _world_runbook(conn, ident: UUID, world_id: str) -> WorkObject:
+    obj = repo.get_work_object(conn, ident)
+    if not world_id or not isinstance(obj, WorkObject) or obj.kind != "runbook" or obj.world_id != world_id:
+        raise ApplicationStateNotFoundError("Runbook is not owned by the selected World")
+    if obj.campaign_id is not None or obj.target_session is not None:
+        raise ApplicationStateIntegrityError("World-owned Runbooks require an explicit World-only owner")
+    return obj
+
+
 def workspace_runbook_snapshot(document_id: str, *, world_id: str) -> ContentSnapshot:
-    """Check the exact World and kind before selecting any Runbook body."""
     ident = content._require_uuid(document_id)
     with page_read_snapshot() as conn:
-        obj = repo.get_work_object(conn, ident)
-        if (
-            not world_id
-            or not isinstance(obj, WorkObject)
-            or obj.kind != "runbook"
-            or obj.world_id != world_id
-        ):
-            raise ApplicationStateNotFoundError("Runbook is not owned by the selected World")
-        return content._content_snapshot(conn, obj)
+        return content._content_snapshot(conn, _world_runbook(conn, ident, world_id))
+
+
+def workspace_runbook_revision(
+    document_id: str, *, world_id: str, revision_n: int | None, expected_sha256: str | None,
+) -> CommittedPlayableRevision:
+    ident = content._require_uuid(document_id)
+    with page_read_snapshot() as conn:
+        obj = _world_runbook(conn, ident, world_id)
+        # Preserve editor integrity checks, including SHA verification of a divergent draft.
+        _, _, from_working, _, current = content._snapshot_body(conn, obj)
+        if revision_n is None:
+            if current is None:
+                raise ApplicationStateConflictError("runbook workspace document is not committed")
+            revision = current
+        else:
+            content._require_revision_n(revision_n)
+            if expected_sha256 is None:
+                raise ApplicationStateValidationError(
+                    "expected_sha256 is required for an exact World Runbook revision"
+                )
+            revision = content._read_revision_pin(conn, obj, revision_n, expected_sha256, current)
+        return CommittedPlayableRevision(
+            work_object=obj, work_revision=revision,
+            has_divergent_working_copy=current is not None and from_working,
+        )
 
 
 def workspace_committed_page(document_id: str) -> SavedPageContent | None:

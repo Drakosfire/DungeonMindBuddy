@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Union
 from pydantic import BaseModel, ConfigDict, Field, UUID4, model_validator
 
 if TYPE_CHECKING:
-    from application_state.content.types import ContentSnapshot
+    from application_state.content.types import CommittedPlayableRevision, ContentSnapshot
     from application_state.content.service import CurrentWorldPlanRead
 
 DEFAULT_REGISTRY_REL = "out/registries/workspace_documents.json"
@@ -837,10 +837,7 @@ def get_world_owned_runbook_v2(
     ).record
 
 
-def get_world_owned_runbook_snapshot_v2(
-    root: Path, *, world_id: str, document_id: str
-) -> WorldOwnedRunbookSnapshotV2:
-    from application_state.content.pages import workspace_runbook_snapshot
+def _managed_runbook_world(world_id: str) -> str:
     from application_state.errors import ApplicationStateError
     from apps.live_control_server.services.world_container_registry import (
         WorldContainerRegistryError,
@@ -855,15 +852,49 @@ def get_world_owned_runbook_snapshot_v2(
                 "selected World identity does not match the managed World record",
                 status_code=409,
             )
-        snapshot = _playable_snapshot(
-            workspace_runbook_snapshot(document_id, world_id=cleaned_world)
-        )
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
     except WorldContainerRegistryError as exc:
         raise WorkspaceDocumentRegistryError(
             str(exc), status_code=exc.status_code
         ) from exc
+    return cleaned_world
+
+
+def get_world_runbook_revision(
+    document_id: str, *, world_id: str, revision_n: int | None = None,
+    expected_sha256: str | None = None,
+) -> WorldOwnedCommittedRevisionV2:
+    from application_state.content.pages import workspace_runbook_revision
+    from application_state.errors import ApplicationStateError
+
+    cleaned_world = _managed_runbook_world(world_id)
+    try:
+        committed = workspace_runbook_revision(
+            _validate_document_id(document_id), world_id=cleaned_world,
+            revision_n=revision_n, expected_sha256=expected_sha256,
+        )
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
+    result = _committed_record(committed, cleaned_world)
+    if not isinstance(result, WorldOwnedCommittedRevisionV2) or result.kind != "runbook":
+        raise WorkspaceDocumentRegistryError("Runbook is not owned by the selected World", status_code=404)
+    return result
+
+
+def get_world_owned_runbook_snapshot_v2(
+    root: Path, *, world_id: str, document_id: str
+) -> WorldOwnedRunbookSnapshotV2:
+    from application_state.content.pages import workspace_runbook_snapshot
+    from application_state.errors import ApplicationStateError
+
+    cleaned_world = _managed_runbook_world(world_id)
+    try:
+        snapshot = _playable_snapshot(
+            workspace_runbook_snapshot(document_id, world_id=cleaned_world)
+        )
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
     if not isinstance(snapshot, WorldOwnedRunbookSnapshotV2) or snapshot.record.world_id != cleaned_world:
         raise WorkspaceDocumentRegistryError(
             "Runbook is not owned by the selected World", status_code=404
@@ -1013,6 +1044,12 @@ def get_committed_playable_revision(
         raise WorkspaceDocumentRegistryError(str(exc), status_code=404) from exc
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
+    return _committed_record(committed, expected_world_id)
+
+
+def _committed_record(
+    committed: CommittedPlayableRevision, expected_world_id: str | None,
+) -> WorkspaceCommittedRevision | WorldOwnedCommittedRevisionV2:
     obj = committed.work_object
     revision = committed.work_revision
     if expected_world_id is not None and obj.world_id != _validate_world_id(
