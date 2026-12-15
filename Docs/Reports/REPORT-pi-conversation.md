@@ -1579,3 +1579,18 @@ the wording. Test both paragraph orders. Six direct jev-1.14.0 probes
 unresolved and selected dusk for both short answers and both detailed
 acceptances. Mounted narrowfinal-25ae51f6 on #7193 retained two passing
 variants and five unproven cases. See the PR for the manifest and usage.
+
+### One comparison across pages
+
+[Ford 7196](https://github.com/Drakosfire/DungeonMindBuddy/pull/7196#issuecomment-7727041853)
+saved just dawn on the first acceptance. After reload the saved link opened
+the right page. From blank Build, a new chat cited both corrected dawn and
+unchanged dusk. The mounted sample retained both page-edit passes and five
+unproven cases.
+
+With one passage per page the comparison still omitted the latest reply.
+Use the same intent question for any competing passages within the existing
+call. Six jev-1.14.0 probes across two pages (5,150 input, 759 output,
+price unavailable) selected dusk in both orders with either form of detail.
+Bare acceptance remained unresolved in both orders, including one where
+the account classifier alone would have selected the first page.

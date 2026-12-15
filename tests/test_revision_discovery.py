@@ -126,6 +126,9 @@ def test_comparison_requires_unique_original(discover, monkeypatch, labels, expe
             label = "original"
             probabilities.update(original=.5, mention=.5)
         answers[f"passage{i}"] = NS(selected=label, probabilities=probabilities)
+    choice = f"passage{expected+1}" if isinstance(expected, int) else "unresolved"
+    answers["intended_passage"] = NS(selected=choice, probabilities={
+        key: float(key == choice) for key in ("unresolved", "passage1", "passage2")})
     if expected == "invalid":
         with pytest.raises(ValueError, match="Invalid actual semantic selection"):
             selection.decide(NS(answers=answers), leads)
@@ -252,6 +255,8 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
             key: float(key == label) for key in ("unresolved", *names)})
     votes = dict(passage2=original, passage3=original, intended_passage=intent("passage3"))
     assert decide(result(answers=votes), leads, named_document_id=document) == document
+    mentions = dict(passage2=vote("mention"), passage3=vote("mention"), intended_passage=intent("unresolved"))
+    assert decide(result(answers=mentions), leads, named_document_id=document) == "competing"
     votes["passage2"] = vote("mention")
     assert decide(result(answers=votes), leads, named_document_id=document) == leads.passages[2]
     for label in ("passage2", "unresolved"):
