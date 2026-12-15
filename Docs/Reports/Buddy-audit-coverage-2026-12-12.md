@@ -1317,3 +1317,19 @@ browser fixture with the real workspace, PDF.js and two blank pages at
 200%, the opposite-column highlight spanned x 162–422 and y 109–346 inside
 465 × 455. The second-page highlight also fit. Editor scroll stayed at
 720.2 CSS pixels throughout. Added a regression for both scroll axes.
+
+### PDF extraction failure feedback at 617544cc9a7
+
+Signed-in Build on 49481163421 accepted two page-five regions, then showed
+generic failure text without a review draft. The precise cause was not
+visible. Reviewed apps/live_control_server/routes/agent.py 3116–3227,
+services/build_pdf_ocr.py 68–110 under the same root,
+apps/live-control-ui/src/buildSurface/StartPdfStatblockReview.tsx 20–87,
+its test 54–85 and tests/test_build_pdf_statblock_extraction.py 382–445.
+The test double supplied a structured code the real OCR boundary never
+returned on a worker failure. A valid in-memory PNG with missing worker
+configuration reproduced the string detail before the change. Translate
+only the OCR call's 503 to the existing client code. Preserve invalid PNG
+422, authorization and generation failures. No worker requests in tests.
+34 extraction tests, 15 UI cases and both TypeScript checks passed.
+This does not change service availability or establish the hosted cause.
