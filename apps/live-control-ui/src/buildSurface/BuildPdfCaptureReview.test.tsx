@@ -1,4 +1,4 @@
-import {fireEvent, render, screen, waitFor} from "@testing-library/react";
+import {act, fireEvent, render, screen, waitFor} from "@testing-library/react";
 import {expect, it, vi} from "vitest";
 import {authenticatedApiFetch, usesLoopbackLiveApi} from "../api/liveApi";
 import {openRetainedPdf, pdfRegionKey, retainedPdfKey} from "../api/retainedPdfRegions";
@@ -177,6 +177,13 @@ it.each([[true, true], [false, true], [false, false]])(
       name => screen.queryByRole("button", {name, hidden: true}),
     );
 
+    let rejectOldCrop: (() => void) | undefined;
+    if (shortcuts) {
+      fetch.mockReturnValueOnce(new Promise(resolve => {
+        rejectOldCrop = () => resolve(result(new Response(null, {status: 404})));
+      }));
+      fireEvent.click(screen.getByRole("button", {name: "Save region shortcut"}));
+    }
     fireEvent.click(screen.getByRole("button", {name: "Next page"}));
     await selectCrop(2);
     getTextContent.mockRejectedValueOnce(new Error("read failed"));
@@ -184,6 +191,11 @@ it.each([[true, true], [false, true], [false, false]])(
     await screen.findByText("The PDF text layer could not be read.");
     fireEvent.click(screen.getByRole("button", {name: "Capture region"}));
     const field = await screen.findByDisplayValue("River crossing");
+    if (rejectOldCrop) {
+      await act(async () => rejectOldCrop?.());
+      expect(screen.queryByText(/Could not validate/)).toBeNull();
+      expect(screen.getByRole("button", {name: "Save region shortcut", hidden: true})).toHaveAttribute("aria-disabled", "false");
+    }
     expect(field).toHaveAccessibleName("Text from the PDF layer");
     expect(field).toHaveAccessibleDescription(/Check against the image/);
     expect(getTextContent).toHaveBeenCalledTimes(3);
