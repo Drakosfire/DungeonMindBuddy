@@ -126,7 +126,8 @@ role_pattern = re.compile(
     r"condition|effect|require|grant|override|exception|trigger|terminat|restriction|immun|resistan|definition|precedes|ends|replac|reset|limit|resource"
 )
 causal = defaultdict(dict)
-for relation in source["relations"]:
+walk_source = bundle.get("walk_source", source)
+for relation in walk_source["relations"]:
     edge = relation["edge"]
     a, b, kind = (edge[k] for k in ("subject", "object", "predicate"))
     role = edge.get("role") or ""
@@ -156,7 +157,7 @@ def values(obj):
         yield obj
 
 
-for claim in source["claims"]:
+for claim in walk_source["claims"]:
     node = claim["node"]
     for ref in values(node.get("mechanics", {})):
         if ref in view.objects and ref != node["id"]:
@@ -214,9 +215,10 @@ def words(text):
 
 
 claims = [c for c in source["claims"] if c["support"]]
+search_claims = bundle.get("search_claims", claims)
 texts = [
     c["node"]["id"].replace("_", " ") + ". " + (c["node"].get("claim") or "")
-    for c in claims
+    for c in search_claims
 ]
 terms = [Counter(words(t)) for t in texts]
 lengths = [sum(row.values()) for row in terms]
@@ -225,7 +227,7 @@ claim_postings = defaultdict(list)
 for i, row in enumerate(terms):
     for token, count in row.items():
         claim_postings[token].append((i, count))
-n = len(claims)
+n = len(search_claims)
 
 
 def lexical(query):
@@ -241,6 +243,7 @@ def lexical(query):
 
 
 vectors = np.load(root / "claim-vectors-de2ab44.npy")
+search_vectors = np.load(root / "search.npy") if "search_claims" in bundle else vectors
 if vectors.shape != (len(claims), 768) or passage_vectors.shape != (len(chunks), 768):
     raise ValueError("Index cardinality mismatch")
 
@@ -259,7 +262,7 @@ def ranking(query, mode):
         ranks = [lexical(part)[:128]]
         if mode == "mpnet_bm25":
             embedding = encoder.encode(part)
-            ranks.append(np.argsort(-(vectors @ embedding), kind="stable")[:128])
+            ranks.append(np.argsort(-(search_vectors @ embedding), kind="stable")[:128])
         for ids in ranks:
             for j, i in enumerate(ids, 1):
                 scores[int(i)] += 1 / (32 + j)
@@ -371,7 +374,9 @@ def retrieve(query):
     extra = []
     selected_claims = []
     for i in claim_rank:
-        refs = list(dict.fromkeys(v["evidence_id"] for v in claims[i]["support"]))
+        refs = list(
+            dict.fromkeys(v["evidence_id"] for v in search_claims[i]["support"])
+        )
         if any(e not in now for e in refs):
             extra.extend(refs)
             if len(selected_claims) == 1:
@@ -383,7 +388,7 @@ def retrieve(query):
 
     trace = []
     normalized = " ".join(words(query))
-    if "spellcasting ability" in normalized:
+    if not bundle.get("source_only") and "spellcasting ability" in normalized:
         for title in sorted(classes & set(words(query))):
             target = title + "_spell_ability"
             if evidence_for.get(target, set()) - now:
@@ -395,7 +400,7 @@ def retrieve(query):
                         "scope": title,
                     }
                 )
-    for label, targets in sorted(named.items()):
+    for label, targets in [] if bundle.get("source_only") else sorted(named.items()):
         if not re.search(r"\b" + re.escape(label) + r"\b", normalized):
             continue
         for target in targets:

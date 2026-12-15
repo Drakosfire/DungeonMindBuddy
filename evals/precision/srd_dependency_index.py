@@ -46,6 +46,12 @@ class DependencyIndex:
         for node, record in self.claims.items():
             claim = record["node"]
             label = claim.get("claim") or node.replace("_", " ")
+            if (
+                claim.get("term")
+                and 1 <= len(words(claim["term"])) <= 5
+                and len(claim["term"]) >= 4
+            ):
+                terms[words(claim["term"])].add(node)
             self.lexical[node] = set(words(label)) | set(words(node))
             for passage in self.refs[node]:
                 self.owners[passage].add(node)
@@ -62,6 +68,7 @@ class DependencyIndex:
                     if 2 <= len(title) <= 6:
                         tables[title].add(node)
 
+        automatic_terms = any(c["node"].get("term") for c in self.claims.values())
         # Generic suffix aliases, e.g. teleportation -> teleport, with a
         # uniqueness check so collisions do not create a guessed destination.
         aliases = defaultdict(set)
@@ -71,6 +78,8 @@ class DependencyIndex:
         for alias, destinations in aliases.items():
             if alias not in terms:
                 terms[alias].update(destinations)
+        if automatic_terms:
+            terms = {key: ids for key, ids in terms.items() if len(ids) <= 6}
 
         for node, record in self.claims.items():
             claim = record["node"]
@@ -123,7 +132,9 @@ class DependencyIndex:
             for phrase in phrases(words(record["node"].get("claim") or ""), 5):
                 targets = headings.get(phrase, set())
                 if 0 < len(targets) <= 6 and node not in targets:
-                    self.edges[node].update((target, "glossary term") for target in targets)
+                    self.edges[node].update(
+                        (target, "glossary term") for target in targets
+                    )
 
     def follow(self, query, packet, rank_sources=False):
         current = set(packet)

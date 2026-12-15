@@ -7,6 +7,7 @@ from .cell_projection import CellProjection
 from .choice_catalog import follow as follow_catalog
 from .class_level_rules import follow as class_rules
 from .core import chunks, claims, encoder, retrieve, source, vectors
+from .snapshot import bundle
 from .core import dependency_index as graph
 from .declared_lists import DeclaredLists
 from .definition_specificity import follow as follow_definition
@@ -42,6 +43,8 @@ structured = {
     "named_spell_dependencies": named_spell_dependencies,
     "rule_family": rule_family,
 }
+if bundle.get("source_only"):
+    structured = {}
 owner_tables = build_table_index(source)
 entity_paths = EntityPaths(source, chunks)
 reference_binding = ReferenceBinding(source, chunks)
@@ -75,7 +78,11 @@ def search(question):
     packet.update(sentence_additions)
     spell_additions = {}
     packet.update(spell_additions)
-    condition_additions = condition_dependencies.follow(question, packet)
+    condition_additions = (
+        {}
+        if bundle.get("source_only")
+        else condition_dependencies.follow(question, packet)
+    )
     packet.update(condition_additions)
     structured_additions = {}
     shared_input = packet.copy()

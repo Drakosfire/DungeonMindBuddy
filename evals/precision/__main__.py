@@ -36,6 +36,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "fixture", "benchmark", "evidence", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--arm", choices=list("BCDEFGH"))
+    parser.add_argument("--cache", type=Path)
+    parser.add_argument("--control", type=Path)
     args = parser.parse_args()
     if os.environ.get("PYTHONHASHSEED") != "0":
         parser.error("Use PYTHONHASHSEED=0 for reproducible lexical ties")
@@ -43,7 +46,18 @@ def main():
         parser.error("Use a new output directory")
     gate = policy()
     root = args.fixture.resolve()
-    verify(gate, root, CONTROL)
+    actual = PROFILE
+    if args.arm:
+        from .comparison import prepare, profile
+
+        if not args.control or (args.arm != "B" and not args.cache):
+            parser.error("Comparison requires a verified control and saved claim cache")
+        from .verify import check_control
+
+        check_control(args.control, args.benchmark, args.evidence, args.arm)
+        actual = profile(args.arm)
+    else:
+        verify(gate, root, CONTROL)
     files = sorted(
         p
         for model in ("mpnet", "ettin")
@@ -63,12 +77,19 @@ def main():
         writer="off",
     )
     with gate.experiment(
-        "srd-retrieval", args.plan, args.evidence, PROFILE, frozen
+        "srd-retrieval", args.plan, args.evidence, actual, frozen
     ) as receipt:
         args.output.mkdir()
         print("Admitted", receipt, flush=True)
+        start = time.perf_counter()
+        corpus = (
+            prepare(gate, args.arm, root, b, args.cache, args.output / "snapshot")
+            if args.arm
+            else root
+        )
+        setup = time.perf_counter() - start
         os.environ.update(
-            PRECISION_INPUT=str(root),
+            PRECISION_INPUT=str(corpus),
             PRECISION_MPNET=str(root / "mpnet"),
             PRECISION_ETTIN=str(root / "ettin"),
             HF_HUB_OFFLINE="1",
@@ -90,6 +111,8 @@ def main():
                 dict(
                     count=j,
                     load=init,
+                    prepare=setup,
+                    arm=args.arm or "A",
                     elapsed=time.perf_counter() - start,
                     writer_calls=0,
                     receipt=receipt.name,
