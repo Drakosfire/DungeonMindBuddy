@@ -104,6 +104,19 @@ def offered_revisions(turns, *, world_id, conversation_id):
                 raise ValueError("Offer changed the original correction")
             matches = dict.fromkeys(ref for position, text, ref in claims
                                     if position >= sequence - WORLD_HISTORY_LIMIT and card.basis_quote in text)
+            # A typed amendment may quote the whole pending question instead of
+            # repeating the underlying account. Keep its original quoted basis
+            # for destination verification, never as permission to write.
+            if not matches:
+                from .revision_objective import recorded_response
+                response = recorded_response(getattr(prior, "graph_context_execution", None))
+                if response is not None and response.relation == "amend":
+                    parent = response.objective
+                    parent.require_scope(world_id, conversation_id, sequence)
+                    if (parent.citations and not parent.completed and not parent.awaiting_source
+                            and card.basis_quote == parent.proposal.text):
+                        card = card.model_copy(update={"basis_quote": parent.proposal.basis_quote})
+                        matches = parent.citations
             revisions[envelope.turn_id] = OfferedRevision(
                 envelope.turn_id, envelope.user_text, card, tuple(matches))
     return revisions

@@ -675,6 +675,53 @@ def test_short_turn_authorizes_only_the_saved_option_order_or_offer_support(lane
             assert dispatched[0][1]["proposed_work"]["questions"][0]["options"] == ["Origin", "Return"]
 
 
+@pytest.mark.parametrize('mode', ['amend', 'excerpt', 'topic', 'clipped', 'competing', 'different_world'])
+def test_amending_the_pending_question_keeps_its_cited_account(mode):
+    from application_state.agent_conversation.dialogue_projection import opening_dialogue
+    from application_state.agent_conversation.revision_objective import RevisionResponse
+    from application_state.agent_conversation.revision_offer import RevisionOffer
+
+    current, (answer, offer, amendment) = fixture_closure(3)
+    scope = dict(world_id=current.world_id, conversation_id=current.conversation_id)
+    answer.assistant_text = "The couriers paid the toll in silver."
+    answer.completion = NS(answer_segments=[NS(kind="native_assertion_claim", text=answer.assistant_text)],
+        native_assertion_citations=[NS(segment_index=0, source_artifact_id="private-artifact",
+                                       source_revision_id="private-revision")])
+    offer.user_text = "Actually one courier paid in pearls."
+    offer.assistant_text = "Change the toll to pearls for one courier?"
+    offer.completion = NS(revision_offer=RevisionOffer(kind="revision_offer", text=offer.assistant_text,
+        author_quote="one courier paid in pearls", basis_quote="paid the toll in silver"))
+    _, parent = opening_dialogue([answer, offer], **scope)
+    assert len(parent.citations) == 1
+    if mode == 'different_world':
+        parent = parent.model_copy(update={"world_id": "foreign"})
+    if mode == 'competing':
+        parent = parent.model_copy(update={"awaiting_source": "cited"})
+    amendment.user_text = "Make that two couriers."
+    amendment.assistant_text = "Change the toll to pearls for two couriers?"
+    quote = offer.assistant_text[:-1] if mode == 'excerpt' else offer.assistant_text
+    amendment.completion = NS(revision_offer=RevisionOffer(kind="revision_offer", text=amendment.assistant_text,
+        author_quote="two couriers", basis_quote=quote))
+    decision = RevisionResponse(objective=parent, relation="new_topic" if mode == 'topic' else "amend")
+    amendment.graph_context_execution = NS(events=[NS(revision_response=decision)])
+    turns = [amendment] if mode == 'clipped' else [answer, offer, amendment]
+    if mode == 'different_world':
+        with pytest.raises(ValueError, match="authorized history"):
+            opening_dialogue(turns, **scope)
+        return
+    pairs, objective = opening_dialogue(turns, **scope)
+    assert objective.offer_turn_id == amendment.turn_id
+    assert objective.proposal.text == amendment.assistant_text
+    assert objective.correction == amendment.user_text
+    assert amendment.completion.revision_offer.basis_quote == quote
+    assert "private-" not in json.dumps(pairs)
+    if mode in ('amend', 'clipped'):
+        assert objective.citations == parent.citations
+        assert objective.proposal.basis_quote == parent.proposal.basis_quote
+    else:
+        assert not objective.citations
+
+
 def test_offer_lineage_preserves_distinct_sources_and_excludes_future_or_unclaimed_support(monkeypatch):
     from application_state.agent_conversation.dialogue_projection import completed_dialogue
     from application_state.agent_conversation.offer_lineage import offered_revisions
@@ -1597,7 +1644,7 @@ def test_native_recap_origin_requires_current_access(lane, tmp_path, monkeypatch
     assert _resolve_only_recap(case.turn, ref.artifact, GM) == "unavailable"
 
 
-@pytest.mark.parametrize("role", [None, "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap", "discover",
+@pytest.mark.parametrize("role", [None, "amended", "other_or_unclear", "tie", "reply_tie", "original_account", "sole_recap", "discover",
                                   "dirty_preparation", "withdraw_at_entry", "stale_response"])
 def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, monkeypatch, role):
     from apps.live_control_server.services.native_statement_clause_reads import graph_workspace_claim
@@ -1610,7 +1657,7 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
     sole_recap = role == "sole_recap" or discover
     graph = make_lane(tmp_path, monkeypatch, narrow=True, workspace_origin=True,
                       recap_session=8 if sole_recap else None)
-    mixed = role is not None and not sole_recap
+    mixed = role not in (None, "amended") and not sole_recap
     if sole_recap:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native
         from apps.live_control_server.services import plan_source_turn
@@ -1658,6 +1705,11 @@ def test_graph_offer_reopens_original_passage(application_state_dsn, tmp_path, m
         assert result.status_code == 200, result.text[:300]
         return AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
     send("B stayed. Offer to correct the original account.")
+    if role == "amended":
+        case.writer.revision_relation = "amend"
+        case.writer.saved_offer = dict(kind="revision_offer", text="Change the original to say B stayed until dusk?",
+            author_quote="until dusk", basis_quote=case.writer.saved_offer["text"])
+        send("Actually, B stayed until dusk.")
     case.writer.saved_offer = None
     case.writer.revision_relation = "accept"
     if mixed:

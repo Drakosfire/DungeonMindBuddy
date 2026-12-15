@@ -102,3 +102,22 @@ def test_racing_writers_only_one_revision(tmp_path, page):
     saved = pages.committed_page(page.document_id, world_id=page.world_id)
     assert saved.revision.markdown in results
     assert saved.page.object_revision == ref.object_revision + 1
+
+
+def test_split_sentence_is_verified_again_under_page_lock(tmp_path, page):
+    phrase = "She repaired a bronze bell\n\nand woke the valley."
+    body = TEXT.replace(ORIGINAL, phrase)
+    save(tmp_path, page, body)
+    target = target_for(page, phrase)
+    boundary = body.encode().index(b"and woke")
+    with pytest.raises(ApplicationStateConflictError):
+        replace(page, target)
+    with pytest.raises(ApplicationStateConflictError):
+        replace(page, target.model_copy(update={"continuation_byte": boundary - 1}))
+    target = target.model_copy(update={"continuation_byte": boundary})
+    with pytest.raises(ApplicationStateConflictError):
+        replace(page, target, allow=False)
+    _, revision = replace(page, target)
+    assert revision.markdown == body.replace(phrase, REPLACEMENT)
+    with pytest.raises(ApplicationStateConflictError):
+        replace(page, target)

@@ -1097,6 +1097,7 @@ def commit_verified_paragraph(conn, *, world_id, target, replacement, authorize_
     """Replace exactly one current paragraph under the chat transaction and Page lock."""
     from application_state.content import pages
     from application_state.content.markdown_source_blocks import cited_prose_span
+    from application_state.agent_conversation.revision_destination import split_sentence_span
     from application_state.content.types import sha256_utf8
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 
@@ -1112,7 +1113,8 @@ def commit_verified_paragraph(conn, *, world_id, target, replacement, authorize_
     raw = original.encode()
     start, end = target.start_byte, target.end_byte
     if (start < len(presentation.leading_yaml(original).encode()) or end > len(raw)
-            or cited_prose_span(original, [(start, end)]) != (start, end)
+            or not (cited_prose_span(original, [(start, end)]) == (start, end) if target.continuation_byte is None
+                    else split_sentence_span(original, start, target.continuation_byte, end))
             or sha256_utf8(raw[start:end].decode()) != target.paragraph_sha256):
         raise ApplicationStateConflictError("Revision no longer identifies one saved paragraph")
     if (type(replacement) is not str or not replacement or replacement.strip() != replacement

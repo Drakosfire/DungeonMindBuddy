@@ -26,12 +26,15 @@ class CitedParagraph(Closed):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     start_byte: int = Field(strict=True, ge=0)
     end_byte: int = Field(strict=True, gt=0)
+    continuation_byte: int | None = Field(default=None, strict=True, exclude_if=lambda value: value is None)
     paragraph_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def ordered(self):
         if self.end_byte <= self.start_byte:
             raise ValueError("A cited paragraph must have a nonempty range")
+        if self.continuation_byte is not None and not self.start_byte < self.continuation_byte < self.end_byte:
+            raise ValueError("Continuation must be inside the cited passage")
         return self
 
 
@@ -283,6 +286,7 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
         claims.append(claim)
     return _current_paragraph(conn, turn.world_id, claims, original_account=original_account,
                               answer=turn.user_text if objective.awaiting_source == "cited" else None,
+                              split_quote=objective.proposal.basis_quote if graph_by_turn and len(objective.citations) == 1 else None,
                               claim=next(iter(statements)) if len(statements) == 1 else None)
 
 
@@ -312,7 +316,51 @@ def named_original(answer, titles):
     return next(iter(names)) if len(names) == 1 else None
 
 
-def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None):
+def split_sentence_span(markdown, start, boundary, end):
+    """Only two complete, plain root blocks separated inside a sentence."""
+    raw = markdown.encode()
+    if not 0 <= start < boundary < end <= len(raw):
+        return False
+    left = raw[start:boundary].rstrip(b"\r\n")
+    stop = start + len(left)
+    if not left or stop == boundary:
+        return False
+    return (cited_prose_span(markdown, [(start, stop)]) == (start, stop)
+            and cited_prose_span(markdown, [(boundary, end)]) == (boundary, end)
+            and left.decode()[-1].isalnum() and raw[boundary:end].decode()[0].islower())
+
+
+def _split_sentence_lead(document_id, saved, witnesses, quote):
+    """A unique literal bridge can nominate a split sentence for the existing comparison."""
+    import json
+    from itertools import pairwise
+    from .source_quote_binding import unique_quote_span
+    from .revision_discovery import MAX_COMPARISON_PROSE_BYTES
+
+    raw = saved.markdown.encode()
+    candidates = []
+    for (start, stop), (boundary, end) in pairwise(sorted(set(witnesses))):
+        if stop > boundary or raw[stop:boundary].strip(b"\r\n"):
+            continue
+        end = boundary + len(raw[boundary:end].rstrip(b"\r\n"))
+        left, right = raw[start:stop].split(), raw[boundary:end].split()
+        if min(len(left), len(right)) < 3:
+            continue
+        bridge = b" ".join(left[-3:] + right[:3]).decode()
+        if unique_quote_span(quote, bridge) is None or unique_quote_span(saved.markdown, bridge) is None:
+            continue
+        if not split_sentence_span(saved.markdown, start, boundary, end):
+            continue
+        if len(json.dumps([saved.title, raw[start:end].decode()]).encode()) > MAX_COMPARISON_PROSE_BYTES:
+            return "discovery_limit"
+        digest = sha256(raw[start:end]).hexdigest()
+        candidates.append(paragraph_identity(document_id, saved, start, end, digest).model_copy(
+            update={"continuation_byte": boundary}))
+    if len(candidates) == 1:
+        return RevisionLeads(passages=tuple(candidates))
+
+
+def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None, split_quote=None):
     from application_state.content import pages
 
     candidates = {}
@@ -374,6 +422,10 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
                 witnesses.append((start, end))
     span = paragraph_span(markdown, witnesses, claim=claim)
     if span == "unsupported":
+        if split_quote and len(groups) == 1 and saved.recap_session is None:
+            lead = _split_sentence_lead(document_id, saved, witnesses, split_quote)
+            if lead is not None:
+                return lead
         from .revision_discovery import cited_passage_leads
         return cited_passage_leads(document_id, saved, witnesses, claim)
     if isinstance(span, str):

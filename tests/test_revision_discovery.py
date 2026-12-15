@@ -402,3 +402,40 @@ def test_skipping_leading_blank_lines_keeps_both_cited_paragraphs(discover):
     key = discover.add(body)
     leads = cited_passage_leads(key, discover.saved[key], [(2, len(body))], "The courier arrived yesterday.")
     assert [body[p.start_byte:p.end_byte] for p in leads.passages] == ["The courier arrived.", "The courier left."]
+
+
+@pytest.mark.parametrize("mode", ["split", "gap", "formatted", "clipped", "repeated", "punctuated", "other", "encoded_limit"])
+def test_graph_claim_can_nominate_only_a_complete_split_sentence(discover, mode):
+    from application_state.agent_conversation.revision_destination import _current_paragraph
+
+    left, right = "At dawn they crossed a frozen river", "and found a ruined mill."
+    quote = "They crossed a frozen river and found a ruined mill."
+    if mode == "encoded_limit":
+        left = "🌿" * 1600 + left
+    if mode == "formatted":
+        left = "**At dawn** they crossed a frozen river"
+    if mode == "punctuated":
+        left += "."
+        quote = quote.replace("river", "river.")
+    gap = "\n\n# Meanwhile\n\n" if mode == "gap" else "\n\n\n"
+    body = "# Écho\n\n" + left + gap + right + "\n\nA separate fact."
+    if mode == "repeated":
+        body += "\n\n" + quote
+    key = discover.add(body, visibility_state="internal")
+    raw = body.encode()
+    a, b = raw.index(left.encode()), raw.index(right.encode())
+    end = b + len(right.encode())
+    witnesses = [(0, 7), (b, end + 1), (a + int(mode == "clipped"), a + len(left.encode()) + 1)]
+    origin = NativePageBasis(str(key), 2, discover.saved[key].content_sha256)
+    result = _current_paragraph(None, "river", [(origin, witnesses)], original_account=False,
+        claim=quote, split_quote="Another account." if mode == "other" else quote)
+    if mode == "encoded_limit":
+        assert result == "discovery_limit"
+        return
+    if mode != "split":
+        assert result == "unsupported"
+        return
+    assert isinstance(result, RevisionLeads)
+    target, = result.passages
+    assert (target.start_byte, target.continuation_byte, target.end_byte) == (a, b, end)
+    assert target.paragraph_sha256 == sha256(raw[a:end]).hexdigest()

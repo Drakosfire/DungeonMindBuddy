@@ -1299,3 +1299,29 @@ precision or a latency trend. Jev 1.14.0, cost unavailable. Both Core
 inventories matched before and after. See local `out/pi-span` for
 `base2`, `recheck`, `try1` and `routes`. Full 15-question qualification
 on each integrated route remains required.
+
+## Amended founding account
+
+A signed-in Build conversation accepted a correction on an unrelated page.
+The amendment quoted the previous offer verbatim. That proposal had one
+Graph citation, but the amended offer had none. Acceptance reached the
+discovery limit. The next instruction, now on the right page, used generic
+page composition and received an unavailable target. The original request
+reached the writer. Only its selection-dependent retry stopped locally.
+
+Read-only verification found one matching workspace revision behind seven
+Graph witnesses. Two contained a single sentence broken across a blank
+line. Other witnesses covered unrelated sections. No user edit was replayed.
+
+A recorded amendment quoting the entire pending proposal can retain its
+cited account. Keep the new offer and correction. Reopen the cited
+evidence on acceptance. For a single Graph claim, a unique six-word
+quotation across two complete plain blocks may nominate one passage
+for the existing comparison. It cannot select itself. The Page owner
+checks the boundary again under lock. Leave the rest of the document
+and any protected layout untouched.
+
+102 focused checks passed including amended Graph acceptance, source
+withdrawal, Markdown boundaries, write authority, stale targets and lost
+acknowledgement. The disposable App database was removed. This does not
+change previously stored failed turns or establish signed-in write proof.
