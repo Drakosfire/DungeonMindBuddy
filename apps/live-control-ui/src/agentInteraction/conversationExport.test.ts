@@ -13,8 +13,8 @@ function pages(rows:LibraryTurn[], legacyCursor = false){
  vi.mocked(readConversationName).mockResolvedValue(meta(rows.length));
  vi.mocked(readExportTurns).mockImplementation(async(w,c,before)=>{
   const remaining=rows.filter(t=>before===undefined||t.sequence<before);
-  const selected=remaining.slice(-50);
-  return {page_sha256:'a'.repeat(64),schema:'dmb_conversation_library_turns_v3',world_id:w,conversation_id:c,turns:structuredClone(selected),next_before_sequence:(remaining.length>50||legacyCursor&&selected.length===50)?selected[0].sequence:null};
+  const selected=remaining.slice(-100);
+  return {page_sha256:'a'.repeat(64),schema:'dmb_conversation_library_turns_v3',world_id:w,conversation_id:c,turns:structuredClone(selected),next_before_sequence:(remaining.length>100||legacyCursor&&selected.length===100)?selected[0].sequence:null};
  });
 }
 beforeEach(()=>{vi.resetAllMocks();pages([turn(1)]);});
@@ -26,17 +26,17 @@ it('exports all 103 physical turns in order, including earlier failed retries, a
  pages(rows);const result=await collectConversationExport(world,id,'readable',()=>{});
  expect(result.content.match(/^## Turn /gm)).toHaveLength(103);expect(result.content.indexOf('## Turn 1 · interrupted')).toBeLessThan(result.content.indexOf('## Turn 2 · completed'));
  expect(result.content).toContain('attempt 2');expect(result.content).toContain('Page object: plan (reference only)');expect(result.content).toContain('documentId=source+page');
- expect([...vi.mocked(readExportTurns).mock.calls.map(c=>c[2]),...vi.mocked(verifyExportTurns).mock.calls.map(c=>c[3])]).toEqual([undefined,54,4,undefined,54,4]);
+ expect([...vi.mocked(readExportTurns).mock.calls.map(c=>c[2]),...vi.mocked(verifyExportTurns).mock.calls.map(c=>c[3])]).toEqual([undefined,4,undefined,4]);
  expect(getWorldAgentTurnContextTrace).not.toHaveBeenCalled();expect(getWorldAgentTurnPrompt).not.toHaveBeenCalled();
 });
-it('reads exactly two pages per pass for 100 turns',async()=>{
+it('reads exactly one page per pass for 100 turns',async()=>{
  pages(Array.from({length:100},(_,i)=>turn(i+1)));
  await collectConversationExport(world,id,'readable',()=>{});
- expect([...vi.mocked(readExportTurns).mock.calls.map(c=>c[2]),...vi.mocked(verifyExportTurns).mock.calls.map(c=>c[3])]).toEqual([undefined,51,undefined,51]);
+ expect([...vi.mocked(readExportTurns).mock.calls.map(c=>c[2]),...vi.mocked(verifyExportTurns).mock.calls.map(c=>c[3])]).toEqual([undefined,undefined]);
 });
 it('accepts the extra terminal cursor returned by older servers',async()=>{
  pages(Array.from({length:100},(_,i)=>turn(i+1)),true);await collectConversationExport(world,id,'readable',()=>{});
- expect([...vi.mocked(readExportTurns).mock.calls.map(c=>c[2]),...vi.mocked(verifyExportTurns).mock.calls.map(c=>c[3])]).toEqual([undefined,51,1,undefined,51,1]);
+ expect([...vi.mocked(readExportTurns).mock.calls.map(c=>c[2]),...vi.mocked(verifyExportTurns).mock.calls.map(c=>c[3])]).toEqual([undefined,1,undefined,1]);
 });
 it('exports an empty conversation',async()=>{pages([]);expect((await collectConversationExport(world,id,'readable',()=>{})).content).toContain('Shop relationships');});
 it.each(['repeat','nonadvancing','gap','wrong owner','read failure'])('refuses incomplete transcript: %s',async kind=>{
