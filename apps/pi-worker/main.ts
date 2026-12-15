@@ -73,6 +73,7 @@ async function invoke(start: unknown) {
     return value.result;
   }
 
+  let reassessing = false;
   const acquire: AgentTool = {
     name: "apply_selection", label: "Apply selection", description: "Apply the last authorized decision",
     parameters: obj({}), replay: "never",
@@ -80,6 +81,7 @@ async function invoke(start: unknown) {
       try {
         const next = await ask("apply");
         if (next !== "decide" && next !== "write") throw Error();
+        if (reassessing && next !== "write") throw Error();
         phase = next;
         return { content: [], details: undefined };
       } catch (error) {
@@ -111,7 +113,9 @@ async function invoke(start: unknown) {
     });
     const digest = createHash("sha256").update(JSON.stringify(dialogue)).digest("hex");
     const result = await ask(phase, digest);
-    if (result !== (phase === "decide" ? "selected" : "written")) throw Error();
+    if (phase === "write" && result === "reassess" && !reassessing) {
+      reassessing = true;
+    } else if (result !== (phase === "decide" ? "selected" : "written")) throw Error();
     written = result === "written";
     const stream = createAssistantMessageEventStream();
     const reason = written ? "stop" : "toolUse";

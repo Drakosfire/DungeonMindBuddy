@@ -66,3 +66,15 @@ test("fatal input violations never become a tool or model continuation", () => {
   assert.deepEqual(exchange([start,answer(1,"selected"),answer(2,"written")],1).map(e => e.event),
     ["decide","apply"]);
 });
+
+test("one host reassessment preserves dialogue and cannot reopen retrieval", () => {
+  const first = { ...start, phase:"write" };
+  const prefix = [first, answer(1,"reassess")];
+  assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"written")]), [
+    {event:"write", sequence:1, digest:digest(first)}, {event:"apply", sequence:2},
+    {event:"write", sequence:3, digest:digest(first)}, {event:"complete", sequence:4},
+  ]);
+  assert.deepEqual(exchange([...prefix, answer(2,"decide")],1).map(e => e.event), ["write","apply"]);
+  assert.deepEqual(exchange([...prefix, answer(2,"write"), answer(3,"reassess")],1)
+    .map(e => e.event), ["write","apply","write"]);
+});

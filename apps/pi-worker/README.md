@@ -14,6 +14,8 @@ Worker frames contain an event and a process-wide sequence starting at 1. Reply 
 | --- | --- | --- |
 | decide | Run one authorized Jev ballot. Retain the typed selection in the host. | selected |
 | apply | Validate and apply only that selection. Prepare the next ballot or seal evidence. | decide or write |
-| write | Run the authorized writer once and retain its outcome. Stream through the existing host delivery channel. | written |
+| write | Run the authorized writer and retain its outcome. | written or reassess |
 
 Reply with `cancel` or `failed` to terminate at any request boundary. Terminal events are `complete`, `cancelled` and `failed`. Never acknowledge a terminal event. On a protocol violation, process loss, in-flight cancellation or timeout discard the lease. Reconcile through Buddy's ledger. A lost terminal event cannot invalidate a saved outcome or authorize another dispatch.
+
+Only the host can request reassessment, once per invocation, after confirming that the first wording response had no effect. Pi returns through `apply` to `write` with the original dialogue digest. The host continuation owns fresh validation and changed input. The worker never receives proof or invokes a provider. Ordinary completions, failure and cancellation cannot resume.

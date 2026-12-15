@@ -86,3 +86,37 @@ def test_missing_bundle_and_oversize_do_not_fall_back(workers, monkeypatch, tmp_
     with pytest.raises(pi.PiUnavailable, match="not installed"):
         run(None, write)
     write.assert_not_called()
+
+
+def test_reassessment_consumes_only_the_host_continuation(workers):
+    resume = AsyncMock(return_value="committed")
+    write = AsyncMock(return_value=pi.RevisionReassessment(resume))
+    assert run(None, write) == "committed"
+    write.assert_awaited_once()
+    resume.assert_awaited_once()
+    assert workers[0].sequence == 4
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_reassessment_cancellation_or_repetition_ends_lease(workers, cancel):
+    forbidden = AsyncMock()
+    resume = AsyncMock(side_effect=asyncio.CancelledError() if cancel else None,
+                       return_value=pi.RevisionReassessment(forbidden))
+    with pytest.raises(asyncio.CancelledError if cancel else pi.PiUnavailable):
+        run(None, AsyncMock(return_value=pi.RevisionReassessment(resume)))
+    forbidden.assert_not_called()
+    assert pi._IDLE.empty()
+
+
+def test_worker_loss_before_reassessment_cannot_resume(workers):
+    resume = AsyncMock()
+
+    async def first():
+        workers[0].process.kill()
+        workers[0].process.wait(timeout=3)
+        return pi.RevisionReassessment(resume)
+
+    with pytest.raises((OSError, pi.PiUnavailable)):
+        run(None, first)
+    resume.assert_not_called()
+    assert pi._IDLE.empty()

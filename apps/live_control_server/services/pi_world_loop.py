@@ -1,6 +1,8 @@
 """Exclusive local Pi leases. Buddy alone owns decisions, tools and durable results."""
 import atexit
 import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 import json
@@ -152,6 +154,13 @@ async def run_conversation(driver, *, adapter, dialogue, write, transport, api_k
             await rounds.close()
 
 
+@dataclass(frozen=True)
+class RevisionReassessment:
+    """Host-only continuation after a verified no-effect wording response."""
+
+    resume: Callable[[], Awaitable[object]]
+
+
 async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda: None, resolve=None):
     """Respond to Pi's requests only while the corresponding host step is legal."""
     measure = getattr(trace, "measure_host_work", nullcontext)
@@ -194,6 +203,13 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
                 worker.reply(phase, phase, digest)
         try:
             completed = await write()
+            if isinstance(completed, RevisionReassessment):
+                with measure("pi_reassessment"):
+                    worker.reply("reassess", "apply")
+                    worker.reply("write", "write", digest)
+                completed = await completed.resume()
+                if isinstance(completed, RevisionReassessment):
+                    raise PiUnavailable("Repeated revision reassessment")
         except BaseException as exc:
             _stop(worker, exc)
             raise
