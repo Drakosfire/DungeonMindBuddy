@@ -1366,6 +1366,20 @@ function worldPlanEditInsertion(captured: CapturedWorldPlanEditTarget, content: 
       throw new PlanEditGuardError('The structural insertion differs from its captured page boundary.');
     return {range:{from:position,to:position},content};
   }
+  // Inserting headings into a text range leaves an empty paragraph in
+  // ProseMirror even though Markdown omits it. Replace its wrapper only
+  // when the entire final root paragraph is the requested Scene target.
+  if (captured.request.target_kind === "replace_selection"
+      && content[0]?.attrs?.playableElementKind === "beat"
+      && content[1]?.attrs?.playableElementKind === "scene") {
+    const doc = captured.editor.state.doc;
+    const start = doc.resolve(captured.from);
+    if (start.depth === 1 && start.parent.type.name === "paragraph"
+        && start.parentOffset === 0 && captured.to === start.end()
+        && start.after() === doc.content.size) {
+      return { range: { from: start.before(), to: start.after() }, content };
+    }
+  }
   return captured.playableBodyTarget
     ? { range: { from: captured.playableBodyTarget.from, to: captured.playableBodyTarget.to }, content }
     : captured.sectionTarget
