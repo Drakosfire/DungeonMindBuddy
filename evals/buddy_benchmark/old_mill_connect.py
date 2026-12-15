@@ -191,12 +191,15 @@ def exercise(out, bundle, case):
     assert result["verified"] == case
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         after = dict(conn.execute(operations, (world,)).fetchall())
-        operation = next(
-            o["operation_id"]
-            for o in result["trace"]["attempts"][0]["observations"]
-            if o["kind"] == "pi_action"
-        )
-        assert operation not in before and after == {**before, operation: "committed"}
+        if case in ("OM04-2", "OM04-if"):
+            assert after == before
+        else:
+            operation = next(
+                o["operation_id"]
+                for o in result["trace"]["attempts"][0]["observations"]
+                if o["kind"] == "pi_action"
+            )
+            assert operation not in before and after == {**before, operation: "committed"}
         turns = conn.execute(
             "SELECT conversation_id::text,turn_id::text,status,attempt FROM agent.turn"
         ).fetchall()
@@ -314,7 +317,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--live-providers", action="store_true", required=True)
-    parser.add_argument("--case", choices=("OM03-3", "OM04-add"), default="OM03-3")
+    parser.add_argument("--case", choices=("OM03-3", "OM04-add", "OM04-1", "OM04-2", "OM04-if"), default="OM03-3")
     args = parser.parse_args()
     if not __debug__ or not (args.bundle / "index.html").is_file():
         raise RuntimeError("Requires assertions and a built UI")

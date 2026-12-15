@@ -20,6 +20,14 @@ export function authoredTraceLabel(event:BuddyAuthoredTraceEvent):string {
 }
 
 export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_action'}>): string {
+  if (event.tool === 'graph_create_and_connect') {
+    switch (event.stage) {
+      case 'selected': return 'Jev chose to add and connect an object'
+      case 'invoked': return 'Pi requested the object and connection together'
+      case 'committed': return 'Graph saved the object and connection together'
+      case 'already_exists': return 'The object already exists'
+    }
+  }
   const add = event.tool === 'graph_add'
   return {
     unbound: add ? 'Buddy could not verify a new object' : 'Buddy could not verify one exact connection',

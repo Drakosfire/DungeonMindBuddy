@@ -163,6 +163,8 @@ OM03-3 also passed with the extended harness (`56004f0b517b1f9b`). Recovered at 
 
 The trace recorded one attempt and one operation. Jev chose Add at 2.3 s (461/50 tokens), Pi invoked at 2.6 s, Graph confirmed at 5.1 s and the active history refresh reached the DOM at 7.352 s. First paint and billing unknown. The hosted fixture now contains Corvin. Use a separate copy without him for the atomic request.
 
+### OM04 atomic creation
+
 **OM04-1 before J02b.** The current local implementation at `de0615c9bb9` proposed a biography on the orchard Plan after 5.86 s. Five Jev calls (6,853/946 tokens) and one GPT-6 Luna call (3,637/178) produced zero new objects or edges. The proposal remained unsaved. Both disposable databases were removed. This failed the atomic request.
 
 ## Verdict and records
@@ -182,3 +184,23 @@ Record isolated, continuous and variant observations separately. Use one row per
 For each observation keep the benchmark version, slice and case ID, continuous or isolated mode, parent checkpoint, source and serving revisions, fixture hashes, permissions, conversation and command lineage, model choices, invoked tools, before/after effects, cited ranges, readback, operator actions, first failure and verdict. Compare first useful response, total time, calls, tokens, available billed cost, unnecessary reads and avoidable questions with the matched baseline. Preserve unknowns. Keep raw inputs and grading notes local. Publish redacted findings only.
 
 Use dedicated `[TEST] Old Mill` conversations, track their exact IDs, retain evidence, permanently delete only those chats and verify cleanup under the [project policy](../AGENTS.md#buddy-test-conversations). Dispose of owned fixtures. No user campaign is a test fixture.
+
+
+**Local browser replay, December 15.** Use the [isolated fixture](#isolated-om03-3-replay) once per case. Each starts from the orchard Plan at revision 1 with three objects and zero edges. The browser authenticates locally with the fixture owner. Verify the stored Plan, operation count and turn attempts before dropping both databases. These are separate case runs.
+
+| Case flag | Observed result | Time and usage | Result SHA-256 prefix |
+| --- | --- | --- | --- |
+| `--case OM04-1` | One Jev choice and one Pi invocation saved Corvin Vale as a person with one `sibling_of` edge to Elira Vale. Lost the reply after commit. Both links recovered and opened the original records through reload. One turn attempt, one committed operation, no retry click. | 1,370 ms to loss including verification reads, 1,400 ms to visible recovery. Jev 1.14.0 used 436 input and 46 output tokens. No writer. | `f2ac0d724a2d8af9` |
+| `--case OM04-2` | Substituted missing Nessa for Elira. Asked for the full name before invoking a tool. No node, edge or operation. | 303 ms to buffered reply. No model call. | `4bd8fe7127431f66` |
+| `--case OM04-if` | “What if Elira had a brother?” returned ideas for a story. No Graph invocation, receipt or change. | 3,095 ms to buffered reply. Jev 733/102 tokens and GPT-6 Luna 700/98. | `23d38d7510dbf6d5` |
+
+Billing unavailable. A single observation per case cannot establish a latency trend. The first two contrast trials stalled waiting for the browser stream to finish and were excluded. The replay buffers the turn response. The [native tests](../tests/test_native_graph_explorer.py) separately reject a stale preparation without an orphan. [Worker loss](../tests/test_graph_worker_loss.py) uses a synthetic decision and verifies the original atomic operation ID through two continuations. No second effect or continuous journey credit.
+
+**After name lookup review, [#7305](https://github.com/Drakosfire/DungeonMindBuddy/pull/7305).** Switched to casefold matching over the pinned name predicate index. Only admitted names can nominate subjects for a classification read. Quoted names retain their original boundaries on recovery. Replayed four cases concurrently in separate disposable database pairs. All passed and all pairs were removed. Times are observations under load. Billing unavailable.
+
+| Case | Drop / recovery or reply (ms) | Provider input/output tokens | Result prefix |
+| --- | --- | --- | --- |
+| OM03-3 | 1,075 / 1,105 and fresh lookup 3,815 | Jev 399/42 then 8,096/1,078 across five lookup calls and Luna 1,180/74 | `482784b62bb53d08` |
+| OM04-add | 1,126 / 1,156 | Jev 461/50 | `d9b33ac520e3af6d` |
+| OM04-1 | 1,112 / 1,142 | Jev 436/46 | `9d1df11aa4ea1e34` |
+| OM04-2 | 349 to clarification | None | `552a8ab3b75ff273` |

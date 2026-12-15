@@ -542,6 +542,58 @@ def _graph_envelope(
     return envelope
 
 
+def action_candidates(world_id: str, principal: NativeGraphPrincipal, message: str) -> dict:
+    """Use uncapped native witnesses. Ranked top-k hits cannot establish unique names."""
+    _require_gm(principal)
+    _require_access(principal, world_id)
+    bound = _resolve_binding(world_id)
+    try:
+        admitted, read, _, pin, profile = native_graph_inspection._pinned(
+            InspectionScope(managed_world_id=world_id), principal,
+            parsed_cache=native_graph_inspection._shared_parsed_cache)
+        if admitted != bound:
+            raise ValueError("World binding changed")
+        index = read.parsed
+        # Core's lexical tokens are ASCII only. Compare casefolded words in the
+        # name predicate index so Straße and Strasse share candidates. A raw
+        # witness can only nominate a fact for admission, never supply a name.
+        def words(text):
+            return set(re.findall(r"\w+|[^\w\s]", text.casefold()))
+
+        requested = words(message)
+        candidates = []
+        for key in index.lookup_predicate_assertions("dnd5e:name"):
+            value = index.get_assertion(key).value
+            if (value.kind == "literal" and isinstance(value.value, str)
+                    and not requested.isdisjoint(words(value.value))):
+                candidates.append(key)
+
+        def admitted_rows(keys):
+            if keys:
+                admission, _ = read.evaluate_candidates(tuple(sorted(keys)))
+                for key in admission.admitted_assertion_ids:
+                    yield index.get_assertion(key)
+
+        names = defaultdict(set)
+        for row in admitted_rows(candidates):
+            names[row.subject_entity_id].add(row.value.value)
+        # Only fetch kinds for admitted matches. No neighboring edges, full
+        # object reads or unrelated evidence are needed for an action offer.
+        classes = [row.assertion_id for subject in names for row in index.get_subject_assertions(subject)
+                   if row.predicate == "dnd5e:classification" and row.value.kind == "term_ref"]
+        terms = defaultdict(set)
+        for row in admitted_rows(classes):
+            terms[row.subject_entity_id].add(row.value.term)
+        nodes = [dict(id=key, kind=_node_kind(terms[key]), presentation=dict(recorded_names=sorted(aliases)))
+                 for key, aliases in names.items()]
+    except Exception as exc:
+        raise NativeGraphExplorerError("native_graph_unavailable", "Graph name lookup unavailable.", 503) from exc
+    _assert_binding(bound, principal, authorize_after_read=True)
+    return dict(native_world_id=pin.native_world_id, binding_version=pin.binding_version,
+                graph=dict(nodes=nodes, revision_id=pin.revision_id, capabilities=_profile_capabilities(profile),
+                           completeness=dict(status="complete")))
+
+
 def graph(
     request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal,
     *, conditional=None, mark: Callable[[str], None] | None = None,

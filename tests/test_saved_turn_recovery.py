@@ -449,7 +449,7 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
     }
     writes = []
 
-    def execute(command, *, principal, world_id, turn_id):
+    def execute(command, *, principal, world_id, turn_id, **context):
         assert command.name == "Witness" and world_id == chat.world
         writes.append(turn_id)
         if interrupted and len(writes) == 1:
@@ -483,7 +483,9 @@ def test_world_command_delivery_without_work(world_chat, monkeypatch, surface, i
                 raise commands.explorer.NativeGraphExplorerError("binding_unavailable", "Busy", 503)
             if len(lookups) == 2:
                 raise commands.explorer.NativeGraphExplorerError("receipt_unavailable", "Busy", 503)
-            return {"status": "committed", "created_node_id": "witness", "assertion_id": "witness-at-tower"}
+            return {"status": "committed", "created_node_id": "witness", "assertion_id": "witness-at-tower",
+                    "graph": {"graph": {"nodes": [{"id":"witness","name":"Witness"},{"id":"tower","name":"Tower"}],
+                        "edges": [{"id":"witness-at-tower","source_id":"witness","target_id":"tower","predicate":"located_in"}]}}}
 
         monkeypatch.setattr(commands.explorer, "operation", lookup)
         for _ in range(2):

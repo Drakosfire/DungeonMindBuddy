@@ -23,6 +23,14 @@ const emptyResult: BuddyTraceGraphResult = {outcome:'denied', graph_revision:'re
   total_counts:{nodes:0, relationships:0, claims:0, evidence_refs:0}, omission_codes:[]}
 
 describe('Buddy context trace', () => {
+  it('reports both records of an atomic save', () => {
+    const saved = trace([{ kind: 'pi_action', tool: 'graph_create_and_connect', stage: 'committed',
+      operation_id: 'original', node_id: 'new-node', assertion_id: 'edge', sequence: 0, elapsed_ms: 4 }])
+    render(<BuddyContextTrace ownerActive={false} trace={saved} />)
+    expect(screen.getAllByText('Graph saved the object and connection together').length).toBeGreaterThan(0)
+    expect(buddyTraceText(saved)).toContain('graph_create_and_connect · original · new-node · edge')
+  })
+
   it('reports a standalone save without claiming a connection', () => {
     const added = trace([{ kind: 'pi_action', tool: 'graph_add', stage: 'committed',
       operation_id: 'original', node_id: 'new-node', sequence: 0, elapsed_ms: 4 }])

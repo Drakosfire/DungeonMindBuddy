@@ -8,7 +8,8 @@ from time import perf_counter
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
 from application_state.agent_conversation.surface_action_catalog import validate_opening_action_wire
 from apps.live_control_server.models.native_graph_explorer import (
-    NativeGraphExplorerConnectRequest, NativeGraphExplorerCreateRequest, NativeGraphExplorerGraphRequest, NativeGraphExplorerOperationRequest,
+    NativeGraphExplorerConnectRequest, NativeGraphExplorerCreateRequest,
+    NativeGraphExplorerCreateAndConnectRequest, NativeGraphExplorerOperationRequest,
 )
 
 from . import native_graph_explorer as explorer, pi_world_loop
@@ -34,6 +35,94 @@ class AddRequest(GraphRequest):
     tool = "graph_add"
     kind = "create_object"
     step = "add:1"
+
+
+@dataclass(frozen=True)
+class ConnectedRequest(GraphRequest):
+    name: str
+    object_kind: str
+    existing: str
+    new_object_end: str
+    predicate: str
+    kinship: bool = False
+    tool = "graph_create_and_connect"
+    kind = "create_and_connect"
+    step = None  # This single native operation already owns the turn's root key.
+
+
+def connected_offer(message):
+    """Locate user-authored spans for one atomic offer. Only Jev can select it."""
+    text = message.strip().removesuffix(".").strip()
+    if text.lower().startswith("please "):
+        text = text[7:]
+    # Keep delimiters within quoted names opaque, including on replay of
+    # older requests. Tokens are strictly local and never leave this function.
+    if "\x00" in text:
+        return None
+    quoted = {}
+
+    def protect(match):
+        token = f"\x00{len(quoted)}\x00"
+        quoted[token] = match[1].strip()
+        return token
+
+    text = re.sub(r'"([^"\r\n]{1,120})"', protect, text)
+    if "?" in text or '"' in text:
+        return None
+    verb, _, rest = text.partition(" ")
+    if verb.lower() not in {"add", "create"}:
+        return None
+    spans = re.split(r" and (?:connect|link) ", rest, maxsplit=1, flags=re.I)
+    if len(spans) != 2:
+        return None
+    body, target = spans
+    if body.lower().startswith("a "):
+        body = body[2:]
+    first, _, tail = body.partition(" ")
+    kind = first.lower()
+    if kind in ("person", "npc", "location"):
+        body = tail
+        if body.lower().startswith(("named ", "called ")):
+            body = body.split(" ", 1)[1]
+    else:
+        kind = ""
+    if kind == "npc":
+        kind = "person"
+    kinship = body.endswith(",")
+    direction = "source"
+    if kinship:
+        name, _, family = body[:-1].partition(", ")
+        relative = re.fullmatch(r"(.+?)['’]s (?:younger |older )?(brother|sister|sibling)", family, re.I)
+        if (not relative or kind == "location"
+                or not re.fullmatch(r"(him|her|them) to (him|her|them)", target, re.I)):
+            return None
+        existing, kind, label = relative[1], "person", "sibling_of"
+    else:
+        if not kind:
+            return None
+        name = body
+        parts = re.split(" as ", target, flags=re.I)
+        if len(parts) > 2:
+            return None
+        label = "_".join(parts[1].lower().split()) if len(parts) == 2 else ""
+        ref = parts[0]
+        if ref.lower().startswith("from ") and ref.lower().endswith(" to it"):
+            direction, existing = "target", ref[5:-6]
+        elif ref.lower().startswith(("it to ", "him to ", "her to ", "them to ")):
+            existing = ref.split(" ", 2)[2]
+        else:
+            return None
+
+    def exact(span):
+        if span in quoted:
+            return quoted[span]
+        if re.fullmatch(r"[\w][\w '-]{0,119}", span) and not set(span.lower().split()) & {
+            "and", "or", "then", "but", "except", "instead", "unless", "if", "not", "never", "without"
+        }:
+            return span.strip()
+        return ""
+
+    return ConnectedRequest(message, exact(name), kind, exact(existing), direction, label, kinship)
 
 
 def standalone(message):
@@ -76,6 +165,9 @@ def discover(request):
     message = request.message.strip().rstrip(".").strip()
     words = message.casefold().removeprefix("please ")
     if len(message) <= 512 and "\n" not in message and "\r" not in message:
+        atomic = connected_offer(request.message)
+        if atomic:
+            return atomic
         add = standalone(request.message)
         if add:
             return add
@@ -136,17 +228,21 @@ def bind(message, graph):
         label = between
     predicate = "_".join(label.split())
     caps = graph["capabilities"]
-    if (not caps["connect"] or not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", predicate)
-            or set(predicate.split("_")) & {"and", "or", "then", "but"}
-            or (predicate not in caps["allowed_predicates"] and not caps["allows_custom_predicates"])):
+    if not permitted(caps, predicate):
         return "Which single relationship label should I use between those objects?"
     return a, b, predicate
+
+
+def permitted(caps, predicate):
+    return (caps["connect"] and bool(re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", predicate))
+            and not set(predicate.split("_")) & {"and", "or", "then", "but", "if", "never", "unless", "not"}
+            and (predicate in caps["allowed_predicates"] or caps["allows_custom_predicates"]))
 
 
 @dataclass
 class GraphAction:
     envelope: dict
-    binding: tuple[str, str, str] | AddRequest
+    binding: tuple[str, str, str] | AddRequest | ConnectedRequest
     identity: NativeGraphExplorerOperationRequest
     principal: object
     renew: Callable[[], None]
@@ -268,7 +364,7 @@ def bind_add(command, graph):
                 return f"An object named “{command.name}” already exists. Nothing changed."
             if not command.object_kind and " " in wanted and name.endswith(ending):
                 kinds.add(node["kind"])
-    return replace(command, shared_ending_kinds=tuple(sorted(kinds)))
+    return command if command.object_kind else replace(command, shared_ending_kinds=tuple(sorted(kinds)))
 
 
 class GraphAdd(GraphAction):
@@ -307,6 +403,54 @@ class GraphAdd(GraphAction):
             object_kind=arguments["kind"], name=self.binding.name)
 
 
+def bind_connected(command, graph):
+    from dataclasses import replace
+    if not command.name or not command.existing or len(command.name.encode()) > explorer.MAX_NAME_BYTES:
+        return "What should I name the new object, and which existing object should I connect?"
+    if not permitted(graph["capabilities"], command.predicate):
+        return "Which relationship should I use? Nothing changed."
+    checked = bind_add(command, graph)
+    if isinstance(checked, str):
+        return checked
+    wanted = command.existing.casefold()
+    matches = [node for node in graph["nodes"] if any(
+        alias.casefold() == wanted or alias.casefold().startswith(wanted + " ")
+        for alias in node["presentation"]["recorded_names"])]
+    if len(matches) != 1 or (command.kinship and matches[0]["kind"] != "person") or (
+        not command.kinship and wanted not in {alias.casefold() for alias in matches[0]["presentation"]["recorded_names"]}
+    ):
+        return f"Which existing object do you mean by “{command.existing}”? Please give its full name."
+    return replace(command, existing=matches[0]["id"])
+
+
+class GraphCreateConnected(GraphAction):
+    name = ConnectedRequest.tool
+    description = "Create a new object and connect it to one existing object in one Graph commit."
+    declined = "Which new object and relationship should I save together? Nothing changed."
+
+    @property
+    def offer(self):
+        return dict(name=self.name, description=self.description,
+                    choices=dict(name=["requested"], kind=[self.binding.object_kind], existing=["existing"],
+                                 new_object_end=[self.binding.new_object_end], predicate=["relationship"]))
+
+    def decision(self, message):
+        from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
+        options = {self.name: self.description,
+                   "clarify": "Ambiguous name, meaning, direction or additional instruction.",
+                   "discuss": "Hypothetical, quoted, negated or no instruction to save now."}
+        state = dict(request=message, new_name=self.binding.name, new_kind=self.binding.object_kind,
+                     relationship=self.binding.predicate.replace("_", " "), new_object_end=self.binding.new_object_end)
+        return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0, state=state,
+            questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
+                question="Does the user ask to create this object and save this relationship together now?"),))
+
+    def request(self, arguments, **common):
+        return NativeGraphExplorerCreateAndConnectRequest(**common, kind=self.binding.kind,
+            object_kind=self.binding.object_kind, name=self.binding.name, existing_id=self.binding.existing,
+            new_object_end=self.binding.new_object_end, predicate=self.binding.predicate)
+
+
 def record_action(observe, identity, stage, reply=None, *, tool="graph_connect"):
     if observe:
         receipt = getattr(reply, "receipt", None)
@@ -314,7 +458,7 @@ def record_action(observe, identity, stage, reply=None, *, tool="graph_connect")
             stage = "committed_hidden"
         observe(dict(kind="pi_action", tool=tool, operation_id=identity.operation_id,
                      stage=stage, assertion_id=receipt.assertion_id if receipt else None,
-                     **({"node_id": receipt.node_id} if receipt and tool == "graph_add" else {})))
+                     **({"node_id": receipt.node_id} if receipt and tool != "graph_connect" else {})))
 
 
 def finish(result, identity, principal, renew, observe, tool):
@@ -328,7 +472,7 @@ def finish(result, identity, principal, renew, observe, tool):
     if status == "committed":
         return status, committed_reply(result, tool)
     if status == "already_exists":
-        if tool == "graph_add":
+        if tool != "graph_connect":
             return status, "That object already exists. I left it unchanged."
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":
@@ -348,9 +492,12 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         status, reply = finish(result, identity, principal, renew, observe, command.tool)
         record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply, tool=command.tool)
         return reply
-    envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=identity.managed_world_id), principal)
+    envelope = explorer.action_candidates(identity.managed_world_id, principal, command.message)
     graph = envelope["graph"]
-    if isinstance(command, AddRequest):
+    if isinstance(command, ConnectedRequest):
+        action_type = GraphCreateConnected
+        binding = bind_connected(command, graph)
+    elif isinstance(command, AddRequest):
         action_type = GraphAdd
         binding = bind_add(command, graph)
     else:
