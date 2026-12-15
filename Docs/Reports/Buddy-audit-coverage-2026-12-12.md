@@ -1407,3 +1407,11 @@ Reviewed src/application_state/play/service.py 482–521 and 685–811, reposito
 Disposable PostgreSQL cursor trace for a successful World rebase counted four SELECTs touching encounter guards or manifests before and two after. Other reads excluded. 59 focused tests passed, then all nine rebase transaction tests passed with the new missing-row rollback case. No hosted latency claim.
 
 Independent review added separate proof for a materialized encounter without its preparation receipt in test_run_scene_encounters_postgres.py. Both isolated guard cases passed. The encounter-only check compares Run and manifest before and after rejection.
+
+### Adventure party controls at 4fce44b7abe
+
+Inventory refresh against 767fe504f92 found 9973 blobs, 2750139 text lines, 116 binary candidates, 745 changed, 124 added and 21 removed. Counts are inventory only.
+
+Under apps/live-control-ui/src reviewed playSurface/currentMoment/PlayCurrentMomentCockpit.tsx 229–289, 602–625, 1248–1264 and 1337–1354, its test 457–479, worldContext/worldContextReferences.ts 1–end, PartyLocations.tsx and PartyLocations.test.tsx 1–end and worldContextPanel.css 66–87. Keep group and character summaries, current location, native named details and keyboard behavior. Mount the movement controls on row expansion. Closing an individual row removes its controls. The outer disclosure retains the chosen row on reopening.
+
+40 people, 40 locations and one group mounted 1761 options on entry before, zero after, 43 for one expanded person and zero on row collapse. Real Vite fixture at 300px panel width showed readable summaries, distinct focus outline and contained selects. Enter opened the roster and Scout, keyboard selected Dock, opening Crew closed Scout while retaining Dock in its summary and only three group location options remained. Updated the cockpit test to open the actual row before checking refresh. 85 focused cases and both TypeScript checks passed.
