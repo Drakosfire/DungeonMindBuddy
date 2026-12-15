@@ -10,14 +10,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 /** Document workspaces own the dock. Chrome supplies their launcher and hosts Run and Index. */
 export function AgentInteractionChrome() {
   const { paneState, setPaneOpen, activeThread, activeSurfaceContext } = useAgentInteraction();
-  const { askPluginPresent, layoutOwner, launcherHost, launcherFocus } = useAskPluginSlot();
+  const { askPluginPresent, launcher: dock, launcherFocus } = useAskPluginSlot();
   const setHostElement = useOwnedAskHostRef();
-  const workspaceOwned = layoutOwner === "plan-workspace";
   const open = paneState.isOpen;
-  const threadTitle = activeThread?.title?.trim() || "New thread";
-  const surfaceId = activeSurfaceContext?.surfaceId ?? null;
-  const surfaceLabel = agentSurfaceLabel(surfaceId);
-  const surfaceSubtitle = surfaceContextSubtitle(activeSurfaceContext);
+  // An empty Adventure has no saved-object context. Its dock still owns the launcher.
+  const surfaceId = dock?.surface ?? activeSurfaceContext?.surfaceId ?? null;
+  const title = dock
+    ? `Ask DungeonBuddy · ${dock.surface === "plan" ? "Adventure" : "Build"}`
+    : [
+        "Ask DungeonBuddy",
+        agentSurfaceLabel(surfaceId),
+        activeThread?.title?.trim() || "New thread",
+        surfaceContextSubtitle(activeSurfaceContext) ?? "Graph-grounded ask ready",
+      ].filter(Boolean).join(" · ");
   const isPlay = surfaceId === "play" || surfaceId === "build";
   const exactPlay = surfaceId === "play";
   const launcherButton = useRef<HTMLButtonElement>(null);
@@ -51,12 +56,7 @@ export function AgentInteractionChrome() {
         }}
         aria-expanded={open}
         aria-label="Open"
-        title={[
-          "Ask DungeonBuddy",
-          surfaceLabel,
-          threadTitle,
-          surfaceSubtitle ?? "Graph-grounded ask ready",
-        ].filter(Boolean).join(" · ")}
+        title={title}
         data-testid="agent-interaction-open" data-guided-control={open ? undefined : "memory"}
       >
         <img src={dungeonBuddyAgentImage} alt="" aria-hidden="true" />
@@ -66,7 +66,7 @@ export function AgentInteractionChrome() {
 
   // A document workspace owns an available conversation dock even before a
   // saved object is ready for agent execution. Readiness stays with the composer.
-  if (workspaceOwned) return launcherHost ? createPortal(launcher, launcherHost) : null;
+  if (dock) return createPortal(launcher, dock.element);
   if (!askPluginPresent || surfaceId === "plan") return null;
 
   return (

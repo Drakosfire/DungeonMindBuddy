@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useMemo, useLayoutEffect } from "react";
+import { useMemo, useCallback } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useConversationPlacement } from "../ui/conversationPlacement";
 beforeEach(() => window.localStorage.setItem("buddy.conversation.placement", "side"));
@@ -212,12 +212,31 @@ describe("AgentInteractionChrome", () => {
   });
 });
 
-function DocumentWorkspace({ready}:{ready:boolean}) {
-  const slot=useAskPluginSlot();
+function DocumentWorkspace({ready, surface = "plan"}:{ready:boolean; surface?: "plan" | "build"}) {
+  const {registerLauncher}=useAskPluginSlot();
   useRegisterAskPluginPresence(ready);
-  useLayoutEffect(()=>{slot.setLayoutOwner('plan-workspace');return()=>slot.setLayoutOwner('chrome');},[slot.setLayoutOwner]);
-  return <div data-testid="document-launcher-host" ref={slot.setLauncherHost}/>;
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    if (element) return registerLauncher({element, surface});
+  }, [registerLauncher, surface]);
+  return <div data-testid="document-launcher-host" ref={ref}/>;
 }
+
+it("uses the mounted dock when Build context outlives navigation to an empty Adventure", () => {
+  const workspace = (build: boolean, adventure: boolean) => <AgentInteractionProvider><AskPluginSlotProvider>
+    <PublishBuildContext />
+    {build && <DocumentWorkspace ready={false} surface="build"/>}
+    {adventure && <DocumentWorkspace ready={false} surface="plan"/>}
+    <AgentInteractionChrome/>
+  </AskPluginSlotProvider></AgentInteractionProvider>;
+  const view = render(workspace(true, false));
+  expect(screen.getByTestId("agent-interaction-open")).toHaveAttribute("title", "Ask DungeonBuddy · Build");
+  view.rerender(workspace(true, true));
+  const launcher = screen.getByTestId("agent-interaction-open");
+  view.rerender(workspace(false, true));
+  expect(screen.getByTestId("agent-interaction-open")).toBe(launcher);
+  expect(screen.getByTestId("agent-interaction-open")).toHaveAttribute("title", "Ask DungeonBuddy · Adventure");
+});
+
 it('keeps the document-owned launcher usable before saved-object readiness and through readiness changes',async()=>{
   const user=userEvent.setup();
   function Workspace({ready}:{ready:boolean}) {return <AgentInteractionProvider><AskPluginSlotProvider><PublishPlanContext /><DocumentWorkspace ready={ready}/><AgentInteractionChrome/></AskPluginSlotProvider></AgentInteractionProvider>;}
