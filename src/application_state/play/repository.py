@@ -102,6 +102,8 @@ def list_runs(
     owner: str = "campaign",
     playable_work_object_id: UUID | None = None,
     latest_only: bool = False,
+    before: tuple[datetime, UUID] | None = None,
+    limit: int | None = None,
 ) -> list[PlayRun]:
     if owner not in {"campaign", "world"}:
         raise ValueError("owner must be campaign or world")
@@ -123,8 +125,14 @@ def list_runs(
         clauses.append("playable_work_object_id = %s")
         params.append(playable_work_object_id)
     clauses.append("lifecycle_status = 'active'")
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    if before is not None:
+        clauses.append("(created_at < %s OR (created_at = %s AND run_id > %s))")
+        params.extend((before[0], before[0], before[1]))
+    where = "WHERE " + " AND ".join(clauses)
     order = "updated_at DESC, run_id ASC LIMIT 1" if latest_only else "created_at DESC, run_id ASC"
+    if limit is not None:
+        order += " LIMIT %s"
+        params.append(limit)
     sql = f"""
         SELECT {_RUN_COLUMNS}
         FROM play.run

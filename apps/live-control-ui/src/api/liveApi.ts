@@ -3575,11 +3575,21 @@ type SessionSummary = Pick<WorldPlayRunRecordV2,
   "world_id" | "run_id" | "run_revision" | "playable_artifact_id" | "created_at"
 > & { title: string | null };
 
-export async function listLibrarySessions(worldId: string, signal: AbortSignal): Promise<SessionSummary[]> {
-  const rows = await apiFetch<SessionSummary[]>(
-    `/api/live/world-play-runs/v2?${worldQuery(worldId)}&view=library`, { signal },
+export type SessionCursor = { createdAt: string; runId: string };
+
+export async function listLibrarySessions(worldId: string, signal: AbortSignal, before?: SessionCursor) {
+  const query = new URLSearchParams(worldQuery(worldId));
+  query.set("view", "library");
+  if (before) {
+    query.set("before_created_at", before.createdAt);
+    query.set("before_run_id", before.runId);
+  }
+  const page = await apiFetch<{items: SessionSummary[]; has_more: boolean}>(
+    `/api/live/world-play-runs/v2?${query}`, { signal },
   );
-  if (!Array.isArray(rows) || rows.some(row =>
+  const rows = page?.items;
+  if (!Array.isArray(rows) || typeof page.has_more !== "boolean" || (page.has_more && !rows.length) || rows.some(row =>
+    row?.run_id === before?.runId ||
     row?.world_id !== worldId || "campaign_id" in row ||
     typeof row.run_id !== "string" || !CANONICAL_API_UUID.test(row.run_id) ||
     typeof row.playable_artifact_id !== "string" || !CANONICAL_API_UUID.test(row.playable_artifact_id) ||
@@ -3587,7 +3597,8 @@ export async function listLibrarySessions(worldId: string, signal: AbortSignal):
     typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at)) ||
     (row.title !== null && typeof row.title !== "string")
   )) throw new TypeError("Session list does not match the selected World.");
-  return rows;
+  const last = rows.at(-1);
+  return { items: rows, next: page.has_more && last ? { createdAt: last.created_at, runId: last.run_id } : undefined };
 }
 
 export async function listWorldPlayRuns(

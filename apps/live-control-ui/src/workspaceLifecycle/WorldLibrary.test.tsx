@@ -122,9 +122,17 @@ it("rejects mismatched World data and preserves unsaved review guards", async ()
 });
 
 it("opens a specific session, without starting another one", async () => {
-  vi.mocked(api.listLibrarySessions).mockResolvedValue([{world_id:"w",playable_artifact_id:"p",run_id:"r",run_revision:2,created_at:"2026-10-15",title:"Ford"}]);
+  const row = {world_id:"w",playable_artifact_id:"p",run_id:"r",run_revision:2,created_at:"2026-10-15",title:"Ford"};
+  const next = { createdAt: row.created_at, runId: row.run_id };
+  vi.mocked(api.listLibrarySessions)
+    .mockResolvedValueOnce({items:[row], next})
+    .mockResolvedValueOnce({items:[{...row,run_id:"older",title:"Hill"}], next:undefined});
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Sessions");
+  await click("Load more");
+  expect(await screen.findByRole("link",{name:/Hill/})).toHaveAttribute("href","/adventure?world=w&run=older&mode=run");
+  expect(api.listLibrarySessions).toHaveBeenLastCalledWith("w", expect.any(AbortSignal), next);
+  expect(screen.queryByRole("button",{name:"Load more"})).toBeNull();
   expect(await screen.findByRole("link",{name:/Ford/})).toHaveAttribute("href","/adventure?world=w&run=r&mode=run");
 });
 
@@ -172,9 +180,9 @@ it("leaves the library mounted when Escape closes its nested Trash dialog", asyn
 });
 
 async function selectSession(title: string | null = null) {
-  vi.mocked(api.listLibrarySessions).mockResolvedValue([
+  vi.mocked(api.listLibrarySessions).mockResolvedValue({items:[
     {world_id:"w", title, run_id:"s", run_revision:3, playable_artifact_id:"p", created_at:"2026-12-08"}
-  ]);
+  ], next:undefined});
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Sessions");
   await click(/Delete Session/);

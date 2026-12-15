@@ -3633,10 +3633,13 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     library = f"{runs}?world_id=managed&view=library"
     response = hosted.client.request("GET", library)
     assert response.headers["cache-control"] == "no-store"
-    assert response.json() == [{
+    assert response.json()["items"] == [{
         **{key: opened[key] for key in ("world_id", "run_id", "run_revision", "playable_artifact_id", "created_at")},
         "title": listed["source_titles"][str(plan.document_id)],
     }]
+    more = library + f"&before_run_id={run_id}&before_created_at={opened['created_at']}"
+    assert hosted.client.request("GET", more).json() == {"items": [], "has_more": False}
+    assert hosted.client.request("GET", more, session="other-session").status_code == 403
     assert hosted.client.request("GET", library, session="other-session").status_code == 403
     for extra in ("&world_id=foreign", "&view=library", "&latest_only=true", f"&playable_artifact_id={plan.document_id}"):
         assert hosted.client.request("GET", library + extra).status_code == 403

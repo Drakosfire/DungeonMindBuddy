@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from uuid import UUID
 from typing import Annotated, Any, Literal
 
@@ -32,7 +33,7 @@ from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
     PlayRunsListResponse,
     ReplacePlayRunProgressRequest,
-    SessionSummary,
+    SessionPage,
     WorldPlayRunRecord,
     WorldPlayRunsListResponse,
     create_or_replay_play_run,
@@ -198,18 +199,27 @@ def get_world_play_runs_v2(
     request: Request = None,
     latest_only: bool = False,
     view: Literal["library"] | None = None,
-) -> WorldPlayRunsListResponse | list[SessionSummary]:
+    before_created_at: datetime | None = None,
+    before_run_id: UUID | None = None,
+) -> WorldPlayRunsListResponse | SessionPage:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
-    if view and sorted(request.query_params.multi_items()) != [("view", "library"), ("world_id", world_id)]:
+    before = None
+    keys = {"world_id", "view"}
+    if before_created_at is not None or before_run_id is not None:
+        if not view or before_created_at is None or before_created_at.tzinfo is None or before_run_id is None:
+            raise HTTPException(status_code=422, detail="Expected a complete session library cursor")
+        before = (before_created_at, before_run_id)
+        keys.update({"before_created_at", "before_run_id"})
+    if view and sorted(key for key, _ in request.query_params.multi_items()) != sorted(keys):
         raise HTTPException(status_code=422, detail="Expected one World for the session library")
     try:
         result = list_world_play_runs(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
             latest_only=latest_only,
-            library=view == "library",
+            library=view == "library", before=before,
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
