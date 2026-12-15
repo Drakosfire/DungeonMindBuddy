@@ -17,6 +17,9 @@ from tests.test_native_graph_explorer import explorer, recap_lane, _seed_objects
 SAVE = "Elira Vale leads the Northern Watch. Save that relationship."
 
 
+ADD = "Create Corvin Vale without any connections"
+
+
 class Wire(httpx2.AsyncBaseTransport):
     def __init__(self, selected="graph_connect"):
         self.selected = selected
@@ -25,9 +28,13 @@ class Wire(httpx2.AsyncBaseTransport):
     async def handle_async_request(self, request):
         self.calls += 1
         body = json.loads(request.content)
-        assert body["state"] == {"request": SAVE, "relationship": "leads"}
         labels = body["questions"]["action"]["criteria"]
-        assert set(labels) == {"graph_connect", "discuss", "clarify"}
+        if body["state"]["request"] == ADD:
+            assert body["state"] == {"request": ADD, "name":"Corvin Vale"}
+            assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
+        else:
+            assert body["state"] == {"request": SAVE, "relationship": "leads"}
+            assert set(labels) == {"graph_connect", "discuss", "clarify"}
         return httpx2.Response(200, request=request, json={"model": body["model"],
             "usage": {"input_tokens": 132, "output_tokens": 14},
             "answers": {"action": {"type": "choice", "choice": self.selected, "confidence": 1,
@@ -123,6 +130,9 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
 
 
 @pytest.mark.parametrize("message, choice, expected", [
+    (ADD, "add_person", "committed"),
+    (ADD, "add_location", "rejected"),
+    (ADD, "clarify", "clarify"),
     (SAVE, "graph_connect", "committed"),
     (SAVE, "graph_connect", "rejected"),
     (SAVE, "clarify", "clarify"),
@@ -171,19 +181,27 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, 
             stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
             assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else [expected])
             continue
-        assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
+        if message == ADD:
+            after = graph.graph(graph.NativeGraphExplorerGraphRequest(managed_world_id=chat.world), principal)["graph"]
+            node, = [n for n in after["nodes"] if n["name"] == "Corvin Vale"]
+            assert node["kind"] == "person" and len(after["nodes"]) == 3 and not after["edges"]
+            assert saved["graph_write_receipt"] == {"node_id": node["id"], "assertion_id": None}
+            assert saved["assistant_text"] == "Saved in Graph — Corvin Vale."
+            assert attempt["observations"][-1]["node_id"] == node["id"]
+        else:
+            assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
         call, decision, invocation, result = attempt["observations"]
         assert call["kind"] == "provider_call" and call["outcome"] == "response_received"
         assert [item["stage"] for item in (decision, invocation, result)] == [
             "selected", "invoked", "committed"]
-        assert result["assertion_id"] == saved["graph_write_receipt"]["assertion_id"]
+        assert result.get("assertion_id") == saved["graph_write_receipt"]["assertion_id"]
         assert result["operation_id"] == invocation["operation_id"] == decision["operation_id"]
 
 
 def test_commit_outside_projection_cannot_supply_a_trace_link():
     from application_state.agent_conversation.context_trace import TracePiAction
     events = []
-    identity = chat.connect_identity("test", str(uuid4()))
+    identity = chat._identity("test", str(uuid4()), step="connect:1")
     connect.record_action(events.append, identity, "recovered", "No longer visible")
     event = TracePiAction(**events[0], sequence=0, elapsed_ms=1)
     assert event.stage == "committed_hidden" and event.assertion_id is None
@@ -384,3 +402,44 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
         assert response.primary_work.revision_used == request.primary_work.expected_revision
         assert response.graph_write_receipt and response.graph_write_root_turn_id
         assert wire.calls == 1
+
+@pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
+    "Create a person called Corvin and connect him to Elira", "Create a person named A and B",
+    "Create a page without any connections", "Create a person if the Watch agrees"])
+def test_no_partial_add(message):
+    assert not isinstance(command(message), connect.AddRequest)
+
+
+def test_add_recovery_and_duplicate_name(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    request = command(ADD)
+    wire = Wire("add_person")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    context = dict(trace=None, transport=wire, calls=[], renew=lambda: None)
+    confirm = graph.confirm
+
+    def lose(*args):
+        assert confirm(*args)["status"] == "committed"
+        raise graph.NativeGraphExplorerError("lost", "lost", 503)
+
+    monkeypatch.setattr(graph, "confirm", lose)
+    with pytest.raises(chat.GraphWriteUnverified):
+        chat.execute(request, **turn, **context)
+    saved = chat.recover_committed(request, **turn)
+    assert saved == chat.execute(request, **turn, **context)
+    assert saved.receipt.assertion_id is None
+    turn["turn_id"] = str(uuid4())
+    assert "already exists" in chat.execute(request, **turn, **context)
+    assert wire.calls == 1
+    view = _read(explorer).json()["graph"]
+    assert not view["edges"] and len(view["nodes"]) == 3
+
+
+def test_standalone_add_scope():
+    from application_state.agent_conversation.types import BuildClarificationChoiceV1
+    message = "Please add a location called Willow Lane."
+    assert command(message) == connect.AddRequest(message, "Willow Lane", "location")
+    choice = BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, option_index=0)
+    assert chat.command_for_turn(_pinned_plan_request().model_copy(
+        update=dict(message=message, clarification_choice=choice))) is None

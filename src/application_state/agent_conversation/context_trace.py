@@ -363,16 +363,21 @@ class TraceSourceReuse(TraceSourcePassage):
 class TracePiAction(TraceEvent):
     """Host observations only. The domain receipt remains the authority."""
     kind: Literal["pi_action"] = "pi_action"
-    tool: Literal["graph_connect"]
+    tool: Literal["graph_connect", "graph_add"]
     operation_id: UUID
     stage: Literal["unbound", "selected", "clarify", "discuss", "invoked", "committed", "recovered",
                    "already_exists", "rejected", "unknown", "committed_hidden"]
     assertion_id: str | None = Field(default=None, min_length=1, max_length=512)
 
+    node_id: str | None = Field(default=None, min_length=1, max_length=512, exclude_if=lambda v: v is None)
+
     @model_validator(mode="after")
     def check_receipt(self):
-        if (self.stage in {"committed", "recovered"}) != (self.assertion_id is not None):
-            raise ValueError("Only verified Graph outcomes carry an assertion")
+        verified = self.stage in {"committed", "recovered"}
+        if (self.assertion_id is not None) != (verified and self.tool == "graph_connect"):
+            raise ValueError("Only verified connections carry an assertion")
+        if (self.node_id is not None) != (verified and self.tool == "graph_add"):
+            raise ValueError("Only verified additions carry a node")
         return self
 
 

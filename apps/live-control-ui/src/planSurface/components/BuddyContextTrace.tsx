@@ -111,6 +111,7 @@ function Event({ event, passages, trace }: { event: BuddyTraceObservation; passa
   switch (event.kind) {
     case 'context_snapshot': return <ContextSnapshot event={event} trace={trace} passages={passages} />
     case 'pi_action': return <><strong>{piActionLabel(event)}</strong><p>{event.tool} · {event.operation_id}</p>
+      {event.node_id && <p>Object · {event.node_id}</p>}
       {event.assertion_id && <p>Relationship · {event.assertion_id}</p>}</>
     case 'context_decision': return <><strong>{nativeRetrievalActivity(event) ?? event.action}</strong><p>{event.action === 'retained' && event.policy_version === 'conversation_routes_v1'
       ? 'Visible conversation history retained for follow-ups.'

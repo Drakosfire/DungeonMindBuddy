@@ -86,13 +86,13 @@ class CommittedGraphWrite:
 
 def execute(command, *, principal, world_id: str, turn_id: str, **context) -> str | CommittedGraphWrite:
     try:
-        if isinstance(command, pi_graph_connect.ConnectRequest):
-            return pi_graph_connect.execute(command, connect_identity(world_id, turn_id), principal, **context)
+        if isinstance(command, pi_graph_connect.GraphRequest):
+            return pi_graph_connect.execute(command, _identity(world_id, turn_id, step=command.step), principal, **context)
         return _execute(command, principal=principal, world_id=world_id, turn_id=turn_id)
     except explorer.NativeGraphExplorerError as exc:
-        if isinstance(command, pi_graph_connect.ConnectRequest):
-            pi_graph_connect.record_action(context.get("observe"), connect_identity(world_id, turn_id),
-                                           "rejected" if exc.status < 500 else "unknown")
+        if isinstance(command, pi_graph_connect.GraphRequest):
+            pi_graph_connect.record_action(context.get("observe"), _identity(world_id, turn_id, step=command.step),
+                                           "rejected" if exc.status < 500 else "unknown", tool=command.tool)
         if exc.status < 500:
             return f"The Graph change was rejected. {exc}"
         raise GraphWriteUnverified("I couldn't verify the Graph change. The original operation is saved for verification.") from exc
@@ -128,7 +128,7 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
             predicate=command.predicate,
         ), principal)
     if result.get("recovery_action") == "retry_prepare":
-        result = explorer.retry_relationship_prepare(identity, principal, kind="create_and_connect")
+        result = explorer.retry_prepare(identity, principal, kind="create_and_connect")
     if result["status"] == "prepared":
         result = explorer.confirm(identity, principal)
     if result["status"] == "unknown":
@@ -147,15 +147,11 @@ def _identity(world_id, turn_id, *, step=None):
     return NativeGraphExplorerOperationRequest(managed_world_id=world_id, operation_id=operation_id)
 
 
-def connect_identity(world_id, turn_id):
-    return _identity(world_id, turn_id, step="connect:1")
-
-
 def recover_committed(command, *, principal, world_id, turn_id):
     """Only the original Graph owner can attest this commit. Never prepare or confirm here."""
     try:
-        connect = isinstance(command, pi_graph_connect.ConnectRequest)
-        identity = connect_identity(world_id, turn_id) if connect else _identity(world_id, turn_id)
+        named = isinstance(command, pi_graph_connect.GraphRequest)
+        identity = _identity(world_id, turn_id, step=command.step) if named else _identity(world_id, turn_id)
         result = explorer.operation(identity, principal, receipt_only=True)
     except explorer.NativeGraphExplorerError as exc:
         if exc.status >= 500 or exc.status in (408, 429):
@@ -163,10 +159,17 @@ def recover_committed(command, *, principal, world_id, turn_id):
         raise GraphWriteUnverified("No confirmed Graph receipt") from exc
     if result["status"] != "committed":
         raise GraphWriteUnverified("No confirmed Graph receipt")
-    return connected_reply(result) if connect else _committed_reply(command, result)
+    return committed_reply(result, command.tool) if named else _committed_reply(command, result)
 
 
-def connected_reply(result):
+def committed_reply(result, tool):
+    if tool == "graph_add":
+        node_id = result.get("created_node_id")
+        node = next((n for n in result["graph"]["graph"]["nodes"] if n["id"] == node_id), None) if node_id else None
+        if not node:
+            return "The object was committed. It isn't visible in the current Graph view."
+        return CommittedGraphWrite(f'Saved in Graph — {node["name"]}.',
+            ConversationGraphWriteReceipt(node_id=node_id, assertion_id=None))
     assertion = result.get("assertion_id")
     if assertion:
         graph = result["graph"]["graph"]

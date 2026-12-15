@@ -20,17 +20,18 @@ export function authoredTraceLabel(event:BuddyAuthoredTraceEvent):string {
 }
 
 export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_action'}>): string {
+  const add = event.tool === 'graph_add'
   return {
-    unbound: 'Buddy could not verify one exact connection',
-    selected: 'Jev chose to connect two Graph objects',
+    unbound: add ? 'Buddy could not verify a new object' : 'Buddy could not verify one exact connection',
+    selected: add ? 'Jev chose to add a Graph object' : 'Jev chose to connect two Graph objects',
     clarify: 'Jev asked for clarification',
     discuss: 'Jev chose discussion without a change',
-    invoked: 'Pi requested the connection',
-    committed: 'Graph saved the connection',
+    invoked: add ? 'Pi requested the object' : 'Pi requested the connection',
+    committed: add ? 'Graph saved the object' : 'Graph saved the connection',
     recovered: 'Graph verified the earlier save',
-    already_exists: 'The connection already exists',
+    already_exists: add ? 'The object already exists' : 'The connection already exists',
     unknown: 'Buddy could not verify the Graph result',
-    rejected: 'Graph declined the connection',
+    rejected: add ? 'Graph declined the addition' : 'Graph declined the connection',
     committed_hidden: 'Graph confirmed a save outside the current view',
   }[event.stage]
 }
@@ -38,7 +39,7 @@ export function piActionLabel(event: Extract<BuddyTraceObservation, {kind: 'pi_a
 function describe(event: BuddyTraceObservation): string {
   switch (event.kind) {
     case 'authored_graph_reference_v1': return `${authoredTraceLabel(event.execution_event)}\n   Recorded APP event: ${event.execution_event.event_id}${'node_id' in event.execution_event?` · ${event.execution_event.node_id}`:''}`;
-    case 'pi_action': return `${piActionLabel(event)} · ${event.tool} · ${event.operation_id}${event.assertion_id ? ' · ' + event.assertion_id : ''}`
+    case 'pi_action': return `${piActionLabel(event)} · ${event.tool} · ${event.operation_id}${event.node_id ? ' · ' + event.node_id : ''}${event.assertion_id ? ' · ' + event.assertion_id : ''}`
     case 'failure': return `${event.phase === 'trace_capture' ? 'Trace capture incomplete' : 'Execution failed'} · ${event.code}\n   Stage: ${event.stage ?? event.phase}${event.exception_type ? ` · ${event.exception_type}` : ''}${event.diagnostic_id ? `\n   Private diagnostic: ${event.diagnostic_id}` : ''}`
     case 'provider_call': {
       const cost = traceCostEstimate(event)

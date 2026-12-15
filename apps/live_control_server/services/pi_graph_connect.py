@@ -8,15 +8,60 @@ from time import perf_counter
 from application_state.agent_conversation.jev_retrieval_contract import MODEL, PROVIDER, validated_choice_answers
 from application_state.agent_conversation.surface_action_catalog import validate_opening_action_wire
 from apps.live_control_server.models.native_graph_explorer import (
-    NativeGraphExplorerConnectRequest, NativeGraphExplorerGraphRequest, NativeGraphExplorerOperationRequest,
+    NativeGraphExplorerConnectRequest, NativeGraphExplorerCreateRequest, NativeGraphExplorerGraphRequest, NativeGraphExplorerOperationRequest,
 )
 
 from . import native_graph_explorer as explorer, pi_world_loop
 
 
 @dataclass(frozen=True)
-class ConnectRequest:
+class GraphRequest:
     message: str
+
+
+@dataclass(frozen=True)
+class ConnectRequest(GraphRequest):
+    tool = "graph_connect"
+    kind = "connect"
+    step = "connect:1"
+
+
+@dataclass(frozen=True)
+class AddRequest(GraphRequest):
+    name: str
+    object_kind: str | None
+    tool = "graph_add"
+    kind = "create_object"
+    step = "add:1"
+
+
+def standalone(message):
+    """Offer one exact name. Never extract a partial Add from a compound instruction."""
+    text = message.strip().removesuffix(".").strip()
+    if text.casefold().startswith("please "):
+        text = text[7:]
+    verb, _, rest = text.partition(" ")
+    if verb.casefold() not in {"create", "add"}:
+        return None
+    suffix = " without any connections"
+    explicit = rest.casefold().endswith(suffix)
+    if explicit:
+        rest = rest[:-len(suffix)]
+    prefix = re.match(r"(?:a )?(person|location|node|graph object) (?:called |named )?", rest, re.I)
+    if prefix:
+        rest = rest[prefix.end():]
+    elif not explicit:
+        return None
+    if (not re.fullmatch(r"[^\W\d_][\w'-]*(?: [\w'-]+){0,7}", rest)
+            or len(rest.encode()) > explorer.MAX_NAME_BYTES
+            or set(rest.casefold().split()) & {
+                "and", "then", "or", "but", "with", "connect", "link", "to", "without",
+                "if", "instead", "never", "not", "unless", "only", "example", "don't",
+                "page", "document", "plan", "in", "on", "as", "for", "named", "called",
+            }):
+        return None
+    kind = prefix[1].casefold() if prefix else None
+    return AddRequest(message, rest, kind if kind in {"person", "location"} else None)
 
 
 def discover(request):
@@ -26,6 +71,10 @@ def discover(request):
         return None
     message = request.message.strip().rstrip(".").strip()
     words = message.casefold().removeprefix("please ")
+    if len(message) <= 512 and "\n" not in message and "\r" not in message:
+        add = standalone(request.message)
+        if add:
+            return add
     if (len(message) > 512 or any(c in message for c in '?!"“”‘’`\n\r;:')
             or re.search(r"\b(if|never|not|don't|without|unless|example|instead|might|would|could|should)\b", words)):
         return None
@@ -91,9 +140,9 @@ def bind(message, graph):
 
 
 @dataclass
-class GraphConnect:
+class GraphAction:
     envelope: dict
-    binding: tuple[str, str, str]
+    binding: tuple[str, str, str] | AddRequest
     identity: NativeGraphExplorerOperationRequest
     principal: object
     renew: Callable[[], None]
@@ -102,24 +151,9 @@ class GraphConnect:
     transport: object = None
     observe: Callable | None = None
 
-    name = "graph_connect"
-    description = "Save one directed relationship from the first named existing object to the second."
-    declined = "Which relationship should I save, and in which direction? Nothing changed."
-
-    @property
-    def offer(self):
-        return dict(name=self.name, description=self.description,
-                    choices=dict(source=["first"], target=["second"], predicate=["relationship"]))
-
-    def decision(self, message):
-        from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
-        options = {self.name: self.description,
-                   "clarify": "Unclear names, label or direction. Ask before making any change.",
-                   "discuss": "No instruction to save now, or hypothetical, quoted, negated or unrelated."}
-        return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
-            state={"request": message, "relationship": self.binding[2].replace("_", " ")},
-            questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
-                question="Does the user explicitly ask to save exactly this relationship in this direction now?"),))
+    def arguments(self, choice):
+        if choice == self.name:
+            return {k: v[0] for k, v in self.offer["choices"].items()}
 
     async def choose(self, question):
         from .plan_jev_dispatch import decision_client
@@ -155,13 +189,13 @@ class GraphConnect:
             choice = validated_choice_answers(result, {"action"})["action"]
             if choice not in request.questions[0].options:
                 raise ValueError("Unoffered Graph decision")
+            arguments = self.arguments(choice)
             if self.observe:
                 self.observe(dict(kind="provider_call", provider=PROVIDER, model=observation.response_model or MODEL,
                                   outcome="response_received", input_tokens=observation.input_tokens,
                                   output_tokens=observation.output_tokens, duration_ms=duration_ms))
-                record_action(self.observe, self.identity, "selected" if choice == self.name else choice)
-            if choice == self.name:
-                return {k: v[0] for k, v in self.offer["choices"].items()}
+                record_action(self.observe, self.identity, "selected" if arguments else choice, tool=self.name)
+            return arguments
         finally:
             if self.calls:
                 self.calls[-1].setdefault("duration_ms", (perf_counter() - start) * 1000)
@@ -170,32 +204,88 @@ class GraphConnect:
             await client.aclose()
 
     def invoke(self, arguments):
-        if arguments != {k: v[0] for k, v in self.offer["choices"].items()}:
+        choices = self.offer["choices"]
+        if arguments.keys() != choices.keys() or any(v not in choices[k] for k, v in arguments.items()):
             raise ValueError("Unbound Graph argument")
-        source, target, predicate = self.binding
-        request = NativeGraphExplorerConnectRequest(**self.identity.model_dump(), kind="connect",
+        request = self.request(arguments, **self.identity.model_dump(),
             native_world_id=self.envelope["native_world_id"], binding_version=self.envelope["binding_version"],
-            expected_revision_id=self.envelope["graph"]["revision_id"],
-            source_id=source, target_id=target, predicate=predicate)
+            expected_revision_id=self.envelope["graph"]["revision_id"])
         self.renew()
-        record_action(self.observe, self.identity, "invoked")
+        record_action(self.observe, self.identity, "invoked", tool=self.name)
         prepared = explorer.prepare(request, self.principal)
-        status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe)
-        record_action(self.observe, self.identity, status, reply)
+        status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe, self.name)
+        record_action(self.observe, self.identity, status, reply, tool=self.name)
         return status, reply
 
 
-def record_action(observe, identity, stage, reply=None):
+class GraphConnect(GraphAction):
+    name = "graph_connect"
+    description = "Save one directed relationship from the first named existing object to the second."
+    declined = "Which relationship should I save, and in which direction? Nothing changed."
+
+    @property
+    def offer(self):
+        return dict(name=self.name, description=self.description,
+                    choices=dict(source=["first"], target=["second"], predicate=["relationship"]))
+
+    def decision(self, message):
+        from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
+        options = {self.name: self.description,
+                   "clarify": "Unclear names, label or direction. Ask before making any change.",
+                   "discuss": "No instruction to save now, or hypothetical, quoted, negated or unrelated."}
+        return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
+            state={"request": message, "relationship": self.binding[2].replace("_", " ")},
+            questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
+                question="Does the user explicitly ask to save exactly this relationship in this direction now?"),))
+
+    def request(self, arguments, **common):
+        source, target, predicate = self.binding
+        return NativeGraphExplorerConnectRequest(**common, kind="connect", source_id=source,
+            target_id=target, predicate=predicate)
+
+
+class GraphAdd(GraphAction):
+    name = "graph_add"
+    declined = "Should I add a person or a location to Graph? Nothing changed."
+
+    @property
+    def offer(self):
+        kinds = self.envelope["graph"]["capabilities"]["object_kinds"]
+        return dict(name=self.name, description="Create one standalone Graph object.",
+                    choices=dict(name=["requested"], kind=[self.binding.object_kind] if self.binding.object_kind else kinds))
+
+    def decision(self, message):
+        from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
+        options = {f"add_{kind}": f"Create exactly one {kind} with this name in the World Graph."
+                   for kind in self.offer["choices"]["kind"]}
+        options.update(clarify="Unclear type, name, or multiple actions. Ask first.",
+                       discuss="No direct instruction to save, quoted, hypothetical, negated or unrelated.")
+        return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
+            state={"request": message, "name": self.binding.name},
+            questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
+                question="Does the user want to create just this Graph object now? Infer a clear personal name as a person."),))
+
+    def arguments(self, choice):
+        if choice.startswith("add_"):
+            return dict(name="requested", kind=choice.removeprefix("add_"))
+
+    def request(self, arguments, **common):
+        return NativeGraphExplorerCreateRequest(**common, kind="create_object",
+            object_kind=arguments["kind"], name=self.binding.name)
+
+
+def record_action(observe, identity, stage, reply=None, *, tool="graph_connect"):
     if observe:
         receipt = getattr(reply, "receipt", None)
         if stage in {"committed", "recovered"} and receipt is None:
             stage = "committed_hidden"
-        observe(dict(kind="pi_action", tool=GraphConnect.name, operation_id=identity.operation_id,
-                     stage=stage, assertion_id=receipt.assertion_id if receipt else None))
+        observe(dict(kind="pi_action", tool=tool, operation_id=identity.operation_id,
+                     stage=stage, assertion_id=receipt.assertion_id if receipt else None,
+                     **({"node_id": receipt.node_id} if receipt and tool == "graph_add" else {})))
 
 
-def finish(result, identity, principal, renew, observe=None):
-    from .conversation_graph_write import GraphWriteUnverified, connected_reply
+def finish(result, identity, principal, renew, observe, tool):
+    from .conversation_graph_write import GraphWriteUnverified, committed_reply
     if result["status"] == "prepared":
         renew()
         result = explorer.confirm(identity, principal)
@@ -203,13 +293,15 @@ def finish(result, identity, principal, renew, observe=None):
         result = explorer.operation(identity, principal)
     status = result["status"]
     if status == "committed":
-        return status, connected_reply(result)
+        return status, committed_reply(result, tool)
     if status == "already_exists":
+        if tool == "graph_add":
+            return status, "That object already exists. I left it unchanged."
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":
-        return status, "The Graph rejected that connection. Nothing was saved."
-    record_action(observe, identity, "unknown")
-    raise GraphWriteUnverified("The Graph hasn't confirmed this connection yet.")
+        return status, "The Graph rejected that change. Nothing was saved."
+    record_action(observe, identity, "unknown", tool=tool)
+    raise GraphWriteUnverified("The Graph hasn't confirmed this change yet.")
 
 
 def execute(command, identity, principal, *, renew, trace, calls, transport, observe=None):
@@ -218,19 +310,34 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     result = explorer.operation(identity, principal)
     if result.get("recovery_action") == "retry_prepare":
         renew()
-        result = explorer.retry_relationship_prepare(identity, principal, kind="connect")
+        result = explorer.retry_prepare(identity, principal, kind=command.kind)
     if result["status"] != "not_found":
-        status, reply = finish(result, identity, principal, renew, observe)
-        record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply)
+        status, reply = finish(result, identity, principal, renew, observe, command.tool)
+        record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply, tool=command.tool)
         return reply
     envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=identity.managed_world_id), principal)
-    binding = bind(command.message, envelope["graph"])
+    graph = envelope["graph"]
+    if isinstance(command, AddRequest):
+        action_type = GraphAdd
+        caps = graph["capabilities"]
+        if not caps["create"] or (command.object_kind and command.object_kind not in caps["object_kinds"]):
+            binding = "This World does not support that kind of Graph object."
+        elif explorer.incomplete_identity_lookup(graph):
+            binding = "The World lookup is incomplete. I couldn't check for an existing object."
+        elif any(command.name.casefold() == name.casefold() for node in graph["nodes"]
+                 for name in node["presentation"]["recorded_names"]):
+            binding = f"An object named “{command.name}” already exists. Nothing changed."
+        else:
+            binding = command
+    else:
+        action_type = GraphConnect
+        binding = bind(command.message, graph)
     if isinstance(binding, str):
-        record_action(observe, identity, "unbound")
+        record_action(observe, identity, "unbound", tool=command.tool)
         return binding
-    action = GraphConnect(envelope, binding, identity, principal, renew, trace, calls, transport, observe)
+    action = action_type(envelope, binding, identity, principal, renew, trace, calls, transport, observe)
     try:
         return asyncio.run(pi_world_loop.run_loop(dialogue=[], question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))
     except (GenerationEngineError, OSError, ValueError, pi_world_loop.PiUnavailable) as exc:
-        raise GraphWriteUnverified("I couldn't verify the connection. Retry this request to check it.") from exc
+        raise GraphWriteUnverified("I couldn't verify the Graph change. Retry this request to check it.") from exc
