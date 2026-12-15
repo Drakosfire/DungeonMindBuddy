@@ -1383,7 +1383,7 @@ def test_second_clarification_and_explicit_retry_retain_search(lane, tmp_path, m
     assert len(service.list_turns(case.world, case.turn.conversation_id)) == 4
 
 
-@pytest.mark.parametrize("change", [None, "dirty", "stale", "same_text", "missing_choice"])
+@pytest.mark.parametrize("change", [None, "dirty", "stale", "same_text", "other_section", "missing_choice"])
 def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, change):
     from application_state.content import pages
     from tests.page_fixtures import save_page
@@ -1393,7 +1393,7 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     from application_state.agent_conversation.dialogue_projection import semantic_pairs
 
     missing = change == "missing_choice"
-    mode = "quoted_related_offer" if change == "same_text" else "related_offer"
+    mode = "quoted_related_offer" if change in {"same_text", "other_section"} else "related_offer"
     case = _fresh_case(lane, tmp_path, monkeypatch, mode, True, False, False,
         message="The note needs a correction. Check the optional page and offer to revise it.",
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
@@ -1448,6 +1448,8 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     snapshot = pages.snapshot_page(document_id, world_id=case.world)
     if change == "stale":
         save_page(tmp_path, document_id, "A later correction.")
+    elif change == "other_section":
+        save_page(tmp_path, document_id, snapshot.markdown + "\n\n## Other\n\nNew note.")
     elif change in {"dirty", "same_text"}:
         pages.save_draft(document_id, "A newer draft." if change == "dirty" else snapshot.markdown, world_id=case.world,
             expected_revision=snapshot.page.object_revision,
@@ -1455,7 +1457,7 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     before = pages.snapshot_page(document_id, world_id=case.world)
     case.writer.revision_relation = "accept"
     case.writer.saved_offer = None
-    if change == "same_text":
+    if change in {"same_text", "other_section"}:
         case.writer.replacement = "The linen inventory lists seven towels."
     replies = []
     respond = case.writer.output_response
@@ -1475,13 +1477,15 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
     after = pages.snapshot_page(document_id, world_id=case.world)
     target = opening.revision_destination
     assert opening.requested_work == "discuss"
-    if change == "same_text":
+    if change in {"same_text", "other_section"}:
         from application_state.agent_conversation.revision_commit import receipt
         assert before.page.object_revision > claim.page.registry_revision
         assert target.object_revision == before.page.object_revision
         assert target.working_copy_revision == before.working_copy_revision
         assert receipt(accepted).before == target
-        assert after.markdown == case.writer.replacement
+        assert target.work_revision_id == before.committed_revision.work_revision_id
+        assert target.content_sha256 == sha256(before.markdown.encode()).hexdigest()
+        assert after.markdown == before.markdown.replace(read.markdown.rstrip(), case.writer.replacement)
         assert after.page.object_revision == before.page.object_revision + 1
         assert case.client.post("/api/live/agent/turn", json=request).status_code == 200
         assert pages.snapshot_page(document_id, world_id=case.world) == after

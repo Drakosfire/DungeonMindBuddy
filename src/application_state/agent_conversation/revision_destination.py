@@ -250,7 +250,7 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
 
 def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph_claim=None, original_account=False):
     """Populate this decision's row cache with the exact cited turns."""
-    from .build_related_pages import RelatedPageClaim, validate_claims
+    from .build_related_pages import RelatedPageClaim, records, validate_claims
     from . import repository
     from .dialogue_projection import prior_base
     from .offer_lineage import cited_claims, matches_account
@@ -266,6 +266,7 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
     verified = {}
     origins = {}
     graph_by_turn = {}
+    previous_markdown = None
     statements = set()
     for ref in objective.citations:
         if ref.turn_id not in verified:
@@ -286,9 +287,13 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
         prior, bindings = verified[ref.turn_id]
         if ref not in bindings:
             return "unavailable"
-        statements.add(prior.completion.answer_segments[ref.segment_index].text)
+        segment = prior.completion.answer_segments[ref.segment_index]
+        statements.add(segment.text)
         claim = _page_claim(prior, ref)
         if claim is not None:
+            if len(objective.citations) == 1 and isinstance(segment, RelatedPageClaim):
+                previous_markdown = next(read.markdown for read in records(prior.graph_context_execution)
+                                         if read.read_id == segment.read_id)
             claims.append(claim)
             continue
         graph = [c for group in ("native_assertion_citations", "native_clause_citations")
@@ -315,6 +320,7 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
             return claim
         claims.append(claim)
     return _current_paragraph(conn, turn.world_id, claims, original_account=original_account,
+                              previous_markdown=previous_markdown,
                               answer=turn.user_text if objective.awaiting_source == "cited" else None,
                               split_quote=objective.proposal.basis_quote if len(objective.citations) == 1 and (
                                   graph_by_turn or len(claims) == 1 and len(claims[0][1]) == 1) else None,
@@ -409,7 +415,8 @@ def _split_sentence_lead(document_id, saved, witnesses, quote):
         return RevisionLeads(passages=tuple(candidates))
 
 
-def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None, split_quote=None):
+def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None, split_quote=None,
+                       previous_markdown=None):
     from application_state.content import pages
     from .build_related_pages import PageReference
 
@@ -425,20 +432,37 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
                 return "unavailable"
             candidates[document_id] = (saved, [])
         saved, witnesses = candidates[document_id]
-        if (basis.content_sha256 != saved.content_sha256
-                or getattr(basis, "visibility", saved.visibility_state) != saved.visibility_state
+        if (getattr(basis, "visibility", saved.visibility_state) != saved.visibility_state
                 or getattr(basis, "title", saved.title) != saved.title):
             return "stale"
         if saved.dirty:
             return "dirty"
-        # A clean autosave can advance the object counter without changing
-        # the cited bytes. Bind only the single, fully identified page anew.
-        # Subsequent checks still compare the complete new paragraph identity.
-        if saved.object_revision != basis.registry_revision and not (
-                type(basis) is PageReference and basis.world_id == world_id
-                and saved.object_revision > basis.registry_revision and saved.recap_session is None
-                and len(claims) == 1 and answer is None):
-            return "stale"
+        if saved.object_revision != basis.registry_revision:
+            if not (type(basis) is PageReference and basis.world_id == world_id
+                    and saved.object_revision > basis.registry_revision and saved.recap_session is None
+                    and len(claims) == 1 and answer is None):
+                return "stale"
+        if basis.content_sha256 != saved.content_sha256:
+            from application_state.content.markdown_source_blocks import unchanged_section_span
+
+            if (saved.object_revision == basis.registry_revision or previous_markdown is None
+                    or sha256(previous_markdown.encode()).hexdigest() != basis.content_sha256):
+                return "stale"
+            previous = paragraph_span(previous_markdown, reads, claim=claim)
+            if isinstance(previous, str):
+                return "stale"
+            start, end, digest = previous
+            current = unchanged_section_span(previous_markdown, saved.markdown, start, end)
+            if current is None:
+                return "stale"
+            # A broad citation relied on a unique statement. Recheck that
+            # statement across the new page, including any new siblings.
+            raw = previous_markdown.encode()
+            if any(raw[a:start].strip() or raw[end:b].strip() for a, b in reads):
+                whole = [(0, len(saved.markdown.encode()))]
+                if paragraph_span(saved.markdown, whole, claim=claim) != (*current, digest):
+                    return "stale"
+            return paragraph_identity(document_id, saved, *current, digest)
         witnesses.append(reads)
     # A retelling can be the only cited evidence. It never identifies the
     # underlying account, even when the Graph origin is a workspace page.

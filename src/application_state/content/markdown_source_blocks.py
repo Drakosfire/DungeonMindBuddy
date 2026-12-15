@@ -89,6 +89,39 @@ def cited_prose_span(text: str, ranges: list[tuple[int, int]], *, covering_reads
     return _prose_span(text.encode(), _partition(text), ranges, covering_reads)
 
 
+def _section_path(raw, parsed, position):
+    """Keep the preamble and each enclosing heading's own prose, excluding siblings."""
+    blocks, offsets, tokens = parsed
+    roots = {left for left, _ in blocks}
+    headings = [(int(t.tag[1:]), offsets[t.map[0]]) for t in tokens
+                if t.type == "heading_open" and t.level == 0 and offsets[t.map[0]] in roots]
+    path = []
+    sections = [(0, 0), *headings]
+    for (depth, left), (_, right) in zip(sections, [*headings, (0, len(raw))]):
+        if left > position:
+            break
+        while path and path[-1][0] >= depth:
+            path.pop()
+        path.append((depth, raw[left:right].rstrip(b"\r\n")))
+    return path
+
+
+def unchanged_section_span(previous, current, start, end):
+    """Relocate unique plain prose only across edits outside its heading path."""
+    old, new = previous.encode(), current.encode()
+    fragment = old[start:end]
+    at = new.find(fragment)
+    if at < 0 or old.find(fragment) != start or old.find(fragment, start + 1) >= 0 or new.find(fragment, at + 1) >= 0:
+        return None
+    parsed = _partition(current)
+    span = at, at + len(fragment)
+    if _prose_span(new, parsed, [span], ()) != span:
+        return None
+    if _section_path(old, _partition(previous), start) != _section_path(new, parsed, at):
+        return None
+    return span
+
+
 def matching_prose_spans(text, sections, terms):
     """Only complete eligible paragraphs inside the selected sections."""
     raw = text.encode()

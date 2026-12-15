@@ -241,7 +241,7 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
     passages = current_passages(None, "river", leads)
     scoped = named_passages(leads, passages, "Use B.")
     assert list(scoped) == ["passage2", "passage3"]
-    opening = NS(revision_destination=leads, revision_response=NS(relation="page_title", objective=NS(awaiting_source="a"*64)))
+    opening = NS(revision_destination=leads, revision_response=NS(relation="page_title", objective=NS(detail_replies=(), awaiting_source="a"*64)))
     document = ballot_document(opening, NS(state=dict(passages=scoped)))
     assert document == leads.passages[1].document_id
     with pytest.raises(ValueError, match="every lead"):
@@ -302,7 +302,7 @@ def test_pinned_discovery_reopens_retellings_and_rejects_changed_originals(disco
     discover.add("The courier sailed away.")
     discover.add("The courier arrived.")
     leads = discover.resolve()
-    objective = NS(awaiting_source=leads.candidate_digest(), citations=("recap1", "recap2"))
+    objective = NS(target=None, awaiting_source=leads.candidate_digest(), citations=("recap1", "recap2"))
     reply = NS(revision_response=NS(relation="accept", original_account=None, objective=objective),
                model_copy=lambda update: update["revision_destination"])
     readers = NS(native_origin=None, graph_claim=None)
@@ -571,3 +571,51 @@ def test_refresh_requires_one_clean_same_scope_page(discover):
         assert resolve(ref.model_copy(update=mismatch)) == "stale"
     saved.recap_session = 1
     assert resolve() == "stale"
+
+
+def test_refresh_across_sibling_changes(discover):
+    from application_state.agent_conversation.build_related_pages import PageReference
+    from application_state.agent_conversation.revision_destination import _current_paragraph
+
+    line = "The courier carries a ledger."
+    old = "# City\n\nMarket.\n\n## Port\n\nBoat.\n\n## Road\n\n" + line + "\n\n## Inn\n\nWine."
+    start = old.index(line)
+    key = uuid4()
+    ref = PageReference(world_id="river", document_id=key, registry_revision=2,
+                        content_sha256=sha256(old.encode()).hexdigest(), title="Courier", visibility="internal")
+
+    def resolve(body, prior=old, **changes):
+        discover.add(body, document=key, object_revision=3, visibility_state="internal", **changes)
+        return _current_paragraph(None, "river", [(ref, [(start, start + len(line))])],
+                                  original_account=False, previous_markdown=prior)
+
+    new = old.replace("Boat.", "⛵ Ships.").replace("Wine.", "Ale.")
+    assert resolve(new).start_byte == new.encode().index(line.encode())
+    assert resolve(new, dirty=True) == "dirty"
+    assert resolve(new, prior=new) == "stale"
+    assert resolve(new, recap_session=1) == "stale"
+    for changed in (new.replace("ledger", "letter"), new.replace("Road", "Forest"),
+                    new.replace("Market.", "Palace."), new.replace("## Road", "### Road"),
+                    new.replace("Ale.", line), new.replace(line, "> " + line),
+                    new.replace(line, line + "\n\nBy night only."),
+                    new.replace(line, "::: note\n" + line + "\n:::")):
+        assert resolve(changed) == "stale"
+
+
+def test_refresh_rechecks_unique_sentence_in_broad_read(discover):
+    from application_state.agent_conversation.build_related_pages import PageReference
+    from application_state.agent_conversation.revision_destination import _current_paragraph
+
+    claim = "The courier carries a ledger."
+    old = "# Road\n\nAt dawn. " + claim + "\n\n# Inn\n\nWine."
+    for sibling in ("Ale.", "At dusk. " + claim):
+        body = old.replace("Wine.", sibling)
+        key = discover.add(body, object_revision=3, visibility_state="internal")
+        ref = PageReference(world_id="river", document_id=key, registry_revision=2,
+                            content_sha256=sha256(old.encode()).hexdigest(), title="Courier", visibility="internal")
+        result = _current_paragraph(None, "river", [(ref, [(0, len(old))])],
+                                    original_account=False, previous_markdown=old, claim=claim)
+        if claim in sibling:
+            assert result == "stale"
+        else:
+            assert result.start_byte == old.index("At dawn.")
