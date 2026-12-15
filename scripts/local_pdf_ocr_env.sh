@@ -4,6 +4,11 @@
 # launcher. Every path remains overridable by the local operator.
 configure_local_pdf_ocr() {
   local buddy_root="${1:?Buddy checkout root is required}"
+  # read_crop_png selects remote OCR even for incomplete settings, which
+  # must fail closed instead of falling back to local assets.
+  if [[ -n "${BUDDY_OCR_REMOTE_URL+x}" || -n "${BUDDY_OCR_REMOTE_TOKEN+x}" ]]; then
+    return 0
+  fi
   local ocr_python="${BUDDY_OCR_PYTHON:-}"
   local ocr_command="${BUDDY_OCR_COMMAND:-}"
   local ocr_checkpoint="${BUDDY_OCR_CHECKPOINT:-}"
@@ -39,7 +44,8 @@ configure_local_pdf_ocr() {
         if [[ "${search_root}" == "/" ]]; then
           break
         fi
-        search_root="$(dirname "${search_root}")"
+        search_root="${search_root%/*}"
+        search_root="${search_root:-/}"
       done
     fi
 
