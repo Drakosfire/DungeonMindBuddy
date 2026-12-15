@@ -753,3 +753,8 @@ including just its preceding separator. Ordinary prose stays prose.
 Test Save with a single paragraph and no preceding title as well.
 Verify that editor JSON and reloaded Markdown both start at the Beat
 without an extra empty paragraph.
+
+Hosted #7134 recovered the same proposal through Trace and saved it once.
+Check that a retained review can also be reopened directly from the saved
+reply. Require the original World, active conversation and Plan. Preserve
+the selected-source gate independently of editor and persistence checks.
