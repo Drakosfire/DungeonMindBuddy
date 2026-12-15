@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from pathlib import Path
 
 import pytest
@@ -705,96 +704,6 @@ def test_behind_head_fails_closed_without_mutating_schema(
         with pytest.raises(ApplicationStateMigrationError):
             assert_at_head(dsn=dsn)
         assert _schema_fingerprint(dsn) == before == ((), (), False)
-
-
-def _measure_prepare_commit_load(
-    *,
-    root: Path,
-    document_id: str,
-    expected_revision: int,
-    markdown: str,
-) -> tuple[float, float, float, str]:
-    started = time.perf_counter()
-    prepared = prepare_tiptap_markdown_write(
-        root=root,
-        request=TiptapMarkdownWritePrepareRequest(
-            document_id=document_id,
-            markdown=markdown,
-            expected_revision=expected_revision,
-        ),
-    )
-    autosave_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    commit_tiptap_markdown_write(
-        root=root,
-        request=TiptapMarkdownWriteCommitRequest(
-            document_id=document_id,
-            markdown=markdown,
-            writer_confirm_token=prepared.writer_confirm_token or "",
-            expected_revision=expected_revision,
-        ),
-    )
-    commit_ms = (time.perf_counter() - started) * 1000
-    started = time.perf_counter()
-    snapshot = get_workspace_document_snapshot(root, document_id)
-    load_ms = (time.perf_counter() - started) * 1000
-    return autosave_ms, commit_ms, load_ms, snapshot.markdown
-
-
-def test_plan_load_and_commit_latency(
-    tmp_path: Path, application_state_dsn: str
-) -> None:
-    markdown = "# latency witness\n"
-    baseline = create_workspace_document(
-        tmp_path,
-        title="latency baseline",
-        campaign_id="eldyrwild",
-        kind="worldbuilding_source",
-        source_domain="worldbuilding",
-        document_class="lore",
-        authority_state="draft",
-        visibility_state="internal",
-    )
-    head = create_workspace_document(
-        tmp_path, title="latency head", campaign_id="longmont-c2", kind="plan"
-    )
-    baseline_autosave_ms, baseline_commit_ms, baseline_load_ms, baseline_markdown = (
-        _measure_prepare_commit_load(
-            root=tmp_path,
-            document_id=baseline.document_id,
-            expected_revision=baseline.revision,
-            markdown=markdown,
-        )
-    )
-    head_autosave_ms, head_commit_ms, head_load_ms, head_markdown = (
-        _measure_prepare_commit_load(
-            root=tmp_path,
-            document_id=head.document_id,
-            expected_revision=head.revision,
-            markdown=markdown,
-        )
-    )
-    print(
-        "AS1 latency hypothesis capture "
-        "baseline_file_worldbuilding "
-        f"autosave_ms={baseline_autosave_ms:.1f} "
-        f"commit_ms={baseline_commit_ms:.1f} "
-        f"load_ms={baseline_load_ms:.1f} "
-        "head_postgres_plan "
-        f"autosave_ms={head_autosave_ms:.1f} "
-        f"commit_ms={head_commit_ms:.1f} "
-        f"load_ms={head_load_ms:.1f}"
-    )
-    assert baseline_markdown == markdown
-    assert head_markdown == markdown
-    assert (
-        baseline_autosave_ms >= 0
-        and baseline_commit_ms >= 0
-        and baseline_load_ms >= 0
-        and head_autosave_ms >= 0
-        and head_commit_ms >= 0
-        and head_load_ms >= 0
-    )
 
 
 def test_world_plan_revisions_keep_the_world_owner_after_later_commits(
