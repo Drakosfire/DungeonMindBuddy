@@ -171,6 +171,13 @@ type Tail<T extends unknown[]> = T extends [unknown, ...infer Rest] ? Rest : nev
 
 /** Keep only the submitted identity and message. The server retains working text. */
 export function storedQuestion(account:string, world:string, scope?:QuestionScope, isolated?:ReadonlyMap<string,string>) {
+  for (const candidate of questionCopies(account, world, scope, isolated)) return candidate;
+  return null;
+}
+
+// Snapshot key names once per pass. Read each value when reached, including
+// after a peer-lock probe. A usable question takes precedence over damaged data.
+function* questionCopies(account:string, world:string, scope?:QuestionScope, isolated?:ReadonlyMap<string,string>) {
   const prefix = questionPrefix(account,world);
   const keys = [worldQuestionSlot(account,world)];
   for (let i=0;i<localStorage.length;i++) {
@@ -187,9 +194,9 @@ export function storedQuestion(account:string, world:string, scope?:QuestionScop
       unreadable = {status:'unreadable',key,bytes};
       continue;
     }
-    if (!scope || belongs(request,scope)) return {status:'stored', request, bytes, key} as const;
+    if (!scope || belongs(request,scope)) yield {status:'stored', request, bytes, key} as const;
   }
-  return unreadable;
+  if (unreadable) yield unreadable;
 }
 
 // Missing from a partial transcript is ambiguous. A live peer publishes its
@@ -198,9 +205,10 @@ export function storedQuestion(account:string, world:string, scope?:QuestionScop
 export async function offPageCopies(account:string, world:string, scope?:QuestionScope) {
   const isolated = new Map<string,string>();
   if (!scope?.truncated || !navigator.locks) return isolated;
-  for (;;) {
-    const candidate = storedQuestion(account, world, scope, isolated);
-    if (candidate?.status !== 'stored' || scope.hasInstance?.(candidate.request.turn_id)) break;
+  // Both callers rescan after the probes so new keys and changed bytes
+  // are checked before dispatch or recovery.
+  for (const candidate of questionCopies(account, world, scope)) {
+    if (candidate.status !== 'stored' || scope.hasInstance?.(candidate.request.turn_id)) break;
     const free = await navigator.locks.request(candidate.key, {ifAvailable:true},
       lock => !!lock && localStorage.getItem(candidate.key) === candidate.bytes);
     if (!free) break;
