@@ -33,6 +33,36 @@ function fixture() {
 }
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 describe("effective session content admission", () => {
+  it("hashes a response once across transport and admission but rechecks changes", async () => {
+    const { admitted, content } = fixture();
+    const digest = vi.spyOn(webcrypto.subtle, "digest");
+    try {
+      const received = await validatePlayRunContent(content, { worldId: "world", runId });
+      await admitEffectivePlayRunContent(admitted, received);
+      expect(digest).toHaveBeenCalledTimes(1);
+      await validatePlayRunContent({ ...received }, { worldId: "world", runId });
+      expect(digest).toHaveBeenCalledTimes(2);
+      await expect(validatePlayRunContent(received, { worldId: "other", runId })).rejects.toThrow(/identity/);
+      received.origin.playable_revision++;
+      await expect(admitEffectivePlayRunContent(admitted, received)).rejects.toThrow(/origin/);
+      received.origin.playable_revision--;
+      received.content_sha256 = "a".repeat(64);
+      await expect(admitEffectivePlayRunContent(admitted, received)).rejects.toThrow(/SHA256/);
+      received.content_sha256 = sha(received.markdown);
+      received.markdown += "changed";
+      await expect(admitEffectivePlayRunContent(admitted, received)).rejects.toThrow(/SHA256/);
+    } finally {
+      digest.mockRestore();
+    }
+  });
+
+  it("rejects text changed while its digest is pending", async () => {
+    const { content } = fixture();
+    const pending = validatePlayRunContent(content, { worldId: "world", runId });
+    content.markdown += "changed";
+    await expect(pending).rejects.toThrow(/SHA256/);
+  });
+
   it("parses each source once and still rejects lossy session edits", async () => {
     const analyze = vi.spyOn(admission, "analyzeMarkdownBody");
     try {
