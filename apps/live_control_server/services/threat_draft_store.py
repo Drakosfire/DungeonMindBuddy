@@ -374,6 +374,7 @@ def locked_threat_drafts(root: Path, draft_ids: list[str]) -> Iterator[dict[str,
     with _store_lock(root):
         drafts: dict[str, ThreatDraft] = {}
         committed = None
+        store_root = None
         for key in draft_ids:
             cleaned = _validated_draft_id(key)
             if committed is None:
@@ -381,7 +382,9 @@ def locked_threat_drafts(root: Path, draft_ids: list[str]) -> Iterator[dict[str,
                 committed = set(ids) if len(draft_ids) > 1 else ids
             _require_index_member(cleaned, committed)
             if key not in drafts:
-                drafts[key] = _load_draft_unlocked(root, cleaned)
+                if store_root is None:
+                    store_root = _resolved_store(root)
+                drafts[key] = _read_draft_file(store_root, cleaned)
         yield drafts
 
 
@@ -400,9 +403,13 @@ def find_threat_draft_for_candidate(
         return None
     with _store_lock(root):
         index = _load_index(root)
+        try:
+            store_root = _resolved_store(root)
+        except ThreatDraftStoreError:
+            return None  # Candidate source metadata is best effort.
         for draft_id in index.draft_ids:
             try:
-                draft = _load_draft_unlocked(root, draft_id)
+                draft = _read_draft_file(store_root, draft_id)
             except ThreatDraftStoreError:
                 continue
             for ref in draft.candidate_refs:
@@ -453,16 +460,20 @@ def locked_statblock_purge_owner(
 ) -> Iterator[Callable[[], None]]:
     """Pin ownership and let the caller fence filesystem writes before claiming in App."""
     with _store_lock(root):
-        target = _load_draft_unlocked(root, _require_committed_draft_id(root, draft_id))
+        cleaned = _validated_draft_id(draft_id)
+        ids = _load_index(root).draft_ids
+        _require_index_member(cleaned, ids)
+        store_root = _resolved_store(root)
+        target = _read_draft_file(store_root, cleaned)
         ref = target.accepted_mechanics_ref
         if target.world_id != world_id or ref is None or ref.statblock_id != statblock_id:
             raise ThreatDraftStoreError("Saved statblock unavailable", status_code=404)
         if target.version != expected_version:
             raise ThreatDraftStoreError("Saved statblock changed", status_code=409)
-        for key in _load_index(root).draft_ids:
+        for key in ids:
             if key == target.draft_id:
                 continue
-            other = _load_draft_unlocked(root, key).accepted_mechanics_ref
+            other = _read_draft_file(store_root, key).accepted_mechanics_ref
             if other is not None and other.statblock_id == statblock_id:
                 raise ThreatDraftStoreError(
                     "Saved mechanics are claimed by another draft", status_code=409,
