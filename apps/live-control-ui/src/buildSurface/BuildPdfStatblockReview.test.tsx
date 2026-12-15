@@ -65,11 +65,12 @@ it("authorizes the retained PDF and passes either exact region to the viewer", a
   const definition = baseCandidateDefinition();
   const regions = [1, 2].map(page => ({ source_revision_id: "srev:test", content_sha256: "a".repeat(64),
     page, left: 0.1, top: 0.2, right: 0.8, bottom: 0.7 }));
+  regions.push({ ...regions[0], source_revision_id: "srev:another" });
   const open = vi.fn();
   vi.mocked(authenticatedApiFetch).mockImplementation(async (path, init) => {
     if (path.endsWith("/open")) {
       open(JSON.parse(String(init?.body)));
-      if (open.mock.calls.length === 1) return { response: new Response(null, { status: 503 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>;
+      if ([1, 3].includes(open.mock.calls.length)) return { response: new Response(null, { status: 503 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>;
       return { response: new Response("%PDF-fixture") } as Awaited<ReturnType<typeof authenticatedApiFetch>>;
     }
     return { response: Response.json({ revision: 4, definition, regions }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>;
@@ -78,11 +79,22 @@ it("authorizes the retained PDF and passes either exact region to the viewer", a
   expect(await screen.findByText("Could not open the retained PDF.")).toBeInTheDocument();
   expect(open).toHaveBeenCalledWith(regions[0]);
   fireEvent.change(screen.getByRole("combobox", { name: "Source region" }), { target: { value: "1" } });
-  expect(await screen.findByText("Source PDF page 2")).toBeInTheDocument();
+  const viewer = await screen.findByText("Source PDF page 2");
   expect(open).toHaveBeenLastCalledWith(regions[1]);
   fireEvent.change(screen.getByRole("combobox", { name: "Source region" }), { target: { value: "0" } });
-  expect(await screen.findByText("Source PDF page 1")).toBeInTheDocument();
+  expect(await screen.findByText("Source PDF page 1")).toBe(viewer);
   expect(open).toHaveBeenCalledTimes(2);
+  const select = screen.getByRole("combobox", { name: "Source region" });
+  fireEvent.change(select, { target: { value: "2" } });
+  expect(await screen.findByText("Could not open the retained PDF.")).toBeInTheDocument();
+  expect(open).toHaveBeenLastCalledWith(regions[2]);
+  fireEvent.change(select, { target: { value: "0" } });
+  expect(await screen.findByText("Source PDF page 1")).toBeInTheDocument();
+  expect(open).toHaveBeenCalledTimes(3);
+  fireEvent.change(select, { target: { value: "2" } });
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(4));
+  expect(open).toHaveBeenLastCalledWith(regions[2]);
+  expect(await screen.findByText("Source PDF page 1")).toBeInTheDocument();
 });
 
 it.each(["lost", "stale", "missing", "saved", "unavailable"])("recovers an acceptance failure (%s)", async mode => {

@@ -159,6 +159,13 @@ function capturePage(source: PDFPageProxy, page: number, isCurrent: () => boolea
   };
 }
 
+function restoredSelection(locator?: PdfLocator) {
+  return locator && {
+    start: { x: locator.left, y: locator.top },
+    end: { x: locator.right, y: locator.bottom },
+  };
+}
+
 export function PdfPages({ file, worldId, restored, onRetained, readOnly = false, navigationHost, toolbarControls }: {
   file: File; worldId?: string; restored?: PdfLocator;
   onRetained?: (locator: PdfLocator) => void;
@@ -219,10 +226,20 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
   const [error, setError] = useState("");
   const [renderedPage, setRenderedPage] = useState<ReturnType<typeof capturePage>>();
   const drag = useRef<{ pointerId: number; start: PagePoint } | undefined>(undefined);
-  const [region, setRegion] = useState<{ start: PagePoint; end: PagePoint } | undefined>(
-    restored && { start: { x: restored.left, y: restored.top },
-      end: { x: restored.right, y: restored.bottom } },
-  );
+  const [region, setRegion] = useState(() => restoredSelection(restored));
+  const [lastSelection, setLastSelection] = useState(restored);
+  const [retry, setRetry] = useState(0);
+  // The review picker supplies a fresh locator even when jumping back to the same region.
+  if (readOnly && restored && restored !== lastSelection) {
+    setLastSelection(restored);
+    setPage(restored.page);
+    setRegion(restoredSelection(restored));
+    if (error) {
+      setError("");
+      setDocument(undefined);
+      setRetry(current => current + 1);
+    }
+  }
   const captureSequence = useRef(0);
   const [capture, setCapture] = useState<{ id: number; canvas: HTMLCanvasElement; region: PageRectangle }>();
   const [capturedText, setCapturedText] = useState<string>();
@@ -295,7 +312,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
       cancelled = true;
       void destroy?.().catch(() => {});
     };
-  }, [file]);
+  }, [file, retry]);
 
   useEffect(() => {
     if (!document) return;
@@ -344,6 +361,23 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
     void readRegion(renderedPage, capture.region);
     return () => { cancelled = true; };
   }, [renderedPage, capture]);
+
+  const highlight = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!readOnly || !region || renderedPage?.page !== page) return;
+    const marker = highlight.current;
+    const pane = marker?.closest<HTMLElement>(".build-source-workspace__pane");
+    if (!marker || !pane) return;
+    // Move only the source pane. A large selection should start at its top left.
+    const bounds = marker.getBoundingClientRect();
+    const frame = pane.getBoundingClientRect();
+    const offset = (start: number, size: number, available: number) => {
+      if (start >= 0 && start + size <= available) return 0;
+      return start - Math.max(0, (available - size) / 2);
+    };
+    pane.scrollLeft += offset(bounds.left - frame.left, bounds.width, pane.clientWidth);
+    pane.scrollTop += offset(bounds.top - frame.top, bounds.height, pane.clientHeight);
+  }, [readOnly, region, renderedPage, page, zoom]);
 
   const navigation = document && <>
           <button type="button" disabled={page === 1} onClick={() => changePage(page - 1)} aria-label="Previous page" title="Previous page">{readOnly ? "‹" : "Previous page"}</button>
@@ -473,7 +507,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
                 setRegion(undefined);
               }}
             />
-            {rectangle && <div aria-hidden="true" style={{
+            {rectangle && <div ref={highlight} aria-hidden="true" style={{
               position: "absolute", pointerEvents: "none", outline: "2px solid #b18127",
               background: "#b1812733", left: `${rectangle.left * 100}%`, top: `${rectangle.top * 100}%`,
               width: `${rectangle.width * 100}%`, height: `${rectangle.height * 100}%`,

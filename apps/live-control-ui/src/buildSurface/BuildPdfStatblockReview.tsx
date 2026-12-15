@@ -41,7 +41,6 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   const [validation, setValidation] = useState("");
   const [issues, setIssues] = useState<ValidationIssueV1[]>([]);
   const [region, setRegion] = useState<PdfLocator>();
-  const [regionSelection, setRegionSelection] = useState(0);
   const [source, setSource] = useState<{ key: string; file: File }>();
   const [sourceError, setSourceError] = useState("");
   const sourceKey = region && JSON.stringify([region.source_revision_id, region.content_sha256]);
@@ -341,7 +340,6 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
   useEffect(() => {
     if (!region || !sourceKey || source?.key === sourceKey) return;
     const abort = new AbortController();
-    setSourceError("");
     void (async () => {
       try {
         const { response } = await authenticatedApiFetch(sourcePath + "/open", {
@@ -537,7 +535,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
               const locator = review?.regions[Number(event.currentTarget.value)];
               if (!locator) return;
               setRegion({ ...locator });
-              setRegionSelection(current => current + 1);
+              setSourceError("");
               event.currentTarget.value = "";
             }}>
             <option value="">Source region</option>
@@ -558,7 +556,7 @@ export function BuildPdfStatblockReview({ worldId, reviewId, toolbarHost }: { wo
       <BuildSourceWorkspace sourceHidden={sourceHidden} source={<>
         {sourceError ? <p role="alert">{sourceError}</p>
           : region && source && source.key === sourceKey
-            ? <PdfPages key={regionSelection} file={source.file} restored={region} readOnly navigationHost={navigationHost} />
+            ? <PdfPages key={source.key} file={source.file} restored={region} readOnly navigationHost={navigationHost} />
             : region && <p role="status">Opening source PDF…</p>}
       </>}>
       {editor && !editor.workingCopy.movement && <form onSubmit={event => {
