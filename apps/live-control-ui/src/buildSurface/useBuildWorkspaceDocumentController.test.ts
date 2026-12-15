@@ -392,6 +392,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         world_id: "eldyrwild",
       }),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
   it("rejects create campaigns outside admissible Build scope without POSTing", async () => {
@@ -773,6 +774,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       2,
       "a".repeat(64),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
   it("failed import retains created record and retry does not POST again", async () => {
@@ -1621,6 +1623,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         kind: "worldbuilding_source",
       }),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(2);
   });
 
   it("new world import calls createWorldContainer then source_import with exact world ids", async () => {
@@ -1696,6 +1699,7 @@ describe("useBuildWorkspaceDocumentController", () => {
         write_mode: "source_import",
       }),
     );
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(2);
   });
 
   it("imports to an alternate existing World without resolving its source through the old Build scope", async () => {
@@ -1768,6 +1772,7 @@ describe("useBuildWorkspaceDocumentController", () => {
       "a".repeat(64),
     );
     expect(liveApi.createWorldContainer).not.toHaveBeenCalled();
+    expect(liveApi.listWorldContainers).toHaveBeenCalledTimes(1);
   });
 
   it("retries source create after new world was created without minting a second distinct world", async () => {
