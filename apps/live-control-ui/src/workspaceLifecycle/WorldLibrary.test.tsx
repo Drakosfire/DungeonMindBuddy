@@ -121,25 +121,25 @@ it("leaves the library mounted when Escape closes its nested Trash dialog", asyn
   expect(screen.getByRole("dialog",{ name: "World library" })).toBeVisible();
 });
 
-async function selectSession() {
+async function selectSession(title: string | null = null) {
   vi.mocked(api.listLibrarySessions).mockResolvedValue([
-    {world_id:"w", title:null, run_id:"s", run_revision:3, playable_artifact_id:"p", created_at:"2026-12-08"}
+    {world_id:"w", title, run_id:"s", run_revision:3, playable_artifact_id:"p", created_at:"2026-12-08"}
   ]);
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Sessions");
   await click(/Delete Session/);
 }
 
-it("requires a session preview and sends its exact confirmation only on approval", async () => {
+it.each([null, "Session Brook"])("resumes only an active source after confirmed session deletion (%s)", async title => {
   rememberHomeContinuation("owner", "Willow", "/adventure?world=w&mode=run&run=s&card=c");
   vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
-  await selectSession();
+  await selectSession(title);
   const button = await screen.findByText("Delete permanently");
   await waitFor(() => expect(button).toBeEnabled());
   expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
   fireEvent.click(button);
   await screen.findByText(/^Deleted Session/);
-  expect(readHomeContinuation("owner")?.href).toBe("/adventure?world=w&documentId=p");
+  expect(readHomeContinuation("owner")?.href).toBe(title ? "/adventure?world=w&documentId=p" : "/adventure?world=w");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","sessions","s",3,{confirmation:"stamp"});
 });
 

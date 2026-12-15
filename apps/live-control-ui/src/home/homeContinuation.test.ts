@@ -52,7 +52,7 @@ it("preserves independent Build destinations when removing a saved statblock", (
 it("keeps a different session even when the URL includes an old Adventure selection", () => {
   const href = "/adventure?world=w&mode=run&documentId=a&run=s";
   rememberHomeContinuation("owner", "Willow", href);
-  forgetHomeTarget("owner", "w", {folder:"sessions", id:"other", plan:"a"});
+  forgetHomeTarget("owner", "w", {folder:"sessions", id:"other", plan:"a", activeSource:true});
   forgetHomeTarget("owner", "w", {folder:"adventures", id:"a"});
   expect(readHomeContinuation("owner")?.href).toBe(href);
 });
@@ -60,7 +60,7 @@ it("keeps a different session even when the URL includes an old Adventure select
 it("matches Prep by document even when its URL retains an unrelated run", () => {
   const href = "/adventure?world=w&documentId=a&run=s";
   rememberHomeContinuation("owner", "Willow", href);
-  forgetHomeTarget("owner", "w", {folder:"sessions", id:"s", plan:"other"});
+  forgetHomeTarget("owner", "w", {folder:"sessions", id:"s", plan:"other", activeSource:true});
   expect(readHomeContinuation("owner")?.href).toBe(href);
   forgetHomeTarget("owner", "w", {folder:"adventures", id:"a"});
   expect(readHomeContinuation("owner")?.href).toBe("/adventure?world=w");

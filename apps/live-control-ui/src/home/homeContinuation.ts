@@ -47,7 +47,7 @@ export function readHomeContinuation(subject: string): HomeContinuation | null {
 
 type DeletedTarget =
   | { folder: "pages" | "adventures" | "statblocks"; id: string }
-  | { folder: "sessions"; id: string; plan: string };
+  | { folder: "sessions"; id: string; plan: string; activeSource: boolean };
 
 export function forgetHomeTarget(subject: string, worldId: string, target: DeletedTarget) {
   const saved = readHomeContinuation(subject);
@@ -67,7 +67,8 @@ export function forgetHomeTarget(subject: string, worldId: string, target: Delet
       break;
     case "sessions":
       if (pathname !== "/adventure" || query.get("mode") !== "run" || query.get("run") !== target.id) return;
-      href = "/adventure?" + new URLSearchParams({world: worldId, documentId: target.plan});
+      href = "/adventure?" + new URLSearchParams(target.activeSource
+        ? {world: worldId, documentId: target.plan} : {world: worldId});
       break;
     case "adventures":
       if (pathname !== "/adventure" || query.get("documentId") !== target.id || query.get("mode") === "run") return;
