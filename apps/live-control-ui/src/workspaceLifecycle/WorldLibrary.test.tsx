@@ -1,5 +1,5 @@
 import { SignedInHome } from "../home/SignedInHome";
-import { rememberHomeContinuation } from "../home/homeContinuation";
+import { readHomeContinuation, rememberHomeContinuation } from "../home/homeContinuation";
 import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePendingImportDocumentIdToStorage } from "../buildSurface/buildDocumentNavigation";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -233,6 +233,7 @@ it("updates mounted Home and persisted Continue only after confirming Page delet
   expect(continuation()).toHaveAttribute("href", href);
   await click("Cancel");
   expect(continuation()).toHaveAttribute("href", href);
+  expect(readHomeContinuation("owner")?.href).toBe(href);
   await click("Delete Brook");
   await screen.findByText(/Published graph data/);
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
