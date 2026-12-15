@@ -347,7 +347,11 @@ def test_preparation_default_and_display_follow_authored_order_with_canonical_ca
         expected_playable_content_sha256=revision.content_sha256)
     canonical_ids = [scene['scene_id'] for scene in structure_signature(markdown)['membership']['scenes']]
     assert canonical_ids == ['scene:alpha', 'scene:gate']
-    preview = service.preparation_preview(world_id='elderwyld', request=source)
+    from markdown_it import MarkdownIt
+
+    with patch.object(MarkdownIt, "parse", autospec=True, side_effect=MarkdownIt.parse) as parse:
+        preview = service.preparation_preview(world_id='elderwyld', request=source)
+    assert parse.call_count == 1
     assert [scene['scene_id'] for scene in preview['scenes']] == ['scene:gate', 'scene:alpha']
     assert [scene['name'] for scene in preview['scenes']] == ['The Gate', 'Later scene #']
     assert preview['scenes'][0]['template'] == {**pin, 'encounter_id': str(pin['encounter_id'])}
