@@ -19,7 +19,12 @@ export function startReadWave(): void {
   }
 }
 
-export function shareInFlightRead<T>(key: string, loader: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal | null): Promise<T> {
+export function shareInFlightRead<T>(
+  key: string,
+  loader: (signal: AbortSignal) => Promise<T>,
+  signal?: AbortSignal | null,
+  copyForSubscriber?: (value: T) => T,
+): Promise<T> {
   if (signal?.aborted) return Promise.reject(signal.reason ?? new DOMException("Read cancelled", "AbortError"));
   let entry = pending.get(key) as Entry<T> | undefined;
   if (!entry) {
@@ -72,7 +77,14 @@ export function shareInFlightRead<T>(key: string, loader: (signal: AbortSignal) 
     signal?.addEventListener("abort", cancel, { once: true });
     void owned.promise.then(value => {
       if (done) return;
-      release(); resolve(value);
+      release();
+      // Settlement removed this entry before delivery. The last active reader
+      // can consume the original without leaving an unused stream behind.
+      try {
+        resolve(owned.subscribers && copyForSubscriber ? copyForSubscriber(value) : value);
+      } catch (error) {
+        reject(error);
+      }
     }, error => {
       if (done) return;
       release(); reject(error);

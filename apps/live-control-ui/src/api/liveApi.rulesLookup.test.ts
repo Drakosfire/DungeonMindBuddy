@@ -12,7 +12,7 @@ it('shares identical pending queries, releases settled reads and keeps different
  const api=await setup();api.setNativeGraphAccessToken('rules-test-token');let resolve!:(value:Response)=>void;
  const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(()=>new Promise(done=>{resolve=done}));
  const a=api.queryRulesEvidence(corpus,'prone'),b=api.queryRulesEvidence(corpus,'prone');await vi.waitFor(()=>expect(fetch).toHaveBeenCalledTimes(1));resolve(Response.json({fixture:true}));await Promise.all([a,b]);
- fetch.mockResolvedValue(Response.json({fixture:true}));await api.queryRulesEvidence(corpus,'prone');await api.queryRulesEvidence(corpus,'travel');expect(fetch).toHaveBeenCalledTimes(3);
+ fetch.mockImplementation(async () => Response.json({fixture:true}));await api.queryRulesEvidence(corpus,'prone');await api.queryRulesEvidence(corpus,'travel');expect(fetch).toHaveBeenCalledTimes(3);
 });
 it('refuses remote credential destinations before fetching',async()=>{
  const api=await setup('https://example.invalid');api.setNativeGraphAccessToken('rules-test-token');const fetch=vi.spyOn(globalThis,'fetch');await expect(api.getRulesCatalog()).rejects.toThrow();expect(fetch).not.toHaveBeenCalled();
@@ -37,7 +37,7 @@ it('coalesces identical saved-citation reads only while pending and separates at
  const fetch=vi.spyOn(globalThis,'fetch').mockImplementation(()=>new Promise(done=>{resolve=done}));
  const a=api.getHistoricalRulesPassage(historicalTarget),b=api.getHistoricalRulesPassage({...historicalTarget});
  await vi.waitFor(()=>expect(fetch).toHaveBeenCalledTimes(1));resolve(Response.json({fixture:true}));await Promise.all([a,b]);
- fetch.mockResolvedValue(Response.json({fixture:true}));await api.getHistoricalRulesPassage(historicalTarget);
+ fetch.mockImplementation(async () => Response.json({fixture:true}));await api.getHistoricalRulesPassage(historicalTarget);
  await api.getHistoricalRulesPassage({...historicalTarget,attempt:3});expect(fetch).toHaveBeenCalledTimes(3);
 });
 it.each(['attempt','uuid','digest','world'])('rejects invalid saved-citation %s selectors before transport',async kind=>{

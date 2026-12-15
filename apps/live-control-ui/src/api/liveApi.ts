@@ -1877,7 +1877,7 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
         { code: "local_graph_session_changed" });
     }
     return authenticatedApiFetchOnce(path, { ...options, signal: ownedSignal });
-  }, signal);
+  }, signal, value => ({ ...value, response: value.response.clone() }));
   const assertCurrent = () => {
     if (signal?.aborted) throw signal.reason ?? new DOMException("Read cancelled", "AbortError");
     if (result.requestEpoch !== nativeGraphSessionEpoch || !localCatalogRead && !target.hostedGraphRequest && nativeGraphSessionRevoked) {
@@ -1886,7 +1886,7 @@ export async function authenticatedApiFetch(path: string, init?: RequestInit, on
     }
   };
   assertCurrent();
-  const response = result.response.clone();
+  const { response } = result;
   return { ...result, response: response.ok ? admittedReadResponse(response, assertCurrent) : response };
 }
 
