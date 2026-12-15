@@ -60,6 +60,7 @@ from apps.live_control_server.integrations.worldkeeper import (
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerConnectRequest,
     NativeGraphExplorerCreateAndConnectRequest,
+    NativeGraphExplorerCreateRequest,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
     NativeGraphExplorerGraphRequest,
@@ -1789,7 +1790,7 @@ def confirm(
                 )
 
 
-def retry_relationship_prepare(
+def retry_prepare(
     identity: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
     *,
@@ -1803,9 +1804,10 @@ def retry_relationship_prepare(
         with store.atomic():
             record = store.get_operation(identity.operation_id)
             model = {"connect": NativeGraphExplorerConnectRequest,
+                     "create_object": NativeGraphExplorerCreateRequest,
                      "create_and_connect": NativeGraphExplorerCreateAndConnectRequest}.get(kind)
             if model is None or record is None or record["request"]["kind"] != kind:
-                raise NativeGraphExplorerError("operation_not_found", "No matching relationship operation is available.", 404)
+                raise NativeGraphExplorerError("operation_not_found", "No matching Graph operation is available.", 404)
             if (record["native_world_id"], record["binding_version"]) != (bound["native_world_id"], bound["binding_version"]):
                 return _status_response(record, "unknown", message="The original World binding changed.")
             status = _operation_lookup(record, bound, principal, store)

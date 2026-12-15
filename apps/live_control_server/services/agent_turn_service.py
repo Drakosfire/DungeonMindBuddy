@@ -6290,6 +6290,7 @@ def _completed_turn_replay(
     trace_builder: AgentTurnTraceBuilder | None = None,
     native_model_calls=None,
     graph_model_calls=None,
+    graph_tool=None,
 ) -> AgentTurnResponse:
     """Project a completed durable receipt without loading runtime/current state."""
     mixed = isinstance(turn, MixedCompletedTurnV1)
@@ -6366,7 +6367,7 @@ def _completed_turn_replay(
     trace.backend = "openai" if native_model_calls is not None else "application_state"
     trace.mode = "native_statement_writer" if native_model_calls is not None else "replay"
     if graph_model_calls:
-        trace.runtime, trace.backend, trace.mode = "pi", "typesafe", "graph_connect"
+        trace.runtime, trace.backend, trace.mode = "pi", "typesafe", graph_tool
         native_model_calls = graph_model_calls
     trace.bind_durable_turn(turn_meta)
     final_trace = trace.finalize_and_log(
@@ -7947,16 +7948,16 @@ def execute_agent_turn(
             try:
                 try:
                     context = {}
-                    if isinstance(graph_command, conversation_graph_write.pi_graph_connect.ConnectRequest):
+                    if isinstance(graph_command, conversation_graph_write.pi_graph_connect.GraphRequest):
                         fence = _ClaimFence(conversation_service, current, trace=trace)
                         capture = ContextTraceCollector(fence)
                         context = dict(renew=fence.renewer.renew_now, trace=trace, calls=graph_calls,
                                        transport=native_statement_transport, observe=capture.observe)
                         if verified_reply is not None:
-                            identity = conversation_graph_write.connect_identity(
-                                canonical_world_id, str(graph_action_turn_id))
+                            identity = conversation_graph_write._identity(
+                                canonical_world_id, str(graph_action_turn_id), step=graph_command.step)
                             conversation_graph_write.pi_graph_connect.record_action(
-                                capture.observe, identity, "recovered", verified_reply)
+                                capture.observe, identity, "recovered", verified_reply, tool=graph_command.tool)
                     reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
                         graph_command, principal=native_principal, world_id=canonical_world_id,
                         turn_id=str(graph_action_turn_id), **context,
@@ -7988,7 +7989,7 @@ def execute_agent_turn(
                 status_code=exc.status_code, provider_dispatched=False,
             ) from exc
         return _completed_turn_replay(request, owner=owner, turn=completed, trace_builder=trace,
-                                      graph_model_calls=graph_calls)
+                                      graph_model_calls=graph_calls, graph_tool=getattr(graph_command, "tool", None))
 
     graph_types = _app_state_graph_execution_types()
     if durable_turn is None and type(request.plan_context_policy) is graph_types.PlanContextPolicyV1:

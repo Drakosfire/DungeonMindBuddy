@@ -1,4 +1,4 @@
-"""Opt-in local OM03 browser run with real providers and a synthetic test owner."""
+"""Opt-in local Graph browser run with real providers and a synthetic test owner."""
 
 import json
 import os
@@ -59,7 +59,7 @@ def empty_database(admin_key):
             print("verified dropped", name)
 
 
-def exercise(out, bundle):
+def exercise(out, bundle, case):
     for k in [
         "DMB_MANAGED_WORLD_DATA_ROOT",
         "DUNGEONMIND_LIVE_SESSION_DIR",
@@ -185,10 +185,10 @@ def exercise(out, bundle):
         operations = "SELECT operation_id::text,status FROM application_state.native_graph_explorer_operations WHERE managed_world_id=%s"
         before = dict(conn.execute(operations, (world,)).fetchall())
         assert len(before) == 3
-    mount(out, bundle, sock, origin, token, world, pid, principal)
+    mount(out, bundle, sock, origin, token, world, pid, principal, case)
     assert current_committed_revision(pid) == initial
     result = json.loads((out / "result.json").read_text())
-    assert result["resumed"]
+    assert result["verified"] == case
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         after = dict(conn.execute(operations, (world,)).fetchall())
         operation = next(
@@ -201,7 +201,7 @@ def exercise(out, bundle):
             "SELECT conversation_id::text,turn_id::text,status,attempt FROM agent.turn"
         ).fetchall()
         expected = []
-        for key in ("write", "lookup"):
+        for key in (("write", "lookup") if case == "OM03-3" else ("write",)):
             saved = result[key]["saved_turn"]
             expected.append(
                 (saved["conversation_id"], saved["turn_id"], "completed", 1)
@@ -209,7 +209,7 @@ def exercise(out, bundle):
         assert sorted(turns) == sorted(expected)
 
 
-def mount(out, bundle, sock, origin, token, world, pid, principal):
+def mount(out, bundle, sock, origin, token, world, pid, principal, case):
     import uvicorn
     from fastapi import FastAPI
     from starlette.responses import FileResponse
@@ -270,10 +270,10 @@ def mount(out, bundle, sock, origin, token, world, pid, principal):
         patch.object(agent, "_chat_turn_principal", test_actor),
         patch.object(access, "require_explorer_access", test_access),
     ):
-        drive(thread, server, out, origin, token, world, pid)
+        drive(thread, server, out, origin, token, world, pid, case)
 
 
-def drive(thread, server, out, origin, token, world, pid):
+def drive(thread, server, out, origin, token, world, pid, case):
     thread.start()
     try:
         for i in range(200):
@@ -285,6 +285,7 @@ def drive(thread, server, out, origin, token, world, pid):
             PATH=os.environ["PATH"],
             HOME=os.environ["HOME"],
             TMPDIR=str(out),
+            DMB_BENCHMARK_CASE=case,
             DMB_BENCHMARK_BROWSER_ORIGIN=origin,
             DMB_BENCHMARK_BROWSER_TOKEN=token,
             DMB_BENCHMARK_WORLD=world,
@@ -313,6 +314,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--live-providers", action="store_true", required=True)
+    parser.add_argument("--case", choices=("OM03-3", "OM04-add"), default="OM03-3")
     args = parser.parse_args()
     if not __debug__ or not (args.bundle / "index.html").is_file():
         raise RuntimeError("Requires assertions and a built UI")
@@ -323,5 +325,5 @@ if __name__ == "__main__":
         empty_database("DMB_OM_CORE_ADMIN") as core,
     ):
         os.environ.update({APP_DSN: app, CORE_DSN: core})
-        exercise(out, args.bundle)
-    print("OM03-3 mechanical checks passed, both databases removed")
+        exercise(out, args.bundle, args.case)
+    print(args.case, "mechanical checks passed, both databases removed")
