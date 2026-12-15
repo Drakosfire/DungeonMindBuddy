@@ -1760,6 +1760,35 @@ it('rejects remote API bases for native manual transport before any credential d
 });
 
 
+it.each(["local", "hosted"])("routes a saved source anchor on %s", async destination => {
+  const api = await setup();
+  if (destination === "hosted") hostedOrigin();
+  api.setNativeGraphAccessToken("synthetic-managed-graph-token");
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({}));
+  const request = {
+    schema: "dmb_world_graph_source_anchor_read_request_v1" as const,
+    worldId: "native", campaignId: "campaign", revisionPin: "saved-revision",
+    focus: { kind: "session" as const, sessionId: "session-22" },
+    admissibility: "gm" as const, anchorId: "source-anchor:v1:exact", maxChars: 4000,
+  };
+  const turnId = "11111111-1111-4111-8111-111111111111";
+  await api.postWorldGraphSourceAnchorRead(request, { worldId: "managed", turnId, claimId: "claim / original" });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  const [url, init] = fetch.mock.calls[0]!;
+  if (destination === "hosted") {
+    const parsed = new URL(String(url), "https://buddy.example");
+    expect(parsed.pathname).toBe(`/api/live/agent/worlds/managed/conversation/turns/${turnId}/graph-evidence`);
+    expect([...parsed.searchParams]).toEqual([["claim_id", "claim / original"], ["anchor_id", request.anchorId]]);
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(init?.body).toBeUndefined();
+    expect(new Headers(init?.headers).has("Authorization")).toBe(false);
+  } else {
+    expect(url).toBe("/api/live/world-graph/retrieval/source-anchor/read");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual(request);
+  }
+});
+
 it.each(["local", "hosted"])("opens saved related recap pages through claim-bound GET on %s", async (destination) => {
   const api = await setup();
   if (destination === "hosted") hostedOrigin();
