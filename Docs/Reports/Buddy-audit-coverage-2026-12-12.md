@@ -1713,3 +1713,11 @@ Reviewed under apps/live-control-ui/src at this revision.
 * ui/surfaceResourceTiming.ts 1–70. Keep resource enumeration behind the opt-in surfaceTiming=1 dynamic import and Alt+Shift+Y. The route and World establish the observation window. Only same-origin resources contribute and API labels omit object IDs and queries. This samples the browser buffer, which may omit older entries. No live timing claim.
 
 48 focused delivery and browser diagnostics tests passed. No runtime edits.
+
+### Fragmented conversation replies at 0f2ab1e9404
+
+Reviewed apps/live-control-ui/src/api/worldTurnApi.ts in full, buildConstructionStream.ts 100–116 and 178–end, buildConstructionStream.test.ts 1–48 and 121–138, agentInteraction/turnDelivery.ts 1–78, apps/live_control_server/routes/agent.py 2590–2624 and 2657–2672 and services/build_construction_stream.py 340–368. Build, Adventure and World questions share the event decoder. Keep detached continuation and the fresh outcome read. Changing the no-op observers to JSON would change worker lifetime and stream negotiation. Leave publisher validation on its separate statblock path.
+
+Previously each read normalized line endings and searched the unfinished frame from its beginning. Scan new text once for LF and strip a preceding CR only after assembling the line. Keep data lines until a blank separator, including across mixed endings. Preserve strict decoding, session checks, terminal identity and reader cleanup.
+
+Local Node, esbuild bundle of the reader, synthetic single result with ASCII text over a pull-based Response, CRLF framing. Median of nine reads after four warmups in ms, including JSON parsing. 4 KiB text at 4 KiB chunks 0.046 to 0.022, 256 KiB at 16 KiB 0.664 to 0.257, 256 KiB at 512 bytes 9.965 to 0.687, 1 MiB at 4 KiB 19.089 to 1.026. Stress sizes do not establish typical hosted response sizes or time to answer. 242 stream, hosted auth and World conversation API cases and tsc -b passed.

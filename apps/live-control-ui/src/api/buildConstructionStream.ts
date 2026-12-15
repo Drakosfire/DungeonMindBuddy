@@ -105,7 +105,9 @@ export async function readBuildConstructionStream(response:Response, request:Str
   if(!response.headers.get('content-type')?.startsWith('text/event-stream')||!response.body)
     throw new Error('The reply stream is unavailable. Check the saved request.');
   const reader=response.body.getReader();const decoder=new TextDecoder('utf-8',{fatal:true});
-  let buffer='';let sequence=0;let identity:string|null=null;
+  let partialLine = "";
+  const dataLines: string[] = [];
+  let sequence=0;let identity:string|null=null;
   let retrievalSequence = 0;
   let replyReady = false;
   let replySequence = 0;
@@ -178,11 +180,21 @@ export async function readBuildConstructionStream(response:Response, request:Str
   try{
     while(true){
       const chunk=await reader.read();assertCurrent();
-      buffer=(buffer+decoder.decode(chunk.value,{stream:!chunk.done})).replace(/\r\n/g,'\n');
-      let end:number;
-      while((end=buffer.indexOf('\n\n'))>=0){
-        const frame=buffer.slice(0,end);buffer=buffer.slice(end+2);
-        const data=frame.split('\n').filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
+      // Scan only new text. A large terminal JSON line can span many reads.
+      const text = decoder.decode(chunk.value, {stream: !chunk.done});
+      let start = 0;
+      let end: number;
+      while ((end = text.indexOf("\n", start)) >= 0) {
+        let line = partialLine + text.slice(start, end);
+        partialLine = "";
+        start = end + 1;
+        if (line.endsWith("\r")) line = line.slice(0, -1);
+        if (line) {
+          if (line.startsWith("data:")) dataLines.push(line.slice(5).trimStart());
+          continue;
+        }
+        const data = dataLines.join("\n");
+        dataLines.length = 0;
         if(!data)continue;
         const event=JSON.parse(data) as Record<string,unknown>;
         if(event.schema!=='dmb_build_turn_stream_v1'||event.client_turn_id!==request.turn_id)
@@ -219,6 +231,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
         }
         throw new Error('The reply stream was invalid. Check the saved request.');
       }
+      partialLine += text.slice(start);
       if(chunk.done)throw new Error('The reply stream stopped. Check the saved request before retrying.');
     }
   }finally{

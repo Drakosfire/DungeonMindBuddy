@@ -13,6 +13,21 @@ function response(events:unknown[],size=13,cancel=vi.fn()){
  return new Response(new ReadableStream({pull(controller){if(cursor>=bytes.length){controller.close();return;}controller.enqueue(bytes.slice(cursor,cursor+size));cursor+=size;},cancel}),{headers:{'content-type':'text/event-stream'}});
 }
 describe('one-request construction observation',()=>{
+ it.each([1, 7, 4096])('joins multiline data across mixed line endings at %s bytes', async size => {
+  const text = ': ping\r\n\nevent: message\ndata: {"schema":"dmb_build_turn_stream_v1",\r\n'
+    + ': ignored\ndata: "client_turn_id":"client","kind":"result","response":{"text":"雪😀"}}\n\r\n';
+  const bytes = new TextEncoder().encode(text);
+  const wire = new Response(new ReadableStream({start(controller) {
+    for (let i = 0; i < bytes.length; i += size) controller.enqueue(bytes.subarray(i, i + size));
+    controller.close();
+  }}), {headers: {'content-type':'text/event-stream'}});
+  expect(await readBuildConstructionStream(wire, request, vi.fn())).toEqual({text:'雪😀'});
+ });
+ it('requires a blank line even when the final data line is complete', async () => {
+  const wire = new Response('data: ' + JSON.stringify(frame('result',{response:{}})) + '\r\n',
+    {headers: {'content-type':'text/event-stream'}});
+  await expect(readBuildConstructionStream(wire, request, vi.fn())).rejects.toThrow('stopped');
+ });
  it.each([1,2,11,4096])('handles UTF8 and SSE partitions of %s bytes',async size=>{
   const seen=vi.fn();const result={schema:'answer'};
   expect(await readBuildConstructionStream(response([frame('construction',{progress}),frame('result',{response:result})],size),request,seen)).toEqual(result);
