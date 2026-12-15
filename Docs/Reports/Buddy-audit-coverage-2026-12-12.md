@@ -1863,3 +1863,21 @@ Temporary canvas render counter and synchronous fireEvent timing on 11 successiv
 9,995 paths, 2,756,701 text lines and 116 binary candidates after #7315 and #7314. Reviewed apps/live-control-ui/src/nativeGraphDemo/NativeGraphDemo.tsx 245–290, 706–739 and 1480–1518, localWorld/worldGraphCanvas/WorldGraphCanvas.tsx 469–518 and graphProjection.ts 94–125. Keep the selection history and camera request distinct from neighborhood depth. Preserve timeline filtering and event removal, which change membership. When overview removes no relationships, retain the snapshot so the canvas can reuse its object, adjacency, incident count and outgoing offset indexes. This does not skip projection or server detail reads.
 
 NativeGraphDemo.test.tsx 229–272 and 971–997. The 1,404-object search, focus, expand, overview and refocus test counted four index builds before and one after. Verified a custom precedes link stays out of overview and returns on expansion. All 69 component cases and TypeScript passed. No wall-clock claim.
+
+### Send diagnostics evidence at c2ce771b9485
+
+Inventory 9,995 paths, 2,756,719 text lines, 116 binary candidates and 21 removed paths against 767fe504f92. The following seven JSON files under Docs/Reports/evidence total 46,886 lines and 1,360,497 bytes. Keep as historical evidence for [the Send report](REPORT-send-to-saved-reply-observability.md) lines 961–1104. They cover different polling schedules, builds and competition boundaries. The root .dockerignore line 25 excludes Docs from production builds.
+
+| File | Range | Matched pairs / total | Evidence retained |
+| --- | --- | --- | --- |
+| ordinary-polling-trace-cost-a645275b78f.json | 1–8931 | 4/10 | Earlier natural request mix |
+| one-history-poll-trace-cost-51751128dbe.json | 1–4056 | 3/5 | One eligible history tick plus component replay |
+| ordinary-polling-trace-cost-580b0fd7573.json | 1–8204 | 1/10 | Later natural mix on the controlled run's image |
+| controlled-polling-trace-cost-580b0fd7573.json | 1–3481 | 5/5 | Held activity timers on that image |
+| matched-trace-cost-a3190e11b7d.json | 1–6443 | 12/12 | Matched writer admission release |
+| contended-trace-cost-74592964f94.json | 1–7284 | 12/12 | Competing read |
+| terminal-contended-trace-cost-74592964f94.json | 1–8487 | 12/12 | Competition at finalization |
+
+Parsed each artifact, resolved the filename revision to its stored serving commit and checked report references, receipt hash format and distinct retained input hashes. Joined all 132 arms by case, pair and diagnostics flag. Every pair had equal product digests and both arms reopened. Recomputed all five Send deltas per pair within 0.001 ms of recorded values. Terminal finalization medians from arm durations were +8.437 ms anchored and +23.059 ms source. Match counts use recorded flags. Private inputs, host receipts and confidence intervals were not independently reconstructed. Five matched pairs out of twenty under ordinary polling cannot isolate current end-to-end latency.
+
+Follow-up from apps/live-control-ui/src/planSurface/components/BuddyTurnInspection.tsx 1–98 and BuddyActivity.tsx 76. Keep demand, abort, read-wave, ownership and terminal checks. Measure the repeated JSON and UTF-8 work during active observation separately from closed snapshot retention.
