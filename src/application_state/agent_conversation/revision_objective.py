@@ -141,18 +141,22 @@ class RevisionObjective(Closed):
     completed: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     passage_document_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     awaiting_passage: bool = Field(default=False, exclude_if=lambda value: not value)
-    awaiting_source: str | None = Field(default=None, pattern=r"^(cited|[a-f0-9]{64})$",
+    search_title: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    awaiting_source: str | None = Field(default=None, pattern=r"^(cited|search|[a-f0-9]{64})$",
                                         exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def witnesses(self):
+        if self.awaiting_source == "search" or self.search_title is not None:
+            if self.citations or (self.search_title is not None and not self.awaiting_passage):
+                raise ValueError("Only an uncited search may narrow to a new page")
         if self.detail_replies and not self.target:
             raise ValueError("A wording reply requires a pinned paragraph")
         if self.target and (self.completed or self.awaiting_source):
             raise ValueError("A wording question requires a single unresolved paragraph")
         if self.passage_document_id and not self.awaiting_passage:
             raise ValueError("Only a pending passage can narrow the candidate set")
-        if self.awaiting_passage and self.awaiting_source in (None, "cited"):
+        if self.awaiting_passage and self.awaiting_source in (None, "cited", "search"):
             raise ValueError("A passage question requires pinned candidates")
         if self.completed and self.awaiting_source:
             raise ValueError("A saved revision cannot await a source")
@@ -180,7 +184,7 @@ class RevisionObjective(Closed):
         if self.awaiting_source:
             return {"correction": self.correction, "offer": self.proposal.text,
                     "awaiting": ("original_passage" if self.awaiting_passage else
-                                 "original_page_title" if self.awaiting_source == "cited" else "original_page_or_passage")}
+                                 "original_page_title" if self.awaiting_source in ("cited", "search") else "original_page_or_passage")}
         if self.multiple_sources:
             return {"correction": self.correction, "offer": self.proposal.text}
         return self.proposal.text
@@ -204,7 +208,7 @@ class RevisionResponse(Closed):
             raise ValueError("Only a saved revision can be recalled")
         if self.objective.detail_replies and self.relation not in PASSAGE_OPTIONS:
             raise ValueError("A wording question requires a detail reply")
-        if self.relation == "passage" and not self.objective.detail_replies and self.objective.awaiting_source in (None, "cited"):
+        if self.relation == "passage" and not self.objective.detail_replies and self.objective.awaiting_source in (None, "cited", "search"):
             raise ValueError("A passage answer requires a pending passage question")
         if self.relation == "page_title" and (not self.objective.awaiting_source or self.objective.awaiting_passage):
             raise ValueError("A title answer requires a previously accepted unresolved revision")
@@ -289,6 +293,12 @@ def clarified_page(execution, response):
     return next((e.passage_document_id for e in execution.events if type(e) is RevisionSelection), None)
 
 
+def needs_search_title(response, destination):
+    return (destination == "discovery_limit" and response.relation == "accept"
+            and not response.objective.citations and not response.objective.awaiting_source
+            and not response.objective.target)
+
+
 def active_objective(turns, *, world_id, conversation_id, revisions):
     """Only the last completed owner may carry a proposal. Never search back past a new topic."""
     from .dialogue_projection import prior_base
@@ -323,13 +333,13 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     saved = receipt(prior) if reason or getattr(binding, "revision_receipt", None) else None
     if reason in ("needs_detail", "echoed_offer"):
         return response.objective.model_copy(update={
-            "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
+            "awaiting_source": None, "search_title": None, "awaiting_passage": False, "passage_document_id": None,
             "target": settled_destination(execution),
             "detail_replies": (*response.objective.detail_replies, envelope.user_text),
         })
     if saved:
         return response.objective.model_copy(update={
-            "awaiting_source": None, "awaiting_passage": False, "passage_document_id": None,
+            "awaiting_source": None, "search_title": None, "awaiting_passage": False, "passage_document_id": None,
             "target": None, "detail_replies": (),
             "completed": CompletedRevision(accepting_turn_id=saved.accepting_turn_id,
                 document_id=saved.after.document_id, title=saved.document_title,
@@ -338,9 +348,20 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     if not requires_destination(response) or response.relation == "redirect":
         return response.pending
     destination = settled_destination(execution)
+    if needs_search_title(response, destination):
+        return response.objective.model_copy(update={"awaiting_source": "search"})
     if destination == "competing":
         from .revision_selection import accepted
         opening = accepted(execution.events)
+        if response.objective.awaiting_source == "search":
+            if not opening:
+                return response.objective
+            if not competing_passages(opening):
+                return None
+            return response.objective.model_copy(update={
+                "awaiting_source": opening.revision_destination.candidate_digest(),
+                "search_title": envelope.user_text, "awaiting_passage": True,
+            })
         # Cited identities are already pinned on the offer. Search results need their own pin.
         pin = ("cited" if not opening or response.objective.awaiting_source == "cited"
                else opening.revision_destination.candidate_digest())
@@ -468,8 +489,16 @@ def response_guidance(execution):
         if destination in ("stale", "dirty", "unavailable"):
             return ("The original changed or is no longer available. Nothing was saved. "
                     "Explain that the source must be checked again before editing.")
+        from .revision_selection import accepted
+        if needs_search_title(decision, destination) or (
+                decision.objective.awaiting_source == "search" and destination == "competing"
+                and not accepted(execution.events)):
+            return ("Too many passages matched. Return only one short question asking for the exact "
+                    "title of the original page. Keep the accepted correction. Do not request a "
+                    "selection, another confirmation or a restatement. Nothing was saved.")
         if destination == "competing":
-            from .revision_selection import accepted
+            if decision.objective.awaiting_source == "search" and not competing_passages(accepted(execution.events)):
+                return "The passage could not be verified on that page. Nothing was saved. Do not claim a save."
             if (decision.objective.awaiting_source != "cited"
                     and (clarified_page(execution, decision) or competing_passages(accepted(execution.events)))):
                 return ("The page is known but more than one passage could fit. Ask for one distinguishing "

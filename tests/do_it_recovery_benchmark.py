@@ -579,3 +579,55 @@ def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state
     assert initial_jobs < final_jobs
     (_, revision_id), = final_jobs - initial_jobs
     assert revision_id == receipt.after.work_revision_id
+
+
+@pytest.mark.parametrize("answer", ["title", "cancel", "duplicate", "passage", "changed", "uncertain_title"])
+def test_narrow_large_search(lane, tmp_path, monkeypatch, answer):
+    from application_state.agent_conversation.revision_destination import MAX_REVISION_LEADS
+    from application_state.agent_conversation.revision_objective import response_guidance
+    case, send, snapshot, before, offer_id, source, old, new, _ = prepare(
+        lane, tmp_path, monkeypatch, competing=answer in ("passage", "changed"))
+    other = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+        title="Treaty" if answer == "duplicate" else "Poems", kind="worldbuilding_source",
+        source_domain="worldbuilding", document_class="lore", authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, other.document_id, "\n\n".join(f"Oath number {i}." for i in range(MAX_REVISION_LEADS + 1)))
+
+    def submit(message, relation):
+        case.writer.revision_relation = relation
+        data = case.request | dict(turn_id=str(uuid4()), message=message)
+        result = send(case.client, case.world, data, case.decisions)
+        assert result.status_code == 200, result.text[:300]
+        counts = len(case.writer.calls), len(case.decisions.calls)
+        assert send(case.client, case.world, data, case.decisions).status_code == 200
+        assert counts == (len(case.writer.calls), len(case.decisions.calls))
+        return AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+
+    first = submit("Do it.", "accept")
+    assert "Too many passages" in response_guidance(first.graph_context_execution)
+    assert snapshot() == before
+    case.writer.replacement = new
+    if answer == "cancel":
+        submit("Leave it alone.", "cancel")
+        assert snapshot() == before
+        return
+    if answer == "uncertain_title":
+        submit("Treaty", "unclear")
+        assert snapshot() == before
+    result = submit("Treaty", "page_title")
+    if answer == "duplicate":
+        assert "exact title" in response_guidance(result.graph_context_execution)
+        assert snapshot() == before
+        return
+    if answer == "changed":
+        save_page(tmp_path, str(before.page.work_object_id), source + "\n\nChanged.")
+        changed = snapshot()
+        submit("The one at dusk.", "passage")
+        assert snapshot() == changed
+        return
+    if answer == "passage":
+        assert snapshot() == before
+        result = submit("The one at dusk.", "passage")
+    receipt = revision_commit.receipt(result)
+    assert receipt.offer_turn_id == offer_id and receipt.accepting_turn_id == result.turn_id
+    assert snapshot().revision.markdown == source.replace(old, new)
+    assert snapshot().page.object_revision == before.page.object_revision + 1

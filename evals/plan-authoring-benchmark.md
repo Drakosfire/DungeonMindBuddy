@@ -395,6 +395,8 @@ Run from blank and unrelated saved Build, World chat, Adventure Prep and authori
 
 #### Objective recovery
 
+For an accepted uncited revision with more matching passages than the comparison can hold, ask which page to use. A bare unique title must resume the original edit without a highlight or second acceptance. Verify one save on replay. If two paragraphs still fit, continue on a distinguishing detail against unchanged candidates. Exercise cancellation, duplicate titles, uncertain replies and intervening saves with zero unintended writes. See `test_narrow_large_search`.
+
 Run `python -m pytest -q -s tests/do_it_recovery_benchmark.py` explicitly with an isolated App database and the bundled Pi worker. The controlled Build transport supplies the same accepted correction and the same authorized source. Vary the writer outcome at each dispatch boundary. Count provider calls and compare durable records after an identical client retry. Preserve this as a separate execution check alongside the four mounted DO-IT families.
 
 | First response | Required evidence |
