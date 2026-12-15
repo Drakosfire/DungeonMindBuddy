@@ -1273,6 +1273,13 @@ def selected_body_reads(execution):
                  or body_selection_unit_id(read) in vote.expanded_unit_ids)
 
 
+def short_world_note_candidate(catalog):
+    """Metadata can nominate an indivisible note. Only the read proves plain prose."""
+    return (type(catalog) is NativeCorpusCatalogV1 and len(catalog.sections) == 1
+            and catalog.body_chars <= 500 and catalog.source.session_scope == "unestablished"
+            and catalog.source.artifact.source_classification == "dungeonbuddy.source:worldbuilding")
+
+
 def _is_writer_passage(read, catalog):
     excerpt = read.excerpt
     if (isinstance(read, NativeDirectSourceObservedV1) and read.passage_policy == "short_prose_v1"
@@ -1281,9 +1288,7 @@ def _is_writer_passage(read, catalog):
 
         # Match the existing offer quote limit. Keep the full-document label and
         # exact bytes. No search result, recap or compound source qualifies.
-        if (type(catalog) is not NativeCorpusCatalogV1 or len(catalog.sections) != 1
-                or catalog.body_chars > 500 or catalog.source.session_scope != "unestablished"
-                or catalog.source.artifact.source_classification != "dungeonbuddy.source:worldbuilding"):
+        if not short_world_note_candidate(catalog):
             return False
         end = len(excerpt.text.rstrip("\r\n").encode())
         return bool(end and cited_prose_span(excerpt.text, [(0, catalog.body_bytes)]) == (0, end))

@@ -649,7 +649,7 @@ class NativeBodyNavigation:
     def offered(self, *, view=None, admitted_passages=()):
         from application_state.agent_conversation.native_corpus import (
             NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
-            native_body_handle, native_full_document_handle,
+            native_body_handle, native_full_document_handle, short_world_note_candidate,
         )
         if self.adapter.fence is None:
             if not isinstance(self.adapter.native_source_authority,NativeCorpusAuthorityV1):
@@ -681,8 +681,10 @@ class NativeBodyNavigation:
                         for read, catalog in acquired if read.excerpt.selector_policy == 'native_full_document_v1'}
         rows = []
         direct = self._source_choices() if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
+        direct_positions = {}
         for handle, (pair, digest, display) in direct.items():
             if handle not in attempted and pair not in opened_pairs:
+                direct_positions[(*pair, digest)] = len(rows)
                 rows.append(self._direct_source_offer(handle, display))
         from application_state.agent_conversation.native_corpus import uses_passage_selection
         from application_state.agent_conversation.native_retrieval import native_selection_types
@@ -742,6 +744,13 @@ class NativeBodyNavigation:
             excerpts = acquired_by_source.get(identity, ())
             name = self._source_name(catalog)
             matched = [row for row in catalog.sections if (catalog.catalog_sha256, row.section_id) in hits]
+            # An indivisible note has no section action. Keep the lexical match
+            # on the existing explicit choice without opening it or adding a vote.
+            position = direct_positions.get(identity)
+            if position is not None and matched and short_world_note_candidate(catalog):
+                offer = rows[position]
+                terms = hits[(catalog.catalog_sha256, matched[0].section_id)]
+                rows[position] = offer.model_copy(update={"label": offer.label + " · matched terms: " + ", ".join(terms)})
             for section in catalog.sections:
                 key = (catalog.catalog_sha256, section.section_id)
                 if key not in hits and key not in event_labels:

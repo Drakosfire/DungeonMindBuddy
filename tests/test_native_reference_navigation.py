@@ -13,16 +13,16 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
 BODY = "# Opening\nA source-local opening.\n# Episode\nThe selected source-local episode. 🌿\n"
 
 
-def navigation(lane, *, full=False, human=True, search=True, failure=False, pending=False, two_sources=False):
-    admit(lane, 'first', body=BODY)
+def navigation(lane, *, full=False, human=True, search=True, failure=False, pending=False, two_sources=False, body=BODY):
+    admit(lane, 'first', body=body)
     if two_sources:
-        admit(lane, 'second', body=BODY)
+        admit(lane, 'second', body=body)
     snapshot = capture(lane)
-    catalogs = tuple(bodies.build_native_body_catalog(snapshot.authority, member, BODY)
+    catalogs = tuple(bodies.build_native_body_catalog(snapshot.authority, member, body)
         for member in snapshot.members)
     catalog = catalogs[0]
-    excerpt = (bodies.select_native_full_document(catalog, BODY) if full else
-        bodies.select_native_body_excerpt(catalog, BODY, catalog.sections[1].section_id))
+    excerpt = (bodies.select_native_full_document(catalog, body) if full else
+        bodies.select_native_body_excerpt(catalog, body, catalog.sections[1].section_id))
     events = []
     if human:
         events.append(bodies.NativeAuthoredSourceReadV1(event_id=uuid4(), sequence=0,
@@ -92,6 +92,9 @@ def test_full_acquisition_leaves_exact_passages_available_for_plan_and_play(lane
     nav, catalog, catalogs = navigation(lane, full=True, human=human, two_sources=True)
     turn = nav.adapter.fence.turn
     turn.graph_context_receipt.work_context = SimpleNamespace(surface_id=surface)
+    if surface == "plan":
+        from application_state.agent_conversation.native_execution import NativePlanActionV3
+        turn.graph_context_execution.policy = SimpleNamespace(action=NativePlanActionV3.model_construct())
     offered = {row.handle for row in nav.offered()}
     assert bodies.native_full_document_handle(catalog.catalog_sha256) not in offered
     own_sections = {bodies.native_body_handle(catalog.catalog_sha256, s.section_id) for s in catalog.sections}
@@ -178,3 +181,30 @@ def test_source_append_timing_includes_materializer_and_preserves_failure(lane):
     spans = {span["name"]: span for span in host.spans}
     assert set(spans) == {"native_source_materialization", "native_source_append"}
     assert all(s["attributes"]["count"] == s["attributes"]["error_count"] == 1 for s in spans.values())
+
+
+@pytest.mark.parametrize("body,has_match", [("A source at dawn.", True), ("source " * 80, False), (BODY, False)])
+def test_direct_offer_retains_only_its_own_indivisible_hit(lane, body, has_match):
+    from tests.test_surface_native_execution import component
+
+    nav, _, catalogs = navigation(lane, full=True, two_sources=True, body=body)
+    context, _ = component("plan", unavailable=True)
+    turn = nav.adapter.fence.turn
+    turn.graph_context_receipt = context.model_copy(update={"source_authority": nav.adapter.native_corpus_context.authority})
+    events = turn.graph_context_execution.events
+    search = events[-1]
+
+    def offer():
+        direct, = [c for c in nav.offered() if c.handle.startswith("native-direct-source:")]
+        assert direct.reviewed_passage is None and "not evidence" in direct.kind
+        return direct
+
+    matched = offer()
+    assert ("matched terms: source" in matched.label) == has_match
+    assert body not in matched.label
+    # Both pages have identical bytes. A hit on the already opened first
+    # source must never decorate the second, still unread source.
+    events[-1] = search.model_copy(update={"matches": tuple(
+        hit for hit in search.matches if hit.catalog_sha256 == catalogs[0].catalog_sha256)})
+    unmatched = offer()
+    assert unmatched.handle == matched.handle and "matched terms:" not in unmatched.label
