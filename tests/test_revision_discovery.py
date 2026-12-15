@@ -247,9 +247,9 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
         return ChoiceDecisionAnswer(selected=label, probabilities={
             key: float(key == label) for key in ("original", "mention", "unclear")})
     original = vote("original")
-    def intent(label):
+    def intent(label, names=("passage2", "passage3")):
         return ChoiceDecisionAnswer(selected=label, probabilities={
-            key: float(key == label) for key in ("unresolved", "passage2", "passage3")})
+            key: float(key == label) for key in ("unresolved", *names)})
     votes = dict(passage2=original, passage3=original, intended_passage=intent("passage3"))
     assert decide(result(answers=votes), leads, named_document_id=document) == "competing"
     votes["passage2"] = vote("mention")
@@ -259,6 +259,13 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
                       leads, named_document_id=document) == "competing"
     with pytest.raises(ValueError, match="unexpected decision answers"):
         decide(result(answers=votes | {"passage1": original}), leads, named_document_id=document)
+
+    # An incidental hit on another page cannot remove the same-page intent check.
+    mixed = dict(passage1=vote("mention"), passage2=vote("mention"), passage3=original)
+    for label in ("unresolved", "passage2", "passage3"):
+        answers = mixed | {"intended_passage": intent(label, mixed)}
+        assert decide(result(answers=answers), leads) == (
+            leads.passages[2] if label == "passage3" else "competing")
 
 
 def test_competition_pin_tracks_actual_revisions_not_order_or_unrelated_saves(discover):

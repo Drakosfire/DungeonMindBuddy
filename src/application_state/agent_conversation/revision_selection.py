@@ -100,7 +100,7 @@ def current_passages(conn, world_id, leads):
 
 def target_options(refs):
     """Check user intent separately when the same page contains competing accounts."""
-    if len(refs) > 1 and len({ref.document_id for ref in refs.values()}) == 1:
+    if len({ref.document_id for ref in refs.values()}) < len(refs):
         return ("unresolved", *refs)
     return ()
 

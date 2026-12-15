@@ -1527,3 +1527,10 @@ identifies in the same request. Require agreement with the unique original.
 Replaying that visible exchange through jev-1.14.0 in both paragraph orders
 left the target unresolved twice. “The one at dusk” correctly selected dusk
 in both orders. Four calls, 3,258 input and 509 output tokens. Cost unavailable.
+
+109 focused checks passed. Independent review found that an unrelated
+result could suppress intent comparison. Require agreement whenever any
+one page contributes multiple candidates. Five targeted checks passed.
+The interrupted mounted run intent7189-243ebc59 is excluded. All five
+idle databases matched the captured identifiers and were removed with
+the dedicated read-only role. Removal verified.
