@@ -2,7 +2,7 @@
 
 A GM should be able to send a question, read the first useful sentence as soon as Buddy can safely show it, and act on the saved answer without losing their place. During Play, that sentence can be enough to keep a session moving. During Plan and Build, the GM also needs to check a citation or review a suggested edit against the work that prompted it.
 
-The [experience guide](DESIGN-conversation-experience.md) maps the current implementation. These goals define success for the [delivery roadmap](../Roadmaps/ROADMAP-conversation-experience.md). The conversation team owns the composer, transcript, prose delivery, reading position, and reconciliation with saved history. The graph crawl has a separate owner. The transcript must work whether activity is present, absent, or still running.
+The [experience guide](DESIGN-conversation-experience.md) maps the current implementation. These goals remain the product criteria after [roadmap retirement](../Roadmaps/ROADMAP-conversation-experience.md). The conversation team owns the composer, transcript, prose delivery, reading position, and reconciliation with saved history. The graph crawl has a separate owner. The transcript must work whether activity is present, absent, or still running.
 
 | Goal | What success looks like at the screen |
 |---|---|

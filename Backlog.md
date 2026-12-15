@@ -125,7 +125,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 
 ### [IDEA] High priority — structured clarification choices
 
-The [conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md#delivery-sequence) owns further work. Signed-in Build already showed two choices and continued exactly once in the same saved exchange. Broader routing and fresh benchmark qualification remain with the conversation milestone. The original operator request is preserved in [#5961](https://github.com/Drakosfire/DungeonMindBuddy/pull/5961).
+The [retired conversation roadmap](Docs/Roadmaps/ROADMAP-conversation-experience.md#delivery-sequence) records the earlier scope. Signed-in Build already showed two choices and continued exactly once in the same saved exchange. Broader routing and fresh benchmark qualification remained open at retirement. The original operator request is preserved in [#5961](https://github.com/Drakosfire/DungeonMindBuddy/pull/5961).
 
 ### [IDEA] High priority — finish Agent Graph writing
 

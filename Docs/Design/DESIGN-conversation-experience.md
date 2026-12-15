@@ -4,7 +4,7 @@ Build, Plan, and Play give the GM one conversation in the context of their World
 
 This companion to the [surface interaction architecture](ARCHITECTURE-surface-interaction-layer.md) defines the reading and interaction experience. The delivery table records the implementation at `dc65f813fbc`. The turn lifecycle and acceptance scenarios below describe the design target, including gaps in the current implementation. The [surface contributor map](../Guides/GUIDE-surface-contributor-map.md) identifies the owners of the surrounding workspaces.
 
-The [conversation goals](GOALS-conversation-experience.md) and [delivery roadmap](../Roadmaps/ROADMAP-conversation-experience.md) govern conversation improvements. Graph crawl design and implementation belong to a separate owner. Its behavior below provides integration context.
+The [conversation goals](GOALS-conversation-experience.md) define the intended experience. The [retired roadmap](../Roadmaps/ROADMAP-conversation-experience.md) records delivery evidence. Graph crawl design and implementation belong to a separate owner. Its behavior below provides integration context.
 
 The [unified World conversation interface specification](DESIGN-unified-world-conversation.md) defines the replacement controller, saved-turn contract and single-cutover implementation sequence.
 
