@@ -1,3 +1,4 @@
+import { EmptyPlayableBodyError } from "../agentEdit/planPlayableBodyTarget";
 import { newestMessage, newlySavedDocuments } from "../../agentInteraction/turnDelivery";
 import {isConversationLifecycle} from "../../api/types";
 import {deliveryNotice} from "../../agentInteraction/deliveryNotice";
@@ -4919,7 +4920,15 @@ export function WorldPlanAgentConversation({
         && (editBridge?.freezeComposedAuthoring || editBridge?.sealAuthoring)
         ? timing?.startSendWork("working-context") : undefined;
       const frozenComposed = useWorldGraphForAsk && !guestDiscussion ? await editBridge?.freezeComposedAuthoring?.() : null;
-      const frozenTarget=useWorldGraphForAsk&&!guestDiscussion&&editBridge?.sealAuthoring&&!frozenComposed?await editBridge.capture():null;
+      let frozenTarget: CapturedWorldPlanEditTarget | null = null;
+      if (useWorldGraphForAsk && !guestDiscussion && editBridge?.sealAuthoring && !frozenComposed) {
+        try {
+          frozenTarget = await editBridge.capture();
+        } catch (error) {
+          // An empty card still supplies reading context. Never substitute a caret or another card.
+          if (!(error instanceof EmptyPlayableBodyError) || planOperation === "write_current_page" || replyId) throw error;
+        }
+      }
       workingContextReady?.();
       if (!stillPreparing()) return;
       if(planOperation==='write_current_page'&&frozenTarget)assertDisplayedPlanTarget(frozenTarget);

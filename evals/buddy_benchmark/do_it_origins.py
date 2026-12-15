@@ -83,6 +83,8 @@ def exercise(out, bundle, surface):
     markdown = V2_SOURCE_MARKDOWN.replace(
         "## Arrival\n", "## Arrival\n\nAt noon the bakers arrive.\n"
     ).replace("### The Gate\n", "### The Gate\n\nThe orchard gate is open.\n")
+    if surface == "empty":
+        markdown = V2_SOURCE_MARKDOWN
     plan, revision = commit_plan(
         pid, markdown, expected_revision=plan.object_revision, expected_world_id=world
     )
@@ -116,6 +118,7 @@ def exercise(out, bundle, surface):
         "world": "/plan?world=" + world,
         "blank": "/build?world=" + world,
         "saved": f"/build?world={world}&documentId={other}",
+        "empty": f"/plan?world={world}&documentId={pid}",
         "prep": f"/plan?world={world}&documentId={pid}",
         "run": f"/play?world={world}&run={run_id}",
     }[surface]
@@ -182,7 +185,7 @@ def exercise(out, bundle, surface):
         len(turns)
         == len(capture["posts"])
         == len(capture["turns"])
-        == (4 if "href" in capture else 3)
+        == (1 if surface == "empty" else 4 if "href" in capture else 3)
     )
     for row, item, post in zip(turns, capture["turns"], capture["posts"], strict=True):
         assert row == (item["saved"]["turn_id"], "completed", 1)
@@ -195,9 +198,16 @@ def exercise(out, bundle, surface):
                 "blank": "build",
                 "saved": "build",
                 "prep": "plan",
+                "empty": "plan",
                 "run": "play",
             }[surface]
         )
+    if surface == "empty":
+        post = capture["posts"][0]
+        assert post.get("work") == pid and not post["capture"]
+        assert report["delta"] == 0 and not receipts
+        print("Empty card discussion completed. Check grounding separately.")
+        return
     assert all(
         post.get("work") == {"run": run_id, "saved": other, "prep": pid}.get(surface)
         for post in capture["posts"][1:3]
@@ -234,7 +244,7 @@ if __name__ == "__main__":
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--live-providers", action="store_true", required=True)
     parser.add_argument(
-        "--case", choices=["world", "blank", "saved", "prep", "run"], required=True
+        "--case", choices=["world", "blank", "saved", "prep", "run", "empty"], required=True
     )
     args = parser.parse_args()
     if not __debug__ or not (args.bundle / "index.html").is_file():

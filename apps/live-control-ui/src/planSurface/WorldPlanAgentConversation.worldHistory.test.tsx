@@ -1,3 +1,4 @@
+import { EmptyPlayableBodyError, PlayableBodyTargetError } from "./agentEdit/planPlayableBodyTarget";
 import * as turnApi from "../api/worldTurnApi";
 import * as attempts from "../agentInteraction/conversationAttemptGroups";
 import { canonicalPendingKey, legacyPendingKey } from '../agentInteraction/pendingTurnSlot';
@@ -6357,6 +6358,33 @@ function selectExplicitPlanChange(){
   if(!summary.closest('details')?.open)fireEvent.click(summary);
   fireEvent.click(screen.getByRole('button',{name:'Request a Plan change'}));
 }
+
+it.each(["discussion", "explicit edit", "stale card"])("separates card body availability from conversation for %s", async mode => {
+  setupApi(history("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", 4, []));
+  const failure = mode === "stale card" ? new PlayableBodyTargetError("Stale card") : new EmptyPlayableBodyError("Empty card");
+  const bridge = {capture: vi.fn().mockRejectedValue(failure), sealAuthoring: vi.fn(), capturePlacementCatalog: vi.fn(), apply: vi.fn()};
+  const outcome = deferred<never>();
+  const post = vi.spyOn(turnApi, "postWorldPlanAgentTurn").mockReturnValue(outcome.promise);
+  const playableTarget = {kind: "scene", id: "scene:arrival"} as const;
+  render(conversationElement({editBridge: bridge, playableTarget}));
+  await waitForConversationReady();
+  ensureWorldGraphAskEnabled();
+  fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target: {value: "Tell me about the old harbor."}});
+  if (mode === "explicit edit") selectExplicitPlanChange();
+  fireEvent.click(screen.getByRole("button", {name: mode === "explicit edit" ? "Propose edit" : "Send message"}));
+  if (mode === "discussion") {
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    const request = post.mock.calls[0]![0];
+    expect(request.playable_target).toMatchObject(playableTarget);
+    expect(request.plan_authoring_capture).toBeUndefined();
+    expect(request.plan_placement_catalog).toBeUndefined();
+    await act(async () => outcome.reject(new Error("Synthetic test completion")));
+  } else {
+    expect(await screen.findByText(failure.message)).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  }
+  expect(bridge.sealAuthoring).not.toHaveBeenCalled();
+});
 
 it('sends a guest Plan discussion without capturing an editor write target', async () => {
   vi.stubEnv('VITE_HOSTED_GUEST_BUDDY', '1');
