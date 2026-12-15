@@ -288,7 +288,7 @@ class _SessionAdmission(AgentConversationService):
             'revision': root['revision'], 'updated_at': root['updated_at'],
             'graph_context_execution': execution})
         _join_turn_fields(candidate.graph_context_receipt, execution,
-                          candidate.completion, candidate.assistant_text)
+                          candidate.completion, candidate.assistant_text, provenance=candidate.provenance)
         _join_turn_lifecycle(candidate)
         owner._pending = candidate, image if owner.build_ballot or owner._opening_checkpoint is not None else image.storage
         return candidate

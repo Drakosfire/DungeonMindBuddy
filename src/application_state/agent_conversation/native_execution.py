@@ -1427,10 +1427,10 @@ def validate_turn_fields(receipt, execution, provenance, intent_fingerprint, com
     if (t.canonical_sha256(provenance) != receipt.provenance_sha256
             or t.submitted_turn_intent_fingerprint_v2(execution.policy.action.intent) != intent_fingerprint):
         raise ValueError("Stored shared native request or provenance differs from admission")
-    _join_turn_fields(receipt, execution, completion, assistant_text)
+    _join_turn_fields(receipt, execution, completion, assistant_text, provenance=provenance)
 
 
-def _join_turn_fields(receipt, execution, completion, assistant_text):
+def _join_turn_fields(receipt, execution, completion, assistant_text, *, provenance=None):
     """Complete the structural join after the caller has checked the context binding."""
     if uses_build_source_observation(execution):
         from .build_source_free import _join_build_turn_completion
@@ -1457,6 +1457,18 @@ def _join_turn_fields(receipt, execution, completion, assistant_text):
         raise ValueError('Shared native completion requires exact retained text and binding')
     from .native_completion import _join_retained_completion
 
+    if execution.policy.action.surface_id == "plan" and getattr(completion, "answer_segments", None):
+        if provenance is None:
+            raise ValueError("Plan answers require their original provenance")
+        from .build_related_pages import plan_session_references
+        owners = {(ref.object_id, ref.revision, ref.content_sha256)
+                  for ref in plan_session_references(execution, provenance)}
+        for segment in getattr(completion, "answer_segments", ()):
+            supports = segment.supports if isinstance(segment, t.SessionSummaryV1) else (segment,)
+            for support in supports:
+                if (isinstance(support, t.SurfaceAuthoredQuoteV1) and support.source_kind == "session"
+                        and (support.object_id, support.revision, support.owner_sha256) not in owners):
+                    raise ValueError("Plan citation differs from its frozen session review")
     binding = bindings[0]
     _join_retained_completion(completion, receipt, execution, binding.provider_attempt_id, binding.claim_graph_event_ids)
 

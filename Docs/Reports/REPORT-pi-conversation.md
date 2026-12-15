@@ -1104,3 +1104,16 @@ revisions and rejects changed content. Explicit sources keep their admission
 references. Focused tests cover a later review, a corrupt digest, duplicate
 and foreign pins, and the saved-page boundary. A clean mounted sample still
 needs independent proof of all reads.
+
+At 009d8bfc1a7, mounted run `late4-63217172` observed zero source starts
+and a clean writer request. PLAN-CARDS-1 remains unproven on source isolation.
+The two edit variants passed. Clarification gaps and 92 unobserved cases
+remain. Median 2,703 ms, Prep 5,576 ms. Five gpt-6-luna calls used 9,419
+input and 630 output tokens. Eleven Jev 1.14.0 calls used 13,291 input
+and 1,672 output tokens. Full cost unavailable. Seed cleanup verified.
+
+Independent review found a retained citation could disagree with its review
+pin. The shared native Turn check now compares session excerpts and summary
+supports to run, revision and digest from either admission or the catalog.
+The source-required fixture quotes a reflection through the real writer
+contract, reloads the answer and rejects missing or altered pins.

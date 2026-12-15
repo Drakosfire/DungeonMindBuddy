@@ -641,7 +641,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None, cite_review=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -1096,6 +1096,12 @@ def _ordinary_native_case(
                         if not connected_review:
                             segments.append(dict(kind='related_page_claim',text=related_answer,
                                 read_id='page0',supporting_quotes=[related_quote]))
+            if cite_review:
+                import re
+                note = re.search(r"^\[([^\]]+)\] Visit the old quay\.$", prose, re.MULTILINE)
+                assert note is not None, prose
+                segments.append(dict(kind="session_summary", text="A visit to the old quay was suggested.",
+                                     selection_ids=[note[1]]))
             candidate={'schema':NATIVE_ANSWER_POLICY,'answer_segments':segments,
                 'limitations':limitations,'requested_detail_gaps':[]}
             if connected_review:
@@ -1989,7 +1995,7 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     monkeypatch.setattr(plan_source_turn, "prepare_selective_query", selective)
     turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
         None, None, False, native_read_admission_probes,
-        related_page=saved_page_only, saved_page_only=saved_page_only)
+        related_page=saved_page_only, saved_page_only=saved_page_only, cite_review=not saved_page_only)
     assert len(calls) == (0 if saved_page_only else 1)
     assert lookups == ([] if saved_page_only else [(turn.provenance.world_id, 3)])
     if saved_page_only:
@@ -1998,6 +2004,17 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     assert [(str(pin.run_id), pin.review_revision) for pin in pins] == [(run, 2)]
     import json
     execution = turn.graph_context_execution
+    summary = turn.completion.answer_segments[-1]
+    assert summary.kind == "session_summary" and summary.supports[0].owner_sha256 == pins[0].sha256
+    for changed in ("removed", "review_revision", "sha256"):
+        raw = json.loads(turn.model_dump_json(by_alias=True))
+        packet, = (row["sessions"] for row in raw["graph_context_execution"]["events"] if row.get("sessions"))
+        if changed == "removed":
+            packet.clear()
+        else:
+            packet[0][changed] = 3 if changed == "review_revision" else "b"*64
+        with pytest.raises(ValueError, match="frozen session review"):
+            type(turn).model_validate_json(json.dumps(raw))
     for invalid in ("duplicate", "foreign"):
         raw = json.loads(execution.model_dump_json(by_alias=True))
         packet, = (row["sessions"] for row in raw["events"] if row.get("sessions"))

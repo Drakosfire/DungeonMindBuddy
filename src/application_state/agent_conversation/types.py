@@ -7420,7 +7420,7 @@ class Turn(StrictModel):
             _join_turn_lifecycle(self)
             _join_context_binding(self.graph_context_receipt, self.graph_context_execution)
             _join_turn_fields(self.graph_context_receipt, self.graph_context_execution,
-                              self.completion, self.assistant_text)
+                              self.completion, self.assistant_text, provenance=self.provenance)
         if isinstance(self.graph_context_execution, PlayWorldGraphExecutionV1):
             from .authored_graph_references import validate_native_capture_identity
             validate_native_capture_identity(self.graph_context_execution,
