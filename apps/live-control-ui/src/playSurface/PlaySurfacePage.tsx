@@ -32,6 +32,7 @@ import {
   getPlayRun,
   getPlayRunReferenceManifest,
   getCommittedWorkspaceRevision,
+  hasWorldSessions,
   listWorldPlayRuns,
   listWorldOwnedPlans,
   getWorldOwnedPlanSnapshot,
@@ -400,14 +401,15 @@ function PlayChooser({
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const trashInventoryVersion = useWorkspaceInventoryVersion(selectedWorldId);
-  const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "recovery_pending">("loading");
+  const [inventory, setInventory] = useState<"loading" | "ready" | "guest-empty" | "unavailable" | "recovery_pending">("loading");
+  const status = inventory === "guest-empty" ? "ready" : inventory;
   const [detail, setDetail] = useState<string | null>(null);
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [linkedPlanTitle, setLinkedPlanTitle] = useState<string | null>(null);
   const [guestExample, setGuestExample] = useState<WorldOwnedCommittedRevisionV2 | null>(null);
   const checkGuestExample = guestBuildActive() && !requestedPlanId;
-  const showGuestExample = checkGuestExample && status === "ready" && records.length === 0;
+  const showGuestExample = checkGuestExample && inventory === "guest-empty";
   const example = showGuestExample && guestExample?.world_id === selectedWorldId ? guestExample : null;
   const initialPlanId = requestedPlanId ?? example?.document_id ?? null;
   const latestOnly = Boolean(requestedPlanId && !recoveryRunId);
@@ -462,15 +464,20 @@ function PlayChooser({
     if (selectedWorldId && !requestedPlanId && !checkGuestExample) {
       setRecords([]);
       setDetail(null);
-      setStatus("ready");
+      setInventory("ready");
       return;
     }
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
-      setStatus("loading");
+      setInventory("loading");
       setRecords([]);
       try {
+        if (selectedWorldId && checkGuestExample) {
+          const present = await hasWorldSessions(selectedWorldId, controller.signal);
+          if (!cancelled) setInventory(present ? "ready" : "guest-empty");
+          return;
+        }
         const listed = selectedWorldId
           ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, latestOnly, signal: controller.signal })
           : await listPlayRuns({}, controller.signal);
@@ -479,20 +486,20 @@ function PlayChooser({
         setRecords(listed.records.filter(record => selectedWorldId
           ? record.schema_version === "dmb_world_play_run_record_v2" && record.world_id === selectedWorldId
           : record.schema_version === "dmb_play_run_record_v1"));
-        setStatus("ready");
+        setInventory("ready");
       } catch (error) {
         if (cancelled) return;
         if (error instanceof LiveApiError && error.status === 503) {
           if (isApplicationStateUnavailableMessage(error.message)) {
-            setStatus("unavailable");
+            setInventory("unavailable");
             setDetail(error.message);
             return;
           }
-          setStatus("recovery_pending");
+          setInventory("recovery_pending");
           setDetail(error.message);
           return;
         }
-        setStatus("unavailable");
+        setInventory("unavailable");
         setDetail(error instanceof Error ? error.message : "Play Runs are unavailable.");
       }
     })();

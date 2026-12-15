@@ -3601,6 +3601,16 @@ export async function listLibrarySessions(worldId: string, signal: AbortSignal, 
   return { items: rows, next: page.has_more && last ? { createdAt: last.created_at, runId: last.run_id } : undefined };
 }
 
+export async function hasWorldSessions(worldId: string, signal: AbortSignal): Promise<boolean> {
+  const result = await apiFetch<{world_id: string; has_sessions: boolean}>(
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}&view=presence`, {signal},
+  );
+  if (result?.world_id !== worldId || typeof result.has_sessions !== "boolean") {
+    throw new TypeError("Session presence does not match the selected World.");
+  }
+  return result.has_sessions;
+}
+
 export async function listWorldPlayRuns(
   worldId: string,
   { artifactId, signal, latestOnly }: { artifactId?: string | null; signal?: AbortSignal; latestOnly?: boolean } = {},

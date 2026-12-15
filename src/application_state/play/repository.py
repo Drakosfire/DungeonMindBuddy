@@ -94,6 +94,18 @@ def lock_run(
     return run
 
 
+def has_world_sessions(conn: psycopg.Connection, world_id: str) -> bool:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """SELECT EXISTS (
+                SELECT 1 FROM play.run
+                WHERE world_id = %s AND campaign_id IS NULL AND lifecycle_status = 'active'
+            ) AS present""",
+            (world_id,),
+        )
+        return cur.fetchone()["present"]
+
+
 def list_runs(
     conn: psycopg.Connection,
     *,

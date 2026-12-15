@@ -129,6 +129,7 @@ it.each(["wrong World", "expired session", "idle expiry"])("reuses the guest Wor
       name: expired ? "Fresh Sizzek World" : "Sizzek World", session_remaining_ms: 60_000,
     });
     if (path.startsWith("/api/live/world-play-runs/v2/active?")) return response(200, { schema_version: "dmb_world_play_active_run_v2", world_id: worldId, run_id: null, selected_at: null });
+    if (path === `/api/live/world-play-runs/v2?world_id=${worldId}&view=presence`) return response(200, {world_id:worldId, has_sessions:false});
     if (path.startsWith("/api/live/world-play-runs/v2?")) return response(200, { schema_version: "dmb_world_play_runs_list_v2", world_id: worldId, records: [], source_titles: {} });
     if (path.startsWith("/api/live/workspace-documents/world-runbooks?")) return response(200, { schema_version: "dmb_world_owned_runbooks_list_v2", scope_mode: "world", world_id: worldId, records: [] });
     if (path === documentPath) return new Promise<Response>(resolve => { finishDocument = resolve; });

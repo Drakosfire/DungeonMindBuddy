@@ -330,6 +330,11 @@ class SessionSummary(BaseModel):
 SESSION_PAGE_SIZE = 40
 
 
+class SessionPresence(BaseModel):
+    world_id: str
+    has_sessions: bool
+
+
 class SessionPage(BaseModel):
     items: list[SessionSummary]
     has_more: bool
@@ -845,11 +850,11 @@ def list_world_play_runs(
     world_id: str,
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
-    library: bool = False,
+    view: Literal["library", "presence"] | None = None,
     before: tuple[datetime, uuid.UUID] | None = None,
-) -> WorldPlayRunsListResponse | SessionPage:
+) -> WorldPlayRunsListResponse | SessionPage | SessionPresence:
     from application_state.errors import ApplicationStateError
-    from application_state.play.service import list_world_play_run_aggregates
+    from application_state.play.service import has_world_sessions, list_world_play_run_aggregates
 
     canonical_world_id = _validate_world_id(world_id)
     resolved_artifact_id = (
@@ -858,16 +863,18 @@ def list_world_play_runs(
         else _validate_playable_artifact_id(playable_artifact_id)
     )
     try:
+        if view == "presence":
+            return SessionPresence(world_id=canonical_world_id, has_sessions=has_world_sessions(canonical_world_id))
         aggregates = list_world_play_run_aggregates(
             world_id=canonical_world_id,
             playable_artifact_id=resolved_artifact_id,
             latest_only=latest_only,
             before=before,
-            limit=SESSION_PAGE_SIZE + 1 if library else None,
+            limit=SESSION_PAGE_SIZE + 1 if view == "library" else None,
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc
-    if library:
+    if view == "library":
         # The aggregate reader already verified ownership, source pins, manifests and progress.
         summaries = []
         for item in aggregates[:SESSION_PAGE_SIZE]:

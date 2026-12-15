@@ -1925,3 +1925,18 @@ it("reads World library sessions with cookies and rejects mismatched deletion ta
     await expect(read()).rejects.toThrow(/selected World/);
   }
 });
+
+it("only accepts an explicit session presence flag for the requested World", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const read = () => api.hasWorldSessions("managed", new AbortController().signal);
+  for (const value of [true, false]) {
+    fetch.mockResolvedValueOnce(Response.json({world_id:"managed", has_sessions:value}));
+    await expect(read()).resolves.toBe(value);
+  }
+  for (const bad of [{world_id:"other", has_sessions:false}, {world_id:"managed"}, {world_id:"managed", has_sessions:0}]) {
+    fetch.mockResolvedValueOnce(Response.json(bad));
+    await expect(read()).rejects.toThrow(/selected World/);
+  }
+});
