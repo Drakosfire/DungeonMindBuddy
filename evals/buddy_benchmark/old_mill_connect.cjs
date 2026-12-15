@@ -28,6 +28,10 @@ async function run() {
       if (!(await composer.isVisible()))
         await page.locator(".plan-conversation-dock__launcher").getByRole("button").click();
       await composer.waitFor();
+      await page
+        .locator(".world-plan-visual-editor .ProseMirror:visible")
+        .getByText("At noon the bakers serve apple pie beneath the orchard trees.", { exact: true })
+        .waitFor();
     }
     const api = "/api/live/agent/worlds/" + world;
     const read = async (path, data) => {
@@ -119,7 +123,31 @@ async function run() {
     assert.equal(result.after.completeness.status, "complete");
     assert.equal(posts.length, 1);
     await page.getByText(write, { exact: true }).waitFor();
-    assert.match(await page.getByRole("log").innerText(), /Elira Vale.*leads.*Northern Watch/s);
+    function checkPrep(turn) {
+      assert.equal(turn.world_id, world);
+      assert.equal(turn.provenance.surface_id, "plan");
+      const work = turn.provenance.primary_work;
+      assert.equal(work.resolution, "resolved");
+      assert.equal(work.kind, "plan");
+      assert.equal(work.object_id, env.DMB_BENCHMARK_DOCUMENT_ID);
+      assert.equal(work.revision_n, 1);
+    }
+    checkPrep(saved);
+    assert.equal(saved.assistant_text, "Saved in Graph — Elira Vale → leads → Northern Watch.");
+    async function checkReply() {
+      await page.getByRole("log").getByText(saved.assistant_text, { exact: true }).waitFor();
+      for (const [name, key, id] of [
+        ["node", "node", edge.source_id],
+        ["relationship", "edge", edge.id],
+      ]) {
+        const target = new URL(await link(name).getAttribute("href"), origin);
+        assert.equal(target.origin, origin);
+        assert.equal(target.pathname, "/graph");
+        assert.equal(target.searchParams.get("world"), world);
+        assert.equal(target.searchParams.get(key), id);
+      }
+    }
+    await checkReply();
     assert.equal(result.trace.attempts[0].terminal_status, "completed");
     assert(
       result.trace.attempts[0].observations.some(
@@ -172,6 +200,7 @@ async function run() {
     assert.notEqual(found.conversation_id, saved.conversation_id);
     assert.equal(found.sequence, 1);
     assert.equal(found.user_text, lookup);
+    checkPrep(found);
     assert.equal(found.client_turn_id, posts[1]);
     assert.equal(found.status, "completed");
     assert(!found.graph_write_receipt);
@@ -193,6 +222,7 @@ async function run() {
       new URL(await link("relationship").getAttribute("href"), origin).searchParams.get("edge"),
       edge.id,
     );
+    await checkReply();
     assert.equal((await outcome(posts[0])).saved_turn.turn_id, saved.turn_id);
     assert.deepEqual(await graph(), result.after);
     assert.equal(posts.length, 2);
