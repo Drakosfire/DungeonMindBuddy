@@ -49,3 +49,30 @@ Run the control first. Add `--arm B --control "$OUT"` to the retrieval command, 
 Claims, graph walks, and passage vectors share row positions within their respective indexes. The adapter checks fixed input digests, ID order, source version, physical page and evidence membership. It reuses 3C claim representations built from the saved 3B record fields and quoted evidence. The 3B native passage vectors encode the original native text. Lexical lookup, residual ranking and packet rendering preserve the Docling grid as HTML. C therefore measures a grouped change in evidence units, text representation and vector cache.
 
 F–H build only from native evidence and accepted proposals. Use a benchmark mount with no reviewed graph in the model directory for isolation checks. The admission process still verifies the reference artifacts locally. Rebinding in C–E cannot serve as evidence for automatic ownership. Always report the frozen score alongside the repeated-text ownership sensitivity from the 3C collision audit.
+
+## Construction gate
+
+Use OverMind #142 or later. The gate reserves the run before loading the corpus.
+Each arm runs in a fresh process. It measures live indexes, support, table cells,
+subqueries, MPNet, Ettin and the downstream adjacency actually read by traversal.
+A typed walk must deliver another supported object. Mechanics references and
+role links are measured separately. A zero or missing required signal blocks
+the arm before opening the packet stream. Capability presence does not certify
+per-query utilization, coverage or semantic correctness. Probes warm the models
+before query timing. Do not compare first-query cold times to archived runs.
+The paired 3B diagnostic uses the maintained trial loop with both workers
+verified before scoring. Start it with PYTHONHASHSEED=0. Its --check is plan-only.
+
+For the 3D regression, run the comparison command with --probe-only on the
+saved D and E plans, using separate new outputs. Compare each snapshot directory
+byte for byte to its archive. Both matched in the offline check. Each had
+13,861 passage vectors, 26,514 supported claim rows and 4,507 role links.
+
+| Arm | Typed directed edges | Mechanics links | Reached a typed destination | Result |
+| --- | ---: | ---: | --- | --- |
+| D | 2,966 | 777 | Yes | Verified |
+| E | 0 | 0 | No | Blocked |
+
+E retained the typed-followups declaration despite losing the usable walk.
+This invalidates attribution of the entire citation drop to extraction.
+No benchmark questions, Writer or new extraction were needed for this check.
