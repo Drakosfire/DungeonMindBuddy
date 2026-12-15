@@ -194,7 +194,7 @@ def exercise(out, bundle, case):
         with worker(*args, crash=True) as first, drive(*browser) as client:
             checkpoint = restart_point(first, client, world, before, operations, joined)
             with worker(*args, crash=False):
-                assert client.wait(timeout=350 if joined else 200) == 0
+                assert client.wait(timeout=500 if joined else 200) == 0
     else:
         with mount(*args), drive(*browser) as client:
             assert client.wait(timeout=280) == 0
@@ -215,7 +215,9 @@ def exercise(out, bundle, case):
             prior.append(result["concurrent"]["saved_turn"])
             assert len({turn["conversation_id"] for turn in prior + [
                 result["write"]["saved_turn"], result["lookup"]["saved_turn"]]}) == 5
-            # The newer answer must finish before the original lease expires.
+            # Bracket the unmodified lease with the independent answer and takeover.
+            resumed = datetime.fromisoformat(result["trace"]["attempts"][1]["started_at"])
+            assert resumed >= checkpoint["expiry"]
             assert conn.execute(
                 "SELECT completed_at < %s FROM agent.turn WHERE turn_id=%s",
                 (checkpoint["expiry"], prior[-1]["turn_id"]),
@@ -390,9 +392,9 @@ def server_process(bundle, sock, world, principal, ready, stop, crash):
         ready.set()
         if crash:
             # A process which exits abruptly must not leave an event waiter.
-            time.sleep(300)
+            time.sleep(600)
         else:
-            stop.wait(300)
+            stop.wait(600)
 
 
 @contextmanager
@@ -418,7 +420,7 @@ def worker(bundle, sock, world, principal, *, crash):
 
 
 def restart_point(first, client, world, before, operations, joined):
-    deadline = time.monotonic() + 100
+    deadline = time.monotonic() + (380 if joined else 100)
     while first.is_alive() and client.poll() is None and time.monotonic() < deadline:
         first.join(0.1)
     assert first.exitcode == 86, "No committed operation observed before interruption"

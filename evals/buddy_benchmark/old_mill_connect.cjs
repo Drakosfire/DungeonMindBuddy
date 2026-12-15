@@ -105,9 +105,14 @@ async function run() {
       if (joined) {
         await lost;
         // Wait for the replacement server to answer before starting a different chat.
-        const partial = await graph();
+        const partial = result.partial = await graph();
+        assert.equal(partial.completeness.status, "complete");
+        const corvin = partial.nodes.find(n => n.name === "Corvin Vale");
+        assert.equal(corvin.kind, "person");
+        assert.deepEqual(partial.nodes.filter(n => n.id !== corvin.id), before.nodes);
         const sibling = partial.edges.find(e => e.predicate === "sibling_of");
-        assert(sibling);
+        assert.equal(sibling.source_id, corvin.id);
+        assert.equal(sibling.target_id, before.nodes.find(n => n.name === "Elira Vale").id);
         assert.deepEqual(partial.edges.filter(e => e !== sibling), before.edges);
         await fresh("[TEST] Old Mill concurrent");
         await send(lookup);
@@ -156,6 +161,11 @@ async function run() {
       assert.equal(corvin.name, "Corvin Vale");
       assert.equal(corvin.kind, "person");
       assert.deepEqual(after.nodes.filter(n => n.id !== corvin.id), before.nodes);
+      if (joined) {
+        assert.deepEqual(corvin, result.partial.nodes.find(n => n.name === "Corvin Vale"));
+        assert.deepEqual(after.edges.find(e => e.predicate === "sibling_of"),
+          result.partial.edges.find(e => e.predicate === "sibling_of"));
+      }
       const expected = [["sibling_of", "Elira Vale"]];
       if (compound) expected.push(["smuggler_at", "Old Mill"]);
       const added = after.edges.filter(e => !before.edges.some(old => old.id === e.id));
