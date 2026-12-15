@@ -1345,17 +1345,15 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     assert decide(.5, 1).original_account is None
 
 
-@pytest.mark.parametrize("surface", ["world", "build", "plan", "run"])
-def test_revision_choice_stays_in_the_offer(surface):
+@pytest.mark.parametrize("offers", [False, True])
+def test_world_discussion_does_not_send_authors_to_edit_manually(offers):
     from application_state.agent_conversation.response_prompt import compose_response_prompt
-    prompt = compose_response_prompt(task="build_discussion" if surface == "build" else "answer",
-        world_discussion=surface == "world", plan_discussion=surface == "plan",
-        run_discussion=surface == "run", revision_offers=True)
-    offer, = [c for c in prompt.components if c.name == "revision_offer"]
-    assert "ask which one to revise in that same revision_offer" in offer.text
-    assert "Never promise or report a save" in offer.text
+    prompt = compose_response_prompt(world_discussion=True, revision_offers=offers)
+    assert "A citation does not select an edit target" in prompt.instructions
+    assert "Only a verified receipt" in prompt.instructions
     assert "tell the user where to apply it" not in prompt.instructions
     assert "cannot edit or save" not in prompt.instructions
+    assert any(c.name == "revision_offer" for c in prompt.components) is offers
 
 
 def test_revision_offer_needs_literal_author_and_account_witnesses():

@@ -218,7 +218,7 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
         from .revision_offer import GUIDANCE
         if (not world_discussion and not plan_discussion and not run_discussion and task != "build_discussion") or rules_instructions or (current_draft and current_draft.get("requested_change")):
             raise ValueError("Revision offers require ordinary discussion")
-        components += (ResponsePromptComponent("revision_offer", "2", GUIDANCE),)
+        components += (ResponsePromptComponent("revision_offer", "1", GUIDANCE),)
     if build_clarification_choices:
         components += (BUILD_CLARIFICATION_CHOICES,)
     if build_source_status:

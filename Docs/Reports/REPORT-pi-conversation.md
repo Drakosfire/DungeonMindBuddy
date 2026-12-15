@@ -1607,12 +1607,14 @@ selected the correct ledger among six passages and saved only dusk. This is a fa
 one-action workflow. Keep retrieval coverage and first-save timing distinct.
 
 World discussion told Buddy to direct the user to apply the wording manually.
-Remove that instruction. Ask for the remaining choice in the revision offer itself.
+Remove that instruction. Keep the current authorization boundary. Before asking
+for the remaining choice in an offer, bind the answer through the writer and commit.
 An answer choosing one explicitly offered alternative can complete the instruction.
 It cannot grant access or bypass comparison. The receiving writer still needs the
 original account, correction and verified destination.
 
-Direct jev-1.14.0 probes with synthetic dialogue, cost unavailable. Ten World reply
+An experimental classifier change was withheld because the writer loses the choice
+when both alternatives share a paragraph or only one is found. Direct jev-1.14.0 probes with synthetic dialogue, cost unavailable. Ten World reply
 probes before (10,052 input / 1,155 output) and after (10,332 / 1,155) changed
 “The one at dawn” from explain to accept and a bare “Do it” from accept to unclear
 when two alternatives remained. The other eight retained their classifications.

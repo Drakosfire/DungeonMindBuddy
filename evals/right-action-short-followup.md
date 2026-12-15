@@ -145,8 +145,6 @@ The live Jev run used the lab directory buddy-pi-p1/scratch/p1d. All 54 requests
 
 ## Revision replies
 
-For an offer explicitly asking which of two passages to revise with the same correction, test a choice by description and an acceptance naming an alternative. Both should accept. A bare approval cannot choose one. A changed correction is an amendment. A quoted approval, factual answer to an ordinary question or request for preview cannot authorize editing.
-
 Keep these additional contrasts separate from the frozen baseline. In saved Build and World, start with a cited account, earlier instructions to write a draft in chat, then a correction and a specific offer. Start each contrast from that same offer. Inspect the stored response and next objective independently of visible text. Keep expected labels outside the model input.
 
 | Current reply | Expected relation |

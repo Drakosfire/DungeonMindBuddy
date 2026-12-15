@@ -18,9 +18,7 @@ QUESTION_TEMPLATE = (
     "when the author directs this revision to a different named page instead, new_topic for unrelated work. "
     "Choose unclear for competing offers "
     "or uncertain intent. Choose accept ONLY when the author personally and unconditionally directs "
-    "execution of this exact proposal now. Choosing between alternatives explicitly offered for "
-    "this edit completes the instruction. Choosing one is not a change of destination. "
-    "A factual answer without an offered edit is not acceptance."
+    "execution of this exact proposal now without changing the destination."
 )
 
 
