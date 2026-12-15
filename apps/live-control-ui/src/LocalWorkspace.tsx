@@ -3,7 +3,7 @@ import {SavedStatblockProvider} from './statblocks/SavedStatblockSession';
 import { DocumentReferenceSurfaceHost } from './documentReference/DocumentReferenceSurfaceHost';
 import type { ReactNode } from "react";
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
-import { WarmWorldGraphProvider } from "./appEntryShared";
+import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
 import { useSelectedWorld } from "./selectedWorld/SelectedWorldContext";
