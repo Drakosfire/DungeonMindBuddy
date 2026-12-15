@@ -2903,7 +2903,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
       <PlanTourObservation label={title} verified={currentTourPlan} error={startPlayError} saved={tourPlanSave} registryRevision={savedBasis.status==="verified"?savedBasis.revision:null}/>
       <WorldPlanSurfaceContext
         worldId={worldId}
-        worldName={worldName}
         documentId={documentId}
         documentTitle={title}
         localDraftId={localDraftId}
