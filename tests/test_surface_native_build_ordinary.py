@@ -1399,8 +1399,15 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             return publish_native_text_source_evidence(repository=lane.repo,
                 domain_contract=dungeonbuddy_world_domain_contract(),
                 semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=request)
+        admission_key = 'human-selected-source'
+        if native_origin and failure == "quoted_native_offer":
+            from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
+                workspace_admission_id, WHOLE_DOCUMENT_SPAN_REF)
+            span["client_ref"] = WHOLE_DOCUMENT_SPAN_REF
+            admission_key = workspace_admission_id(SimpleNamespace(native_world_id=world, binding_version=1),
+                world, original.document_id, original.revision, sha256(raw).hexdigest())
         primary = NativeTextSourceAdmissionV1(
-                space_id=world,admission_id='human-selected-source',origin=native_origin,expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                space_id=world,admission_id=admission_key,origin=native_origin,expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans)
         admission = publish_selected_text(primary)

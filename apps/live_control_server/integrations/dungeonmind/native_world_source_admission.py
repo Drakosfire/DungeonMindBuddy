@@ -133,6 +133,11 @@ def _stable_id(prefix: str, *parts: str) -> str:
     return f"{prefix}:{hashlib.sha256(payload).hexdigest()}"
 
 
+def workspace_admission_id(binding, world_id, document_id, revision, digest):
+    return _stable_id("dmb-world-source", binding.native_world_id, str(binding.binding_version),
+                      world_id, str(document_id), str(revision), digest)
+
+
 def _descriptors(repository, space_id, revision_id):
     snapshot = repository.get_revision(space_id, revision_id)
     if snapshot is None:
@@ -254,15 +259,8 @@ def _load_exact_snapshot(
             status_code=exc.status_code,
         ) from exc
     world_binding = _source_world_binding(root, record.world_id)
-    admission_id = _stable_id(
-        "dmb-world-source",
-        world_binding.native_world_id,
-        str(world_binding.binding_version),
-        record.world_id,
-        record.document_id,
-        str(snapshot.loaded_revision),
-        actual_digest,
-    )
+    admission_id = workspace_admission_id(world_binding, record.world_id, record.document_id,
+                                          snapshot.loaded_revision, actual_digest)
     return snapshot, body_bytes, actual_digest, admission_id, world_binding
 
 
