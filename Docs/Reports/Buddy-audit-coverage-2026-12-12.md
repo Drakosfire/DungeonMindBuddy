@@ -1333,3 +1333,21 @@ only the OCR call's 503 to the existing client code. Preserve invalid PNG
 422, authorization and generation failures. No worker requests in tests.
 34 extraction tests, 15 UI cases and both TypeScript checks passed.
 This does not change service availability or establish the hosted cause.
+
+### Explicit PDF region selection at 422a3d3cb9a
+
+Reviewed apps/live-control-ui/src/api/retainedPdfRegions.ts 35–130,
+buildSurface/BuildSurfacePage.tsx 66–69 and 122, BuildPdfPreview.tsx
+169–186, 396–410, 453–478 and 523–616, BuildPdfCaptureReview.test.tsx
+242–308 and StartPdfStatblockReview.tsx 56–83 and 93–129. Hosted verification
+on 49482698930 required manually removing page one after adding a page-five
+crop. A catalog placeholder had doubled as an extraction selection. Keep
+the receipt for reuse and restore coordinates only from a matching shortcut
+or explicit region. Preserve whole-document extraction as an explicit action.
+
+The regression rendered the unwanted selected-regions heading before the
+fix. Afterward one document open and one later crop request supplied just
+that crop with the original digest, without uploading again. For a single
+later crop this avoids sending two regions instead of one and removes the
+manual removal step. 56 viewer and extraction tests, 11 selected catalog
+tests and both TypeScript checks passed. No OCR throughput claim.

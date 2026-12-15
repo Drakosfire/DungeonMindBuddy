@@ -166,15 +166,15 @@ function restoredSelection(locator?: PdfLocator) {
   };
 }
 
-export function PdfPages({ file, worldId, restored, onRetained, readOnly = false, navigationHost, toolbarControls }: {
-  file: File; worldId?: string; restored?: PdfLocator;
+export function PdfPages({ file, worldId, restored, initialReceipt, onRetained, readOnly = false, navigationHost, toolbarControls }: {
+  file: File; worldId?: string; restored?: PdfLocator; initialReceipt?: PdfReceipt;
   onRetained?: (locator: PdfLocator) => void;
   readOnly?: boolean;
   navigationHost?: HTMLElement | null;
   toolbarControls?: ReactNode;
 }) {
   const [admission] = useState(() => ({ id: crypto.randomUUID(), createdAt: new Date().toISOString() }));
-  const [receipt, setReceipt] = useState<PdfReceipt | undefined>(restored);
+  const [receipt, setReceipt] = useState<PdfReceipt | undefined>(restored ?? initialReceipt);
   const [sourcePending, setSourcePending] = useState(false);
   const [sourceNotice, setSourceNotice] = useState<{ id: number; error?: string }>();
   const [statblockRegions, setStatblockRegions] = useState<PdfLocator[]>(() => restored ? [restored] : []);
@@ -521,7 +521,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
 }
 
 export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOpen, toolbarControls, persistShortcuts = true }: { worldId?: string; initialFile?: File; initialRetained?: RetainedPdf | string; onPdfOpen?: () => void; toolbarControls?: ReactNode; persistShortcuts?: boolean }) {
-  const [selection, setSelection] = useState<{ file: File; version: number; restored?: PdfLocator } | undefined>(() => initialFile ? { file: initialFile, version: 0 } : undefined);
+  const [selection, setSelection] = useState<{ file: File; version: number; receipt?: PdfReceipt; restored?: PdfLocator } | undefined>(() => initialFile ? { file: initialFile, version: 0 } : undefined);
   const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState(false);
   const [retained, setRetained] = useState<RetainedPdf[]>(() =>
@@ -613,7 +613,7 @@ export function BuildPdfPreview({ worldId, initialFile, initialRetained, onPdfOp
       </ul>}
       {reopening && initialRetained && <p role="status">Opening PDF…</p>}
       {reopenError && <p role="alert">{reopenError}</p>}
-      {selection && <PdfPages key={`${worldId ?? ""}:${selection.version}`} file={selection.file} worldId={worldId} restored={selection.restored} onRetained={persistShortcuts ? saveLocator : undefined} toolbarControls={toolbarControls} />}
+      {selection && <PdfPages key={`${worldId ?? ""}:${selection.version}`} file={selection.file} worldId={worldId} initialReceipt={selection.receipt} restored={selection.restored} onRetained={persistShortcuts ? saveLocator : undefined} toolbarControls={toolbarControls} />}
     </div>
   );
 }
