@@ -1,6 +1,6 @@
 import {cleanup, fireEvent, render, screen} from "@testing-library/react";
 import {afterEach, expect, it} from "vitest";
-import {hasRecognizablePdfStatblockStructure, PdfStatblockCandidate} from "./PdfStatblockCandidate";
+import {PdfStatblockCandidate} from "./PdfStatblockCandidate";
 
 afterEach(cleanup);
 const locator = {source_revision_id:"srev:test",content_sha256:"a".repeat(64),page:5,left:0,top:0,right:1,bottom:1};
@@ -141,7 +141,26 @@ it("does not offer a statblock preview for a captured name table", () => {
 
 it("recognizes a single OCR substitution in size when the mechanics agree", () => {
   const text = "Example tree\nHuqe plant, unaligned\nArmor Class 11\nHit Points 39\nSTR DEX CON INT WIS CHA\n17 9 15 7 10 10";
-  expect(hasRecognizablePdfStatblockStructure(text)).toBe(true);
-  expect(hasRecognizablePdfStatblockStructure(text + "\nSmell the flowers, then move away.")).toBe(true);
-  expect(hasRecognizablePdfStatblockStructure(text.replace("Hit Points 39\n", ""))).toBe(false);
+  const preview = (value: string) => <PdfStatblockCandidate requireComplete locator={locator} text={value} />;
+  const view = render(preview(text));
+  const button = () => screen.queryByRole("button", {name:"Preview statblock fields"});
+  expect(button()).toBeInTheDocument();
+  view.rerender(preview(text + "\nSmell the flowers, then move away."));
+  expect(button()).toBeInTheDocument();
+  view.rerender(preview(text.replace("Hit Points 39\n", "")));
+  expect(button()).toBeNull();
+});
+
+it("does not discard escaped source text when checking a score row", () => {
+  const text = "Moss Giant\nLarge giant, neutral\nArmor Class 14\nHit Points 59\nSTR DEX CON INT WIS CHA\n17 9 15 7 10 10 &lt;uncertain&gt;";
+  render(<PdfStatblockCandidate locator={locator} text={text} />);
+  fireEvent.click(screen.getByRole("button", {name:"Preview statblock fields"}));
+  expect(screen.queryAllByRole("definition")).toHaveLength(0);
+  expect(screen.getByText(/Select a region containing/)).toBeInTheDocument();
+});
+
+it("does not borrow unrelated numbers across a large blank gap", () => {
+  const text = "Moss Giant\nLarge giant, neutral\nArmor Class 14\nHit Points 59\nSTR DEX CON INT WIS CHA\n\n\n\n\n\n17 9 15 7 10 10";
+  render(<PdfStatblockCandidate requireComplete locator={locator} text={text} />);
+  expect(screen.queryByRole("button", {name:"Preview statblock fields"})).toBeNull();
 });
