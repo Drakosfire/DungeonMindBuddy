@@ -523,6 +523,32 @@ def test_rebase_and_first_edition_race_freezes_winning_origin(application_state_
         )
 
 
+def test_late_corruption_blocks_earlier_reads_and_replay(application_state_dsn):
+    from application_state.errors import ApplicationStateIntegrityError
+
+    _, _, aggregate = create_source_run()
+    run_id = aggregate.run.run_id
+    cmd = str(uuid4())
+    first = request_for(read(run_id))
+    receipt = save(run_id, first, cmd)
+    save(run_id, request_for(read(run_id)))
+    assert save(run_id, first, cmd) == receipt
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute(
+            "UPDATE play.run_edition_revision SET markdown = markdown || ' damaged' "
+            "WHERE run_id = %s AND revision_n = 2",
+            (run_id,),
+        )
+    for operation in (
+        lambda: read(run_id, revision_n=0),
+        lambda: read(run_id, revision_n=1),
+        lambda: read_command(run_id=str(run_id), world_id=WORLD, command_id=cmd),
+        lambda: save(run_id, first, cmd),
+    ):
+        with pytest.raises(ApplicationStateIntegrityError, match="chain or content hash"):
+            operation()
+
+
 @pytest.mark.parametrize(
     "table,column,value",
     [
@@ -668,7 +694,8 @@ def test_database_head_and_previous_revision_are_same_run_fenced(application_sta
     save(first.run.run_id, request_for(read(first.run.run_id)))
     with psycopg.connect(application_state_dsn) as conn:
         header = edition_repository.get_edition(conn, first.run.run_id)
-        row = edition_repository.revisions(conn, first.run.run_id)[0]
+        with edition_repository.revisions(conn, first.run.run_id) as rows:
+            row, = rows
     # Run B cannot use Run A's revision 1 as its own previous revision.
     with pytest.raises(psycopg.errors.ForeignKeyViolation):
         with psycopg.connect(application_state_dsn) as conn:
