@@ -131,3 +131,24 @@ def test_picker_collapses_only_identical_revision_digest_pairs(application_state
     assert (review_id, name) == (key["review_id"], "Draft")
     assert sorted(refs) == [["one", "a"*64], ["one", "b"*64], ["two", "a"*64]]
     assert read_review(**key) == saved
+
+
+@pytest.mark.parametrize("regions", [
+    {"source_revision_id": "one"},
+    [{"source_revision_id": "one"}, None],
+    [{"source_revision_id": "one"}, {}],
+    [{"source_revision_id": "one"}, {"source_revision_id": 123}],
+    [{"source_revision_id": "one"}, {"source_revision_id": None}],
+])
+def test_inventory_rejects_malformed_regions_even_with_a_match(application_state_dsn, regions):
+    import psycopg
+    from psycopg.types.json import Jsonb
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.pdf_statblock_review import locked_review_inventory
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""INSERT INTO public.pdf_statblock_review (world_id,review_id,revision,payload)
+                        VALUES ('w',%s,1,%s)""", (uuid4(), Jsonb({"regions": regions})))
+        for target in ("one", "other", None):
+            with pytest.raises(ApplicationStateIntegrityError, match="Unresolved"):
+                locked_review_inventory(conn, world_id="w", source_revision_id=target)

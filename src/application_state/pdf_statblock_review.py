@@ -69,15 +69,21 @@ def locked_review_inventory(conn, *, world_id, source_revision_id=None):
     """
     lock_review_inventory(conn, world_id, source_revision_id)
     rows = conn.execute(
-        """SELECT review_id, revision, payload->'regions'
+        """SELECT review_id, revision,
+                  CASE WHEN jsonb_typeof(payload->'regions') = 'array' THEN
+                      ARRAY(SELECT DISTINCT crop->'source_revision_id'
+                            FROM jsonb_array_elements(payload->'regions') crop)
+                  END
            FROM public.pdf_statblock_review WHERE world_id=%s ORDER BY review_id""",
         (world_id,),
     )
     inventory = []
-    for review_id, revision, regions in rows:
-        ids = review_source_ids(regions)
+    for review_id, revision, ids in rows:
+        # Preserve JSON types and validate every ID, even after an exact match.
         if not ids:
             raise ApplicationStateIntegrityError("Unresolved PDF review reference.")
+        for value in ids:
+            _revision_id(value)
         if source_revision_id is None or source_revision_id in ids:
             inventory.append((str(review_id), revision))
     return inventory
