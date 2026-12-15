@@ -196,13 +196,22 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
         raise ValueError("Accepted revision requires current source readers")
     from .revision_objective import prose_retry_action
     retry = prose_retry_action(turn)
-    if response.relation == "redirect":
-        if retry:
-            return decision.model_copy(update={"revision_destination": "unavailable"})
-        from .revision_discovery import redirected_page_leads
-        response.objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
-        destination = (redirected_page_leads(conn, turn.world_id, response.objective.proposal, turn.user_text)
-                       if readers.may_search_pages(turn.world_id) else "unavailable")
+    goal = response.objective
+    if response.relation == "redirect" or goal.awaiting_source == "search" or goal.search_title is not None:
+        from .revision_discovery import redirected_page_leads, titled_page_leads
+        goal.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
+        if retry or not readers.may_search_pages(turn.world_id):
+            destination = "unavailable"
+        elif response.relation == "redirect":
+            destination = redirected_page_leads(conn, turn.world_id, goal.proposal, turn.user_text)
+        elif response.relation == "unclear":
+            destination = "competing"
+        else:
+            destination = titled_page_leads(conn, turn.world_id, goal.proposal,
+                goal.search_title or turn.user_text, clarification=True)
+            if goal.search_title and destination not in ("dirty", "unavailable") and (
+                    not isinstance(destination, RevisionLeads) or destination.candidate_digest() != goal.awaiting_source):
+                destination = "stale"
         return decision.model_copy(update={"revision_destination": destination})
     if target := response.objective.target:
         from .revision_selection import current_passages
