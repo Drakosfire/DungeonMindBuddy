@@ -24,7 +24,7 @@ from apps.live_control_server.services.plan_playable_body_target import (
 from apps.live_control_server.services.play_run_reference_manifest import (
     DerivedV2Membership,
     PlayRunReferenceManifestError,
-    derive_play_run_reference_elements_v2,
+    scan_playable_v2,
     detect_playable_grammar_version,
 )
 
@@ -36,6 +36,7 @@ class EditionStructureError(ValueError):
 class PlayableStructure(NamedTuple):
     frontmatter: str
     membership: DerivedV2Membership
+    opening_beat_id: str | None
     lines: list[str]
     tokens: list[Token]
     blocks: list[_Block]
@@ -56,7 +57,7 @@ def parse_playable_structure(markdown: str) -> PlayableStructure:
     try:
         if detect_playable_grammar_version(markdown) != 2:
             raise EditionStructureError("Run content editions require grammar v2")
-        membership = derive_play_run_reference_elements_v2(markdown)
+        scan = scan_playable_v2(markdown)
         # Preserve a leading UTF8 BOM with the exact frontmatter envelope while
         # parsing the same canonical header as the owning body parser.
         parse_source = markdown[1:] if markdown.startswith("\ufeff") else markdown
@@ -81,18 +82,18 @@ def parse_playable_structure(markdown: str) -> PlayableStructure:
                 raise EditionStructureError(
                     "Option must attach to exactly one top-level list item"
                 )
-        return PlayableStructure(frontmatter, membership, lines, tokens, blocks, attached)
+        return PlayableStructure(frontmatter, scan.membership, scan.opening_beat_id, lines, tokens, blocks, attached)
     except (PlayableBodyTargetError, PlayRunReferenceManifestError) as exc:
         raise EditionStructureError(str(exc)) from exc
 
 
 def structure_signature(markdown: str) -> dict:
     """Retain ordered envelopes, attachment boundaries, parents and edge order."""
-    frontmatter, membership, lines, _, blocks, attached = parse_playable_structure(markdown)
+    structure = parse_playable_structure(markdown)
     ordered = []
     headings: list[tuple[int, int]] = []
-    for block in blocks:
-        marker = attached.get(block.token_index)
+    for block in structure.blocks:
+        marker = structure.attached.get(block.token_index)
         if block.kind == "heading":
             while headings and headings[-1][0] >= block.level:
                 headings.pop()
@@ -100,25 +101,25 @@ def structure_signature(markdown: str) -> dict:
                 {
                     "heading": block.level,
                     "parents": [position for _, position in headings],
-                    "envelope": lines[marker.line] if marker else None,
+                    "envelope": structure.lines[marker.line] if marker else None,
                 }
             )
             headings.append((block.level, len(ordered) - 1))
         elif marker:
             ordered.append(
                 {
-                    "option": lines[marker.line],
+                    "option": structure.lines[marker.line],
                     "parents": [position for _, position in headings],
                 }
             )
     return {
-        "frontmatter": frontmatter,
+        "frontmatter": structure.frontmatter,
         "ordered": ordered,
         "membership": {
             name: [
                 item.model_dump(mode="json", exclude_none=True) for item in items
             ]
-            for name, items in zip(membership._fields, membership)
+            for name, items in structure.membership._asdict().items()
         },
     }
 

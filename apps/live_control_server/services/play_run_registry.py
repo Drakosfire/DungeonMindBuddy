@@ -433,53 +433,16 @@ def _progress_is_empty(progress: PlayRunProgress) -> bool:
 
 
 def derive_v2_opening_beat_id(markdown: str) -> str | None:
-    """First spine Beat in pinned document order, else first Beat, else None.
-
-    Manifest array order is not document-order authority. Opening Beat is taken
-    from BF1 fence/grammar-admitted markers in exact WorkRevision document
-    order — not a raw line scan that would treat fenced examples as Beats.
-    """
+    """First spine Beat in pinned document order, else first Beat, else None."""
     from apps.live_control_server.services.play_run_reference_manifest import (
         PlayRunReferenceManifestError,
-        V2_BEAT_MARKER_RE,
-        _closes_fence,
-        _opening_fence,
-        derive_play_run_reference_elements_v2,
+        scan_playable_v2,
     )
 
     try:
-        derived = derive_play_run_reference_elements_v2(markdown)
+        return scan_playable_v2(markdown).opening_beat_id
     except PlayRunReferenceManifestError:
         return None
-    admitted = {beat.beat_id: beat.beat_kind for beat in derived.beats}
-    if not admitted:
-        return None
-
-    normalized = markdown.replace("\ufeff", "").replace("\r\n", "\n").replace("\r", "\n")
-    fence_char: str | None = None
-    fence_length = 0
-    first_beat: str | None = None
-    for line in normalized.split("\n"):
-        if fence_char is not None:
-            if _closes_fence(line, fence_char, fence_length):
-                fence_char = None
-                fence_length = 0
-            continue
-        opening = _opening_fence(line)
-        if opening is not None:
-            fence_char, fence_length = opening
-            continue
-        match = V2_BEAT_MARKER_RE.fullmatch(line)
-        if match is None:
-            continue
-        beat_id = match.group(1)
-        if beat_id not in admitted:
-            continue
-        if first_beat is None:
-            first_beat = beat_id
-        if admitted[beat_id] == "spine":
-            return beat_id
-    return first_beat
 
 
 def compare_v2_sealed_structure(markdown: str, manifest: object) -> str | None:

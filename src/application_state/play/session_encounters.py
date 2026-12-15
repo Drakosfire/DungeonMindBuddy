@@ -15,7 +15,7 @@ from application_state.play.types import PlayRun, PlayRunManifest, WorldPlayRunA
 from application_state.play.session_encounter_types import (
     WorldSessionCreateRequest, WorldSessionCreationResult,
 )
-from apps.live_control_server.services.play_run_edition_structure import parse_playable_structure, structure_signature
+from apps.live_control_server.services.play_run_edition_structure import parse_playable_structure
 
 
 def _intent(world_id, request):
@@ -109,11 +109,11 @@ def capture(conn, *, world_id, request):
     if admitted.work_revision.work_revision_id != request.expected_playable_work_revision_id:
         raise ApplicationStateConflictError('Session source WorkRevision changed')
     try:
-        membership = structure_signature(admitted.work_revision.markdown)['membership']
+        structure = parse_playable_structure(admitted.work_revision.markdown)
     except ValueError as exc:
         raise ApplicationStateValidationError('New sessions require canonical v2 structure') from exc
-    scenes = membership['scenes']
-    ids = {scene['scene_id'] for scene in scenes}
+    parents = {scene.scene_id: scene.beat_id for scene in structure.membership.scenes}
+    ids = set(parents)
     if {item.scene_id for item in request.encounters} != ids:
         raise ApplicationStateConflictError('Choose an encounter or explicit none for every source scene')
     if (ids and request.entry_scene_id not in ids) or (not ids and request.entry_scene_id is not None):
@@ -131,12 +131,12 @@ def capture(conn, *, world_id, request):
         snapshots.append({'scene_id': choice.scene_id, 'template': choice.template.model_dump(mode='json'),
                           'title': record.draft.title,
                           'enemies': [actor.name for actor in record.draft.entities]})
-    return admitted, membership, {'scenes': snapshots}
+    beat_id = parents[request.entry_scene_id] if request.entry_scene_id else structure.opening_beat_id
+    return admitted, structure.membership, beat_id, {'scenes': snapshots}
 
 
 def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCreateRequest, authorize_creation=None):
-    from application_state.play.service import _require_world_id, _as_uuid, _derive_manifest_document, EMPTY_PROGRESS
-    from apps.live_control_server.services.play_run_registry import derive_v2_opening_beat_id
+    from application_state.play.service import _require_world_id, _as_uuid, _iso_z, EMPTY_PROGRESS
     world_id = _require_world_id(world_id)
     run_id = _as_uuid(run_id, field_name='run_id')
     with checked_unit_of_work() as conn:
@@ -150,16 +150,17 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
             raise ApplicationStateConflictError('Session creation was canceled')
         if repo.get_run(conn, run_id) is not None:
             raise ApplicationStateConflictError('Run already exists without this creation receipt')
-        admitted, membership, preparation = capture(conn, world_id=world_id, request=request)
+        admitted, membership, beat_id, preparation = capture(conn, world_id=world_id, request=request)
         revision = admitted.work_revision
         now = repo.now_utc()
-        document = _derive_manifest_document(revision.markdown, run_id=run_id,
-            playable_artifact_id=request.playable_artifact_id, playable_revision=revision.revision_n,
-            playable_content_sha256=revision.content_sha256, sealed_at=now)
+        document = membership.seal(
+            run_id=str(run_id), playable_artifact_id=str(request.playable_artifact_id),
+            playable_revision=revision.revision_n, playable_content_sha256=revision.content_sha256,
+            sealed_at=_iso_z(now),
+        ).model_dump(mode='json', exclude_none=True)
         progress = dict(EMPTY_PROGRESS)
         progress['current_scene_id'] = request.entry_scene_id
-        progress['current_beat_id'] = next((scene['beat_id'] for scene in membership['scenes']
-            if scene['scene_id'] == request.entry_scene_id), None) if request.entry_scene_id else derive_v2_opening_beat_id(revision.markdown)
+        progress['current_beat_id'] = beat_id
         if progress['current_beat_id'] is None:
             raise ApplicationStateValidationError('Session source has no authored entry Beat')
         if authorize_creation is not None:
