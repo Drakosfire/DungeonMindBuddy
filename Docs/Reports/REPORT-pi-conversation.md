@@ -1761,3 +1761,26 @@ For this case only, use the earlier publication receipt to establish the link to
 [Indexed Glenmoor](https://github.com/Drakosfire/DungeonMindBuddy/pull/7246#issuecomment-7736471514) changed six cups to seven from Bakery. The new garden text and saved link survived reload. [Earlier acceptance](https://github.com/Drakosfire/DungeonMindBuddy/pull/7246#issuecomment-7736438021) arrived during automatic ingestion and fell back to discussion. The two offers also differed in whether the answer introduced the exact quote.
 
 Before publication, verify the same-turn Build read, original publication, current GM scope and committed page. Match the pending authored Markdown job by World, page, revision and digest. Recheck for publication before returning. An existing receipt still requires current access. A missing, finished or mismatched job cannot stand in for a missing publication. The visible offer basis may identify a quoted whole paragraph at the end of the claim. It still has to be unique on both revisions.
+
+
+### Glenmoor live acceptance
+
+[Release #7248](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49553809329) passed on the [pending save](https://github.com/Drakosfire/DungeonMindBuddy/pull/7248#issuecomment-7737233187) in signed-in Build. The offer used both a retained page and a direct corpus read. The visible response introduced the quote in the offer. The underlying cited statement was literal. A wrapped statement is covered locally.
+
+| Step | Observed result |
+| --- | --- |
+| Start on Bakery, ask to change seven cups to nine in Glenmoor | Buddy cited seven and offered the edit. |
+| Add bees at noon to Garden and return to Bakery | The inventory still said seven. No text was selected. |
+| Send “Do it” immediately | One receipt, one inventory revision at bytes 138–181 and one ingestion job. The prior manual save was still pending. Bakery remained at one revision. |
+| Follow the link and reload | The page retained nine cups, bees at noon and the earlier garden text. The newest job completed. |
+| Ask both questions in a new conversation | Nine cups and noon, both correct. Both citations said Full document. Passage precision remains open. |
+
+The two latest chats reported nine usage observations, 42,513 input tokens, 9,086 output tokens and USD 0.001580 in available estimates. [Mounted results](https://github.com/Drakosfire/DungeonMindBuddy/pull/7248) still leave five matched cases unproven and 90 unobserved. Both disposable pages left the picker for recoverable Trash. Five Glenmoor chats with nine saved turns await action-time cleanup confirmation.
+
+A separate read-only request during the #7247 transition showed a history check across reload. The original chat still had two saved turns. New conversation worked. This does not prove recovery of an admitted turn.
+
+### Who owns an accepted edit
+
+The [destination resolver](../../src/application_state/agent_conversation/revision_destination.py) can return a reason instead of a passage. [Objective projection and reply guidance](../../src/application_state/agent_conversation/revision_objective.py) preserve competition and specific wording questions, but otherwise an unsuccessful acceptance can clear the objective and send the reason to a discussion writer. Glenmoor showed the cost of that handoff. A current-evidence check failed, then the answer claimed an inability to edit.
+
+Keep one decision at the existing revision boundary. Record what is known about the target and any effect. Try the next authorized read only when it can supply missing evidence. Keep a material choice attached to its exact offer. A verified save returns its receipt. An uncertain effect returns to recovery. A genuine block states the specific obstacle and what remains unsaved. A discussion answer cannot decide that editing is generally unavailable. Test these outcomes on each route before retiring the corresponding branches.
