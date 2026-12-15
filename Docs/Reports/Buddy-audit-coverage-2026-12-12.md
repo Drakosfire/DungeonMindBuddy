@@ -1439,3 +1439,9 @@ The focus assertion failed before in PlayCurrentMomentCockpit.test.tsx 604–618
 Reviewed apps/live-control-ui/tests/ui-visual.pw.ts 290–end and src/playSurface/currentMoment/PlayCurrentMomentCockpit.stories.tsx 20–105 and 125–222 under that app. Both checks stopped at sign-in. Supply synthetic operator and pinned Run content responses, share one committed revision and match its Markdown digest. Ladle owns the mode query, so keep /play in preview. Check the loaded scene, actual Contents and More controls, panel geometry, inert scene, keyboard dismissal and focus return. Fixed Tab counts no longer reach Contents reliably.
 
 Both Chromium cases passed twice and both TypeScript checks passed. Test-only change. Review earlier screenshot cases separately before changing any baselines.
+
+### Adventure note input at 2172ab29e1c
+
+Reviewed apps/live-control-ui/src/playSurface/currentMoment/PlayCurrentMomentCockpit.tsx 244–290, 1247–1263 and 1336–1347, worldContext/worldContextReferences.ts 14–84 and playSurface/PlaySurfacePage.test.tsx 1141–1169. Keep explicit context removal and blank fallback text to avoid duplicating panel entries. Reuse the prose projection for the same scene object. Replacing a scene, even under the same ID, invalidates it.
+
+The first unsaved note edit in the page fixture called sceneProse twice before and zero times after. The old assertion checked only Hall while editing Gate. Both focused files passed (161 cases including inspection, note recovery and pinned changes), as did both TypeScript checks. This measures work avoided, not elapsed time.
