@@ -27,7 +27,7 @@ from apps.live_control_server.services.threat_draft_store import (
 from application_state.errors import ApplicationStateIntegrityError
 from application_state.mechanics_revisions.types import PDF_REVIEW_PROVENANCE
 from application_state.pdf_statblock_review import (
-    lock_review_inventory, require_writable_reviews, review_source_ids,
+    LockedPdfInventory, require_writable_reviews,
 )
 from application_state.unit_of_work import checked_unit_of_work
 from live_store import load_json, write_json
@@ -237,9 +237,8 @@ def _pdf_reference(body):
     return world, review["regions"]
 
 
-def locked_pdf_acceptances(conn, root: Path, *, world_id, source_revision_id=None):
+def locked_pdf_acceptances(scope: LockedPdfInventory, root: Path):
     """Check all retained claims, including archived drafts and lost replies."""
-    lock_review_inventory(conn, world_id, source_revision_id)
     store = acceptance_root(root)
     if store.is_symlink():
         raise _storage_unavailable()
@@ -268,10 +267,9 @@ def locked_pdf_acceptances(conn, root: Path, *, world_id, source_revision_id=Non
                 if record is None:
                     raise _storage_unavailable()
                 reference = _pdf_reference(record.request_body)
-                if reference is None or reference[0] != world_id:
+                if reference is None or reference[0] != scope.world_id:
                     continue
-                ids = review_source_ids(reference[1])
-                if source_revision_id is None or source_revision_id in ids:
+                if scope.matches_regions(reference[1]):
                     matches.append((draft, record.operation_id, record.create_request_digest))
     return matches
 

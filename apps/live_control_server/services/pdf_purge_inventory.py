@@ -10,7 +10,7 @@ import psycopg
 from application_state.combat_encounters.repository import locked_pdf_encounters
 from application_state.errors import ApplicationStateUnavailableError, ApplicationStateValidationError
 from application_state.mechanics_revisions.service import locked_pdf_operations
-from application_state.pdf_statblock_review import locked_review_inventory
+from application_state.pdf_statblock_review import LockedPdfInventory, locked_review_inventory
 from application_state.world_catalog.purge import PurgeBinding, locked_purge_binding
 from apps.live_control_server.config import ARTIFACT_DATA_ROOT_ENV, artifact_data_root
 from apps.live_control_server.services.statblock_acceptance_reconciliation import (
@@ -43,12 +43,12 @@ def locked_pdf_references(
         root = artifact_data_root()
         if acceptance_root(root).parent.is_symlink():
             raise ApplicationStateUnavailableError("Ambiguous acceptance storage.")
-        target = dict(world_id=binding.managed_world_id, source_revision_id=source_revision_id)
+        scope = LockedPdfInventory(conn, binding.managed_world_id, source_revision_id)
         references = PdfReferences(
             source_revision_id=source_revision_id,
-            reviews=len(locked_review_inventory(conn, **target)),
-            acceptances=len(locked_pdf_acceptances(conn, root, **target)),
-            revisions=len(locked_pdf_operations(conn, **target)),
-            encounters=len(locked_pdf_encounters(conn, **target)),
+            reviews=len(locked_review_inventory(scope)),
+            acceptances=len(locked_pdf_acceptances(scope, root)),
+            revisions=len(locked_pdf_operations(scope)),
+            encounters=len(locked_pdf_encounters(scope)),
         )
         yield conn, binding, references

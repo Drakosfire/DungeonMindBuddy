@@ -6,7 +6,7 @@ from application_state.cli import assert_connection_at_head
 from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.errors import ApplicationStateConflictError,ApplicationStateIntegrityError
 from application_state.pdf_statblock_review import (
-    lock_review_inventory, require_writable_reviews, review_source_ids,
+    LockedPdfInventory, require_writable_reviews,
 )
 from .types import PDF_REVIEW_PROVENANCE, RevisionOperation, RevisionOperationSummary
 
@@ -64,22 +64,20 @@ def history_page(*, world_id, draft_id, limit, offset):
     return [_summary(row) for row in rows[:limit]], pending, len(rows) > limit
 
 
-def locked_pdf_operations(conn, *, world_id, source_revision_id=None):
+def locked_pdf_operations(scope: LockedPdfInventory):
     """Include prior and unresolved intents even when the draft is unavailable."""
-    lock_review_inventory(conn, world_id, source_revision_id)
     matches = []
-    with conn.cursor(name="pdf_revision_operations") as rows:
+    with scope.conn.cursor(name="pdf_revision_operations") as rows:
         rows.execute(
             "SELECT payload FROM mechanics_revision.operation WHERE world_id=%s ORDER BY operation_id",
-            (world_id,),
+            (scope.world_id,),
         )
         for row in rows:
             record = _load(row)
             review = record.request_body["accepted_through"].get(PDF_REVIEW_PROVENANCE)
             if review is None:
                 continue
-            ids = review_source_ids(review["regions"])
-            if source_revision_id is None or source_revision_id in ids:
+            if scope.matches_regions(review["regions"]):
                 matches.append((str(record.operation_id), record.request_digest))
     return matches
 

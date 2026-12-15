@@ -102,10 +102,12 @@ recording the receipt. The digest alone never permits cleanup.
 
 ### PDF review draft dependencies
 
-After verifying the exclusive World binding, obtain
-`pdf_statblock_review.locked_review_inventory` in the same READ COMMITTED
-transaction that will insert the confirmed journal claim. Recompute at
-confirmation. Never hold it while the user considers the preview. Match
+After verifying the exclusive World binding, construct one
+`pdf_statblock_review.LockedPdfInventory` with the READ COMMITTED connection,
+managed World ID and optional exact source revision. Construction takes the
+exclusive review lock. Pass this same scope to `locked_review_inventory` and
+the three readers below. Keep the transaction open through journal insertion.
+Discard the scope on commit or rollback. Acquire a fresh scope at confirmation. Never hold it while the user considers the preview. Match
 the exact revision ID, including unnamed drafts and all pages. Validate
 the byte digest separately at the native authority. A missing or malformed
 region identity stops deletion. For whole Worlds include every review.
