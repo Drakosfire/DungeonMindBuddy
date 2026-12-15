@@ -8,6 +8,7 @@ import { act, render as renderWithoutHost, screen, waitFor, within } from "@test
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, beforeAll, describe, expect, it, vi } from "vitest";
 
+import * as publicationApi from "../../api/threatPublicationApi";
 import * as liveApi from "../../api/liveApi";
 import * as selectedWorld from "../../selectedWorld/SelectedWorldContext";
 import * as interaction from "../../agentInteraction/AgentInteractionProvider";
@@ -611,7 +612,7 @@ describe("World-scoped mounted Workbench", () => {
     const request = { expected_draft_version: 1, client_request_id: "fixture-only" };
     h.complete("draft-a", request);
     h.drafts.set("draft-a", { ...h.drafts.get("draft-a")!, workflow_state: "mechanics_saved" });
-    const begin = vi.spyOn(liveApi, "beginThreatPublicationOperation");
+    const begin = vi.spyOn(publicationApi, "beginThreatPublicationOperation");
     const user = userEvent.setup();
     render(<StatblockWorkbenchModule />);
     await user.type(screen.getByPlaceholderText("cand_…"), "cand_fixture1");
@@ -5211,7 +5212,7 @@ describe("StatblockWorkbenchModule", () => {
       return ["beginThreatPublicationOperation", "refreshThreatPublicationOperation", "cancelThreatPublicationOperation",
         "retryThreatPublicationOperation", "prepareThreatIdentityCandidates", "createThreatIdentityResolution",
         "prepareThreatPublicationProposal", "confirmThreatPublicationCommit"].map(name =>
-          vi.spyOn(liveApi, name as "beginThreatPublicationOperation").mockRejectedValue(new Error("Retired write dispatched")));
+          vi.spyOn(publicationApi, name as "beginThreatPublicationOperation").mockRejectedValue(new Error("Retired write dispatched")));
     }
     async function loadHistoricalDraft(overrides: Partial<ThreatDraftV1> = {}) {
       vi.spyOn(liveApi, "getStatblockCandidate").mockResolvedValue(activeWithDraft());
@@ -5267,7 +5268,7 @@ describe("StatblockWorkbenchModule", () => {
     });
 
     it("keeps old history reachable after the V1 draft leaves mechanics_saved", async () => {
-      const raw = retainPointer(), reads = vi.spyOn(liveApi, "getThreatPublicationOperation").mockResolvedValue(recordedOperation());
+      const raw = retainPointer(), reads = vi.spyOn(publicationApi, "getThreatPublicationOperation").mockResolvedValue(recordedOperation());
       const classic = forbidClassicWrites();
       await loadHistoricalDraft({version: 8, workflow_state: "candidate_ready", accepted_mechanics_ref: null});
       await screen.findByTestId("publication-history-records");
@@ -5284,7 +5285,7 @@ describe("StatblockWorkbenchModule", () => {
       const raw = retainPointer(), classic = forbidClassicWrites();
       const accept = vi.spyOn(liveApi, "acceptThreatDraftMechanics").mockRejectedValue(new Error("Saved mechanics must not be accepted again"));
       const head = vi.spyOn(liveApi, "postWorldGraphProjection").mockResolvedValue(legacyProjectionFixture(null));
-      const reads = vi.spyOn(liveApi, "getThreatPublicationOperation");
+      const reads = vi.spyOn(publicationApi, "getThreatPublicationOperation");
       if (state === "outage") reads.mockRejectedValue(new Error("Historical storage unavailable"));
       else if (state === "missing") reads.mockResolvedValue({...recordedOperation(), result_label: "publication_not_found", operation: null});
       else reads.mockResolvedValue(recordedOperation(threatDraftFixture(), state === "cancelled" ? "cancelled" : "ready"));
@@ -5305,7 +5306,7 @@ describe("StatblockWorkbenchModule", () => {
     it("switches retained draft scope without erasing old history or displaying a delayed old record", async () => {
       const rawA = retainPointer(), rawB = retainPointer(DRAFT_B_ID), classic = forbidClassicWrites();
       let finish!: (value: import("../../api/types").ThreatPublicationOperationResponseV1) => void;
-      const reads = vi.spyOn(liveApi, "getThreatPublicationOperation").mockReturnValueOnce(new Promise(resolve => {finish = resolve;}))
+      const reads = vi.spyOn(publicationApi, "getThreatPublicationOperation").mockReturnValueOnce(new Promise(resolve => {finish = resolve;}))
         .mockResolvedValueOnce(recordedOperation(threatDraftFixture({draft_id: DRAFT_B_ID, name: "Draft B"})));
       const user = await loadHistoricalDraft();
       await waitFor(() => expect(reads).toHaveBeenCalledTimes(1));

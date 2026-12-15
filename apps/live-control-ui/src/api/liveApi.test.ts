@@ -65,13 +65,9 @@ import {
   getThreatDraft,
   validateStatblockDefinition,
   acceptThreatDraftMechanics,
-  beginThreatPublicationOperation,
-  confirmThreatPublicationCommit,
   getAcceptanceOperation,
-  getThreatPublicationCommit,
   reconcileAcceptanceOperation,
   reviseThreatDraftCandidate,
-  prepareThreatIdentityCandidates,
   listGeneratedStatblocks,
   listStatblockWorkbenchDrafts,
   postCommand,
@@ -81,6 +77,12 @@ import {
   storeStatblockWorkbenchDraft,
   verifyStatblockRetrieval,
 } from "./liveApi";
+import {
+  beginThreatPublicationOperation,
+  prepareThreatIdentityCandidates,
+  confirmThreatPublicationCommit,
+  getThreatPublicationCommit,
+} from "./threatPublicationApi";
 import type {
   CreateWorkspaceDocumentRequest,
   ProjectionCommand,
@@ -510,7 +512,8 @@ describe("local operator API destination policy", () => {
     api.setNativeGraphAccessToken("test-only-local-operator-credential-value");
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    await expect(api.prepareThreatIdentityCandidates("draft-a", "operation-a")).rejects.toMatchObject({
+    const publication = await import("./threatPublicationApi");
+    await expect(publication.prepareThreatIdentityCandidates("draft-a", "operation-a")).rejects.toMatchObject({
       name: "LiveApiError",
       status: 0,
       message: expect.stringContaining("loopback"),

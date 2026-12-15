@@ -16,7 +16,7 @@ import type {
   ThreatPublicationProposalV1,
   ThreatPublicationSourceSnapshotV1,
 } from "../../api/types";
-import * as liveApi from "../../api/liveApi";
+import * as publicationApi from "../../api/threatPublicationApi";
 import * as sessionCodec from "./threatPublicationSession";
 import { ThreatPublicationPanel, type ThreatPublicationApi } from "./ThreatPublicationPanel";
 import {
@@ -387,11 +387,11 @@ function unchanged(storage: Storage, raw: string | null, watches: ReturnType<typ
   for (const fn of Object.values(watches)) expect(fn).not.toHaveBeenCalled();
   expect(sessionCodec.writeThreatPublicationSession).not.toHaveBeenCalled();
   expect(sessionCodec.clearThreatPublicationSession).not.toHaveBeenCalled();
-  for (const name of MUTATIONS) expect(liveApi[name]).not.toHaveBeenCalled();
+  for (const name of MUTATIONS) expect(publicationApi[name]).not.toHaveBeenCalled();
 }
 
 beforeEach(() => {
-  for (const name of MUTATIONS) vi.spyOn(liveApi, name).mockImplementation(() => { throw new Error("Retired mutation dispatched"); });
+  for (const name of MUTATIONS) vi.spyOn(publicationApi, name).mockImplementation(() => { throw new Error("Retired mutation dispatched"); });
   vi.spyOn(sessionCodec, "writeThreatPublicationSession");
   vi.spyOn(sessionCodec, "clearThreatPublicationSession");
 });
