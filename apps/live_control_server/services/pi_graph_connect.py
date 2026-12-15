@@ -74,10 +74,10 @@ def connected_offer(message):
     instructions = re.split(r"\. also (?:link|connect) ", text, flags=re.I)
     if len(instructions) == 2:
         text, dependent = instructions
-        effect = re.fullmatch(r"(?:him|her|them|it) to (.+?) as (.+)", dependent, re.I)
+        effect = re.fullmatch(r"(him|her|them|it) to (.+?) as (.+)", dependent, re.I)
         if not effect:
             return None
-        target_name, relation = effect.groups()
+        pronoun, target_name, relation = effect.groups()
         relation = re.sub(r"^(?:an? )", "", relation.lower())
         if relation.endswith(" there"):
             relation = relation[:-6] + " at"
@@ -138,7 +138,10 @@ def connected_offer(message):
         return ""
 
     if link:
-        link = (exact(link[0]), link[1])
+        new_ref = "it" if direction == "target" else target.split(" ", 1)[0].lower()
+        # Keep ambiguous instructions in the clarification path before the first commit.
+        unambiguous = pronoun.lower() == new_ref and (not kinship or target.split()[-1].lower() != new_ref)
+        link = (exact(link[0]) if unambiguous else "", link[1])
     return ConnectedRequest(message, exact(name), kind, exact(existing), direction, label, kinship, link)
 
 
@@ -442,12 +445,14 @@ def bind_connected(command, graph):
                 or set(label.split("_")) & {"without", "instead", "unless", "maybe", "later", "example"}):
             return "Which additional object and relationship should I use? Nothing changed."
         wanted = reference.casefold().removeprefix("the ")
-        targets = {node["id"] for node in graph["nodes"] if any(
-            value.casefold().removeprefix("the ") == wanted
-            for value in node["presentation"]["recorded_names"])}
-        if len(targets) != 1:
+        targets = {}
+        for node in graph["nodes"]:
+            names = {value.casefold().removeprefix("the ") for value in node["presentation"]["recorded_names"]}
+            if wanted in names or any(name.startswith(wanted + " ") for name in names):
+                targets[node["id"]] = wanted in names
+        if len(targets) != 1 or not all(targets.values()):
             return f"Which additional object do you mean by “{reference}”? Nothing changed."
-        target = targets.pop()
+        target = next(iter(targets))
         if target == matches[0]["id"] and command.new_object_end == "source" and label == command.predicate:
             return "Both connections look identical. Which other relationship should I use?"
         command = replace(command, link=(target, label))
@@ -486,6 +491,10 @@ class GraphCreateConnected(GraphAction):
     def next_offer(self):
         return dependent_offer() if self.binding.link else None
 
+    @staticmethod
+    def incomplete(reply):
+        return f"{reply} I couldn't verify the additional connection."
+
     def following(self, reply):
         return following(self.identity, self.principal, reply, self.renew, self.trace, self.calls,
                          self.transport, self.observe)
@@ -515,8 +524,12 @@ def partial(first, explanation):
     return replace(first, text=f"{first.text} {explanation}")
 
 
+@dataclass(kw_only=True)
 class DependentConnection(GraphConnect):
     """Use the pair already chosen by Jev. No new model call or name lookup."""
+    first: object
+    bound_request: NativeGraphExplorerConnectRequest
+
     @property
     def offer(self):
         return dependent_offer()
@@ -568,9 +581,7 @@ def following(identity, principal, reply, renew, trace, calls, transport, observ
              graph=dict(revision_id=request.expected_revision_id)),
         (request.source_id, request.target_id, request.predicate),
         identity.model_copy(update=dict(operation_id=request.operation_id)),
-        principal, renew, trace, calls, transport, observe)
-    action.first = reply
-    action.bound_request = request
+        principal, renew, trace, calls, transport, observe, first=reply, bound_request=request)
     return action
 
 
@@ -586,7 +597,7 @@ def record_action(observe, identity, stage, reply=None, *, tool="graph_connect")
 
 def finish(result, identity, principal, renew, observe, tool):
     from .conversation_graph_write import GraphWriteUnverified, committed_reply
-    if result["status"] == "prepared":
+    if result["status"] == "prepared" or result.get("recovery_action") == "retry_confirm":
         renew()
         result = explorer.confirm(identity, principal)
     if result["status"] == "unknown":
@@ -606,7 +617,7 @@ def finish(result, identity, principal, renew, observe, tool):
 
 def reconcile(identity, principal, kind, tool, renew, observe, **checks):
     """Every step resumes from its own journal. Only a missing step may start."""
-    result = explorer.operation(identity, principal, **checks)
+    result = explorer.operation(identity, principal, resume=True, **checks)
     if result.get("recovery_action") == "retry_prepare":
         renew()
         result = explorer.retry_prepare(identity, principal, kind=kind)
@@ -630,7 +641,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             return verified
         action = following(identity, principal, verified, renew, trace, calls, transport, observe)
         if action is None:
-            return verified
+            return GraphCreateConnected.incomplete(verified)
         try:
             recovered = reconcile(action.identity, principal, "connect", action.name, renew, observe,
                                   expected_request=action.bound_request)

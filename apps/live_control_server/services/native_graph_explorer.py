@@ -1220,7 +1220,7 @@ def _operation_lookup(
     bound: dict[str, Any],
     principal: NativeGraphPrincipal,
     store: NativeGraphExplorerStore,
-    *, receipt_only: bool = False,
+    *, receipt_only: bool = False, resume: bool = False,
 ) -> dict[str, Any]:
     if record["status"] == "rejected":
         return _rejected(record)
@@ -1284,15 +1284,14 @@ def _operation_lookup(
             "prepared",
             review={"summary": _summary(record["request"])},
         )
-    return _status_response(
-        record,
-        "unknown",
-        message=(
-            "The native publication receipt is incomplete; the outcome remains uncertain. Keep this operation ID."
-            if state == "uncertain"
-            else "No publication receipt is currently visible. Confirm the same prepared operation to recover or replay its exact native ID."
-        ),
+    response = _status_response(
+        record, "unknown",
+        message="No publication receipt is currently visible. Confirm the same prepared operation to recover or replay its exact native ID.",
     )
+    if (resume and state == "absent" and record["status"] == "unknown"
+            and record.get("committed") is None):
+        response["recovery_action"] = "retry_confirm"
+    return response
 
 
 def _commit_payload(record: dict[str, Any], aggregate: Any) -> dict[str, Any]:
@@ -1905,7 +1904,7 @@ def retry_prepare(
 def operation(
     request: NativeGraphExplorerOperationRequest,
     principal: NativeGraphPrincipal,
-    *, receipt_only: bool = False, expected_request: NativeGraphExplorerConnectRequest | None = None,
+    *, receipt_only: bool = False, resume: bool = False, expected_request: NativeGraphExplorerConnectRequest | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
@@ -1934,4 +1933,4 @@ def operation(
                     "unknown",
                     message="The selected World binding changed after this operation was saved. Its record is retained and no action was sent to the new binding.",
                 )
-            return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only)
+            return _operation_lookup(record, bound, principal, store, receipt_only=receipt_only, resume=resume)

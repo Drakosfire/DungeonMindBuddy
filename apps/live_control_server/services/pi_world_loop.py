@@ -207,6 +207,7 @@ async def run_loop(*, dialogue, question, rounds, write, trace, revision=lambda:
                             worker.reply({"outcome": outcome, "advance": True}, "decide", digest)
                             action, next_offer = following, None
                             continue
+                        completed = action.incomplete(completed)
                     break
                 if opening:
                     await resolve(opening)

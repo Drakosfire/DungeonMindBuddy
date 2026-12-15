@@ -103,7 +103,7 @@ def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, m
         return {"status": "unknown"}
 
     monkeypatch.setattr(graph, "confirm", uncertain)
-    monkeypatch.setattr(graph, "operation", lambda *_: {"status": "unknown" if confirmations else "not_found"})
+    monkeypatch.setattr(graph, "operation", lambda *_, **kwargs: {"status": "unknown" if confirmations else "not_found"})
     key = str(uuid4())
     for _ in range(2):
         with pytest.raises(chat.GraphWriteUnverified):
@@ -642,7 +642,7 @@ def test_pi_graph_connect_composes_only_unfinished_work(explorer, monkeypatch, i
     assert wire.calls == 1
 
 
-@pytest.mark.parametrize("variation", ["missing", "duplicate", "ambiguous", "invalid", "conditional"])
+@pytest.mark.parametrize("variation", ["missing", "duplicate", "ambiguous", "prefix", "pronoun", "reverse", "invalid", "conditional"])
 def test_compound_contrasts_never_dispatch_a_partial_request(explorer, monkeypatch, variation):
     _seed_objects(explorer, person="Elira Vale", location="Old Mill")
     before = _read(explorer).json()["graph"]
@@ -650,15 +650,19 @@ def test_compound_contrasts_never_dispatch_a_partial_request(explorer, monkeypat
         "missing": COMPOUND.replace("Old Mill", "Workshop"),
         "duplicate": COMPOUND.replace("the Old Mill as a smuggler there", "Elira Vale as sibling of"),
         "ambiguous": COMPOUND,
+        "prefix": COMPOUND,
+        "pronoun": COMPOUND.replace("Also link him", "Also link her"),
+        "reverse": "Create a person named Corvin Vale and connect from Elira Vale to it as sibling of."
+                   " Also link her to the Old Mill as a smuggler there.",
         "invalid": COMPOUND.replace("smuggler there", "guard--captain"),
         "conditional": COMPOUND.replace("smuggler there", "guard if possible"),
     }[variation]
-    if variation == "ambiguous":
+    if variation in {"prefix", "ambiguous"}:
         original = graph.action_candidates
 
         def namesake(*args):
             view = original(*args)
-            view["graph"]["nodes"].append({"id": "other", "presentation": {"recorded_names": ["The Old Mill"]}})
+            view["graph"]["nodes"].append({"id": "other", "presentation": {"recorded_names": ["The Old Mill Farm" if variation == "prefix" else "The Old Mill"]}})
             return view
         monkeypatch.setattr(graph, "action_candidates", namesake)
     request = command(text)
@@ -667,3 +671,65 @@ def test_compound_contrasts_never_dispatch_a_partial_request(explorer, monkeypat
                          renew=lambda: pytest.fail("unexpected dispatch"), trace=None, calls=[], transport=None)
     assert isinstance(reply, str)
     assert _read(explorer).json()["graph"] == before
+
+
+@pytest.mark.parametrize("step", [1, 2])
+@pytest.mark.parametrize("phase", ["prepare", "confirm"])
+def test_compound_resume_before_publication(explorer, monkeypatch, phase, step):
+    from tests.test_native_graph_explorer import InMemoryExplorerStore as Store
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    root = chat._identity("managed", turn["turn_id"])
+    key = root.operation_id if step == 1 else connect.dependent_id(root)
+    wire = Wire("graph_create_and_connect")
+    context = dict(trace=None, calls=[], transport=wire, renew=lambda: None)
+    request = command(COMPOUND)
+    mark, checkpoint = Store.mark_prepared, Store.checkpoint
+
+    def interrupt_prepare(store, operation_id, **kwargs):
+        if operation_id == key:
+            raise RuntimeError("interrupted preparation")
+        mark(store, operation_id, **kwargs)
+
+    def interrupt_confirm(store):
+        checkpoint(store)
+        record = store.get_operation(key)
+        if record and record["status"] == "unknown" and record["prepared"] is not None:
+            raise graph.NativeGraphExplorerError("lost", "interrupted dispatch", 503)
+
+    with monkeypatch.context() as patch:
+        if phase == "prepare":
+            patch.setattr(Store, "mark_prepared", interrupt_prepare)
+        else:
+            patch.setattr(Store, "checkpoint", interrupt_confirm)
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.execute(request, **turn, **context)
+    assert len(_read(explorer).json()["graph"]["edges"]) == step - 1
+    if phase == "confirm":
+        identity = root.model_copy(update=dict(operation_id=key))
+        assert "recovery_action" not in graph.operation(identity, explorer.principal)
+        with monkeypatch.context() as patch:
+            patch.setattr(graph, "_publication_state", lambda *_: ("uncertain", None))
+            state = graph.operation(identity, explorer.principal, resume=True)
+            assert state["status"] == "unknown" and "recovery_action" not in state
+    monkeypatch.setattr(graph, "action_candidates", lambda *_: pytest.fail("rebound endpoints"))
+    result = chat.execute(request, **turn, **context)
+    assert result.receipt.additional_assertion_id
+    assert chat.execute(request, **turn, **context) == result
+    assert wire.calls == 1
+    assert len(_read(explorer).json()["graph"]["edges"]) == 2
+
+
+def test_hidden_initial_commit_reports_unverified_second_link(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Old Mill")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+    wire = Wire("graph_create_and_connect")
+    context = dict(trace=None, calls=[], transport=wire, renew=lambda: None)
+    request = command(COMPOUND)
+    monkeypatch.setattr(chat, "committed_reply", lambda *_: "The original save is hidden.")
+    answer = chat.execute(request, **turn, **context)
+    assert "couldn't verify the additional connection" in answer
+    assert chat.execute(request, **turn, **context) == answer
+    assert len(_read(explorer).json()["graph"]["edges"]) == 1
