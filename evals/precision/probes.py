@@ -35,18 +35,44 @@ def walk_counts(worker):
     return dict(typed_edges=edges, mechanics_links=mechanics, walk_probe=walked)
 
 
+def vectors(matrix, expected):
+    import numpy as np
+
+    if (
+        matrix.shape != (expected, 768)
+        or not np.isfinite(matrix).all()
+        or not np.all(np.any(matrix, axis=1))
+    ):
+        raise ValueError("Invalid or empty vector row")
+    return len(matrix)
+
+
+def term_probe(graph):
+    for node, links in list(graph.edges.items()):
+        for dest, kind in sorted(links):
+            if kind != "glossary term" or dest == node:
+                continue
+            term = graph.claims[dest]["node"].get("term")
+            if not term:
+                continue
+            for source in sorted(graph.refs[node]):
+                if not graph.refs[dest] - {source}:
+                    continue
+                current, trace = graph.follow(term, {source}, rank_sources=True)
+                if any(
+                    t["source"] == node
+                    and t["target"] == dest
+                    and t["kind"] == kind
+                    and set(t["added_ids"]) & (current - {source})
+                    for t in trace
+                ):
+                    return 1
+    return 0
+
+
 def measure():
     import numpy as np
     from . import core, discovery, pipeline
-
-    def vectors(matrix, expected):
-        if (
-            matrix.shape != (expected, 768)
-            or not np.isfinite(matrix).all()
-            or not np.all(np.any(matrix, axis=1))
-        ):
-            raise ValueError("Invalid or empty vector row")
-        return len(matrix)
 
     index = core.loader.retriever
     query = next(iter(index._idf))
@@ -86,13 +112,6 @@ def measure():
             for _, role, forward in links
             if role and forward
         ),
-        term_links=sum(
-            1
-            for node, links in pipeline.graph.edges.items()
-            for dest, kind in links
-            if dest != node
-            and kind == "glossary term"
-            and pipeline.graph.claims[dest]["node"].get("term")
-        ),
+        term_links=term_probe(pipeline.graph),
     )
     return counts

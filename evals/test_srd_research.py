@@ -121,10 +121,13 @@ class AdmissionTests(unittest.TestCase):
             [Passage("a", "source", "1"), Passage("b", "target", "2")],
             [("a", "b")],
             lambda q, n: ["a"],
-            lambda q, menu: [1],
+            lambda q, menu: list(range(len(menu))),
         )
         data = {"a": {"refs": ["#/tables/1"]}, "b": {"refs": []}}
         self.assertEqual(runner.measure(worker, data)["walk_probe"], 1)
+        worker.rerank = lambda q, menu: [0] * len(menu)
+        with self.assertRaisesRegex(ValueError, "Inactive paired reranker"):
+            runner.measure(worker, data)
         worker.links.clear()
         with self.assertRaisesRegex(ValueError, "linked passage"):
             runner.measure(worker, data)

@@ -107,6 +107,9 @@ def construct(gate, bundle, models, output, frozen):
     state = inspect.getclosurevars(base.dense_search).nonlocals
     if state["ids"] != list(data):
         raise ValueError("Dense index order mismatch")
+    from .precision.probes import vectors
+
+    vectors(state["vectors"], len(data))
     np.save(output / "vectors.npy", state["vectors"])
     workers = {}
     for arm in ("gold", "auto"):
@@ -125,6 +128,11 @@ def measure(worker, data):
         query = worker.passages[source].text.strip()[:240]
         if not query:
             continue
+        from math import isfinite
+
+        scores = tuple(worker.rerank(query, [query, "unrelated passage"]))
+        if len(scores) != 2 or not all(map(isfinite, scores)) or scores[0] == scores[1]:
+            raise ValueError("Inactive paired reranker")
         result = worker.retrieve(query)
         if any(h.depth for h in result.hits) and result.dense and result.lexical:
             return dict(
@@ -201,7 +209,7 @@ def main(argv=None):
     def build():
         nonlocal workers
         if os.environ.get("PYTHONHASHSEED") != "0":
-            parser.error("Start with PYTHONHASHSEED=0")
+            raise ValueError("Start with PYTHONHASHSEED=0")
         workers, measurements = construct(
             gate, args.bundle, models, args.output, frozen
         )
