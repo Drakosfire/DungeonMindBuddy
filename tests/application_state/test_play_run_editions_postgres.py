@@ -554,17 +554,62 @@ def test_corrupt_content_fails_closed_including_replay(
         save(run.run.run_id, request, cmd)
 
 
-def test_upgrade_preserves_old_run_and_downgrade_refuses_history(application_state_dsn):
+def test_upgrade_preserves_old_run_and_downgrade_refuses_history(
+    application_state_dsn, application_state_database,
+):
+    from psycopg import sql
+    from psycopg.types.json import Jsonb
+    from application_state.cli import _current_and_head, upgrade_to_head
+    from tests.application_state.database_fixture import empty_app_state
+
     _, _, run = create_source_run()
+    run_id = run.run.run_id
     before = snapshot(application_state_dsn)
-    command.downgrade(alembic_config(), "20261018_0034")
-    command.upgrade(alembic_config(), "head")
-    assert snapshot(application_state_dsn) == before
-    initial = read(run.run.run_id)
-    save(run.run.run_id, request_for(initial))
-    with pytest.raises(RuntimeError, match="refusing to discard"):
-        command.downgrade(alembic_config(), "20261018_0034")
-    assert read(run.run.run_id).edition_revision == 1
+    request = request_for(read(run_id))
+    receipt = save(run_id, request)
+    edited = read(run_id)
+    with psycopg.connect(application_state_dsn) as conn:
+        edition = conn.execute("SELECT row_to_json(e) FROM play.run_edition e").fetchone()[0]
+        revision = conn.execute("SELECT row_to_json(r) FROM play.run_edition_revision r").fetchone()[0]
+
+    # Project valid fixture data onto the columns present at each historical step.
+    def restore(conn, table, row):
+        conn.execute(
+            sql.SQL("INSERT INTO {0} SELECT * FROM jsonb_populate_record(NULL::{0}, %s)").format(
+                sql.Identifier(*table.split("."))
+            ),
+            (Jsonb(row),),
+        )
+
+    with empty_app_state(application_state_database) as dsn:
+        config = alembic_config()
+        command.upgrade(config, "20261018_0034")
+        with psycopg.connect(dsn) as conn:
+            # The object and revision reference each other. Restore the pointer last.
+            (obj,), = before["content.work_object"]
+            restore(conn, "content.work_object", {**obj, "current_revision_id": None})
+            for table in ("content.work_revision", "content.working_copy",
+                          "play.run", "play.run_manifest"):
+                for (row,) in before[table]:
+                    restore(conn, table, row)
+            conn.execute(
+                "UPDATE content.work_object SET current_revision_id=%s WHERE work_object_id=%s",
+                (obj["current_revision_id"], obj["work_object_id"]),
+            )
+        legacy = snapshot(dsn)
+        command.upgrade(config, "20261018_0035")
+        assert snapshot(dsn) == legacy
+        with psycopg.connect(dsn) as conn:
+            assert conn.execute("SELECT count(*) FROM play.run_edition").fetchone() == (0,)
+            restore(conn, "play.run_edition", edition)
+            restore(conn, "play.run_edition_revision", revision)
+        with pytest.raises(RuntimeError, match="refusing to discard"):
+            command.downgrade(config, "20261018_0034")
+        assert _current_and_head(dsn)[0] == "20261018_0035"
+        upgrade_to_head(dsn=dsn)
+        assert snapshot(dsn) == before
+        assert read(run_id) == edited
+        assert save(run_id, request, receipt.command_id) == receipt
 
 
 def test_world_v1_unsupported_and_legacy_entry_cannot_rebase_editions(
