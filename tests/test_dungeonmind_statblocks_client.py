@@ -640,11 +640,17 @@ def _variant_b_definition() -> dict[str, Any]:
     return definition
 
 
-def test_verify_exact_revision_mechanics_integrity_accepts_fixture() -> None:
+def test_exact_revision_integrity_canonicalizes_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+    from apps.live_control_server.integrations.dungeonmind_statblocks import definition_digest
+
     revision = ExactRevisionResourceV1.model_validate(
         _reseal_exact_revision_payload(_fixture("exact-revision-response.json"))
     )
+    canonicalize = Mock(wraps=canonicalize_definition_dict)
+    monkeypatch.setattr(definition_digest, "canonicalize_definition_dict", canonicalize)
     verify_exact_revision_mechanics_integrity(revision)
+    canonicalize.assert_called_once()
 
 
 def test_oversized_response_body_rejected_before_parse() -> None:
