@@ -253,6 +253,56 @@ def test_world_runbook_checks_scope_before_reading_body_once(
         reads.clear()
 
 
+def test_world_runbook_revision_reads_one_snapshot(application_state_dsn, world_client, monkeypatch):
+    import psycopg
+    from application_state.content import service
+
+    owner = create_world_container(name="Owner").world_id
+    other = create_world_container(name="Other").world_id
+    book, first = _create_world_runbook(owner)
+    ident = str(book.work_object_id)
+    _, latest = commit_runbook(ident, "Second")
+    plan = create_world_plan(title="Wrong kind", world_id=owner)
+    service.autosave_runbook(ident, "Private draft")
+    queries = []
+    execute = psycopg.Cursor.execute
+
+    def track(cursor, query, *args, **kwargs):
+        if isinstance(query, str) and "from content." in query.lower():
+            queries.append((cursor.connection, query.lower()))
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", track)
+    for pin in (None, latest, first):
+        suffix = f"/{pin.revision_n}" if pin else ""
+        selectors = {"expected_sha256": pin.content_sha256} if pin else {}
+
+        def read(document, world):
+            queries.clear()
+            return world_client.get(
+                f"/api/live/workspace-documents/world-runbooks/{document}/committed-revision{suffix}",
+                params={"world_id": world, **selectors},
+            )
+
+        for document, world in [(ident, other), (plan.work_object_id, owner)]:
+            assert read(document, world).status_code == 404
+            assert not any("from content.work_revision" in q or "from content.working_copy" in q
+                           for _, q in queries)
+        response = read(ident, owner)
+        assert response.status_code == 200, response.text
+        assert response.json()["markdown"] == (pin or latest).markdown
+        assert response.json()["has_divergent_working_copy"] is True
+        assert len({conn for conn, _ in queries}) == 1
+        assert sum("from content.work_revision" in q for _, q in queries) == (2 if pin is first else 1)
+
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE content.working_copy SET markdown = 'corrupt' WHERE work_object_id = %s",
+                     (book.work_object_id,))
+    result = read(ident, owner)
+    assert result.status_code == 500
+    assert "working copy content SHA" in result.text
+
+
 def test_world_runbook_v2_crud_tiptap_and_exact_revision(
     application_state_dsn: str,
     world_client: TestClient,
