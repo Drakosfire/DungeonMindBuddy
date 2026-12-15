@@ -1196,6 +1196,43 @@ def test_published_recap_search_refills_only_a_refused_slot(
     assert budget.reserve(later_artifact, later_revision, later_proof, 6294) is not with_refill
 
 
+@pytest.mark.parametrize('mode', [
+    'continue', 'gap', 'different-revision', 'no-shared-term', 'protected', 'unique-donor',
+    'repeated', 'too-long', 'planned', 'budget', 'unknown',
+])
+def test_recap_continuation_preserves_limits_and_distinct_matches(monkeypatch, mode):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    def pin(ref, start, end, revision='revision'):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id=revision,
+            content_sha256='digest', start_byte=start, end_byte=end)
+
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', 1000, 0)}
+    if mode == 'budget':
+        budget._covered = {('recap', 'revision', 'digest'): [(600, 1000)]}
+    first = pin('first', 0, 200)
+    second = pin('second', 201 if mode == 'gap' else 200, 400)
+    candidate = pin('next', 400, 550 if mode == 'too-long' else 500,
+                    'other' if mode == 'different-revision' else 'revision')
+    last = pin('last', 600, 750, 'another')
+    hits = {'first': {'harbor', 'storm'}, 'second': {'harbor', 'rescue'},
+            'next': {'harbor'}, 'last': {'storm'}}
+    if mode == 'repeated':
+        hits['second'] = hits['first']
+    if mode == 'unique-donor':
+        hits['last'] = {'bell'}
+    if mode == 'no-shared-term':
+        hits['next'] = {'rescue'}
+    monkeypatch.setattr(core, '_recap_passage_planning', lambda _, p:
+        mode if mode in ('planned', 'unknown') and p == candidate else 'outside_planning_section')
+    before = dict(budget._covered)
+    result = budget.prefer_continuation((second, first, last), (candidate,), hits=hits,
+        priority={'last'} if mode == 'protected' else set(), access=None)
+    assert result == (second, first, candidate if mode == 'continue' else last)
+    assert budget._covered == before and not budget._charged
+
+
 @pytest.mark.parametrize(
     'mode, expected',
     [('rarity', 'rare'), ('tie', 'common'), ('tier', None),
