@@ -180,7 +180,7 @@ class GraphConnect:
         self.renew()
         record_action(self.observe, self.identity, "invoked")
         prepared = explorer.prepare(request, self.principal)
-        status, reply = finish(prepared, self.identity, self.principal, self.renew)
+        status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe)
         record_action(self.observe, self.identity, status, reply)
         return status, reply
 
@@ -194,7 +194,7 @@ def record_action(observe, identity, stage, reply=None):
                      stage=stage, assertion_id=receipt.assertion_id if receipt else None))
 
 
-def finish(result, identity, principal, renew):
+def finish(result, identity, principal, renew, observe=None):
     from .conversation_graph_write import GraphWriteUnverified, connected_reply
     if result["status"] == "prepared":
         renew()
@@ -208,6 +208,7 @@ def finish(result, identity, principal, renew):
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":
         return status, "The Graph rejected that connection. Nothing was saved."
+    record_action(observe, identity, "unknown")
     raise GraphWriteUnverified("The Graph hasn't confirmed this connection yet.")
 
 
@@ -219,7 +220,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
         renew()
         result = explorer.retry_relationship_prepare(identity, principal, kind="connect")
     if result["status"] != "not_found":
-        status, reply = finish(result, identity, principal, renew)
+        status, reply = finish(result, identity, principal, renew, observe)
         record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply)
         return reply
     envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=identity.managed_world_id), principal)

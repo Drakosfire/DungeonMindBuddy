@@ -80,6 +80,27 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     assert _read(explorer).json()["graph"] == after
 
 
+def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    events, confirmations, wire = [], [], Wire()
+    def uncertain(identity, principal):
+        confirmations.append(identity)
+        return {"status": "unknown"}
+
+    monkeypatch.setattr(graph, "confirm", uncertain)
+    monkeypatch.setattr(graph, "operation", lambda *_: {"status": "unknown" if confirmations else "not_found"})
+    key = str(uuid4())
+    for _ in range(2):
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.execute(command(), principal=explorer.principal, world_id="managed", turn_id=key,
+                         trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
+    assert len(confirmations) == wire.calls == 1
+    actions = [event for event in events if event["kind"] == "pi_action"]
+    assert [event["stage"] for event in actions] == ["selected", "invoked", "unknown", "unknown"]
+    assert all(event["assertion_id"] is None for event in actions)
+
+
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     view = _read(explorer).json()["graph"]
