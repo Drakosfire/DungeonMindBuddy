@@ -1,8 +1,9 @@
+import { useMemo } from 'react'
 import { piActionLabel } from './buddyTraceText'
 import './BuddyActivity.css'
 import { nativeGraphReadActivity, nativeRetrievalActivity, nativeSourceReadActivity } from './nativeRetrievalActivity'
 import type { AgentConversationTurnLifecycleV1 } from '../../api/types'
-import type { BuddyTraceObservation } from '../../api/buddyContextTraceTypes'
+import type { BuddyTraceObservation, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import { useBuddyTurnInspection } from './BuddyTurnInspection'
 
 /** Usage updates for one identified response are not another model arrival.
@@ -69,39 +70,47 @@ function activity(event: BuddyTraceObservation): string {
   }
 }
 
+function runningLabel(trace: BuddyTurnContextTrace): string {
+  const source = trace.native_source_read_progress?.find(read => read.current)
+  if (source) return nativeSourceReadActivity(source, true)
+  const graph = trace.native_graph_read_progress?.find(read => read.current)
+  if (graph) return nativeGraphReadActivity(graph, true)
+
+  // Deduplicate in arrival order, then reverse only the private filtered array.
+  const latest = activityObservations(trace.observations ?? []).reverse()
+  let candidate = latest[0]
+  if (candidate?.kind === 'provider_call' && candidate.outcome === 'response_received') {
+    // Late usage belongs to the captured response. Keep any later checkpoint.
+    const writer = latest.find(event => capturedWriterAttempt(event) !== null)
+    if (writer && candidate.provider_attempt_id === capturedWriterAttempt(writer)) {
+      const checkpoint = latest.find(event => event.kind !== 'prompt_reference'
+        && (event.kind !== 'provider_call' || event.outcome !== 'response_received'))
+      candidate = checkpoint && checkpoint.sequence > writer.sequence ? checkpoint : writer
+    }
+  }
+  if (!candidate || candidate.kind === 'failure') return 'Getting the notes together…'
+  if ((candidate.kind === 'context_snapshot' && candidate.snapshot_kind !== 'validated_answer' && !capturedWriterAttempt(candidate))
+    || (candidate.kind === 'prompt_reference' || candidate.kind === 'provider_call') && candidate.provider === 'typesafe') {
+    const focus = latest.find(event => nativeRetrievalActivity(event) !== null || event.kind === 'graph_tool'
+      || event.kind === 'source_passage' || event.kind === 'source_passage_reuse' || event.kind === 'authored_graph_reference_v1')
+    if (focus) return activity(focus)
+  }
+  return activity(candidate)
+}
+
 /** Must live inside the exact turn inspection owner; no additional polling owner. */
 export function BuddyActivity({ worldId, conversationId, turnId, lifecycle, onInspect }: { worldId: string; conversationId: string; turnId: string; lifecycle: AgentConversationTurnLifecycleV1; onInspect: () => void }) {
   const binding = {worldId, conversationId, turnId}
   // Running work is observed even while collapsed; terminal traces load on demand.
   const inspection = useBuddyTurnInspection(binding, lifecycle === 'accepted' || lifecycle === 'running')
   const trace = inspection.data?.attempts.at(-1)
-  const observations = activityObservations(trace?.observations ?? [])
-  const last = observations.at(-1)
-  const focus = [...observations].reverse().find(event => nativeRetrievalActivity(event) !== null || event.kind === 'graph_tool' || event.kind === 'source_passage'
-    || event.kind === 'source_passage_reuse' || event.kind === 'authored_graph_reference_v1')
-  const writer = [...observations].reverse().find(event => capturedWriterAttempt(event) !== null)
-  // Usage arrives after capture; it is the same response, not another call or phase.
-  const checkpoint = [...observations].reverse().find(event => event.kind!=='provider_call' && event.kind!=='prompt_reference'
-    || event.kind==='provider_call' && event.outcome!=='response_received')
-  const candidate = last?.kind==='provider_call' && last.outcome==='response_received' && writer
-    && last.provider_attempt_id===capturedWriterAttempt(writer)
-    ? checkpoint && checkpoint.sequence>writer.sequence ? checkpoint : writer : last
-  const progress = candidate && focus && candidate.kind !== 'failure' && capturedWriterAttempt(candidate) === null
-    && (candidate.kind === 'context_snapshot' && candidate.snapshot_kind !== 'validated_answer'
-      || candidate.kind === 'prompt_reference' && candidate.provider === 'typesafe'
-      || candidate.kind === 'provider_call' && candidate.provider === 'typesafe') ? focus : candidate
   const failed = lifecycle === 'unconfirmed' || lifecycle === 'checking' || lifecycle === 'failed' || lifecycle === 'interrupted' || trace?.terminal_status === 'failed' || trace?.terminal_status === 'interrupted'
-  const currentGraphRead = trace?.native_graph_read_progress?.find(read => read.current)
-  const currentSourceRead = trace?.native_source_read_progress?.find(read => read.current)
+  const label = useMemo(() => {
+    if (!inspection.running) return 'Reply details'
+    return failed || !trace ? 'Getting the notes together…' : runningLabel(trace)
+  }, [inspection.running, failed, trace])
   // A failed reply already has its own Trace disclosure alongside Retry.
   if (failed && !inspection.running) return null
-  let label = 'Reply details'
-  if (inspection.running) {
-    label = 'Getting the notes together…'
-    if (!failed && currentSourceRead) label = nativeSourceReadActivity(currentSourceRead, true)
-    else if (!failed && currentGraphRead) label = nativeGraphReadActivity(currentGraphRead, true)
-    else if (!failed && progress && progress.kind !== 'failure') label = activity(progress)
-  }
   return <button type="button" className="buddy-activity buddy-activity--shortcut" data-running={inspection.running} onClick={onInspect}>
       {inspection.running && <svg className="buddy-activity__bubble" viewBox="0 0 32 28" width="28" height="25" aria-hidden="true" focusable="false">
         <path d="M8 20c-4-1-6-4-6-8C2 6 8 2 16 2s14 4 14 10-6 10-14 10h-3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
