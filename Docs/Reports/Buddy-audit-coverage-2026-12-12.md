@@ -1141,3 +1141,9 @@ Inventory against 767fe504f92 counted 9,973 blobs (9,127 unchanged, 724 modified
 Reviewed src/application_state/agent_conversation/context_trace_store.py 686–772, context_trace.py 60–84, 320–337 and 478–522, tests/application_state/test_agent_conversation_historical_trace_postgres.py 120–155 and 169–298. Keep group authorization and per-material route checks. Index exact passage identities inside each group and reject ambiguous matches. Ten references went from ten observation scans to one. No SQL or model input changes. 33 focused cases passed including compaction and retry.
 
 Separate Build recovery fixture follow-up for authoring owners: tests/test_build_authored_references.py 189–213 reaches tests/test_agent_build_governed_graph.py 269–278 without a native principal. All 13 process-loss cases fail GM authorization at agent_turn_service.py 8444–8447 on unchanged base too, before historical validation. Retain access checks. Also inspected service lines 3017–3036.
+
+### Trace append projection at ca4b84ad602
+
+Reviewed src/application_state/agent_conversation/context_trace_store.py 152–241 and 450–504, context_trace.py 439–465 and tests/application_state/test_agent_conversation_context_trace_postgres.py 206–242. Opening prompts, source passages and regular appends replace observations immediately after dumping the old trace. Omit those discarded dictionaries. Keep full validation, replay checks, failure transitions and persisted JSON. Retain observations when closing or marking incomplete.
+
+Local Python model rebuild only, best of three runs of 50 calls, microseconds per call. Dump in Python mode and validate with the same ordered list of retrieved decisions, before and after excluding observations from the dump. Equal models at 0 (7.5 vs 7.7), 128 (242 vs 190) and 512 (952 vs 739) decisions. No claim about network or provider latency.

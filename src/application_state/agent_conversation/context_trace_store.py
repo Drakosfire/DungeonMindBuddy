@@ -167,7 +167,7 @@ def append_opening_prompt_locked(conn, turn, trace_id, prompt, authorized):
     validate_prompt_authorization(prompt, turn.graph_context_execution.model_dump(mode="json", by_alias=True),
                                   trace.execution_start_sequence)
     updated = TurnContextTraceV1.model_validate({
-        **trace.model_dump(mode="python"),
+        **trace.model_dump(mode="python", exclude={"observations"}),
         "observations": [*trace.observations, prompt, authorized],
     })
     _save_trace(conn, updated)
@@ -233,7 +233,7 @@ def append_source_passages_locked(
     ]
     try:
         updated = TurnContextTraceV1.model_validate({
-            **trace.model_dump(mode="python"),
+            **trace.model_dump(mode="python", exclude={"observations"}),
             "observations": [*trace.observations, *additions],
         })
     except ValueError as exc:
@@ -484,7 +484,7 @@ class TurnContextTraceStore:
             try:
                 with storage_phase("context_trace_append_validation"):
                     updated = TurnContextTraceV1.model_validate({
-                        **trace.model_dump(mode="python"),
+                        **trace.model_dump(mode="python", exclude={"observations"}),
                         "observations": [*trace.observations, *additions],
                     })
                 _save_trace(conn, updated)
