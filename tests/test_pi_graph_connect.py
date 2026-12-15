@@ -196,8 +196,8 @@ def graph_attempts(chat, turn_id):
     return response.json()["attempts"]
 
 
-@pytest.mark.parametrize("switched", [False, True])
-def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched):
+@pytest.mark.parametrize("switched, invalid", [(False, None), (True, None), (False, "mixed"), (False, "forged")])
+def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched, invalid):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from apps.live_control_server.services.agent_turn_service import execute_agent_turn
 
@@ -248,10 +248,12 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
         assert wire.calls == 1
     from types import SimpleNamespace
     fixture = SimpleNamespace(world_id=world, work=work, service=a.service)
-    verify_readback(fixture, request, tmp_path, principal, monkeypatch, response.answer.text)
+    before = _read(explorer).json()["graph"]
+    verify_readback(fixture, request, tmp_path, principal, monkeypatch, response.answer.text, invalid)
+    assert _read(explorer).json()["graph"] == before
 
 
-def verify_readback(adapter, request, tmp_path, principal, monkeypatch, saved):
+def verify_readback(adapter, request, tmp_path, principal, monkeypatch, saved, invalid):
     from apps.live_control_server.services.agent_turn_service import execute_agent_turn
     from tests.test_plan_jev_harness import route_case, Finish
     from tests.test_plan_jev_writer import WriterWire
@@ -283,13 +285,26 @@ def verify_readback(adapter, request, tmp_path, principal, monkeypatch, saved):
             assert "prior_graph_save" in json.dumps(schema)
             assert "prior_graph_save" in body["instructions"]
             assert "prior_graph_save_sha256" not in req.content.decode()
+            segments = [dict(kind="prior_graph_save")]
+            if invalid == "mixed":
+                segments.append(dict(kind="authored_excerpt", selection_id="work0"))
+            if invalid == "forged":
+                segments[0]["text"] = "Saved something else."
             self.text = json.dumps(dict(schema=schema["properties"]["schema"]["const"],
-                answer_segments=[dict(kind="prior_graph_save")], limitations=[], requested_detail_gaps=[]))
+                answer_segments=segments, limitations=[], requested_detail_gaps=[]))
             return await super().handle_async_request(req)
 
     harness.decision_transport = decisions = Discuss()
     harness.writer_transport = writer = Readback(None, "")
     followup = request.model_copy(update=dict(turn_id=str(uuid4()), message="What did I just save?"))
+    if invalid:
+        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+        with pytest.raises(AgentTurnServiceError):
+            execute_agent_turn(followup, **kwargs)
+        turns = adapter.service.list_turns(adapter.world_id, capture.adapter.turn.conversation_id)
+        assert len(writer.calls) == 1 and len(turns) == 2
+        assert turns[-1].status != "completed" and not turns[-1].graph_write_receipt
+        return
     for _ in range(2):
         answer = execute_agent_turn(followup, **kwargs)
         assert answer.answer.text == f"Your previous Graph result was “{saved}”"
