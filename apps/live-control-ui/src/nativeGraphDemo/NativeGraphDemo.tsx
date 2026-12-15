@@ -1673,11 +1673,18 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const timelineVisible = focusedTimeline?.worldId === graph?.world_id
     && focusedTimeline?.nodeId === viewFocusId;
   const showTimeline = timelineVisible && !!focusedEventIds && !!viewFocusId;
-  const needsChronology = chronologyOpen || canvasLayout !== "graph" || showTimeline;
+  // Chronology places only Events in this snapshot. The sidebar still needs
+  // the server's completeness even when no visible node is an Event.
+  const alternateLayout = canvasLayout !== "graph";
+  const layoutNeedsEvents = useMemo(() => alternateLayout && canvasSnapshot?.objects.some(node => node.kind === "event"),
+    [alternateLayout, canvasSnapshot]);
+  const needsChronology = chronologyOpen || layoutNeedsEvents || showTimeline;
   const chronologyData = useGraphChronology(graph, readChronology, needsChronology, chronologyRefresh);
-  const chronologyLayout = useMemo(() => canvasLayout !== "graph" && chronologyData?.events
-    ? layoutGraphChronology(chronologyData.events, canvasLayout, chronologyData.graph)
-    : undefined, [canvasLayout, chronologyData]);
+  const layoutEvents = layoutNeedsEvents ? chronologyData?.events : undefined;
+  const chronologyLayout = useMemo(() => {
+    if (!graph || canvasLayout === "graph" || (layoutNeedsEvents && !layoutEvents)) return undefined;
+    return layoutGraphChronology(layoutEvents ?? [], canvasLayout, graph);
+  }, [canvasLayout, graph, layoutNeedsEvents, layoutEvents]);
   const chronologyLabels = useMemo(() => {
     if (!chronologyLayout) return [];
     const labels = chronologyLayout.markers.map(({ campaign, session, point }) => ({
@@ -2154,7 +2161,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                           onClick={() => setCanvasLayout(mode)}>
                           {mode === "graph" ? "Graph" : mode === "line" ? "Line" : "Spiral"}
                         </SurfaceContextAction>)}
-                      {canvasLayout !== "graph" && !chronologyOpen && !showTimeline && (
+                      {layoutNeedsEvents && !chronologyOpen && !showTimeline && (
                         !chronologyData ? <span role="status">Loading chronology…</span>
                           : !chronologyData.events && <span role="alert">Chronology unavailable. Refresh the graph and try again.</span>
                       )}

@@ -910,13 +910,32 @@ describe("NativeGraphDemo", () => {
     await waitFor(() => expect(JSON.parse(sessionStorage.getItem(keyFor("managed:world-a")) ?? "null").pending.operation_id).toBe(operationA));
   });
 
+  it("lays out an eventless snapshot locally but still reads sidebar completeness", async () => {
+    const user = userEvent.setup();
+    const readChronology = vi.fn().mockResolvedValue({ assertions: [], completeness: { status: "partial" } });
+    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:eventless", api: makeApi({ readChronology }) });
+    const layouts = within(await screen.findByRole("group", { name: "Graph layout" }));
+    for (const name of ["Line", "Spiral"]) {
+      await user.click(layouts.getByRole("button", { name }));
+      expect(layouts.queryByRole("status")).toBeNull();
+      expect(screen.getByRole("button", { name: "Mara, npc" })).toBeInTheDocument();
+    }
+    expect(readChronology).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Chronology" }));
+    expect(await screen.findByText("Partial chronology")).toBeInTheDocument();
+    expect(readChronology).toHaveBeenCalledTimes(1);
+  });
+
   it("requests chronology only on demand and shares a successful layout read with the sidebar", async () => {
     const user = userEvent.setup();
     const pending = deferred<never>();
     const readChronology = vi.fn().mockReturnValueOnce(pending.promise)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue({ assertions: [], completeness: { status: "complete" } });
-    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:layout", api: makeApi({ readChronology }) });
+    const event = { id: "arrival", name: "Arrival", kind: "object",
+      presentation: { classification_terms: ["dungeonbuddy:event"], recorded_names: [] } };
+    const readGraph = vi.fn().mockResolvedValue({ ...graph, nodes: [...graph.nodes, event] });
+    renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:layout", api: makeApi({ readGraph, readChronology }) });
     const layouts = within(await screen.findByRole("group", { name: "Graph layout" }));
     const choose = (name: string) => user.click(layouts.getByRole("button", { name }));
     expect(readChronology).not.toHaveBeenCalled();
