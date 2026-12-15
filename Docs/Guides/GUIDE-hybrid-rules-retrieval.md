@@ -109,3 +109,25 @@ On 30 independently authored and separately verified questions Lantern recovered
 The isolated production benchmark used 1.5 CPUs, 3 GiB, no GPU and no container network. One thread yielded warm p50/p95 of 440/992 ms and 388/769 ms on repeat. Startup took 25.34 s. Peak process RSS was 1.57 GiB. Two concurrent requests sustained 2.17 requests/s. Both menu passes reproduced the local grades. Host load varied. These measurements exclude answer generation.
 
 **Next experiment** — test source-derived links to governing constraints and definitions on the saved evidence. All eleven missing witnesses have automatic bindings. Eight have no direct neighbor in the returned packet. Even adding all three adjacent misses would yield only 432/440 against a target of 436. Test discovery separately from neighbor priority and compare at matched packet sizes. The evidence rules out a neighbor reorder alone on the fixed final frontier. It cannot rule out every other retrieval algorithm. Defer new extraction until a required fact or binding is shown to be absent.
+
+## Preflight for SRD retrieval research
+
+Use [the shared contract](https://github.com/Drakosfire/DungeonOverMind/blob/main/Research/preflight/README.md).
+Historical Precision remains the reference. The archived 3B benchmark is a
+diagnostic ablation. The committed example intentionally lacks repeat_reason.
+First reuse saved results. For an independent reproduction, copy the plan and
+record the new reason, decision and success criteria.
+
+```sh
+export DUNGEON_RESEARCH_ROOT=/absolute/path/to/DungeonOverMind
+python -m unittest evals.test_srd_research
+python -m evals.srd_research PLAN.json 3B-full-srd server-bundle precision-integrated-candidate-local.json --check
+```
+
+Replace --check with --output NEW_DIRECTORY to run the pinned 3B capture in
+the original CPU environment with its dependencies installed. It verifies
+the archived script, Buddy retrieval code, indexes, snapshots and evaluator
+inputs before launch. Grading remains offline and separate. Retain the
+preflight receipt with the result. Never edit the frozen archive in place.
+Register any different runner with its own observed facts before measuring it.
+The callable product retriever remains independent of research policy.
