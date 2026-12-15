@@ -1547,7 +1547,11 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     assert created.status_code == 200, created.text
     inventory = "/api/live/world-play-runs/v2"
     library = {"world_id": world, "view": "library"}
-    assert [row["run_id"] for row in first.get(inventory, params=library).json()] == [run]
+    rows = first.get(inventory, params=library).json()["items"]
+    assert [row["run_id"] for row in rows] == [run]
+    more = dict(library, before_run_id=run, before_created_at=rows[0]["created_at"])
+    assert first.get(inventory, params=more).json() == {"items": [], "has_more": False}
+    assert second.get(inventory, params=more).status_code == 403
     assert second.get(inventory, params=library).status_code == 403
     assert first.get(inventory, params={**library, "latest_only": "true"}).status_code == 403
     selected = {"world_id": world, "playable_artifact_id": str(plan.work_object_id)}

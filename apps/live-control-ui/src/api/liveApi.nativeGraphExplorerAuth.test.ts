@@ -1909,13 +1909,19 @@ it("reads World library sessions with cookies and rejects mismatched deletion ta
     world_id: "managed", title: null, created_at: "2026-12-12T00:00:00Z", run_revision: 2,
     run_id: "11111111-1111-4111-8111-111111111111", playable_artifact_id: "22222222-2222-4222-8222-222222222222",
   };
-  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json([row]));
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({items:[row],has_more:true}));
   const read = () => api.listLibrarySessions("managed", new AbortController().signal);
-  expect(await read()).toEqual([row]);
+  const next = {createdAt:row.created_at, runId:row.run_id};
+  expect(await read()).toEqual({items:[row], next});
+  fetch.mockResolvedValueOnce(Response.json({items:[row],has_more:true}));
+  await expect(api.listLibrarySessions("managed", new AbortController().signal, next)).rejects.toThrow(/selected World/);
+  expect(fetch.mock.calls[1][0]).toContain("before_created_at=2026-12-12T00%3A00%3A00Z&before_run_id=" + row.run_id);
+  fetch.mockResolvedValueOnce(Response.json({items:[],has_more:true}));
+  await expect(read()).rejects.toThrow(/selected World/);
   expect(fetch.mock.calls[0][0]).toBe("/api/live/world-play-runs/v2?world_id=managed&view=library");
   expect(new Headers(fetch.mock.calls[0][1]?.headers).has("Authorization")).toBe(false);
   for (const changes of [{world_id:"foreign"}, {campaign_id:"campaign"}, {run_revision:0}, {run_id:"bad"}, {playable_artifact_id:"bad"}]) {
-    fetch.mockResolvedValueOnce(Response.json([row, {...row, ...changes}]));
+    fetch.mockResolvedValueOnce(Response.json({items:[row, {...row, ...changes}],has_more:false}));
     await expect(read()).rejects.toThrow(/selected World/);
   }
 });

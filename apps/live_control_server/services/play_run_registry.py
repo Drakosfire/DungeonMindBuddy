@@ -327,6 +327,14 @@ class SessionSummary(BaseModel):
     title: str | None
 
 
+SESSION_PAGE_SIZE = 40
+
+
+class SessionPage(BaseModel):
+    items: list[SessionSummary]
+    has_more: bool
+
+
 class WorldPlayRunsListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -838,7 +846,8 @@ def list_world_play_runs(
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
     library: bool = False,
-) -> WorldPlayRunsListResponse | list[SessionSummary]:
+    before: tuple[datetime, uuid.UUID] | None = None,
+) -> WorldPlayRunsListResponse | SessionPage:
     from application_state.errors import ApplicationStateError
     from application_state.play.service import list_world_play_run_aggregates
 
@@ -853,13 +862,15 @@ def list_world_play_runs(
             world_id=canonical_world_id,
             playable_artifact_id=resolved_artifact_id,
             latest_only=latest_only,
+            before=before,
+            limit=SESSION_PAGE_SIZE + 1 if library else None,
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc
     if library:
         # The aggregate reader already verified ownership, source pins, manifests and progress.
         summaries = []
-        for item in aggregates:
+        for item in aggregates[:SESSION_PAGE_SIZE]:
             run = item.run
             if run.run_revision < 1 or (
                 run.rebased_from_run_revision is not None and run.rebased_from_run_revision < 1
@@ -870,7 +881,7 @@ def list_world_play_runs(
                 playable_artifact_id=str(run.playable_work_object_id), created_at=_iso_z(run.created_at),
                 title=item.active_source_title or None,
             ))
-        return summaries
+        return SessionPage(items=summaries, has_more=len(aggregates) > SESSION_PAGE_SIZE)
     return WorldPlayRunsListResponse(
         records=[_world_record_from_aggregate(aggregate) for aggregate in aggregates],
         source_titles={

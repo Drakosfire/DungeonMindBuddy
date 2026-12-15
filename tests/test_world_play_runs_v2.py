@@ -1255,7 +1255,9 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
 
     library = {"world_id": world, "view": "library"}
     with patch.object(registry, "_world_record", wraps=registry._world_record) as full_record:
-        rows = client.get(path, params=library).json()
+        page = client.get(path, params=library).json()
+        assert page["has_more"] is False
+        rows = page["items"]
         assert [row["run_id"] for row in rows] == [WORLD_RUN_ID_2, WORLD_RUN_ID]
         assert full_record.call_count == 0
         assert runs() == [WORLD_RUN_ID_2]
@@ -1270,7 +1272,7 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         assert runs(latest_only=False) == [WORLD_RUN_ID_2, WORLD_RUN_ID]
         conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (WORLD_RUN_ID,))
         assert runs() == [WORLD_RUN_ID_2]
-        assert [row["run_id"] for row in client.get(path, params=library).json()] == [WORLD_RUN_ID_2]
+        assert [row["run_id"] for row in client.get(path, params=library).json()["items"]] == [WORLD_RUN_ID_2]
         conn.execute("UPDATE play.run SET rebased_from_run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
         assert client.get(path, params=library).status_code == 500
         conn.execute("UPDATE play.run SET rebased_from_run_revision=NULL, run_revision=0 WHERE run_id=%s", (WORLD_RUN_ID_2,))
@@ -1281,3 +1283,48 @@ def test_latest_adventure_session_is_active_scoped_and_deterministic(
         assert client.get(path, params={
             "world_id": world, "playable_artifact_id": str(plan.work_object_id), "latest_only": True,
         }).status_code == 500
+
+def test_session_library_pages_survive_ties_and_removed_boundary(application_state_dsn, client, monkeypatch):
+    import psycopg
+    from apps.live_control_server.services import play_run_registry as registry
+    from application_state.play import repository
+
+    world = "demo-world-a"
+    path = "/api/live/world-play-runs/v2"
+    library = {"world_id": world, "view": "library"}
+    plan = create_world_plan(title="Adventure", world_id=world)
+    plan, revision = commit_plan(
+        str(plan.work_object_id), SOURCE_MARKDOWN, expected_world_id=world, expected_revision=plan.object_revision,
+    )
+    ids = sorted(str(uuid4()) for _ in range(3))
+    for run_id in ids:
+        result = client.put(f"{path}/{run_id}", params={"world_id": world}, json=_create_body(plan, revision))
+        assert result.status_code == 200, result.text
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE play.run SET created_at='2025-01-01 00:00:00.123456+00' WHERE world_id=%s", (world,))
+        conn.execute("UPDATE play.run SET created_at=created_at-interval '1 second' WHERE run_id=%s", (ids[0],))
+        monkeypatch.setattr(registry, "SESSION_PAGE_SIZE", 1)
+        manifests = repository.list_manifests
+        batches = []
+
+        def observe(connection, run_ids):
+            batches.append([str(key) for key in run_ids])
+            return manifests(connection, run_ids)
+
+        monkeypatch.setattr(repository, "list_manifests", observe)
+        params = library
+        for index, expected in enumerate([ids[1], ids[2], ids[0]]):
+            response = client.get(path, params=params)
+            assert response.status_code == 200, response.text
+            page = response.json()
+            assert page["has_more"] is (index < 2)
+            row, = page["items"]
+            assert row["run_id"] == expected
+            params = dict(library, before_created_at=row["created_at"], before_run_id=expected)
+            if index == 0:
+                conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE run_id=%s", (expected,))
+        assert batches == [ids[1:], [ids[2], ids[0]], [ids[0]]]
+        assert client.get(path, params=params).json() == {"items": [], "has_more": False}
+        for key in ("before_created_at", "before_run_id", "view"):
+            assert client.get(path, params={k:v for k,v in params.items() if k != key}).status_code == 422
+        assert client.get(path, params=dict(params, before_created_at="2025-01-01T00:00:00")).status_code == 422
