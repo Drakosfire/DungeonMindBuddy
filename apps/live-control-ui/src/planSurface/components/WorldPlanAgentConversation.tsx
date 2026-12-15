@@ -3907,6 +3907,9 @@ export function WorldPlanAgentConversation({
   const unresolvedPlanAskKey = pendingAsks.filter((item) => item.envelope
     && observingAsk(item.envelope) && item.envelope.request.turn_id !== stoppedAsk
     && !isPendingAskFailureConfirmed(item)).map(item => item.envelope!.request.turn_id).join("\u001f");
+  // Build reads saved page history on activation. Include the local request in
+  // that first read instead of aborting it as soon as recovery publishes.
+  const waitingForBuildRecovery = isBuild && pendingPlayLoadedWorldId !== verifiedWorldId && !pendingPlayTurn;
   const historyRequested = Boolean(isBuild && buildMode?.savedSource) || agent.paneState.isOpen || sending || newConversationSending
     || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn)
     || pendingAsks.some(item => item.envelope && !isPendingAskFailureConfirmed(item))
@@ -3936,7 +3939,7 @@ export function WorldPlanAgentConversation({
     setOlderError(null);
     const reconcilingPendingPlay = sharedConversation?.pendingTurn?.surface === "play" || sharedConversation?.pendingTurn?.surface === "build";
     if (((!worldOnly && !isReadOnly && (!scopeMatches || !documentId)) && !reconcilingPendingPlay)
-      || verifiedWorldId !== worldId || (!visible && !reconcilingPendingPlay) || !historyRequested) {
+      || verifiedWorldId !== worldId || (!visible && !reconcilingPendingPlay) || !historyRequested || waitingForBuildRecovery) {
       setHistoryLoading(false);
       return () => { active = false; };
     }
@@ -4245,7 +4248,7 @@ export function WorldPlanAgentConversation({
       });
     return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
       observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
-  }, [historyRequested, worldOnly, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
+  }, [historyRequested, waitingForBuildRecovery, worldOnly, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
     sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, worldReadOnlyRecoveries]);
 
   const checkingHistory = messagePage?.world_id === verifiedWorldId

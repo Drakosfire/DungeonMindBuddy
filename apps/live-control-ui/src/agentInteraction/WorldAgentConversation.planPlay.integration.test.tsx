@@ -1152,6 +1152,17 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }finally{spy?.mockRestore();}
   });
 
+  it("loads Build history despite an invalid local request without overwriting it", async () => {
+    const key = canonicalPendingKey(WORLD, pendingSurfaceTurn);
+    localStorage.setItem(key, "{");
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
+    expect(await screen.findByText("Original Plan answer")).toBeVisible();
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(key)).toBe("{");
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
   it('unblocks after a visible completed Build reply', async ({ onTestFinished }) => {
     const id='00000000-0000-4000-8000-000000000022', cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:id,
@@ -1162,7 +1173,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const key=canonicalPendingKey(WORLD,id),bytes=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
     localStorage.setItem(key,bytes);
     const base=turn('plan',1,'Completed answer');
-    const terminal={...base,turn_id:id,idempotency_key:await expectedHistoryCorrelationKey(WORLD,id),lifecycle_status:'completed' as const,user_text:request.message,
+    const terminal={...base,turn_id:"77777777-7777-4777-8777-777777777777",idempotency_key:await expectedHistoryCorrelationKey(WORLD,id),lifecycle_status:'completed' as const,user_text:request.message,
       provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}}};
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'} as WorldAgentConversationHistoryResponse);
     const digest = vi.spyOn(crypto.subtle, "digest");
@@ -1173,6 +1184,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    // One read with recovery context and one refresh after settlement.
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(2);
     expect(digest.mock.calls.filter(([algorithm]) => algorithm === "SHA-1")).toHaveLength(1);
   });
 
