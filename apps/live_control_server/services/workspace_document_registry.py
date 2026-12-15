@@ -698,6 +698,35 @@ def create_world_owned_plan_v2(
     return record
 
 
+class WorldPlanOption(BaseModel):
+    document_id: str
+    title: str
+    revision: int
+
+
+class WorldPlanOptions(BaseModel):
+    world_id: str
+    records: list[WorldPlanOption]
+
+
+def get_world_plan_options(world_id: str) -> WorldPlanOptions:
+    from application_state.content.service import list_world_plan_options
+    from application_state.errors import ApplicationStateError
+
+    cleaned_world = _managed_document_world(world_id)
+    try:
+        rows = list_world_plan_options(world_id=cleaned_world)
+    except ApplicationStateError as exc:
+        raise _map_application_state_error(exc) from exc
+    return WorldPlanOptions(
+        world_id=cleaned_world,
+        records=[
+            WorldPlanOption(document_id=key, title=title, revision=revision)
+            for key, title, revision in rows
+        ],
+    )
+
+
 def list_world_owned_plans_v2(
     root: Path,
     *,
@@ -707,21 +736,11 @@ def list_world_owned_plans_v2(
     before: tuple[datetime, UUID] | None = None,
     title_query: str | None = None,
 ) -> WorldOwnedPlansResponseV2:
-    cleaned_world = _validate_world_id(world_id)
-    from apps.live_control_server.services.world_container_registry import (
-        WorldContainerRegistryError,
-        get_world_container,
-    )
     from application_state.content.service import list_plans
     from application_state.errors import ApplicationStateError
 
+    cleaned_world = _managed_document_world(world_id)
     try:
-        world = get_world_container(cleaned_world)
-        if world.world_id != cleaned_world:
-            raise WorkspaceDocumentRegistryError(
-                "selected World identity does not match the managed World record",
-                status_code=409,
-            )
         records = [
             _record_from_work_object(obj)
             for obj in list_plans(
@@ -729,10 +748,6 @@ def list_world_owned_plans_v2(
                 **({"title_query": title_query} if title_query else {}),
             )
         ]
-    except WorldContainerRegistryError as exc:
-        raise WorkspaceDocumentRegistryError(
-            str(exc), status_code=exc.status_code
-        ) from exc
     except ApplicationStateError as exc:
         raise _map_application_state_error(exc) from exc
     if any(not isinstance(record, WorldOwnedPlanRecordV2) for record in records):
@@ -837,7 +852,7 @@ def get_world_owned_runbook_v2(
     ).record
 
 
-def _managed_runbook_world(world_id: str) -> str:
+def _managed_document_world(world_id: str) -> str:
     from application_state.errors import ApplicationStateError
     from apps.live_control_server.services.world_container_registry import (
         WorldContainerRegistryError,
@@ -868,7 +883,7 @@ def get_world_runbook_revision(
     from application_state.content.pages import workspace_runbook_revision
     from application_state.errors import ApplicationStateError
 
-    cleaned_world = _managed_runbook_world(world_id)
+    cleaned_world = _managed_document_world(world_id)
     try:
         committed = workspace_runbook_revision(
             _validate_document_id(document_id), world_id=cleaned_world,
@@ -888,7 +903,7 @@ def get_world_owned_runbook_snapshot_v2(
     from application_state.content.pages import workspace_runbook_snapshot
     from application_state.errors import ApplicationStateError
 
-    cleaned_world = _managed_runbook_world(world_id)
+    cleaned_world = _managed_document_world(world_id)
     try:
         snapshot = _playable_snapshot(
             workspace_runbook_snapshot(document_id, world_id=cleaned_world)

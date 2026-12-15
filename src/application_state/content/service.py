@@ -252,6 +252,11 @@ def get_runbook_optional(document_id: str) -> WorkObject | None:
     return found
 
 
+def list_world_plan_options(*, world_id: str) -> list[tuple[str, str, int]]:
+    with checked_unit_of_work() as conn:
+        return repo.list_world_plan_options(conn, world_id=world_id)
+
+
 def list_plans(
     *,
     campaign_id: str | None = None,

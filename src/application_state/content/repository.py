@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 
 from application_state.content.types import (
     AuthoredPageObject, WorkObject, WorkRevision, WorkingCopy, _StoredContentObject,
@@ -102,6 +102,23 @@ def lock_work_objects(conn: psycopg.Connection, ids: list[UUID]) -> dict[UUID, _
             (ids,),
         )
         return {row["work_object_id"]: _work_object_from_row(row) for row in cur}
+
+
+def list_world_plan_options(
+    conn: psycopg.Connection, *, world_id: str,
+) -> list[tuple[str, str, int]]:
+    with conn.cursor(row_factory=tuple_row) as cur:
+        cur.execute(
+            """
+            SELECT work_object_id::text, title, object_revision
+            FROM content.work_object
+            WHERE world_id = %s AND kind = 'plan' AND status = 'active'
+              AND campaign_id IS NULL AND target_session IS NULL
+            ORDER BY updated_at DESC, work_object_id DESC
+            """,
+            (world_id,),
+        )
+        return cur.fetchall()
 
 
 def list_work_objects(

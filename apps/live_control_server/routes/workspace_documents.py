@@ -38,6 +38,8 @@ from apps.live_control_server.services.workspace_document_registry import (
     CreateWorldOwnedPlanRequestV2,
     WorldOwnedPlanRecordV2,
     WorldOwnedPlansResponseV2,
+    WorldPlanOptions,
+    get_world_plan_options,
     CreateWorldOwnedRunbookRequestV2,
     WorldOwnedRunbookRecordV2,
     WorldOwnedRunbooksResponseV2,
@@ -228,17 +230,6 @@ def post_workspace_document(body: CreateWorkspaceDocumentRequest, request: Reque
     return _record_response(record)
 
 
-class WorldPlanOption(BaseModel):
-    document_id: str
-    title: str
-    revision: int
-
-
-class WorldPlanOptions(BaseModel):
-    world_id: str
-    records: list[WorldPlanOption]
-
-
 @router.get("/workspace-documents/world-plans")
 def get_world_owned_plans(
     world_id: Annotated[str, Query(min_length=1)],
@@ -252,16 +243,10 @@ def get_world_owned_plans(
             detail=f"World Plan inventory accepts only world_id; unsupported selectors: {', '.join(unsupported)}",
         )
     try:
-        inventory = list_world_owned_plans_v2(_managed_world_root(), world_id=world_id)
+        _managed_world_root()
+        options = get_world_plan_options(world_id)
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    options = WorldPlanOptions(
-        world_id=inventory.world_id,
-        records=[
-            WorldPlanOption(document_id=row.document_id, title=row.title, revision=row.revision)
-            for row in inventory.records
-        ],
-    )
     require_hosted_plan_world_context(request, world_id)
     return options
 

@@ -307,3 +307,37 @@ def test_world_plan_revision_and_mutation_routes_emit_v2_and_reject_session(
 
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")
+
+
+def test_plan_options_match_active_world_inventory_with_tied_drafts(
+    tmp_path: Path, application_state_dsn: str,
+) -> None:
+    from application_state.content.service import checked_unit_of_work, create_world_runbook
+    from apps.live_control_server.services.workspace_document_registry import (
+        get_world_plan_options, list_world_owned_plans_v2,
+    )
+
+    world = create_world_container(name="Picker").world_id
+    other = create_world_container(name="Other").world_id
+    create_world_plan(title="Other", world_id=other)
+    create_world_runbook(title="Runbook", world_id=world)
+    discarded = create_world_plan(title="Discarded", world_id=world)
+    drafts = [create_world_plan(title="Same title", world_id=world) for _ in range(2)]
+    with checked_unit_of_work() as conn:
+        conn.execute(
+            "UPDATE content.work_object SET status = 'discarded' WHERE work_object_id = %s",
+            (discarded.work_object_id,),
+        )
+        conn.execute(
+            "UPDATE content.work_object SET updated_at = now(), object_revision = 7 WHERE world_id = %s",
+            (world,),
+        )
+
+    options = get_world_plan_options(world).records
+    full = list_world_owned_plans_v2(tmp_path, world_id=world).records
+    assert [r.document_id for r in options] == sorted(
+        (str(d.work_object_id) for d in drafts), reverse=True,
+    )
+    assert [r.model_dump() for r in options] == [
+        r.model_dump(include={"document_id", "title", "revision"}) for r in full
+    ]
