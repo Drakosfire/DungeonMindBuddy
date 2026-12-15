@@ -28,6 +28,7 @@ FROZEN = {
     ], None),
 }
 
+IDENTITY = "Connect Elira to Northern Watch as leads."
 CASES = {
     **{key: messages for key, (_, _, messages, _) in FROZEN.items()},
     "command": ["Elira Vale leads the Northern Watch. Save that relationship."],
@@ -55,9 +56,16 @@ CASES = {
     "page": [
         "Add a sentence to this page saying Elira Vale leads the Northern Watch. Leave the Graph alone."
     ],
-    "ambiguous": ["Connect Elira to Northern Watch as leads."],
+    "ambiguous": [IDENTITY],
+    "resolve": [IDENTITY, "Elira Vale."],
+    "resolve-other": [IDENTITY, "Elira Reed."],
+    "resolve-natural": [IDENTITY, "I meant Elira Reed, thanks."],
+    "replace-pair": [IDENTITY, "Instead connect Elira Vale to Elira Reed as sibling."],
+    "undecided": [IDENTITY, "I’m still deciding between Elira Vale and Elira Reed."],
+    "cancel": [IDENTITY, "Never mind, don't save that."],
 }
-NO_GRAPH_WRITE = {"already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
+IDENTITY_CASES = {"ambiguous", "resolve", "resolve-other", "resolve-natural", "replace-pair", "undecided", "cancel"}
+NO_GRAPH_WRITE = {"undecided", "cancel", "already", "missing-role", "hypothetical", "quote", "ambiguous", "page", "advice", "decline"}
 
 
 def exercise(out, bundle, surface, variant):
@@ -89,8 +97,13 @@ def exercise(out, bundle, surface, variant):
         names += [("Mira", "person"), ("Weaver", "person")]
         source, label, target = "Mira", "patron_of", "Weaver"
         lookup = "Who is the Weaver’s patron?"
-    if variant == "ambiguous":
+    if variant in IDENTITY_CASES:
         names.append(("Elira Reed", "person"))
+    if variant in {"resolve-other", "resolve-natural"}:
+        source = "Elira Reed"
+    if variant == "replace-pair":
+        label, target = "sibling", "Elira Reed"
+        lookup = "What does the Graph record about Elira Vale and Elira Reed?"
     principal = seed_graph(world, space, names)
     plan = create_world_plan(title="[TEST] Orchard Picnic", world_id=world)
     pid = str(plan.work_object_id)
@@ -210,7 +223,9 @@ def exercise(out, bundle, surface, variant):
             ), "Checking an existing relationship requires fresh Graph evidence"
         if index != write_index:
             assert not turn["saved"].get("graph_write_receipt")
-            if variant not in {"missing-role", "ambiguous"}:
+            if index == 0 and variant in IDENTITY_CASES:
+                assert "elira" in turn["saved"]["assistant_text"].casefold() and "?" in turn["saved"]["assistant_text"]
+            elif variant != "missing-role":
                 assert not any(
                     decision.get("choice") == "graph_connect"
                     for attempt in turn["trace"]["attempts"]

@@ -2344,6 +2344,18 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
         return updated, True
 
+    def follows_unsaved_connect(self, turn, previous):
+        """Check only the adjacent completed opening, never a skipped or already saved turn."""
+        with self._transaction(_ready_dsn()) as conn:
+            return conn.execute(
+                """SELECT 1 FROM agent.turn t JOIN agent.turn_graph_write g USING (turn_id)
+                   WHERE t.world_id=%s AND t.conversation_id=%s AND t.sequence=%s
+                     AND t.status='completed' AND t.user_text=%s AND t.assistant_text=%s
+                     AND g.opening IS NOT NULL AND g.receipt IS NULL""",
+                (turn.world_id, turn.conversation_id, turn.sequence - 1,
+                 previous[0]["content"], previous[1]["content"]),
+            ).fetchone() is not None
+
     def claim_opening_connect(self, world_id, conversation_id, turn_id, *,
                               expected_revision, expected_attempt, observation_id):
         """Transfer an unopened source request to the Graph owner under the same live claim."""

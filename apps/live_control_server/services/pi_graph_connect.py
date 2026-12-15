@@ -24,6 +24,7 @@ class GraphRequest:
 @dataclass(frozen=True)
 class ConnectRequest(GraphRequest):
     dialogue: tuple[dict, ...] = ()
+    follows_unsaved: Callable[[], bool] | None = None
     tool = "graph_connect"
     kind = "connect"
     step = "connect:1"
@@ -200,6 +201,8 @@ class ConnectionOptions:
     names: tuple[str, ...]
     ids: tuple[str, ...]
     pairs: dict[tuple[str, str], tuple[str, ...]]
+    label_request: str | None = None
+    competing_question: str | None = None
 
     @property
     def aliases(self):
@@ -210,7 +213,68 @@ class ConnectionOptions:
         return tuple(sorted({p for labels in self.pairs.values() for p in labels}))
 
 
+@dataclass(frozen=True)
+class IdentityQuestion:
+    question: str
+    span: tuple[int, int]
+    candidates: set[str]
+
+
+def name_matches(name, text):
+    boundary = r"[\w‐‑‒–—﹘﹣－-]"
+    return re.finditer(f"(?<!{boundary})" + re.escape(name) + f"(?!{boundary})", text)
+
+
 def bind(message, graph):
+    result = binding_or_question(message, graph)
+    return result.question if isinstance(result, IdentityQuestion) else result
+
+
+def bind_conversation(command, graph, prior):
+    current = binding_or_question(command.message, graph)
+    if not prior:
+        return (current.question if isinstance(current, IdentityQuestion) else current), ()
+    original = binding_or_question(prior[-1], graph)
+    ambiguous = isinstance(original, IdentityQuestion)
+    if isinstance(current, ConnectionOptions):
+        # An independent request owns its own names and label spans. Two
+        # alternatives for the same unresolved endpoint don't supply a pair.
+        if not ambiguous or not set(current.ids) <= original.candidates:
+            return current, ()
+    # A discussion followed by a name-free save request needs no history read.
+    mentions = binding_or_question(command.message, graph, identities_only=True)
+    if not ambiguous and mentions == {}:
+        return bind(prior[-1] + "\n" + command.message, graph), prior
+    pending = len(command.dialogue) == 2 and command.follows_unsaved and command.follows_unsaved()
+    if isinstance(current, ConnectionOptions):
+        if pending:
+            return replace(current, competing_question=original.question), prior
+        return current, ()
+    if not pending:
+        if ambiguous:
+            return original.question, ()
+        return bind(prior[-1] + "\n" + command.message, graph), prior
+    if not ambiguous:
+        # The current World may no longer contain the original alternatives.
+        return "Which two existing objects should I connect, and how?", ()
+    return resolve_identity(mentions, graph, prior[-1], original), prior
+
+
+def resolve_identity(mentions, graph, prior, original):
+    if not isinstance(mentions, dict) or len(mentions) != 1:
+        return original.question
+    (entity, alias), = mentions.items()
+    if entity not in original.candidates:
+        return original.question
+    start, end = original.span
+    text = prior.casefold()
+    resolved = bind(text[:start] + alias + text[end:], graph)
+    if isinstance(resolved, ConnectionOptions) and len(resolved.ids) == 2 and entity in resolved.ids:
+        return replace(resolved, label_request=prior)
+    return original.question
+
+
+def binding_or_question(message, graph, *, identities_only=False):
     """Resolve identities without inferring their roles from mention order."""
     if explorer.incomplete_identity_lookup(graph):
         return "The World lookup is incomplete. I couldn't verify both objects. Nothing changed."
@@ -227,8 +291,7 @@ def bind(message, graph):
     occupied = {}
     for name in sorted(names, key=lambda n: (-len(n), n)):
         spans = []
-        boundary = r"[\w‐‑‒–—﹘﹣－-]"
-        for match in re.finditer(f"(?<!{boundary})" + re.escape(name) + f"(?!{boundary})", text):
+        for match in name_matches(name, text):
             start, end = match.span()
             if any(left <= start and end <= right for left, right in occupied):
                 continue
@@ -242,17 +305,22 @@ def bind(message, graph):
             if alias.startswith(name + " ") or alias == "the " + name or name == "the " + alias:
                 candidates.update(ids)
         if len(candidates) != 1:
-            return f"Which “{name}” do you mean? I found several objects with that name."
+            return IdentityQuestion(f"Which “{name}” do you mean? I found several objects with that name.",
+                                    spans[0], candidates)
         entity = next(iter(candidates))
         mentions.setdefault(entity, name)
         for start, end in spans:
             occupied[start, end] = entity
             remaining[start:end] = "|" * len(name)
+    if identities_only:
+        return mentions
     if not 2 <= len(mentions) <= 6:
-        for word in re.findall(r"\w+", "".join(remaining)):
+        for match in re.finditer(r"\w+", "".join(remaining)):
+            word = match.group()
             matches = {i for n, ids in names.items() if word in n.split() for i in ids}
             if len(matches) > 1:
-                return f"Which “{word}” do you mean? I found several objects. Please use the full name."
+                return IdentityQuestion(f"Which “{word}” do you mean? I found several objects. Please use the full name.",
+                                        match.span(), matches)
         return "Which two existing objects should I connect? Please give both full names."
     # A recorded name can also describe a role. Mask only the endpoints of
     # each candidate pair, keeping the other terms available as predicates.
@@ -408,12 +476,16 @@ class GraphConnect(GraphAction):
 
     def decision(self, message):
         from generationengine.types import ChoiceDecisionQuestion
-        opening = self.question(message, dict(
+        actions = dict(
             connect="The current request authorizes recording a relationship in the World Graph.",
             discuss="Discussion, quoted instructions, explanation, hypothetical, declined or uncertain.",
             page="Writing or editing a document, even when the text describes a relationship.",
             advice="Show or explain how to make a change. The user wants guidance without performing it.",
-        ), "What work is authorized now?")
+        )
+        if self.binding.competing_question:
+            actions["connect"] = "A new instruction to link the two alternatives to EACH OTHER, replacing the previous request."
+            actions["clarify"] = "Identifies, contrasts or rules out alternatives for one endpoint of the previous request."
+        opening = self.question(message, actions, "What work is authorized now?")
         names = dict(zip(self.binding.ids, self.binding.names, strict=True))
         options = {"missing": "At least one requested object is missing, ambiguous, or only a role is named."}
         for key, (left, right) in self.endpoint_choices().items():
@@ -428,17 +500,23 @@ class GraphConnect(GraphAction):
         return opening.model_copy(update={"questions": (*opening.questions, pair, wording)})
 
     async def selection(self, message, answers):
+        if answers["action"] == "clarify" and self.binding.competing_question:
+            self.declined = self.binding.competing_question
         if answers["action"] != "connect":
             return None
         pair = answers["endpoints"]
         if pair == "missing":
             self.declined = "Which two existing objects should I connect? I couldn't match both names. Nothing changed."
             return None
+        # Jev selected an independent replacement. The superseded request
+        # contributes neither a label nor examples for the directed fact.
+        if self.binding.competing_question:
+            self.previous_user_messages = ()
         names = dict(zip(self.binding.aliases, self.binding.names, strict=True))
         facts = {}
         options = {"none": "None of these precisely expresses the authorized fact."}
         a, b = pair
-        literal = "_".join(message.casefold().split())
+        literal = "_".join((self.binding.label_request or message).casefold().split())
         for label in self.binding.pairs[self.endpoint_choices()[pair]]:
             if answers["wording"] == "literal" and not re.search(
                     r"(?<![a-z0-9-])" + re.escape(label) + r"(?![a-z0-9-])", literal):
@@ -767,13 +845,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             binding = bind_add(command, graph)
         else:
             action_type = GraphConnect
-            # A complete request owns its own names and label spans. Only
-            # expand the search to the dialogue when it cannot stand alone.
-            binding = bind(command.message, graph)
-            if isinstance(binding, str) and prior:
-                binding = bind(mentions, graph)
-            else:
-                prior = ()
+            binding, prior = bind_conversation(command, graph, prior)
         if isinstance(binding, str):
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding

@@ -261,6 +261,81 @@ def test_hyphenated_identity_is_not_two_names(dash):
     assert connect.bind(message, view).ids == ("full", "Tower")
 
 
+@pytest.mark.parametrize("answer,adjacent,expected", [
+    ("Elira Vale.", True, "Elira Vale"),
+    ("I meant Elira Reed, thanks.", True, "Elira Reed"),
+    ("Elira Reed and Elira Vale", True, None),
+    ("Elira Reed-Smith", True, None),
+    ("Someone else.", True, None),
+    ("Elira Reed", False, None),
+])
+def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeypatch):
+    import asyncio
+
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Elira Reed", "Elira Vale", "Northern Watch", "Other")],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    prior = "Connect Northern Watch to Elira as led by."
+    question = connect.bind(prior, view)
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content=question))
+    command = connect.ConnectRequest(answer, dialogue, lambda: adjacent)
+    binding, _ = connect.bind_conversation(command, view, (prior,))
+    if not expected:
+        assert binding == question
+        return
+    assert binding.ids == (expected, "Northern Watch")
+    assert "elira" not in binding.predicates
+    action = connect.GraphConnect({}, binding, None, None, lambda: None, None, [])
+
+    async def decide(request):
+        question, = request.questions
+        options = question.option_descriptions
+        assert not any("→ elira →" in text for text in options.values())
+        return {"action": next(k for k, text in options.items() if text == f"Northern Watch → led by → {expected}")}
+
+    monkeypatch.setattr(action, "decide", decide)
+    args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", wording="literal")))
+    assert args == dict(source="b", target="a", predicate="led_by")
+
+
+@pytest.mark.parametrize("other,answer,expected", [
+    ("Elira", "Elira Vale.", ("Elira Vale", "Northern Watch")),
+    ("Elira Reed", "Elira Vale rather than Elira Reed.", None),
+    ("Elira Reed", "Instead connect Elira Vale to Elira Reed as sibling.", ("Elira Reed", "Elira Vale")),
+    (None, "Elira Vale.", None),
+    ("Elira Reed", "Connect Other to Northern Watch as guards.", ("Northern Watch", "Other")),
+])
+def test_clarification_execution_offer(monkeypatch, other, answer, expected):
+    from types import SimpleNamespace
+    prior = "Connect Elira to Northern Watch as leads."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Elira Vale", other, "Northern Watch", "Other") if name],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    monkeypatch.setattr(connect, "reconcile", lambda *args: None)
+    monkeypatch.setattr(graph, "action_candidates", lambda *args: {"graph": view})
+    offers = []
+
+    async def inspect(action, **kwargs):
+        if action.binding.competing_question:
+            opening = action.decision(answer).questions[0]
+            assert {"clarify", "connect"} <= set(opening.options)
+            assert action.previous_user_messages == (prior,)
+            if expected is None:
+                assert await action.selection(answer, dict(action="clarify")) is None
+                assert "Which" in action.declined
+                offers.append(None)
+                return
+        offers.append(action.binding.ids)
+        assert "elira" not in action.binding.predicates
+
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", inspect)
+    connect.execute(command, SimpleNamespace(managed_world_id="world"), None,
+                    renew=lambda: None, trace=None, calls=[], transport=None)
+    assert offers == ([expected] if other else [])
+
+
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):
     import asyncio
 
