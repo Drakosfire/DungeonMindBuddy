@@ -415,6 +415,7 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",
+    "Create a new person without any connections", "Add an unknown type without any connections",
     "Create a person without any connections", "Add a location without any connections please",
     "Create a page without any connections", "Create a person if the Watch agrees"])
 def test_no_partial_add(message):
@@ -441,9 +442,10 @@ def test_add_recovery_and_duplicate_name(explorer, monkeypatch):
     assert saved == chat.execute(request, **turn, **context)
     assert saved.receipt.assertion_id is None
     turn["turn_id"] = str(uuid4())
-    polite = command("Create a person named Corvin Vale please")
-    assert polite.name == "Corvin Vale"
-    assert "already exists" in chat.execute(polite, **turn, **context)
+    for message in ("Create a person named Corvin Vale please", "Create an NPC Corvin Vale without any connections"):
+        duplicate = command(message)
+        assert (duplicate.name, duplicate.object_kind) == ("Corvin Vale", "person")
+        assert "already exists" in chat.execute(duplicate, **turn, **context)
     assert wire.calls == 1
     view = _read(explorer).json()["graph"]
     assert not view["edges"] and len(view["nodes"]) == 3

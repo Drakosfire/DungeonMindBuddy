@@ -49,12 +49,12 @@ def standalone(message):
     explicit = rest.casefold().endswith(suffix)
     if explicit:
         rest = rest[:-len(suffix)]
-    if re.fullmatch(r"(?:(?:a|an|the) )?(?:person|location|node|graph object|object|npc|character|place)", rest, re.I):
-        return None
-    prefix = re.match(r"(?:a )?(person|location|node|graph object) (?:called |named )?", rest, re.I)
+    prefix = re.fullmatch(
+        r"(?:(?:an?|the) )?(?:new )?(person|npc|location|node|graph object)"
+        r"(?: (?:called |named )?(.+))?", rest, re.I)
     if prefix:
-        rest = rest[prefix.end():]
-    elif not explicit:
+        rest = prefix[2] or ""
+    elif not explicit or rest.casefold().split(" ", 1)[0] in {"a", "an", "the", "new", "place", "character", "object"}:
         return None
     if (not re.fullmatch(r"[^\W\d_][\w'-]*(?: [\w'-]+){0,7}", rest)
             or len(rest.encode()) > explorer.MAX_NAME_BYTES
@@ -65,7 +65,7 @@ def standalone(message):
             }):
         return None
     kind = prefix[1].casefold() if prefix else None
-    return AddRequest(message, rest, kind if kind in {"person", "location"} else None)
+    return AddRequest(message, rest, {"person": "person", "npc": "person", "location": "location"}.get(kind))
 
 
 def discover(request):
