@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ManagedWorldGraph, WarmWorldGraphProvider } from "./appEntryShared";
+import { ManagedWorldGraph } from "./appEntryShared";
+import { WarmWorldGraphProvider } from "./WarmWorldGraphProvider";
 
 const { readGraph } = vi.hoisted(() => ({ readGraph: vi.fn() }));
 const timing = vi.hoisted(() => ({ defer: false }));

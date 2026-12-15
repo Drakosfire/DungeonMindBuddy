@@ -5,7 +5,6 @@ import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigati
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
-import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
 import { AdventureWorkspace, adventureModes } from "./adventure/AdventureWorkspace";
 import { AppChrome } from "./chrome/AppChrome";
 import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
@@ -31,6 +30,10 @@ import { WorldSelector } from "./selectedWorld/WorldSelector";
 
 import { IsolatedEntry, ManagedWorldGraph, NativeGraphDemo } from "./appEntryShared";
 import { initializeWorldGraph } from "./api/liveApi";
+
+const PlaygroundGraph = deferredComponent(
+  () => import("./nativeGraphDemo/PlaygroundGraph"), "Graph", { reloadAfterLoadFailure: true },
+);
 
 const GuestReleaseDrawer = import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1"
   ? deferredComponent(
@@ -96,19 +99,6 @@ function GuestWorkspaceStart({ route, retry, pending = false, exactEntry = false
   </WorkspaceStart>;
 }
 
-function GuestNodeSources({ nodeId, read }: { readonly nodeId: string; readonly read: (id: string) => Promise<readonly GuestSource[]> }) {
-  const [sources, setSources] = useState<readonly GuestSource[] | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    let active = true;
-    setSources(null);
-    setError(false);
-    void read(nodeId).then(value => { if (active) setSources(value); }).catch(() => { if (active) setError(true); });
-    return () => { active = false; };
-  }, [nodeId, read]);
-  return <section aria-label="Node sources"><h3>Sources</h3>{error ? <p role="alert">Sources are unavailable.</p> : sources === null ? <p>Opening sources…</p> : sources.length === 0 ? <p>No source excerpts are linked to this node.</p> : sources.map((source, index) => <details key={index}><summary>{source.role === "context" ? "Context" : "Source evidence"}: {source.claim}</summary><p>{source.qualification}</p><blockquote>{source.text}</blockquote></details>)}</section>;
-}
-
 export function OpeningManagedWorldGraph({ worldId, worldTitle, stateScopeId, needsInitialization }: {
   readonly worldId: string; readonly worldTitle: string; readonly stateScopeId: string;
   readonly needsInitialization: boolean;
@@ -148,11 +138,6 @@ function BuddyGraphPage({
   const stateScopeId = auth.status === "authenticated"
     ? JSON.stringify(["hosted", auth.subject, managedWorldId])
     : `managed:${managedWorldId}`;
-  const guest = auth.status === "signed_out";
-  const playgroundApi = useMemo(() => createBuddyIndexGraphApi({ recoverExpiredOnGraphRead: guest }), [guest]);
-  const [guestGeneration, setGuestGeneration] = useState(0);
-  const [resetting, setResetting] = useState(false);
-  const [resetError, setResetError] = useState("");
   const [legacyWorldsOpen, setLegacyWorldsOpen] = useState(false);
 
   let explorer: ReactNode;
@@ -161,22 +146,10 @@ function BuddyGraphPage({
       worldTitle={selectedWorld.name} stateScopeId={stateScopeId}
       needsInitialization={selectedWorld.graphStatus === "provisioning"} />;
   } else if (auth.status === "local_operator") {
-    explorer = <NativeGraphDemo api={playgroundApi} embedded mode="playground" />;
+    explorer = <PlaygroundGraph guest={false} />;
   } else if (auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") {
-    explorer = <>
-      <div><button type="button" disabled={resetting} onClick={() => {
-        if (!window.confirm("Reset your Sizzek World changes?")) return;
-        setResetting(true);
-        setResetError("");
-        void playgroundApi.reset().then(() => setGuestGeneration(value => value + 1))
-          .catch(() => setResetError("The reset outcome could not be confirmed. Refresh to reopen your session."))
-          .finally(() => setResetting(false));
-      }}>Reset guest World</button>{resetError && <span role="alert">{resetError}</span>}</div>
-      {resetting ? <p role="status">Resetting your World…</p> :
-        <NativeGraphDemo key={guestGeneration} api={playgroundApi} embedded mode="playground" worldTitle="Sizzek World"
-          renderGuestStart={(retry, pending) => <GuestWorkspaceStart route="graph" retry={retry} pending={pending} />}
-          renderGuestNodeDetails={id => <GuestNodeSources key={id} nodeId={id} read={playgroundApi.readSources} />} />}
-    </>;
+    explorer = <PlaygroundGraph guest renderGuestStart={(retry, pending) =>
+      <GuestWorkspaceStart route="graph" retry={retry} pending={pending} />} />;
   } else if (auth.status === "signed_out") {
     explorer = <WorkspaceStart route="graph" status="Sign in to work in your own World.">
       <a href={dungeonMindLoginHref("/graph")}>Sign in with DungeonMind</a>
