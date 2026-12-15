@@ -89,6 +89,48 @@ def cited_prose_span(text: str, ranges: list[tuple[int, int]], *, covering_reads
     return _prose_span(text.encode(), _partition(text), ranges, covering_reads)
 
 
+def _section_path(raw, parsed, position):
+    """Keep the preamble and each enclosing heading's own prose, excluding siblings."""
+    blocks, offsets, tokens = parsed
+    roots = {left for left, _ in blocks}
+    headings = [(int(t.tag[1:]), offsets[t.map[0]], tokens[i + 1].content)
+                for i, t in enumerate(tokens)
+                if t.type == "heading_open" and t.level == 0 and offsets[t.map[0]] in roots]
+    path, seen, repeated = [], set(), set()
+    sections = [(0, 0, ""), *headings]
+    for (depth, left, title), (_, right, _) in zip(sections, [*headings, (0, len(raw), "")]):
+        while path and path[-1][0] >= depth:
+            path.pop()
+        path.append((depth, " ".join(title.casefold().split()), left, right))
+        key = tuple(row[:2] for row in path)
+        if key in seen:
+            repeated.add(key)
+        seen.add(key)
+        if left <= position < right:
+            selected = key
+            context = [raw[a:b].rstrip(b"\r\n") for _, _, a, b in path]
+    if any(selected[:i] in repeated for i in range(1, len(selected) + 1)):
+        return None
+    return selected, context
+
+
+def unchanged_section_span(previous, current, start, end):
+    """Relocate unique plain prose only across edits outside its heading path."""
+    old, new = previous.encode(), current.encode()
+    fragment = old[start:end]
+    at = new.find(fragment)
+    if at < 0 or old.find(fragment) != start or old.find(fragment, start + 1) >= 0 or new.find(fragment, at + 1) >= 0:
+        return None
+    parsed = _partition(current)
+    span = at, at + len(fragment)
+    if _prose_span(new, parsed, [span], ()) != span:
+        return None
+    original = _section_path(old, _partition(previous), start)
+    if original is None or original != _section_path(new, parsed, at):
+        return None
+    return span
+
+
 def matching_prose_spans(text, sections, terms):
     """Only complete eligible paragraphs inside the selected sections."""
     raw = text.encode()

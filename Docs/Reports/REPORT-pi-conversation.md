@@ -1740,3 +1740,10 @@ The [DO-IT benchmark](../../tests/do_it_recovery_benchmark.py) kills a Linux HTT
 | Commit complete before acknowledgement | Read the original outcome without dispatch | 1 / 1 / 1 |
 
 The active message feed and full conversation each showed one matching turn and the same saved passage link on success. Two outcome reads agreed. The separate text-only history intentionally omits links. These checks exercise real process loss locally. They do not replace the signed-in deployment gate.
+
+
+### Accept after another section changes
+
+A change anywhere on a cited page used to end the request before the writer ran. For a single verified related-page read, compare the original and current plain paragraph and the preamble, heading and introductory text along its heading path. Relocate unique identical bytes when a sibling changes. A broad read also has to identify the same paragraph on the new page. This uses the retained read and the current saved snapshot without another provider or retrieval call.
+
+Bind the new committed revision and working copy before writing. Keep the existing exact checks at dispatch and commit. Dirty drafts, changed context, recaps, competing sources and uncertain effects gain no new write authority. The [Build replay](../../tests/test_build_retained_conversation.py) preserves an added section. [Discovery checks](../../tests/test_revision_discovery.py) cover shifted UTF-8 offsets, changed scope, protected prose and competing copies.
