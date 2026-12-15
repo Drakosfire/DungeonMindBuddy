@@ -1207,3 +1207,9 @@ Node 24 comparison of 40 campaigns with 50 sequential sessions each in Spiral. P
 Reviewed apps/live-control-ui/src/nativeGraphDemo/NativeGraphDemo.tsx 246–267, 1426–1453, 1673–1681 and 2149–2161, NativeGraphDemo.test.tsx 913–941, GraphChronology.tsx 6–70 and 118–130, nativeGraphPresentation.ts 1–end, graphChronologyModel.ts 40–44 and apps/live_control_server/services/native_graph_inspection.py 272–320. The canvas and chronology model use the same display kind. Without Event nodes in the loaded snapshot the catalogue cannot change placement. Skip the pinned request for layout alone, retaining server completeness in the sidebar and all admission and revision checks for actual reads.
 
 Mounted regression failed before and passed after. Line then Spiral made one chronology request before and zero after. Compiled local browser showed all four objects through both modes, then Partial chronology on opening the sidebar. Five focused tests include classified Events, cancellation, retries, sidebar sharing and geometry. No end-to-end timing inferred from browser tool duration.
+
+### Empty World chronology at dbc7c87a173
+
+Reviewed apps/live-control-ui/src/nativeGraphDemo/GraphChronology.tsx 81–93 and 179–192, NativeGraphDemo.tsx 2013–2029 and NativeGraphDemo.test.tsx 913–928 and 1007–1021. Production showed an empty Connected Events region after loading. The shared strip previously explained only a selected object's empty result. Scope the World message to the loaded graph and keep the partial indicator.
+
+Regression failed before and passed after. Five focused tests included populated and partial chronologies and selection changes without a second read. Compiled synthetic preview showed legible light text against the dark sidebar with Partial chronology on a separate line in both empty states.

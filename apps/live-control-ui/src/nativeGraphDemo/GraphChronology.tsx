@@ -87,7 +87,7 @@ export function GraphChronology({ graph, read, relatedTo, onExplore, strip = fal
         {campaigns.map(id => <option key={id} value={id}>{labels.get(id)}</option>)}
       </select></label>}
       {result?.partial && <small>Partial chronology</small>}
-      {relatedTo && events.length === 0 && <p>No linked Events in this view.</p>}
+      {events.length === 0 && <p role="status">{relatedTo ? "No linked Events in this view." : "No Events in the loaded graph."}</p>}
       {recordedIds.size > 0 && <small>Only the labeled links establish order between Events.</small>}
       {groups.map(({ campaignId, session, items }) => (
         <div key={JSON.stringify([campaignId, session])}>
