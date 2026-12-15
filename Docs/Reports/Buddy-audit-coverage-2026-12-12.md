@@ -1121,3 +1121,9 @@ FastAPI PUT with disposable PostgreSQL measured manifest payload parses of 2 →
 Reviewed play/repository.py 1–73 and 138–154, play/session_encounters.py 48–70 and 97–198, play/service.py 96–113 and 133–149, content/playable_admission.py 78–136 and 148–168, tests/application_state/test_run_scene_encounters_postgres.py 22–109. PostgreSQL INSERT RETURNING supplies each stored row. Validate both returned rows together against the source pin and receipt before commit. Replay, inspection and cancellation still reload persisted data.
 
 Measured get_run/get_manifest calls on disposable PostgreSQL creation with a scene template. Base 3/2, now 1/0. Each call issued one SELECT. Retain the preflight collision check. 24 focused tests passed including fresh World HTTP creation, campaign creation, rollback, concurrent capture, cancellation, scene order and replay after a source change. No browser timing claim. Repeated source scans remain a separate investigation.
+
+### Adventure preparation preview against c76cc2416dd
+
+Reviewed play/session_encounters.py 417–474, play_run_edition_structure.py 1–98, plan_playable_body_target.py 121–136, 200–240 and 329–340 and test_run_scene_encounters_postgres.py 336–404. Share the validated Markdown traversal within the preview. Keep the independent grammar scan, compare label IDs to membership, display in source order and save in canonical order. No parsed tokens retained across requests. Creation still independently verifies its locked source.
+
+The regression test counted two MarkdownIt parses before and one after. 36 focused cases passed. Six before/after structure signatures matched including BOM, CRLF, frontmatter and edges. Disposable PostgreSQL service medians 43.10 → 25.21 ms for ten alternating pairs on V2_SOURCE_MARKDOWN extended by 1,000 short paragraphs with emphasis (37,399 bytes). All returned previews matched. Excludes network and rendering.

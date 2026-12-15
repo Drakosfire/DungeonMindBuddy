@@ -9,10 +9,13 @@ import json
 from typing import NamedTuple
 
 from markdown_it import MarkdownIt
+from markdown_it.token import Token
 
 from apps.live_control_server.services.plan_playable_body_target import (
     PlayableBodyTargetError,
-    _attached_heading,
+    _Block,
+    _Marker,
+    _heading_text,
     _line_blocks,
     _option_range,
     _root_markers,
@@ -30,8 +33,26 @@ class EditionStructureError(ValueError):
     pass
 
 
-def structure_signature(markdown: str) -> dict:
-    """Retain ordered envelopes, attachment boundaries, parents and edge order."""
+class PlayableStructure(NamedTuple):
+    frontmatter: str
+    membership: DerivedV2Membership
+    lines: list[str]
+    tokens: list[Token]
+    blocks: list[_Block]
+    attached: dict[int, _Marker]
+
+    def scene_labels(self) -> dict[str, str]:
+        return {
+            marker.id: _heading_text(self.tokens, block)
+            for block in self.blocks
+            if (marker := self.attached.get(block.token_index)) is not None and marker.kind == "scene"
+        }
+
+
+def parse_playable_structure(markdown: str) -> PlayableStructure:
+    """Validate membership and Markdown attachments against the same source."""
+    from apps.live_control_server.services.plan_playable_body_target import _attached_heading
+
     try:
         if detect_playable_grammar_version(markdown) != 2:
             raise EditionStructureError("Run content editions require grammar v2")
@@ -55,44 +76,51 @@ def structure_signature(markdown: str) -> dict:
         if any(marker.version != "v2" for marker in markers):
             raise EditionStructureError("Mixed marker grammar is unsupported")
         attached = _attached_heading(tokens, blocks, markers, lines)
-        ordered = []
-        headings: list[tuple[int, int]] = []
         for block in blocks:
-            marker = attached.get(block.token_index)
-            if block.kind == "heading":
-                while headings and headings[-1][0] >= block.level:
-                    headings.pop()
-                ordered.append(
-                    {
-                        "heading": block.level,
-                        "parents": [position for _, position in headings],
-                        "envelope": lines[marker.line] if marker else None,
-                    }
+            if block.kind != "heading" and block.token_index in attached and _option_range(tokens, block) is None:
+                raise EditionStructureError(
+                    "Option must attach to exactly one top-level list item"
                 )
-                headings.append((block.level, len(ordered) - 1))
-            elif marker:
-                if _option_range(tokens, block) is None:
-                    raise EditionStructureError(
-                        "Option must attach to exactly one top-level list item"
-                    )
-                ordered.append(
-                    {
-                        "option": lines[marker.line],
-                        "parents": [position for _, position in headings],
-                    }
-                )
-        return {
-            "frontmatter": frontmatter,
-            "ordered": ordered,
-            "membership": {
-                name: [
-                    item.model_dump(mode="json", exclude_none=True) for item in items
-                ]
-                for name, items in zip(membership._fields, membership)
-            },
-        }
+        return PlayableStructure(frontmatter, membership, lines, tokens, blocks, attached)
     except (PlayableBodyTargetError, PlayRunReferenceManifestError) as exc:
         raise EditionStructureError(str(exc)) from exc
+
+
+def structure_signature(markdown: str) -> dict:
+    """Retain ordered envelopes, attachment boundaries, parents and edge order."""
+    frontmatter, membership, lines, _, blocks, attached = parse_playable_structure(markdown)
+    ordered = []
+    headings: list[tuple[int, int]] = []
+    for block in blocks:
+        marker = attached.get(block.token_index)
+        if block.kind == "heading":
+            while headings and headings[-1][0] >= block.level:
+                headings.pop()
+            ordered.append(
+                {
+                    "heading": block.level,
+                    "parents": [position for _, position in headings],
+                    "envelope": lines[marker.line] if marker else None,
+                }
+            )
+            headings.append((block.level, len(ordered) - 1))
+        elif marker:
+            ordered.append(
+                {
+                    "option": lines[marker.line],
+                    "parents": [position for _, position in headings],
+                }
+            )
+    return {
+        "frontmatter": frontmatter,
+        "ordered": ordered,
+        "membership": {
+            name: [
+                item.model_dump(mode="json", exclude_none=True) for item in items
+            ]
+            for name, items in zip(membership._fields, membership)
+        },
+    }
 
 
 def _digest(value: dict) -> str:

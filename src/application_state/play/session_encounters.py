@@ -15,7 +15,7 @@ from application_state.play.types import PlayRun, PlayRunManifest, WorldPlayRunA
 from application_state.play.session_encounter_types import (
     WorldSessionCreateRequest, WorldSessionCreationResult,
 )
-from apps.live_control_server.services.play_run_edition_structure import structure_signature
+from apps.live_control_server.services.play_run_edition_structure import parse_playable_structure, structure_signature
 
 
 def _intent(world_id, request):
@@ -416,28 +416,19 @@ def _actors_without_starting_hp(encounter):
 
 def preparation_preview(*, world_id, request, entry_scene_id=None):
     """Propose explicit choices; callers must confirm and retain the complete body."""
-    from markdown_it import MarkdownIt
-    from apps.live_control_server.services.plan_playable_body_target import (
-        _strip_frontmatter, _line_blocks, _root_markers, _attached_heading, _heading_text,
-    )
     with checked_unit_of_work() as conn:
         admitted = admit_playable_revision(conn, request.playable_artifact_id,
             request.expected_playable_revision, request.expected_playable_content_sha256,
             expected_world_id=world_id, require_current=True, require_clean=True)
         if admitted.work_revision.work_revision_id != request.expected_playable_work_revision_id:
             raise ApplicationStateConflictError('Session source WorkRevision changed')
-        markdown = admitted.work_revision.markdown
         try:
-            scenes = structure_signature(markdown)['membership']['scenes']
+            structure = parse_playable_structure(admitted.work_revision.markdown)
         except ValueError as exc:
             raise ApplicationStateValidationError('New sessions require canonical v2 structure') from exc
-        source = _strip_frontmatter(markdown.lstrip('\ufeff')).replace('\r\n', '\n').replace('\r', '\n')
-        tokens = MarkdownIt('commonmark', {'html': True}).parse(source)
-        blocks = _line_blocks(tokens)
-        attached = _attached_heading(tokens, blocks, _root_markers(tokens, blocks, source.split('\n')), source.split('\n'))
-        labels = {marker.id: _heading_text(tokens, block) for block in blocks
-                  if (marker := attached.get(block.token_index)) is not None and marker.kind == 'scene'}
-        ids = {scene['scene_id'] for scene in scenes}
+        labels = structure.scene_labels()
+        scenes = structure.membership.scenes
+        ids = {scene.scene_id for scene in scenes}
         if set(labels) != ids:
             raise ApplicationStateIntegrityError('Source scene order disagrees with admitted membership')
         bindings = _lock_template_heads(conn, world_id, request.playable_artifact_id)
@@ -465,7 +456,7 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
             })
             pins[scene_id] = preview['template']
             display.append({'scene_id': scene_id, 'name': name, **preview})
-        choices = [{'scene_id': scene['scene_id'], 'template': pins[scene['scene_id']]} for scene in scenes]
+        choices = [{'scene_id': scene.scene_id, 'template': pins[scene.scene_id]} for scene in scenes]
         if entry_scene_id is not None and entry_scene_id not in ids:
             raise ApplicationStateConflictError('Selected entry scene is absent from saved source')
         selected = entry_scene_id if entry_scene_id is not None else next(iter(labels), None)
