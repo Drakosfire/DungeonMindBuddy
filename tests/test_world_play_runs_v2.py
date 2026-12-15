@@ -1292,7 +1292,7 @@ def test_session_library_pages_survive_ties_and_removed_boundary(application_sta
     world = "demo-world-a"
     path = "/api/live/world-play-runs/v2"
     library = {"world_id": world, "view": "library"}
-    plan = create_world_plan(title="Adventure", world_id=world)
+    plan = create_world_plan(title="Sizzek's Apprentice", world_id=world)
     plan, revision = commit_plan(
         str(plan.work_object_id), SOURCE_MARKDOWN, expected_world_id=world, expected_revision=plan.object_revision,
     )
@@ -1329,11 +1329,10 @@ def test_session_library_pages_survive_ties_and_removed_boundary(application_sta
             assert client.get(path, params={k:v for k,v in params.items() if k != key}).status_code == 422
         assert client.get(path, params=dict(params, before_created_at="2025-01-01T00:00:00")).status_code == 422
 
+        from application_state.play.service import guest_example
+
         batches.clear()
-        presence = dict(library, view="presence")
-        assert client.get(path, params=presence).json() == {"world_id": world, "has_sessions": True}
-        assert client.get(path, params=dict(presence, world_id="demo-world-b")).json()["has_sessions"] is False
-        assert client.get(path, params=dict(params, view="presence")).status_code == 422
+        assert guest_example(world) is None
         conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE world_id=%s", (world,))
-        assert client.get(path, params=presence).json() == {"world_id": world, "has_sessions": False}
+        assert guest_example(world) == (plan.work_object_id, plan.object_revision)
         assert batches == []

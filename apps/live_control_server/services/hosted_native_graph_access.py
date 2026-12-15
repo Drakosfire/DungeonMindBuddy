@@ -684,8 +684,6 @@ async def resolve_hosted_play_read(request: Request) -> str:
     if await request.body():
         raise _denied()
     if request.url.path == "/api/live/world-play-runs/v2":
-        if request.query_params.get("view") == "presence":
-            return await _resolve_hosted_play_world(request, optional_keys={"view"})
         if request.query_params.get("view") == "library":
             return await _resolve_hosted_play_world(request, optional_keys={"view", "before_created_at", "before_run_id"})
         return await _resolve_hosted_play_world(request, optional_keys={"playable_artifact_id", "latest_only"})

@@ -469,11 +469,12 @@ def list_play_run_aggregates(
         return [_readable_aggregate(run, manifests.get(run.run_id)) for run in runs]
 
 
-def has_world_sessions(world_id: str) -> bool:
-    """Presence suppresses the guest example. It never admits a run for use."""
+def guest_example(world_id: str) -> tuple[UUID, int] | None:
+    from application_state.index_graph.sizzek_guest_plan import SIZZEK_SOURCE_TITLE
+
     world = _require_world_id(world_id)
     with checked_unit_of_work() as conn:
-        return repo.has_world_sessions(conn, world)
+        return repo.guest_example(conn, world, SIZZEK_SOURCE_TITLE)
 
 
 def list_world_play_run_aggregates(

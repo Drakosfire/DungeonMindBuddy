@@ -94,16 +94,24 @@ def lock_run(
     return run
 
 
-def has_world_sessions(conn: psycopg.Connection, world_id: str) -> bool:
+def guest_example(conn: psycopg.Connection, world_id: str, title: str) -> tuple[UUID, int] | None:
+    """An existing session or ambiguous title suppresses the optional example."""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """SELECT EXISTS (
-                SELECT 1 FROM play.run
-                WHERE world_id = %s AND campaign_id IS NULL AND lifecycle_status = 'active'
-            ) AS present""",
-            (world_id,),
+            """SELECT work_object_id, object_revision FROM content.work_object
+               WHERE world_id = %s AND campaign_id IS NULL AND kind = 'plan'
+                 AND status = 'active' AND current_revision_id IS NOT NULL AND title = %s
+                 AND NOT EXISTS (
+                     SELECT 1 FROM play.run
+                     WHERE world_id = %s AND campaign_id IS NULL AND lifecycle_status = 'active'
+                 )
+               LIMIT 2""",
+            (world_id, title, world_id),
         )
-        return cur.fetchone()["present"]
+        rows = cur.fetchall()
+    if len(rows) != 1:
+        return None
+    return rows[0]["work_object_id"], rows[0]["object_revision"]
 
 
 def list_runs(
