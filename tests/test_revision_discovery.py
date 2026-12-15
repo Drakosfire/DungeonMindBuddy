@@ -241,7 +241,7 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
     passages = current_passages(None, "river", leads)
     scoped = named_passages(leads, passages, "Use B.")
     assert list(scoped) == ["passage2", "passage3"]
-    opening = NS(revision_destination=leads, revision_response=NS(objective=NS(awaiting_source="a"*64)))
+    opening = NS(revision_destination=leads, revision_response=NS(relation="page_title", objective=NS(awaiting_source="a"*64)))
     document = ballot_document(opening, NS(state=dict(passages=scoped)))
     assert document == leads.passages[1].document_id
     with pytest.raises(ValueError, match="every lead"):

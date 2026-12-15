@@ -1295,7 +1295,7 @@ def test_world_revision_uses_shared_source_and_reply_votes():
     assert [q.name for q in request.questions] == ["operation", "revision_reply", "revision_source"]
     assert request.state["pending_revision"] == {"correction": focus.correction, "offer": focus.proposal.text}
     assert "private-" not in str(request.state)
-    from application_state.agent_conversation.revision_objective import TITLE_QUESTION, TITLE_OPTIONS
+    from application_state.agent_conversation.revision_objective import TITLE_QUESTION
     from application_state.agent_conversation.jev_retrieval_contract import decode_selection
     from generationengine.types import ChoiceDecisionAnswer
     from tests.test_jev_retrieval_contract import result as typed_result
@@ -1309,7 +1309,9 @@ def test_world_revision_uses_shared_source_and_reply_votes():
         answer = parent.model_copy(update={"question": "East ledger", "revision_objective": waiting})
         clarified = prepare_decision(answer)
         assert [q.name for q in clarified.questions] == ["operation", "revision_reply"]
-        assert clarified.questions[-1].question == TITLE_QUESTION
+        if pin == "cited":
+            assert clarified.questions[-1].question == TITLE_QUESTION
+        assert ("passage" in clarified.questions[-1].options) == (pin != "cited")
         answers = dict(operation=ChoiceDecisionAnswer(selected="finish_retrieval"),
                        revision_reply=ChoiceDecisionAnswer(selected="page_title"))
         assert decode_selection(answer, typed_result(answers=answers)).operation == "finish_retrieval"
@@ -1318,13 +1320,14 @@ def test_world_revision_uses_shared_source_and_reply_votes():
                 "revision_source": ChoiceDecisionAnswer(selected="original_account")}))
 
         assert clarified.state["pending_revision"] == dict(offer=focus.proposal.text, correction=focus.correction,
-                                                            awaiting="original_page_title")
+                                                            awaiting="original_page_title" if pin == "cited" else "original_page_or_passage")
         assert "private-" not in str(clarified.state) and "a"*64 not in str(clarified.state)
         with pytest.raises(ValueError, match="Unknown reply"):
             decode_selection(answer, typed_result(answers=answers | {"revision_reply": ChoiceDecisionAnswer(selected="accept")}))
-        for vote in TITLE_OPTIONS:
+        options = clarified.questions[-1].options
+        for vote in options:
             result = SimpleNamespace(answers={"revision_reply": SimpleNamespace(selected=vote,
-                probabilities={key: float(key == vote) for key in TITLE_OPTIONS})})
+                probabilities={key: float(key == vote) for key in options})})
             decision = revision_response(answer, result)
             assert decision.relation == vote
             if vote == "page_title":

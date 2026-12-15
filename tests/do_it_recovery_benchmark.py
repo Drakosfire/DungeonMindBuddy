@@ -230,7 +230,7 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     assert after.revision.markdown == source.replace(old, new)
     assert after.page.object_revision == before.page.object_revision + 1
 
-@pytest.mark.parametrize("detail", [False, True])
+@pytest.mark.parametrize("detail", ["bare", "inline", "follow_up", "changed", "unclear", "misclassified"])
 def test_two_pages_one_passage_each(lane, tmp_path, monkeypatch, detail):
     case, send, snapshot, before, _, source, old, new, _ = prepare(lane, tmp_path, monkeypatch, split=True)
     other = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
@@ -240,13 +240,30 @@ def test_two_pages_one_passage_each(lane, tmp_path, monkeypatch, detail):
     dawn = pages.committed_page(other.document_id, world_id=case.world)
     case.writer.mistaken_first = True
     case.writer.replacement = new
-    data = case.request | dict(turn_id=str(uuid4()), message="Do it, the one at dusk." if detail else "Do it.")
+    data = case.request | dict(turn_id=str(uuid4()), message="Do it, the one at dusk." if detail == "inline" else "Do it.")
     assert send(case.client, case.world, data, case.decisions).status_code == 200
     counts = len(case.writer.calls), len(case.decisions.calls)
     assert send(case.client, case.world, data, case.decisions).status_code == 200
     assert counts == (len(case.writer.calls), len(case.decisions.calls))
     assert pages.committed_page(other.document_id, world_id=case.world) == dawn
-    if detail:
+    if detail != "inline":
+        assert snapshot() == before
+        if detail == "bare":
+            return
+        if detail == "changed":
+            save_page(tmp_path, other.document_id, "The truce was sealed by an oath at noon.")
+            dawn = pages.committed_page(other.document_id, world_id=case.world)
+        case.writer.revision_relation = "unclear" if detail == "unclear" else "passage"
+        reply = {"unclear": "Either one?", "misclassified": "Do it."}.get(detail, "The one at dusk.")
+        answer = data | dict(turn_id=str(uuid4()), message=reply)
+        result = send(case.client, case.world, answer, case.decisions)
+        assert result.status_code == 200, result.text[:300]
+        counts = len(case.writer.calls), len(case.decisions.calls)
+        assert send(case.client, case.world, answer, case.decisions).status_code == 200
+        assert counts == (len(case.writer.calls), len(case.decisions.calls))
+        assert pages.committed_page(other.document_id, world_id=case.world) == dawn
+    if detail in ("inline", "follow_up"):
+        assert case.writer.revision_input["latest_author_reply"] == (data["message"] if detail == "inline" else reply)
         assert snapshot().revision.markdown == source.replace(old, new)
         assert snapshot().page.object_revision == before.page.object_revision + 1
     else:

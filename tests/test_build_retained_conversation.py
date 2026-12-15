@@ -1011,7 +1011,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
         pending = wire["state"]["interaction"].get("pending_revision")
         if clarified:
             assert pending == dict(offer=proposal, correction="Actually use a broken oath and keep the ending.",
-                                   awaiting="original_page_title")
+                                   awaiting="original_page_or_passage")
             assert "revision_source" not in wire["questions"]
         else:
             if after_save:
@@ -1019,9 +1019,10 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
             else:
                 assert pending == (proposal if relation else None)
         if relation:
-            from application_state.agent_conversation.revision_objective import QUESTION, TITLE_QUESTION
+            from application_state.agent_conversation.revision_objective import QUESTION, ACCOUNT_TEMPLATE
             assert wire["state"]["user_question"] == message
-            assert wire["questions"]["revision_reply"]["instructions"] == (TITLE_QUESTION if clarified else QUESTION)
+            expected = ACCOUNT_TEMPLATE.format(field="user_question in Build, question in World") if clarified else QUESTION
+            assert wire["questions"]["revision_reply"]["instructions"] == expected
             assert "user_question" in QUESTION and "pending_revision" in QUESTION
         turn = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
         opening, = [e for e in turn.graph_context_execution.events if isinstance(e, t.BuildOpeningIntentSelectedV1)]
@@ -1065,7 +1066,7 @@ def test_saved_build_revision_objective(lane, tmp_path, monkeypatch, closing, re
                     assert settled.destination == (leads[0] if originals == 1 else "competing")
                     if originals == 2:
                         from application_state.agent_conversation.revision_objective import response_guidance
-                        assert "exact title" in response_guidance(turn.graph_context_execution)
+                        assert "distinguishing detail" in response_guidance(turn.graph_context_execution)
                 request = json.loads(case.decisions.calls[-1].content)["state"]
                 assert {p["text"] for p in request["passages"].values()} == (
                     {originals_text[1]} if clarified else set(originals_text[:originals]))
