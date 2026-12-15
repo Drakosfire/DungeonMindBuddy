@@ -1189,3 +1189,9 @@ Local Vite production manifests, union of index.html and BuddyApp static imports
 Reviewed apps/live-control-ui/src/BuddyApp.tsx 30 and 184–189, guestRelease/GuestReleaseDrawer.tsx 1–9 and GuestReleaseReview.tsx 1–45 for startup. Keep explicit Load prepared copies. Gate the dynamic drawer import at build time so its CSS stays out of disabled builds. Enabled builds fetch the drawer on authenticated managed Graph entry.
 
 Same static manifest measurement as above, nine assets. 636,074 to 634,143 bytes and 174,873 to 174,448 gzip. No drawer selectors in disabled assets. Enabled local preview with synthetic authenticated Willow showed the collapsed control, click expanded it and Enter collapsed it with no guest release request. Graph backend unavailable in fixture, no publication or graph data tested.
+
+### Managed graph inspection index at 1434dfe1960
+
+Reviewed apps/live-control-ui/src/LocalWorkspace.tsx 18–47, appEntryShared.tsx 23–99, nativeGraphDemo/NativeGraphDemo.tsx 1024–1083, managedNativeGraphApi.ts 278–340, 397–429, 540–552 and 590–599, managedNativeGraphApi.test.ts 64–94 and 373–414. Keep shared warm reads, explicit fresh reads after activation, validator, immutable snapshot and per-client pin checks. Chronology needs the pin alone. Allocate the per-snapshot node membership set on first node inspection.
+
+New regression failed before and passed after. Before inspection or after a pre-aborted call, one ID map pass became zero. Two missing-node inspections shared one pass and sent no requests. Isolated Node 24.22.3 median 0.336 ms for mapping 10,000 frozen synthetic nodes and building the set (101 iterations after 10 warmups). This work moves to first inspection and disappears for uninspected snapshots. No browser latency claim.

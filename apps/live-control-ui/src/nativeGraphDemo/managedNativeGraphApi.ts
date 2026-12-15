@@ -278,7 +278,7 @@ export function createManagedNativeGraphApi(
   const projectionEntries = new WeakMap<NativeGraph, NonNullable<GraphProjectionReuse["entry"]>>();
   const snapshotPins = new WeakMap<NativeGraph, {
     readonly pin: InspectionPin;
-    readonly nodeIds: ReadonlySet<string>;
+    nodeIds?: ReadonlySet<string>;
   }>();
 
   function invalidManagedGraph(message: string): NativeGraphDemoApiError {
@@ -310,10 +310,7 @@ export function createManagedNativeGraphApi(
       }
     }
     freezeSnapshot(graph);
-    snapshotPins.set(graph, {
-      pin,
-      nodeIds: new Set(graph.nodes.map((node) => node.id)),
-    });
+    snapshotPins.set(graph, { pin });
     lastSnapshot = graph;
     return graph;
   }
@@ -332,8 +329,11 @@ export function createManagedNativeGraphApi(
     }) || graph.world_id !== snapshot.pin.native_world_id || graph.revision_id !== snapshot.pin.revision_id) {
       throw invalidManagedGraph("The graph snapshot no longer matches its verified managed World pin.");
     }
-    if (nodeId !== undefined && (!nonEmptyString(nodeId) || !snapshot.nodeIds.has(nodeId))) {
-      throw invalidManagedGraph("The selected object is not part of this exact graph snapshot.");
+    if (nodeId !== undefined) {
+      snapshot.nodeIds ??= new Set(graph.nodes.map(node => node.id));
+      if (!nonEmptyString(nodeId) || !snapshot.nodeIds.has(nodeId)) {
+        throw invalidManagedGraph("The selected object is not part of this exact graph snapshot.");
+      }
     }
     return snapshot.pin;
   }
