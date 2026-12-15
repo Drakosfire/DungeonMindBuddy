@@ -1404,3 +1404,27 @@ unchanged dialogue. No production writer requests it yet. Repeating the
 controlled benchmark gave the same three rows in 23.14 seconds, including
 the missing save. The clone was removed. No paid calls. Run matched mounted
 samples with the writer change that enables the handoff.
+
+### Revision reassessment
+
+The shared writer can return a host continuation only after both ledgers
+acknowledge a complete empty replacement. Pi reopens the same passage and
+checks authority again. The second authorization binds the exact empty
+JSON to the first response digest and the same work, read set and passage.
+Only the second response may produce a receipt. Projection uses the evidence
+before either call. Accounting retains both. Prep must also check its opening
+against that original evidence.
+
+On base `96dc68e8f5d`, the five controlled Build outcomes passed in 35.16 s.
+Ordinary success took one attempt, recovery took two, each saved once.
+Timeout on either attempt and two empty replies saved nothing. Replays
+added zero calls. The checks reject altered proof and distinguish an
+unstarted second attempt from SDK entry. 114 focused lineage and revision
+checks passed. Fixture databases were removed. Synthetic responses cost
+nothing. These tests do not establish semantic diagnosis of a second null.
+
+The first mounted run `reviseproof-7b272b29` was invalidated by a local
+source change. Seed and reader cleanup passed. Five captured writer calls
+(gpt-6-luna, 6,478 input / 1,247 output tokens) and six Jev calls
+(jev-1.14.0, 7,486 / 943) had median durations of 1,627 and 516 ms.
+Cost was unavailable. Exclude this incomplete run from comparisons.

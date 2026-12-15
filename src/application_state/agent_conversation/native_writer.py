@@ -119,10 +119,16 @@ def recoverable_writer_handoff(turn):
     if writers:
         # SDK entry is acknowledged before I/O. Any suffix after the admitted
         # authorization falls outside this unstarted writer recovery.
-        if len(writers) != 1 or events[-1] != writers[0]:
+        from .revision_output import evidence_prefix, producing_writer
+        if events[-1] != writers[-1]:
             return False
-        events = events[:-1]
-        execution = execution.model_copy(update={'events': events})
+        try:
+            if producing_writer(execution) != events[-1]:
+                return False
+        except ValueError:
+            return False
+        execution = evidence_prefix(execution)
+        events = execution.events
         turn = turn.model_copy(update={'graph_context_execution': execution})
     selections = native_selection_types()
     finished = any(type(event) is NativeReadBatchConcludedV1
@@ -547,9 +553,9 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     """Verify the packet using the same pair checked at the execution boundary."""
     from .native_execution import NativePlanActionV2, NativePlanActionV3
 
-    writers = [event for event in execution.events if type(event) in NATIVE_WRITER_TYPES]
+    from .revision_output import producing_writer
     if (type(authorization) not in NATIVE_WRITER_TYPES
-            or writers != [authorization] or execution.events[authorization.sequence] != authorization):
+            or producing_writer(execution) != authorization or execution.events[authorization.sequence] != authorization):
         raise ValueError("Native writer proof differs from its unique stored authorization")
     prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
     # Fresh locked admission already proved this prefix on the preceding Turn.
@@ -557,8 +563,9 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     # consumers verify their reconstructed prefix at this boundary.
     if admitted_prefix is None or prefix != admitted_prefix:
         receipt, prefix = _validate_writer_binding(receipt, prefix)
+    from .revision_output import evidence_prefix
     expected_work = _model_work_frame_from_validated_prefix(
-        receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
+        receipt,evidence_prefix(prefix),provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt)
     from .build_proposal_input import proposal_packet_text
@@ -568,7 +575,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     from .revision_output import FORMAT, verify_messages
     if body.get("text", {}).get("format", {}).get("name") == FORMAT:
         from .native_execution import NativeBuildWriterAuthorizedV2, NativeBuildActionV1
-        packet = verify_messages(prefix, body)
+        packet = verify_messages(execution, body)
         if isinstance(prefix.policy.action, NativeBuildActionV1) and (
                 type(authorization) is not NativeBuildWriterAuthorizedV2
                 or authorization.work_frame_sha256 != t.canonical_sha256(expected_work)):

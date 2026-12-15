@@ -16,7 +16,7 @@ from tests.test_native_plan_assertions import lane as lane
 from tests.test_surface_native_build_ordinary import _fresh_case
 
 
-@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown"])
+@pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "second_unknown"])
 def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     def send(client, world, body, decisions):
         body["build_authored_references"] = None
@@ -56,9 +56,10 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
             turn_ids.append(case.writer.adapter.turn.turn_id)
             attempts.append(case.writer.revision_input)
             inputs.append((body.get("instructions"), body["input"]))
-            if len(attempts) == 1 and fault == "unknown":
+            if (fault, len(attempts)) in {("unknown", 1), ("second_unknown", 2)}:
                 raise httpx.ReadTimeout("lost writer reply", request=req)
-            candidate = dict(replacement=None if fault == "no_wording" and len(attempts) == 1 else new)
+            empty = fault == "still_empty" or (fault in {"no_wording", "second_unknown"} and len(attempts) == 1)
+            candidate = dict(replacement=None if empty else new)
         return original(req, body, candidate)
 
     monkeypatch.setattr(case.writer, "output_response", respond)
@@ -81,8 +82,13 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
                             for item in attempts)
     print(f"{fault}: attempts={len(attempts)} status={turn.status} receipt={bool(receipt)} "
           f"revision_delta={after.page.object_revision-before.page.object_revision}")
-    if fault == "unknown":
-        assert len(attempts) == 1
+    if fault == "still_empty":
+        assert len(attempts) == 2 and inputs[0] != inputs[1]
+        assert receipt is None and before == after
+        assert "Nothing was saved" in turn.assistant_text
+        return
+    if fault in {"unknown", "second_unknown"}:
+        assert len(attempts) == (1 if fault == "unknown" else 2)
         assert receipt is None and before == after and turn.status == "interrupted"
         return
     assert response.status_code == retry.status_code == 200
@@ -90,6 +96,26 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     assert len(attempts) == (2 if fault == "no_wording" else 1)
     if fault == "no_wording":
         assert inputs[0] != inputs[1], "A second identical request is not recovery"
+        from application_state.agent_conversation.revision_output import producing_writer
+        execution = turn.graph_context_execution
+        writer = producing_writer(execution)
+        assert writer.provider_attempt_id == turn.completion.producing_provider_attempt_id
+        from application_state.agent_conversation.native_writer import recoverable_writer_handoff
+
+        def resumable(end):
+            prefix = execution.model_copy(update={"events": execution.events[:end]})
+            return recoverable_writer_handoff(turn.model_copy(update={"status": "running",
+                "graph_context_execution": prefix}))
+
+        assert resumable(writer.sequence + 1)
+        assert not resumable(writer.sequence + 2)
+        for change in (dict(prior_empty_wording=None), dict(prior_empty_wording='{"replacement":"unsafe"}'),
+                       dict(prior_empty_wording=writer.prior_empty_wording + " "),
+                       dict(frame_sha256="0" * 64), dict(work_frame_sha256="1" * 64)):
+            events = list(execution.events)
+            events[writer.sequence] = writer.model_copy(update=change)
+            with pytest.raises(ValueError):
+                producing_writer(execution.model_copy(update={"events": events}))
     assert receipt.offer_turn_id == offer_id
     assert receipt.accepting_turn_id == turn.turn_id
     assert receipt.after.work_revision_id == after.revision.work_revision_id

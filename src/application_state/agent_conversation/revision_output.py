@@ -41,9 +41,68 @@ def messages(packet, rules):
     return [dict(role="user", content=canonical_bytes(row).decode()) for row in (packet, rules)]
 
 
+REASSESS = INSTRUCTIONS + (
+    " Your first pass found no wording. Compare the author's correction clause by clause with "
+    "the original. The author has already accepted this edit. Reconcile a paraphrased offer "
+    "using the author's own constraints. You may split or combine sentences within this one "
+    "paragraph. If the change is already present or a material choice remains, keep replacement null."
+)
+
+
+def empty_wording(raw):
+    if not isinstance(raw, str) or len(raw) > 512:
+        return False
+    try:
+        return strict_json(raw) == {"replacement": None}
+    except ValueError:
+        return False
+
+
+def evidence_prefix(execution):
+    """Project frozen evidence before either wording call. Keep both for accounting."""
+    from .native_execution import NATIVE_WRITER_TYPES
+    first = next((e for e in execution.events if type(e) in NATIVE_WRITER_TYPES), None)
+    return execution if first is None else execution.model_copy(update={"events": execution.events[:first.sequence]})
+
+
+def producing_writer(execution):
+    """Only an acknowledged empty assessment may precede the single producing writer."""
+    from .native_execution import NATIVE_WRITER_TYPES
+    from .types import ProviderOutcomeEventV1
+
+    writers = [e for e in execution.events if type(e) in NATIVE_WRITER_TYPES]
+    if not writers:
+        return None
+    first = writers[0]
+    if first.prior_empty_wording is not None or len(writers) > 2:
+        raise ValueError("Invalid revision reassessment count")
+    if len(writers) == 1:
+        return first
+    second = writers[1]
+    raw = second.prior_empty_wording
+    outcomes = execution.events[first.sequence + 1:second.sequence]
+    if (not empty_wording(raw) or not eligible(execution)
+            or type(first) is not type(second)
+            or first.provider_attempt_id == second.provider_attempt_id
+            or first.envelope_sha256 == second.envelope_sha256
+            or first.frame_sha256 != second.frame_sha256
+            or first.native_read_event_ids != second.native_read_event_ids
+            or getattr(first, "work_frame_sha256", None) != getattr(second, "work_frame_sha256", None)
+            or len(outcomes) != 2
+            or any(type(e) is not ProviderOutcomeEventV1 or e.provider_attempt_id != first.provider_attempt_id
+                   for e in outcomes)
+            or [e.outcome for e in outcomes] != ["sdk_entered", "response_received"]
+            or not outcomes[-1].request_id or not 200 <= (outcomes[-1].status_code or 0) < 300
+            or outcomes[-1].response_sha256 != sha256(raw.encode()).hexdigest()):
+        raise ValueError("Revision reassessment lacks a confirmed empty response on the same passage")
+    return second
+
+
 def verify_messages(execution, body):
+    writer = producing_writer(execution)
+    reassessing = writer is not None and writer.prior_empty_wording is not None
     rows = body["input"]
-    if not eligible(execution) or len(rows) != 2 or body.get("instructions") != INSTRUCTIONS:
+    if not eligible(execution) or len(rows) != 2 or body.get("instructions") != (REASSESS if reassessing else INSTRUCTIONS):
         raise ValueError("Expected an accepted single-passage revision")
     packet, rules = (strict_json(row["content"]) for row in rows)
     target = settled_destination(execution)

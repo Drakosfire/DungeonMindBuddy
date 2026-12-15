@@ -780,8 +780,9 @@ def validate_pending_writer_authorization(execution, event):
     from .build_pending_app_coverage import pending_app_writer_terminal
     from . import types as t
     from .native_execution import NativeBuildWriterAuthorizedV2, NativeWriterEstimatedBudgetV1, native_read_event_ids
-    prefix = execution.events[:event.sequence]
-    sealed = execution.model_copy(update={'events': prefix})
+    from .revision_output import evidence_prefix
+    sealed = evidence_prefix(execution)
+    prefix = sealed.events
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
     budget = execution.policy.writer_context_budget
     direct = (not selected
@@ -798,7 +799,6 @@ def validate_pending_writer_authorization(execution, event):
                 or pending_native_terminal(sealed))
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.writer.identity()
             or event.native_read_event_ids != native_read_event_ids(prefix)
-            or any(type(row) is NativeBuildWriterAuthorizedV2 for row in prefix)
             or event.included_assertion_ids or event.included_relationship_ids or event.included_evidence_ref_ids
             or event.included_graph_event_ids or event.included_source_read_event_ids
             or getattr(event, 'included_source_reuse_event_ids', ())
@@ -815,11 +815,12 @@ def validate_pending_completion_binding(execution, event):
     from . import types as t
     from .native_execution import NativeBuildWriterAuthorizedV2
     prefix = execution.events[:event.sequence]
-    writers = [row for row in prefix if type(row) is NativeBuildWriterAuthorizedV2]
+    from .revision_output import producing_writer
+    writer = producing_writer(execution)
     responses = [row for row in prefix if type(row) is t.ProviderOutcomeEventV1
         and row.outcome == 'response_received' and row.provider_attempt_id == event.provider_attempt_id]
-    if (type(event) is not t.CompletionBindingEventV1 or len(writers) != 1 or len(responses) != 1
-            or event.provider_attempt_id != writers[0].provider_attempt_id or event.claim_graph_event_ids
+    if (type(event) is not t.CompletionBindingEventV1 or type(writer) is not NativeBuildWriterAuthorizedV2 or len(responses) != 1
+            or event.provider_attempt_id != writer.provider_attempt_id or event.claim_graph_event_ids
             or responses[0].sequence != event.sequence - 1
             or not responses[0].request_id or not responses[0].response_sha256
             or event.sequence != len(execution.events) - 1

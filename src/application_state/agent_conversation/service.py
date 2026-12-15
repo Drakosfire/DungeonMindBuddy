@@ -3517,8 +3517,9 @@ class AgentConversationService:
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending writer lifecycle')
-            writers = [event for event in turn.graph_context_execution.events if type(event) is NativeBuildWriterAuthorizedV2]
-            if len(writers) != 1 or outcome.provider_attempt_id != writers[0].provider_attempt_id:
+            from .revision_output import producing_writer
+            writer = producing_writer(turn.graph_context_execution)
+            if type(writer) is not NativeBuildWriterAuthorizedV2 or outcome.provider_attempt_id != writer.provider_attempt_id:
                 raise ApplicationStateValidationError('Pending writer lifecycle differs from its unique authorization')
             previous = [event for event in turn.graph_context_execution.events
                 if type(event) is t.ProviderOutcomeEventV1 and event.provider_attempt_id == outcome.provider_attempt_id]
@@ -3527,7 +3528,7 @@ class AgentConversationService:
             if outcome.outcome == 'sdk_entered':
                 if previous:
                     raise ApplicationStateConflictError('Pending writer cannot re-enter transport')
-                self._validate_pending_prompt(conn, turn, writers[0], prepared_request_json)
+                self._validate_pending_prompt(conn, turn, writer, prepared_request_json)
             elif outcome.outcome == 'response_received' and (not outcome.request_id or not outcome.response_sha256):
                 raise ApplicationStateValidationError('Pending writer response requires its exact selected text acknowledgement')
             return self._append_pending_checked(conn, turn, outcome, expected_revision,

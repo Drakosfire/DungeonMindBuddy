@@ -212,7 +212,7 @@ def _estimate_native_writer_input(adapter, policy, budget, expected):
 def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                             composed_build_work: _ComposedBuildWork | None = None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
-                            deduplicate_plan_recap_prose=None):
+                            deduplicate_plan_recap_prose=None, prior_empty_wording=None):
     """One native admission for the exact SDK input; output schemas stay owned."""
     from generationengine.text_dispatch import PreparedTextDispatch
     from .agent_turn_service import _json_node_count, _require_fresh_execution_append
@@ -273,7 +273,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                     work_sha256 = canonical_sha256(host_work)
                 writer_type=NativeBuildWriterAuthorizedV2
                 work_commitment={'work_frame_sha256':work_sha256}
-        event=writer_type(event_id=uuid4(),sequence=len(adapter._broker_execution().events),
+        event=writer_type(prior_empty_wording=prior_empty_wording, event_id=uuid4(),sequence=len(adapter._broker_execution().events),
             provider_attempt_id=UUID(prepared.attempt_id),envelope_sha256=prepared.body_sha256,
             serializer_version='openai-sdk-json-v1',provider='openai',model=model,api_mode='responses',
             tool_schema_sha256=canonical_sha256([]),input_accounting_kind=input_kind,
@@ -431,8 +431,9 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
 
 
 class PlanJevWriter:
-    def __init__(self, adapter, proof, rules, *, dialogue=()):
+    def __init__(self, adapter, proof, rules, *, dialogue=(), prior_empty_wording=None):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
+        self.prior_empty_wording = prior_empty_wording
         with measure("writer_packet_composition"):
             self._compose_packet(adapter, proof, rules, dialogue=dialogue, measure=measure)
 
@@ -470,6 +471,7 @@ class PlanJevWriter:
                 if not recoverable_writer_handoff(turn):
                     raise ValueError('Writer packet recovery requires its unstarted admitted handoff')
                 self._resumed_writer = execution.events[-1]
+                self.prior_empty_wording = self._resumed_writer.prior_empty_wording
                 execution = execution.model_copy(update={'events': execution.events[:-1]})
                 turn = turn.model_copy(update={'graph_context_execution': execution})
             plan_prose = (type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
@@ -483,6 +485,9 @@ class PlanJevWriter:
                     or (matches_checkpoint is not None and matches_checkpoint(turn)))
                 if not verified:
                     receipt, execution = _validate_writer_binding(receipt, execution)
+                if self.prior_empty_wording is not None:
+                    from application_state.agent_conversation.revision_output import evidence_prefix
+                    execution = evidence_prefix(execution)
                 self.frame = _model_frame_from_validated_prefix(receipt, execution, passages_only=plan_prose)
             with measure("writer_work_frame"):
                 self.work_frame = _model_work_frame_from_validated_prefix(receipt, execution,
@@ -500,7 +505,8 @@ class PlanJevWriter:
                     authorize_current_access=authority["authorize_current_access"], readers=authority["readers"])
                 self.provider_frame = prepared.prompt()
                 self.messages = revision_output.messages(self.provider_frame, rule_frame)
-                self.instructions = revision_output.INSTRUCTIONS
+                self.instructions = (revision_output.REASSESS if self.prior_empty_wording is not None
+                                     else revision_output.INSTRUCTIONS)
                 self.output_format = revision_output.output_format()
                 self.reasoning_effort = "medium"
                 self.prompt_components = self._reply_sink = None
@@ -810,7 +816,7 @@ class PlanJevWriter:
             try:
                 if self._resumed_writer is None:
                     event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
-                        composed_build_work=self._composed_build_work,
+                        composed_build_work=self._composed_build_work, prior_empty_wording=self.prior_empty_wording,
                         compact_plan_editor_prose=self.compact_plan_editor_prose,
                         compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,
                         deduplicate_plan_recap_prose=self.deduplicate_plan_recap_prose)
@@ -974,7 +980,10 @@ class PlanJevWriter:
     async def deliver(self, *, transport=None, api_key=None):
         from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 
+        from .pi_world_loop import RevisionReassessment
         completed = await self.run(transport=transport, api_key=api_key)
+        if isinstance(completed, RevisionReassessment):
+            return completed
         self.adapter.turn = completed.envelope if isinstance(completed, MixedCompletedTurnV1) else completed
         return completed
 
@@ -983,6 +992,7 @@ class PlanJevWriter:
         measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         measure = getattr(trace, "measure_host_work", nullcontext)
         sdk_preparation = ExitStack()
+        original_transport = transport
         with measure("writer_client_setup"):
             from generationengine import GenerationClient, TextRequest
             from generationengine.text_dispatch import TextDispatchGate
@@ -1035,7 +1045,10 @@ class PlanJevWriter:
             with measure_storage("writer_reply_capture"):
                 reply = self.capture(result,provider.actual_response,provider)
             self._note_timing("reply_captured")
-            if self.shared:
+            from application_state.agent_conversation import revision_output
+            reassess = (self.shared and self.output_format["name"] == revision_output.FORMAT
+                        and self.prior_empty_wording is None and revision_output.empty_wording(reply.text))
+            if self.shared and not reassess:
                 with measure_storage("writer_draft_capture"):
                     from application_state.agent_conversation.native_execution import NativePlanActionV3
                     self.capture_draft(provider.actual_response, selected_text=(reply.text
@@ -1081,6 +1094,16 @@ class PlanJevWriter:
                     self.adapter.context_capture.observe({"kind":"failure", "phase":"delivery",
                         "code":"plan_writer_cleanup_rejected"})
                     raise
+        if reassess:
+            from .pi_world_loop import RevisionReassessment
+
+            async def resume():
+                fresh = PlanJevWriter(self.adapter, self.proof, self.rules, prior_empty_wording=reply.text)
+                if fresh.provider_frame != self.provider_frame or fresh.output_format != self.output_format:
+                    raise ValueError("Revision target changed during reassessment")
+                return await fresh.deliver(transport=original_transport, api_key=api_key)
+
+            return RevisionReassessment(resume)
         try:
             with measure_storage("writer_completion"):
                 with measure("writer_claim_shutdown"):

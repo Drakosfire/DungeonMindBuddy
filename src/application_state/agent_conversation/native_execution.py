@@ -346,6 +346,7 @@ class NativeWriterAuthorizedV1(t.ProviderAttemptAuthorizedEventV3):
     When recorded, its response_sha256 commits the selected assistant text UTF8,
     not the enclosing SDK HTTP response object.
     """
+    prior_empty_wording: str | None = Field(default=None, max_length=512, exclude_if=lambda value: value is None)
     kind: Literal["native_writer_authorized_v1"] = "native_writer_authorized_v1"
     frame_sha256: Digest
     native_read_event_ids: tuple[UUID, ...]
@@ -868,7 +869,11 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 t.RelatedPagesSelection, t.RelatedPageRead) and any(
                 type(prior) is BuildAppCoverageAuthorizedV1 for prior in execution.events[:event.sequence]):
             raise ValueError('App coverage freezes its exact saved-page acquisition')
-        if writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
+        if type(event) is NativeBuildWriterAuthorizedV2 and event.prior_empty_wording is not None:
+            from .revision_output import producing_writer
+            if producing_writer(execution) != event:
+                raise ValueError("Unexpected revision reassessment")
+        elif writer is not None and not (type(event) in (t.ProviderOutcomeEventV1, t.CompletionBindingEventV1)
                 and event.provider_attempt_id == writer.provider_attempt_id):
             raise ValueError('Pending writer closes all further acquisition and dispatch')
         if isinstance(event, t.ProviderAttemptAuthorizedEventV1):

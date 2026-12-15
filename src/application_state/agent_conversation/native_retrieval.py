@@ -787,8 +787,9 @@ def validate_decision_phases(execution):
             else:
                 from .native_plan_opening import anchored_discussion
 
-                anchored = native_plan and intent is None and anchored_discussion(
-                    execution, before_sequence=event.sequence) is not None
+                # The opening ends before the first writer. A confirmed empty
+                # wording pass cannot change the selected destination.
+                anchored = native_plan and intent is None and anchored_discussion(execution) is not None
                 if semantic_policy and not anchored and (
                     intent is None
                     or intent.requested_work == "write_current_page"
