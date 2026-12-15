@@ -4,10 +4,11 @@ from collections import OrderedDict
 from collections.abc import Callable
 from datetime import UTC, datetime
 import hashlib
-import json
 from threading import Lock
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import uuid4
+
+from pydantic_core import to_json
 
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -49,9 +50,10 @@ def request_digest(world_id, run_id, command_id, request: ContentCommit) -> str:
         "command_id": str(command_id),
         **request.model_dump(mode="json", exclude_none=True),
     }
-    return sha(
-        json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    )
+    # Persisted receipts use sorted, compact UTF-8 JSON. The origin is the
+    # only nested object in ContentCommit v1. Avoid an intermediate JSON string.
+    payload["expected_origin"] = dict(sorted(payload["expected_origin"].items()))
+    return hashlib.sha256(to_json(dict(sorted(payload.items())))).hexdigest()
 
 
 def _origin(run) -> EditionOrigin:
@@ -134,6 +136,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         or not history
     ):
         raise ApplicationStateIntegrityError("Run edition origin or head is corrupt")
+    origin = _origin(run)
     previous_sha = pinned.content_sha256
     for n, row in enumerate(history, 1):
         if (
@@ -151,7 +154,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
             )
         stored_request = ContentCommit(
             schema_version="dmb_world_play_run_content_commit_v1",
-            expected_origin=_origin(run),
+            expected_origin=origin,
             expected_edition_revision=n - 1,
             expected_run_revision=row.get("expected_run_revision"),
             expected_content_sha256=previous_sha,
