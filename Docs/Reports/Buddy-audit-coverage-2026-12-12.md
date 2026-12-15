@@ -1027,3 +1027,7 @@ Alternating old and new render_region locally, one warm-up then five calls each,
 ### Hosted PDF capture tools at 08f5cd1ef45
 
 Deployment 49424120961 exposed a dead end in Build. After a retained page-two crop, PDF.js returned the correct heading but manual OCR failed before network dispatch. Reviewed buildSurface/BuildPdfPreview.tsx 40–89 and 368–425, BuildPdfCaptureReview.test.tsx 1–176, api/liveApi.ts 488–504, 765–782, 939–948 and 1427–1446, liveApi.nativeGraphExplorerAuth.test.ts 830–853, server routes/agent.py 2920–2923 and 3013–3043. Both standalone OCR and capture review use local-only routes. Mount their controls only with the existing loopback check. Keep hosted extraction from regions, retention and text tools independent. The repeat-capture regression failed in hosted mode before the change and passes in both modes afterward.
+
+### Captured PDF text at 3694458a480
+
+Reviewed buildSurface/BuildPdfPreview.css in full, BuildPdfPreview.tsx 288–345 and 361–420 and BuildPdfCaptureReview.test.tsx 89–180. In signed-in Build the warning ran directly into the label and wrapped around a narrow inline textarea. Use a named full-width field with a separate accessible description. Keep the toolbar height cap and vertical resizing. Both local and hosted fixtures recover text after a failed layer read and verify name and description independently. Fifteen focused capture tests passed.

@@ -8,7 +8,7 @@ import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
 import { openRetainedPdf, PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
 import { authenticatedApiFetch, usesLoopbackLiveApi } from "../api/liveApi";
-import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
@@ -172,6 +172,7 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
     }
   }
 
+  const cropTextId = useId();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [document, setDocument] = useState<PDFDocumentProxy>();
   const [zoom, setZoom] = useState(100);
@@ -393,11 +394,11 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
                 {textError ? <p role="alert">The PDF text layer could not be read.</p>
                   : capturedText === undefined ? <p role="status">Reading the PDF text layer…</p>
                   : capturedText ? (
-                    <label>
-                      Approximate text from the PDF layer
-                      <span>Text can extend beyond the crop or miss partial lines. Check it against the image.</span>
-                      <textarea readOnly value={capturedText} rows={5} />
-                    </label>
+                    <div className="pdf-crop-text">
+                      <label htmlFor={cropTextId}>Text from the PDF layer</label>
+                      <span id={`${cropTextId}-hint`}>Check against the image. Partial lines may be missing or extend beyond the crop.</span>
+                      <textarea id={cropTextId} aria-describedby={`${cropTextId}-hint`} readOnly value={capturedText} rows={3} />
+                    </div>
                   ) : <p role="status">No PDF text runs were selected. The crop may still contain visible text.</p>}
                 {clippedText && <p role="status">Some PDF text lines may extend outside the capture. Widen the selection or check the image before using the extracted fields.</p>}
                 {receipt && capturedText && <PdfStatblockCandidate

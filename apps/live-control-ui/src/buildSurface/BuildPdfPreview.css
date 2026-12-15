@@ -25,3 +25,25 @@
 .pdf-extractor-toolbar ul {
   margin: .25rem 0;
 }
+
+.pdf-crop-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .25rem .75rem;
+  margin-block: .375rem;
+}
+
+.pdf-crop-text label {
+  font-weight: 600;
+}
+
+.pdf-crop-text span {
+  font-size: .875rem;
+}
+
+.pdf-crop-text textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+}
