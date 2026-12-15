@@ -2,6 +2,8 @@
 
 [Filter the action matrix](agent-actions.csv) · [Implementation inventory](REPORT-buddy-operation-inventory.md) · [Pi execution audit](REPORT-pi-operation-access.md) · December 15, 2026 · [Baseline](https://github.com/Drakosfire/DungeonMindBuddy/tree/46cbdee826e)
 
+The [Jev-first Pi roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) tracks delivery against the frozen 32 app-supported requests. This report records current availability.
+
 **Buddy can research and draft across the World. Its ability to change the World, prepare playable material and run a session is much narrower.** Of 72 selected GM requests, chat can deliver 18 within the stated scope, help with 14 and cannot carry out 40. Of those 40, **32 already work through the app**, four have some underlying pieces and four remain ideas. Start with the 32 when looking for existing work to reuse. In the CSV filter App to Yes and Chat to No.
 
 Consider one prep session. A GM can ask about a place, have Buddy create a person connected to it and ask about the connection in a fresh conversation. If the person already exists, the GM must make the connection in Graph. Buddy can draft the next scene, but the GM still wires its choices, prepares the encounter and starts the session. Those are separate decisions about agent access.
