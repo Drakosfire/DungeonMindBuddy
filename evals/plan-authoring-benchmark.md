@@ -725,6 +725,11 @@ partial evidence. The current trace projections do not cover every read
 owner, so this adapter records incomplete journal coverage. An empty
 projection cannot clear the zero-read gate.
 
+For saved Build with deferred source selection, verify the ordinary and
+lost-reply [Pi cases](../tests/test_surface_native_build_ordinary.py) bypass
+the generic invocation and Hermes session pointer. Distinguish the physical
+read that verifies the current Page from any subsequent retrieval.
+
 The mounted clarification and PLAN-CARDS-1 assessments pin
 `turn-inventory.json` alongside their observations. For one isolated turn
 POST, inspect Python functions started or resumed across all threads by

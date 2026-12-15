@@ -95,6 +95,7 @@ def test_fresh_build_default_factory_answers_human_reference_and_reopens_exact_s
     ("clarify_request", None), ("discuss", "discussion_source_tie"),
 ], ids=["clarification", "tied-discussion-scope"])
 def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monkeypatch, work, scope_failure):
+    _forbid_unused_build_assembly(monkeypatch)
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -137,6 +138,18 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert intent.requested_work == "clarify_request"
     trace, = AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)
     assert trace.native_assertion_steps is None
+
+
+def _forbid_unused_build_assembly(monkeypatch):
+    from apps.live_control_server.services import agent_turn_service as service
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("Pi Build entered legacy invocation assembly")
+
+    monkeypatch.setattr(service, "_build_invocation_message", unexpected)
+    monkeypatch.setattr(service.HermesSessionPointerStore, "resolve_structured_for_request", unexpected)
+    monkeypatch.setattr(service, "assemble_agent_conversation_context", unexpected)
+    monkeypatch.setattr(service, "assemble_agent_graph_context", unexpected)
 
 
 @pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry", "work_checkpoint"])
@@ -199,6 +212,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
+    _forbid_unused_build_assembly(monkeypatch)
     monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", unexpected_preparation)
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", editor_snapshot, False, False,
         message=anchored_question or "Brainstorm with me from this page alone.", requested_work="discuss",
@@ -3842,6 +3856,7 @@ def test_ordinary_selected_proposal_is_persisted_in_same_conversation(lane, monk
 @pytest.mark.parametrize("recovery_state", ["live", "expired", "interrupted"])
 def test_ordinary_retry_recovers_persisted_proposal_without_model_replay(
         lane, monkeypatch, tmp_path, application_state_dsn, recovery_state):
+    _forbid_unused_build_assembly(monkeypatch)
     from application_state.build_proposal.service import BuildProposalService
 
     def recover(client, world, body, decisions):
