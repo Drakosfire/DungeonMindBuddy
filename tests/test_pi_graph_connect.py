@@ -80,6 +80,27 @@ def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     assert _read(explorer).json()["graph"] == after
 
 
+def test_unconfirmed_operation_keeps_one_invocation_and_no_assertion(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    events, confirmations, wire = [], [], Wire()
+    def uncertain(identity, principal):
+        confirmations.append(identity)
+        return {"status": "unknown"}
+
+    monkeypatch.setattr(graph, "confirm", uncertain)
+    monkeypatch.setattr(graph, "operation", lambda *_: {"status": "unknown" if confirmations else "not_found"})
+    key = str(uuid4())
+    for _ in range(2):
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.execute(command(), principal=explorer.principal, world_id="managed", turn_id=key,
+                         trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
+    assert len(confirmations) == wire.calls == 1
+    actions = [event for event in events if event["kind"] == "pi_action"]
+    assert [event["stage"] for event in actions] == ["selected", "invoked", "unknown", "unknown"]
+    assert all(event["assertion_id"] is None for event in actions)
+
+
 def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     ids = _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
     view = _read(explorer).json()["graph"]
@@ -101,7 +122,14 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     assert "incomplete" in connect.bind(SAVE, view)
 
 
-def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch):
+@pytest.mark.parametrize("message, choice, expected", [
+    (SAVE, "graph_connect", "committed"),
+    (SAVE, "graph_connect", "rejected"),
+    (SAVE, "clarify", "clarify"),
+    (SAVE, "discuss", "discuss"),
+    (SAVE.replace("Elira Vale", "Missing"), "graph_connect", "unbound"),
+])
+def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch, message, choice, expected):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from tests.test_saved_turn_recovery import TURN_URL, _outcome
@@ -117,7 +145,11 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch):
     monkeypatch.setattr(graph, "_require_access", access)
     monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": chat.world})
     monkeypatch.setattr(agent, "_chat_turn_principal", lambda *_: principal)
-    chat.app.state.native_statement_writer_transport = wire = Wire()
+    if expected == "rejected":
+        def stale(*args):
+            raise graph.NativeGraphExplorerError("stale_revision", "World changed", 409)
+        monkeypatch.setattr(graph, "prepare", stale)
+    chat.app.state.native_statement_writer_transport = wire = Wire(choice)
     key = str(uuid4())
     payload = {
         **chat.payload, "turn_id": key, "client_thread_id": key,
@@ -125,14 +157,43 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch):
         "client_work_state": "none",
         "graph_request": {"mode": "world", "world_id": chat.world, "campaign_id": None, "revision_pin": None,
                           "focus": {"kind": "none", "session_id": None, "campaign_id": None}},
-        "message": SAVE,
+        "message": message,
     }
     for _ in range(2):
         response = chat.client.post(TURN_URL, json=payload)
         assert response.status_code == 200, response.text[:500]
         saved = _outcome(chat.client, chat.world, key).json()["saved_turn"]
+        attempt, = graph_attempts(chat, saved["turn_id"])
+        assert attempt["terminal_status"] == "completed"
+        assert wire.calls == int(expected != "unbound")
+        if expected != "committed":
+            assert not saved.get("graph_write_receipt")
+            stages = [event["stage"] for event in attempt["observations"] if event["kind"] == "pi_action"]
+            assert stages == (["selected", "invoked", "rejected"] if expected == "rejected" else [expected])
+            continue
         assert saved["graph_write_receipt"]["node_id"] == ids["alice"]
-        assert wire.calls == 1
+        call, decision, invocation, result = attempt["observations"]
+        assert call["kind"] == "provider_call" and call["outcome"] == "response_received"
+        assert [item["stage"] for item in (decision, invocation, result)] == [
+            "selected", "invoked", "committed"]
+        assert result["assertion_id"] == saved["graph_write_receipt"]["assertion_id"]
+        assert result["operation_id"] == invocation["operation_id"] == decision["operation_id"]
+
+
+def test_commit_outside_projection_cannot_supply_a_trace_link():
+    from application_state.agent_conversation.context_trace import TracePiAction
+    events = []
+    identity = chat.connect_identity("test", str(uuid4()))
+    connect.record_action(events.append, identity, "recovered", "No longer visible")
+    event = TracePiAction(**events[0], sequence=0, elapsed_ms=1)
+    assert event.stage == "committed_hidden" and event.assertion_id is None
+
+
+def graph_attempts(chat, turn_id):
+    url = f"/api/live/agent/worlds/{chat.world}/conversation/turns/{turn_id}/context-trace"
+    response = chat.client.get(url)
+    assert response.status_code == 200, response.text[:300]
+    return response.json()["attempts"]
 
 
 @pytest.mark.parametrize("switched", [False, True])

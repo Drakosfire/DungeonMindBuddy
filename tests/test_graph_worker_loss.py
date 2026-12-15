@@ -103,6 +103,14 @@ def test_kill_after_graph_commit(explorer, world_chat, application_state_dsn, mo
     if existing:
         assert after["nodes"] == before["nodes"] and edge["predicate"] == "leads"
         assert chat.app.state.native_statement_writer_transport.calls == 0
+        from tests.test_pi_graph_connect import graph_attempts
+        lost, recovered = sorted(graph_attempts(chat, identity["turn_id"]), key=lambda row: row["attempt"])
+        assert lost["terminal_status"] == "interrupted"
+        assert lost["observations"][-1]["stage"] == "invoked"
+        assert recovered["terminal_status"] == "completed"
+        receipt, = recovered["observations"]
+        assert receipt["stage"] == "recovered" and receipt["assertion_id"] == edge["id"]
+        assert receipt["operation_id"] == lost["observations"][-1]["operation_id"]
     assert saved["graph_write_receipt"] == {"node_id": node["id"], "assertion_id": edge["id"]}
     with psycopg.connect(application_state_dsn) as conn:
         assert conn.execute("SELECT turn_id::text,status,attempt FROM agent.turn WHERE conversation_id=%s",

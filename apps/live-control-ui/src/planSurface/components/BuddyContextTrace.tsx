@@ -6,7 +6,7 @@ import './BuddyContextTrace.css'
 import { useContext, useState } from 'react'
 import { BuddyPromptInspector, CapturedPrompt } from './BuddyPromptInspector'
 import { traceCostEstimate } from './traceCostEstimate'
-import { authoredTraceLabel, buddyTraceText, traceSnapshotLabel } from './buddyTraceText'
+import { authoredTraceLabel, buddyTraceText, piActionLabel, traceSnapshotLabel } from './buddyTraceText'
 import { BuddyHistoricalSourcePassage } from './BuddyHistoricalSourcePassage'
 import type { BuddyTraceMaterial, BuddyTraceObservation, BuddyTraceSourcePassage, BuddyTracePromptReference, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 export type { BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
@@ -110,6 +110,8 @@ const reasons: Record<string, string> = {
 function Event({ event, passages, trace }: { event: BuddyTraceObservation; passages: BuddyTraceSourcePassage[]; trace: BuddyTurnContextTrace }) {
   switch (event.kind) {
     case 'context_snapshot': return <ContextSnapshot event={event} trace={trace} passages={passages} />
+    case 'pi_action': return <><strong>{piActionLabel(event)}</strong><p>{event.tool} · {event.operation_id}</p>
+      {event.assertion_id && <p>Relationship · {event.assertion_id}</p>}</>
     case 'context_decision': return <><strong>{nativeRetrievalActivity(event) ?? event.action}</strong><p>{event.action === 'retained' && event.policy_version === 'conversation_routes_v1'
       ? 'Visible conversation history retained for follow-ups.'
       : event.policy_version === 'reviewed_author_action_v1' ? 'The author-selected action was preserved without another routing decision.' : reasons[event.reason_code] ?? event.reason_code}</p><JsonDetails label="Affected material and policy" value={{ items: event.item_ids, policy: event.policy_version }} /></>

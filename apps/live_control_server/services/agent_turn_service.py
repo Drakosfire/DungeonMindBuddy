@@ -1800,6 +1800,12 @@ class _TurnClaimRenewer:
             self._turn = self._service.renew_turn_claim(turn.world_id, turn.conversation_id, turn.turn_id,
                 expected_revision=turn.revision, lease_seconds=self._lease_seconds, **guarded)
 
+    def renew_now(self) -> None:
+        with self._lock:
+            if self._error is not None:
+                raise ApplicationStateError("Turn claim renewal stopped") from self._error
+            self._renew_locked()
+
     def _run(self) -> None:
         while not self._stop.wait(self._renewal_interval_seconds):
             with self._lock:
@@ -7935,20 +7941,29 @@ def execute_agent_turn(
             ) or graph_write_root_turn_id or local_turn.turn_id
             graph_calls = []
 
-            def renew_graph_claim():
-                nonlocal current
-                current = conversation_service.renew_turn_claim(
-                    current.world_id, current.conversation_id, current.turn_id,
-                    expected_revision=current.revision, lease_seconds=120)
-
-            context = {}
-            if isinstance(graph_command, conversation_graph_write.pi_graph_connect.ConnectRequest):
-                context = dict(renew=renew_graph_claim, trace=trace, calls=graph_calls, transport=native_statement_transport)
+            fence = None
             try:
-                reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
-                    graph_command, principal=native_principal, world_id=canonical_world_id,
-                    turn_id=str(graph_action_turn_id), **context,
-                )
+                try:
+                    context = {}
+                    if isinstance(graph_command, conversation_graph_write.pi_graph_connect.ConnectRequest):
+                        fence = _ClaimFence(conversation_service, current, trace=trace)
+                        capture = ContextTraceCollector(fence)
+                        context = dict(renew=fence.renewer.renew_now, trace=trace, calls=graph_calls,
+                                       transport=native_statement_transport, observe=capture.observe)
+                        if verified_reply is not None:
+                            identity = conversation_graph_write.connect_identity(
+                                canonical_world_id, str(graph_action_turn_id))
+                            conversation_graph_write.pi_graph_connect.record_action(
+                                capture.observe, identity, "recovered", verified_reply)
+                    reply = verified_reply if verified_reply is not None else conversation_graph_write.execute(
+                        graph_command, principal=native_principal, world_id=canonical_world_id,
+                        turn_id=str(graph_action_turn_id), **context,
+                    )
+                finally:
+                    if fence is not None:
+                        current, renewal_error = fence.stop()
+                        if renewal_error is not None:
+                            raise ApplicationStateError("Graph turn claim expired") from renewal_error
             except conversation_graph_write.GraphWriteUnverified as exc:
                 conversation_service.fail_turn(TurnFailure(
                     world_id=current.world_id, conversation_id=current.conversation_id,

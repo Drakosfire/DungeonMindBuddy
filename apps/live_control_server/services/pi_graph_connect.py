@@ -100,6 +100,7 @@ class GraphConnect:
     trace: object
     calls: list
     transport: object = None
+    observe: Callable | None = None
 
     name = "graph_connect"
     description = "Save one directed relationship from the first named existing object to the second."
@@ -146,18 +147,24 @@ class GraphConnect:
         start = perf_counter()
         try:
             result = await client.decide(request)
+            duration_ms = (perf_counter() - start) * 1000
             observation = result.observation
-            self.calls[-1].update(status="ok", response_model=observation.response_model,
+            self.calls[-1].update(status="ok", duration_ms=duration_ms, response_model=observation.response_model,
                 usage=dict(status="reported" if observation.input_tokens is not None else "unavailable",
                            input_tokens=observation.input_tokens, output_tokens=observation.output_tokens))
             choice = validated_choice_answers(result, {"action"})["action"]
             if choice not in request.questions[0].options:
                 raise ValueError("Unoffered Graph decision")
+            if self.observe:
+                self.observe(dict(kind="provider_call", provider=PROVIDER, model=observation.response_model or MODEL,
+                                  outcome="response_received", input_tokens=observation.input_tokens,
+                                  output_tokens=observation.output_tokens, duration_ms=duration_ms))
+                record_action(self.observe, self.identity, "selected" if choice == self.name else choice)
             if choice == self.name:
                 return {k: v[0] for k, v in self.offer["choices"].items()}
         finally:
             if self.calls:
-                self.calls[-1]["duration_ms"] = (perf_counter() - start) * 1000
+                self.calls[-1].setdefault("duration_ms", (perf_counter() - start) * 1000)
                 if self.trace:
                     self.trace.capture_accounting(model_calls=self.calls)
             await client.aclose()
@@ -171,11 +178,23 @@ class GraphConnect:
             expected_revision_id=self.envelope["graph"]["revision_id"],
             source_id=source, target_id=target, predicate=predicate)
         self.renew()
+        record_action(self.observe, self.identity, "invoked")
         prepared = explorer.prepare(request, self.principal)
-        return finish(prepared, self.identity, self.principal, self.renew)
+        status, reply = finish(prepared, self.identity, self.principal, self.renew, self.observe)
+        record_action(self.observe, self.identity, status, reply)
+        return status, reply
 
 
-def finish(result, identity, principal, renew):
+def record_action(observe, identity, stage, reply=None):
+    if observe:
+        receipt = getattr(reply, "receipt", None)
+        if stage in {"committed", "recovered"} and receipt is None:
+            stage = "committed_hidden"
+        observe(dict(kind="pi_action", tool=GraphConnect.name, operation_id=identity.operation_id,
+                     stage=stage, assertion_id=receipt.assertion_id if receipt else None))
+
+
+def finish(result, identity, principal, renew, observe=None):
     from .conversation_graph_write import GraphWriteUnverified, connected_reply
     if result["status"] == "prepared":
         renew()
@@ -189,10 +208,11 @@ def finish(result, identity, principal, renew):
         return status, "That directed relationship already exists. I left it unchanged."
     if status == "rejected":
         return status, "The Graph rejected that connection. Nothing was saved."
+    record_action(observe, identity, "unknown")
     raise GraphWriteUnverified("The Graph hasn't confirmed this connection yet.")
 
 
-def execute(command, identity, principal, *, renew, trace, calls, transport):
+def execute(command, identity, principal, *, renew, trace, calls, transport, observe=None):
     from generationengine import GenerationEngineError
     from .conversation_graph_write import GraphWriteUnverified
     result = explorer.operation(identity, principal)
@@ -200,12 +220,15 @@ def execute(command, identity, principal, *, renew, trace, calls, transport):
         renew()
         result = explorer.retry_relationship_prepare(identity, principal, kind="connect")
     if result["status"] != "not_found":
-        return finish(result, identity, principal, renew)[1]
+        status, reply = finish(result, identity, principal, renew, observe)
+        record_action(observe, identity, "recovered" if result["status"] == "committed" else status, reply)
+        return reply
     envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=identity.managed_world_id), principal)
     binding = bind(command.message, envelope["graph"])
     if isinstance(binding, str):
+        record_action(observe, identity, "unbound")
         return binding
-    action = GraphConnect(envelope, binding, identity, principal, renew, trace, calls, transport)
+    action = GraphConnect(envelope, binding, identity, principal, renew, trace, calls, transport, observe)
     try:
         return asyncio.run(pi_world_loop.run_loop(dialogue=[], question=command.message, rounds=None,
                                                  write=None, trace=trace, action=action))
