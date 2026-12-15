@@ -2,7 +2,6 @@ import { IDENTITY_PARAMS } from "./planSurface/graphReviewWorkbench/graphReviewI
 import { IngestionModule, isRecapEntry } from "./ingestSurface/recapEntry";
 import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
 import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
-import "./statblocks/render/statblockCampaignTheme.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
