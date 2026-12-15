@@ -23,6 +23,8 @@ from application_state.content import page_presentation as presentation
 from application_state.content.page_presentation import PagePresentation
 from application_state.content.types import (
     AuthoredPageObject,
+    ContentSnapshot,
+    WorkObject,
     WorkRevision,
     normalize_markdown,
     sha256_utf8,
@@ -572,14 +574,14 @@ def read_revision(
         return revision
 
 
-_PAGE_SELECT = """
+_WORKSPACE_SELECT = """
     SELECT w.*, m.document_class, m.authority_state, m.visibility_state,
            m.connected_page_operation_id, m.recap_campaign_id, m.recap_session, p.profile
     FROM content.work_object w
     LEFT JOIN content.page_metadata m USING (work_object_id)
     LEFT JOIN content.page_layout_writer_profile p USING (work_object_id)
-    WHERE w.kind = 'worldbuilding_source'
 """
+_PAGE_SELECT = _WORKSPACE_SELECT + " WHERE w.kind = 'worldbuilding_source'"
 
 
 def _page_from_row(row: dict) -> PageState:
@@ -839,16 +841,22 @@ def read_selected_page_body_in_transaction(
     return markdown, content_sha256
 
 
-def workspace_page_snapshot(
-    document_id: str, *, committed: bool = False
-) -> PageSnapshot | SavedPageContent | None:
-    """Opaque-ID workspace dispatch and body projection in one observation."""
+def workspace_editor_snapshot(document_id: str) -> PageSnapshot | ContentSnapshot:
+    """Resolve the opaque ID and read its editor body in the same snapshot."""
+    ident = content._require_uuid(document_id)
+    with page_read_snapshot() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(_WORKSPACE_SELECT + " WHERE w.work_object_id = %s", (ident,))
+            row = cur.fetchone()
+        if row is None:
+            raise ApplicationStateNotFoundError(f"workspace document not found: {document_id.strip()}")
+        if row["kind"] == "worldbuilding_source":
+            return _editor_snapshot(conn, _page_from_row(row))
+        return content._content_snapshot(conn, WorkObject.model_validate(row))
+
+
+def workspace_committed_page(document_id: str) -> SavedPageContent | None:
+    """Committed and passage views admit authored Pages only."""
     with page_read_snapshot() as conn:
         state = _find_page(conn, document_id)
-        if state is None:
-            return None
-        return (
-            _committed_snapshot(conn, state)
-            if committed
-            else _editor_snapshot(conn, state)
-        )
+        return _committed_snapshot(conn, state) if state is not None else None
