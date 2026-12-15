@@ -1,3 +1,4 @@
+import { forgetHomeBuildPage } from "../home/homeContinuation";
 import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -211,7 +212,10 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
       if (removal) {
         await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
         if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
-        else if (removal.folder === "pages") forgetBuildArticle(world.world_id, removal.id);
+        else if (removal.folder === "pages") {
+          forgetBuildArticle(world.world_id, removal.id);
+          if (auth.status === "authenticated" && auth.subject) forgetHomeBuildPage(auth.subject, world.world_id, removal.id);
+        }
         else {
           adventureCache(world.world_id, removal.id, scope).retire?.();
           navigation?.forgetAdventure(world.world_id, removal.id);

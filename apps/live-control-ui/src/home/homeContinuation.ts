@@ -44,3 +44,12 @@ export function readHomeContinuation(subject: string): HomeContinuation | null {
     return worldId && href ? { worldId, worldName: item.worldName, href } : null;
   } catch { return null; }
 }
+
+export function forgetHomeBuildPage(subject: string, worldId: string, documentId: string) {
+  const saved = readHomeContinuation(subject);
+  if (saved?.worldId !== worldId) return;
+  const url = new URL(saved.href, "https://buddy.invalid");
+  if (url.pathname !== "/build" || url.searchParams.get("documentId") !== documentId) return;
+  url.searchParams.delete("documentId");
+  rememberHomeContinuation(subject, saved.worldName, url.pathname + url.search);
+}
