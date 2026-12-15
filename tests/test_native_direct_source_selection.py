@@ -1731,6 +1731,7 @@ def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_sta
         row['authorization_event_id'] for row in reads[:2]]
     assert all(event.failure_code == 'native_body_unavailable'
                for event in updated.graph_context_execution.events[-2:])
+    assert all(event.passage_policy == "short_prose_v1" for event in updated.graph_context_execution.events[-2:])
     assert settle(updated, reads[:2]) == (updated, False)
     for changed in (reads, reads[2:], tuple(reversed(reads[:2]))):
         with pytest.raises(ApplicationStateValidationError):
@@ -1760,6 +1761,13 @@ def test_direct_source_callback_cannot_mutate_retained_grant(application_state_d
     assert fresh
     retained = next(e for e in updated.graph_context_execution.events if e.event_id == grant['event_id'])
     assert retained.source_revision_id == grant['source_revision_id']
+    stored = case.service.inspect_turn(world_id=updated.world_id, turn_id=updated.turn_id)
+    assert stored.graph_context_execution.events[-1].passage_policy == "short_prose_v1"
+    replay, fresh = case.service.observe_native_direct_source(
+        updated.world_id, updated.conversation_id, updated.turn_id, expected_revision=updated.revision,
+        expected_attempt=updated.attempt, event_id=stored.graph_context_execution.events[-1].event_id,
+        authorization_event_id=grant["event_id"], read=lambda _: pytest.fail("Replayed source read"))
+    assert not fresh and replay == stored
     assert updated.graph_context_execution.events[-1].failure_code == 'native_body_unavailable'
 
 
@@ -2723,3 +2731,41 @@ def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode,
     assert core._read_recap_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
         captured_passages={'cached': (catalog, '')}, pending_section_handles={pending}) == expected[-1]
     assert tuple(opened) == expected
+
+
+@pytest.mark.parametrize("text, eligible", [
+    ("À l’aube, Néra portait un manteau.\r\n", True),
+    ("One line.\nAlready has two selectable lines.", False),
+    ("A" * 500, True), ("A" * 501, False),
+    ("One account.\n\nAnother account.", False),
+    ("# Account\nA story.", False),
+    ("- An item.", False),
+    ("A story.\n\n[Map](dmb-node:map)", False),
+])
+def test_direct_indivisible_note_keeps_exact_full_source_label(lane, text, eligible):
+    from tests.test_native_corpus_source_access import capture
+    from application_state.agent_conversation import native_corpus as bodies
+    from application_state.agent_conversation.native_writer import body_handle
+
+    admit(lane, body=text)
+    snapshot = capture(lane)
+    catalog, excerpt = bodies.build_native_full_document(snapshot.authority, snapshot.members[0], text)
+    read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
+        catalog=catalog, excerpt=excerpt, failure_code=None, passage_policy="short_prose_v1")
+
+    def project(*events):
+        return bodies.body_frame_and_supports(snapshot.authority, SimpleNamespace(events=events),
+            body_handle, passages_only=True, catalogs={catalog.catalog_sha256: catalog})
+
+    assert not project()[1]
+    assert not project(read.model_copy(update={"passage_policy": None}))[1]
+    frame, supports = project(read)
+    assert bool(supports) == eligible
+    if eligible:
+        row, = frame["excerpts"]
+        assert row["text"] == text and row["extent_kind"] == "full_document"
+        citation = bodies.body_citation(supports[0], index=0, text="Answer", producer=uuid4(), envelope_sha256="a"*64)
+        assert citation.selector_policy == "native_full_document_v1"
+        assert citation.excerpt_sha256 == catalog.source.revision.content_sha256
+        session = catalog.model_copy(update={"source": catalog.source.model_copy(update={"session_scope": 1})})
+        assert not bodies._is_writer_passage(read, session)

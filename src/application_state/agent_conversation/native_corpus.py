@@ -725,6 +725,8 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
     kind: Literal["native_direct_source_observed_v1"] = "native_direct_source_observed_v1"
     catalog: NativeBodyCatalog | None
+    # Old writer envelopes excluded even an indivisible directly selected note.
+    passage_policy: Literal["short_prose_v1"] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def exact_source(self):
@@ -1273,6 +1275,18 @@ def selected_body_reads(execution):
 
 def _is_writer_passage(read, catalog):
     excerpt = read.excerpt
+    if (isinstance(read, NativeDirectSourceObservedV1) and read.passage_policy == "short_prose_v1"
+            and excerpt.selector_policy == "native_full_document_v1"):
+        from application_state.content.markdown_source_blocks import cited_prose_span
+
+        # Match the existing offer quote limit. Keep the full-document label and
+        # exact bytes. No search result, recap or compound source qualifies.
+        if (type(catalog) is not NativeCorpusCatalogV1 or len(catalog.sections) != 1
+                or catalog.body_chars > 500 or catalog.source.session_scope != "unestablished"
+                or catalog.source.artifact.source_classification != "dungeonbuddy.source:worldbuilding"):
+            return False
+        end = len(excerpt.text.rstrip("\r\n").encode())
+        return bool(end and cited_prose_span(excerpt.text, [(0, catalog.body_bytes)]) == (0, end))
     return (excerpt.selector_policy != "native_full_document_v1"
             and (excerpt.section.byte_start, excerpt.section.byte_end) != (0, catalog.body_bytes))
 

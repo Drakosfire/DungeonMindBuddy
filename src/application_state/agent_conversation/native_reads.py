@@ -884,7 +884,7 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
     result = read(deepcopy(auth))
     catalog, excerpt = result if result is not None else (None, None)
     return NativeDirectSourceObservedV1(event_id=event_id, sequence=len(execution.events),
-        authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt,
+        authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt, passage_policy="short_prose_v1",
         failure_code=None if result is not None else "native_body_unavailable")
 
 
@@ -1011,6 +1011,7 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
         event_id = row['event_id']
         outcome = NativeDirectSourceObservedV1(event_id=event_id, sequence=first_sequence + index,
             authorization_event_id=auth_id, catalog=catalog, excerpt=excerpt,
+            passage_policy=previous[auth_id].passage_policy if auth_id in previous else 'short_prose_v1',
             failure_code=None if result is not None else 'native_body_unavailable')
         if (auth_id in previous and previous[auth_id] != outcome
                 or event_id in events and events[event_id] != outcome):
