@@ -1720,3 +1720,9 @@ The controlled Build cases in [objective recovery](../../evals/plan-authoring-be
 Treat assent as permission to proceed only as far as the author's choices permit. Both writer calls must distinguish dialogue from prose. Compare the output with the verified offer at normalization and commit. A newly copied offer question on either pass keeps the edit open without writing. The host derives this outcome, so the provider cannot select it. This check covers literal copies. It does not detect every paraphrase.
 
 Seven isolated gpt-6-luna calls (requested and returned) used 3,112 uncached input, zero cached and 428 output tokens, about $0.000525 at planner rates. Both passes left two unresolved departures or gates alone, both short answers revised the correct subject, and a fully specified offer proceeded directly.
+
+### Clarifying a choice
+
+[Signed-in #7236](https://github.com/Drakosfire/DungeonMindBuddy/pull/7236#issuecomment-7734284640) found both alternatives before writing. After “Do it” and reload, “The south ferry” revised just that departure. A second reload and the saved link showed north at noon and south at sunrise. “The inn gate” likewise left the mill gate oak and changed the inn gate to iron. Each source gained exactly one revision, receipt and completed ingestion job. The unrelated bakery remained unchanged. Northbay used 7 calls and 26,759 input / 4,723 output tokens. Oakbank used 8 calls and 38,488 input / 7,058 output tokens. Partial reported estimates were $0.000870 and $0.001336 respectively. Complete pricing was unavailable. The later writer clarification path has controlled endpoint and isolated model evidence only.
+
+Oakbank exposed a false capability claim during the choice question. The author could edit immediately by answering. In shared revision guidance, request just the concrete choice. Preserve separate explanations of real access and revision conflicts. Check the rendered question alongside the save.
