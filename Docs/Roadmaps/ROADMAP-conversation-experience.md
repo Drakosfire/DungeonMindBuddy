@@ -201,7 +201,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 - [#7121](https://github.com/Drakosfire/DungeonMindBuddy/pull/7121) records which Python paths ran on mounted clarification and scene-card turns. Keep the independent journal and meaning checks.
 - [Saved Build input](../Reports/REPORT-pi-conversation.md#saved-build-input) shipped in #7123 and removes unused session lookup and generic message assembly for the Pi route with deferred source selection. Verify the saved basis separately. The current resolver still reads the page.
 - Check the 16 saved Build checkpoint variants against the Pi writer authorization and current source transactions. Track the separate deployment interruption gate independently.
-- [Playable scene review](../Reports/REPORT-pi-conversation.md#playable-scene-review) covers a complete final paragraph on a plain Plan. #7129 and #7134 shipped. Signed-in Save and reload preserved one Scene. Expose retained review outside Trace and prove selected-source use separately.
+- [Playable scene review](../Reports/REPORT-pi-conversation.md#playable-scene-review) covers a complete final paragraph on a plain Plan. #7129 and #7134 shipped. Signed-in Save and reload preserved one Scene. Expose retained review outside Trace. [Selection-only Plan writing](../Reports/REPORT-pi-conversation.md#selection-only-plan-writing) narrows the writer input. Keep the independent mounted acquisition check open.
 
 ### Release evidence
 

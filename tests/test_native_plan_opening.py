@@ -245,13 +245,13 @@ def test_versioned_plan_intent_keeps_historical_ballot_and_records_source_use():
     assert [question.name for question in new_wire.questions] == ["requested_work", "source_use"]
 
     answers = {"requested_work": ChoiceDecisionAnswer(selected="discuss")}
-    old = decode_author_scope_decision(SimpleNamespace(intent_opening=legacy), result(answers=answers))
+    old = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=legacy), result(answers=answers))
     assert "source_use" not in old.model_dump()
     with pytest.raises(ValueError, match="Missing or unexpected"):
-        decode_author_scope_decision(SimpleNamespace(intent_opening=versioned), result(answers=answers))
+        decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=versioned), result(answers=answers))
     for source_use in ("conversation_only", "source_needed", "uncertain"):
         decision = result(answers=answers | {"source_use": ChoiceDecisionAnswer(selected=source_use)})
-        observed = decode_author_scope_decision(SimpleNamespace(intent_opening=versioned), decision)
+        observed = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=versioned), decision)
         assert observed.requested_work == "discuss"
         assert observed.source_use == source_use
 
@@ -265,6 +265,14 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
     current = NativePlanIntentInputV1(question=older.question, source_use_version="v5")
     assert older.prepare().questions[-1].options == ("conversation_only", "source_needed", "uncertain", "saved_page_only")
     assert current.prepare().questions[-1].options == ("conversation_only", "source_needed", "saved_page_only")
+    selected = current.model_copy(update=dict(source_use_version="v6", selected_text="A bell rings."))
+    assert selected.prepare().questions[-1].options == (*current.prepare().questions[-1].options, "selection_only")
+    restricted = result(answers={"requested_work": ChoiceDecisionAnswer(selected="write_current_page"),
+                                 "source_use": ChoiceDecisionAnswer(selected="selection_only")})
+    resolved = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=selected), restricted)
+    assert resolved.selection_only and resolved.source_use == "conversation_only"
+    with pytest.raises(ValueError, match="did not offer"):
+        decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=current), restricted)
     scopes = current.prepare().questions[-1].option_descriptions
     previous_work, previous_scope = previous.prepare().questions
     work, source = current.prepare().questions
@@ -281,13 +289,13 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
     for work, scope in (("discuss", "source_needed"), ("discuss", "saved_page_only"), ("clarify", "conversation_only")):
         answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=work),
                                  "source_use": ChoiceDecisionAnswer(selected=scope)})
-        resolved = decode_author_scope_decision(SimpleNamespace(intent_opening=current), answer)
+        resolved = decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=current), answer)
         assert (resolved.requested_work, resolved.source_use) == (work, scope)
     uncertain = result(answers={"requested_work": ChoiceDecisionAnswer(selected="discuss"),
                                 "source_use": ChoiceDecisionAnswer(selected="uncertain")})
-    assert decode_author_scope_decision(SimpleNamespace(intent_opening=older), uncertain).source_use == "uncertain"
+    assert decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=older), uncertain).source_use == "uncertain"
     with pytest.raises(ValueError, match="did not offer this source scope"):
-        decode_author_scope_decision(SimpleNamespace(intent_opening=current), uncertain)
+        decode_author_scope_decision(SimpleNamespace(revision_objective=None, intent_opening=current), uncertain)
 
 
 @pytest.mark.parametrize("operation", ["write_current_page", "discuss"])

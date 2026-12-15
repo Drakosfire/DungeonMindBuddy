@@ -1700,7 +1700,7 @@ def test_saved_question_rejoins_plan_turn(plan_adapter, tmp_path, monkeypatch, f
 def _shared_plan_authoring_case(
     plan_adapter, tmp_path, monkeypatch, placement, mode, failure=None, *, routing=None, dsn=None,
     placement_factory=None, semantic_intent=None, semantic_compatible=None,
-    ordinary_caret=False, author_scope_calls=None, first_intent=None, scene=False,
+    ordinary_caret=False, author_scope_calls=None, first_intent=None, scene=False, limited=False,
 ):
     from application_state.agent_conversation import types as t
     from application_state.agent_conversation.native_plan_statements import (
@@ -1839,7 +1839,7 @@ def _shared_plan_authoring_case(
                 answers = {"requested_work": {"type": "choice", "choice": choice, "confidence": 1,
                     "probabilities": {key: float(key == choice) for key in criteria}}}
                 if "source_use" in body["questions"]:
-                    source_use = "conversation_only" if source_free else "source_needed"
+                    source_use = "selection_only" if limited else "conversation_only" if source_free else "source_needed"
                     answers["source_use"] = {"type": "choice", "choice": source_use, "confidence": 1,
                         "probabilities": {key: float(key == source_use)
                                           for key in body["questions"]["source_use"]["criteria"]}}
@@ -1867,13 +1867,14 @@ def _shared_plan_authoring_case(
                     if ordinary_caret:
                         assert relation == 'insert_at_explicit_caret'
                         relation = 'unstated_insertion_location'
-                    if scene: relation = 'replace_explicit_selection'
+                    if scene or limited: relation = 'replace_explicit_selection'
                 scope = 'none'
                 if relation in {'before_paragraph', 'after_paragraph'} and 'the Preparation paragraph about' in body['state']['current_request']:
                     scope = next(alias for alias, candidate in body['state']['scope_hypotheses'].items()
                         if candidate['author_quote']['text'] == 'Preparation')
                 choices = {'location_relation': relation, 'existing_scope': scope,
-                    'page_edit_intent': 'discussion' if routing == 'discuss' else 'page_edit'}
+                    'page_edit_intent': 'unresolved' if limited and routing == 'clarify' else
+                    'discussion' if routing == 'discuss' else 'page_edit'}
                 answers = {name: dict(type='choice', choice=value, confidence=1,
                     probabilities={key: float(key == value) for key in body['questions'][name]['criteria']})
                     for name, value in choices.items()}
@@ -1959,8 +1960,12 @@ def _shared_plan_authoring_case(
                 [packet] = rows
                 prose = packet["content"]
                 assert prose.startswith("# Plan evidence\n\n")
-                assert capture.draft_markdown in prose
-                assert "## Current page draft" in prose
+                if limited:
+                    assert prose.count(capture.selected_text) == 1
+                    assert "Check supplies." not in prose and "## Current page draft" not in prose
+                else:
+                    assert capture.draft_markdown in prose
+                    assert "## Current page draft" in prose
                 assert "## Focused edit target" in prose
                 expected_placement = capture.target_kind
                 assert expected_placement in prose
@@ -1978,7 +1983,14 @@ def _shared_plan_authoring_case(
                 assert 'run_id' not in json.dumps(work)
                 assert len(frames) == 3
                 assert frames[-1 if routing in {"discuss", "clarify"} else 0] == native
-                assert work["current_page_draft"]["markdown"] == capture.draft_markdown
+                if limited:
+                    assert work == dict(requested_work="write_current_page", committed_plan_blocks=[],
+                        session_evidence=[], dialogue_reference=[], authored_sources=[],
+                        focused_edit_target=dict(kind="replace_selection", selected_text=capture.selected_text))
+                    assert json.dumps(rows).count(capture.selected_text) == 1
+                    assert "Check supplies." not in json.dumps(payload)
+                else:
+                    assert work["current_page_draft"]["markdown"] == capture.draft_markdown
                 assert work["focused_edit_target"]["kind"] == (
                     capture.target_kind if placement == "captured" else "insert_at_boundary"
                 )
@@ -2769,7 +2781,25 @@ def test_scene_projection_is_bound_to_the_selected_final_paragraph():
                                  application=SimpleNamespace(**(vars(saved) | difference)))
 
 
-def test_scene_election_replays_through_plan_dispatch(plan_adapter, tmp_path, monkeypatch, application_state_dsn):
+def test_selection_only_replay_refuses_extra_messages_and_multipart_content():
+    from application_state.agent_conversation.native_writer import _require_selection_messages
+    from application_state.agent_conversation.native_evidence_view import PLAN_EVIDENCE_HEADING
+
+    frame = dict(role="user", content="{}")
+    prose = dict(role="user", content=PLAN_EVIDENCE_HEADING + "Selected passage")
+    multipart = dict(role="user", content=[dict(type="input_text", text="Other text")])
+    for rows, writing in (([frame, frame, prose], True), ([frame, frame, multipart], True),
+                          ([frame, prose], False), ([multipart], False)):
+        with pytest.raises(ValueError, match="excludes conversation history"):
+            _require_selection_messages(rows, writing=writing)
+
+
+@pytest.mark.parametrize("limited,scene,clarify", [
+    (False, True, False), (True, True, False), (True, False, False), (True, False, True),
+])
+def test_scene_election_replays_through_plan_dispatch(
+    limited, scene, clarify, plan_adapter, tmp_path, monkeypatch, application_state_dsn,
+):
     from application_state.agent_conversation.plan_authoring import text_digest
     from tests.application_state.test_plan_placement import native_paragraph_placement_fixture
 
@@ -2786,7 +2816,25 @@ def test_scene_election_replays_through_plan_dispatch(plan_adapter, tmp_path, mo
         return target, catalog.model_copy(update=dict(original_capture_sha256=target.sha256,
             entries=(entry,)))
 
-    plan_adapter.request = plan_adapter.request.model_copy(update={"message": "Make this selection a playable Scene titled Dock."})
+    message = "Make this selection a playable Scene titled Dock." if scene else "Rewrite this paragraph."
+    if limited:
+        message += " Use only the selected text."
+    plan_adapter.request = plan_adapter.request.model_copy(update={"message": message})
+    if limited:
+        from application_state.agent_conversation import native_corpus, retained_conversation
+
+        def forbidden(execution):
+            pytest.fail("Selection-only writer tried to restore prior source excerpts")
+
+        monkeypatch.setattr(native_corpus, "prior_body_writer_supports", forbidden)
+        monkeypatch.setattr(retained_conversation, "native_supports", forbidden)
+        monkeypatch.setattr(retained_conversation, "dialogue_messages", lambda execution: [
+            {"role": "assistant", "content": '{"conversation":"Keep this earlier reply out."}'}])
+    if clarify:
+        _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
+            dsn=application_state_dsn, placement_factory=selected, limited=True,
+            routing="clarify", semantic_intent="write_current_page")
+        return
     from application_state.agent_conversation import plan_jev_decision
 
     verify = plan_jev_decision.verify_selection
@@ -2802,7 +2850,10 @@ def test_scene_election_replays_through_plan_dispatch(plan_adapter, tmp_path, mo
 
     monkeypatch.setattr(plan_jev_decision, "verify_selection", verify_with_negative_controls)
     response = _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
-        dsn=application_state_dsn, placement_factory=selected, ordinary_caret=True, scene=True)
+        dsn=application_state_dsn, placement_factory=selected, ordinary_caret=True, scene=scene, limited=limited)
+    if not scene:
+        assert not checked and "dmb-playable-element" not in response.plan_proposal.replacement_markdown
+        return
     assert checked == [response.plan_proposal.origin.selection_event_id]
 
     # A second client saves between Prepare and Confirm. Inspection may

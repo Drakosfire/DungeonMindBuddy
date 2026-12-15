@@ -1007,3 +1007,28 @@ At `6c2f4e7d78c`, mounted `scene3-7ed4999d` passed scene rendering, exact select
 The original response took about 14.4 s to report final writer usage. The writer reported 3,771 input and 270 output tokens. Total cost unavailable. These deployment checks do not establish worker loss during an active provider call or prove selected-source exclusivity. Keep both gates open.
 
 History still hides retained Plan suggestions behind Trace. The light row renders the answer. Only inspection loads the full proposal and mounts the review. Expose a scoped resume action on eligible saved replies without loading full history or resubmitting the request.
+
+## Selection-only Plan writing
+
+For an explicit sole-source rewrite of a captured selection, Jev can choose
+`selection_only` on the existing Plan intent call. This uses the existing
+no-search path. The host retains the complete editor and saved revision for
+placement and conflict checks. The writer receives the current request and
+selected text without history, source aliases, saved blocks or surrounding
+draft. Ordinary edits retain their context. This restriction concerns writing.
+The earlier intent decision can still see the Plan title and dialogue.
+
+Check the outbound writer request and replay for ordinary prose and Scene
+replacement. Keep PLAN-CARDS-1 open until a mounted observation independently
+establishes both writer input and absence of unrelated acquisitions.
+
+At 80d750d1fe6, mounted sample `restrict3-e542a3e1` recorded a selection-only
+opening vote and one writer call for Prep. The proposal passed all card checks
+except source exclusivity (unproven). Both PAGE-EDIT-3 cases passed. CLARIFY-1/2
+remain unproven on meaning and side effects. Median 3,085 ms vs 2,830 pre-Pi,
+Prep 5,683 vs 5,383. Five gpt-6-luna calls used 9,419 input and 717 output tokens.
+Eleven Jev 1.14.0 calls used 13,291 input and 1,672 output tokens. Full cost
+unavailable. The lab removed the seed and reader. Review found that changing
+to clarification could restore the full context. Keep the restriction through
+fallback and require exactly one matching prose message for that path or three
+JSON messages for editing. Reject extra or multipart history on replay.
