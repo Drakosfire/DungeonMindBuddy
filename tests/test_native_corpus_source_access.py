@@ -1591,3 +1591,27 @@ def test_native_cited_destination_keeps_second_utf8_occurrence(lane):
     _, spans = _native_body_claim(prior, ref, lambda world, source: basis, {})
     assert paragraph_span(body, spans) == (
         len(prefix.encode()), len((prefix + prose).encode()), sha256(prose.encode()).hexdigest())
+
+
+@pytest.mark.parametrize("missing", ["first", "next", "second"])
+def test_recap_continuation_recovers_lost_term_under_same_budget(monkeypatch, missing):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    calls = []
+    budget = object()
+
+    def open_batch(access, order, *, reserve_transfer):
+        assert reserve_transfer is budget
+        calls.append(order)
+        passages = tuple(None if ref == missing else SimpleNamespace(text=ref, pin=SimpleNamespace(
+            evidence_ref_id=ref, source_artifact_id=ref, source_revision_id='v', start_byte=0, end_byte=10)) for ref in order)
+        return SimpleNamespace(passages=passages, complete=None not in passages)
+
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_batch)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda p, source, passage: passage.text)
+    order = ('first', 'second', 'next')
+    refs = {ref: ref for ref in (*order, 'donor')}
+    passages, complete = core._open_recap_passages(None, None, refs, order, reserve_transfer=budget,
+        continuation_fallback=('donor', {'first'}))
+    assert not complete
+    assert calls == ([order] if missing == 'second' else [order, ('donor',)])
+    assert passages[-1] == ('next' if missing == 'second' else 'donor')
