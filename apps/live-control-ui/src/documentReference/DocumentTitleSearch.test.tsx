@@ -15,6 +15,31 @@ const worldId = 'edge';
 const id = 'ee682c2b-90d2-4b7a-aae5-944cf1ef6062';
 const title = 'Exchange Warehouse Map';
 
+it('focuses the title after native dialog opening selects its first button', () => {
+  const toolbar = document.createElement('div');
+  document.body.append(toolbar);
+  const original = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+      this.querySelector('button')!.focus();
+    },
+  });
+  const view = render(<DocumentReferenceProvider worldId={worldId} sourceIdentity="build" toolbar={toolbar}>
+    <h1>Build</h1>
+  </DocumentReferenceProvider>);
+  try {
+    fireEvent.keyDown(window, { code: 'KeyO', altKey: true, shiftKey: true });
+    expect(screen.getByRole('searchbox')).toHaveFocus();
+  } finally {
+    view.unmount();
+    toolbar.remove();
+    if (original) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', original);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  }
+});
+
 it('opens an unattached result and returns to its search without changing the workspace', async () => {
   const first = {
     schema_version: 'dmb_workspace_document_registry_v1',
@@ -61,9 +86,18 @@ it('opens an unattached result and returns to its search without changing the wo
     fireEvent.change(returnedSearch, { target: { value: 'warehouse map' } });
     await screen.findByRole('link', { name: title });
     expect(returnedSearch).toHaveFocus();
+    fireEvent.change(returnedSearch, { target: { value: '' } });
+    fireEvent.change(returnedSearch, { target: { value: 'warehouse map' } });
+    expect(screen.queryByRole('link', { name: title })).not.toBeInTheDocument();
+    expect(screen.getByText('Searching this World…')).toBeInTheDocument();
+    await screen.findByRole('link', { name: title });
     fireEvent.click(screen.getByRole('button', { name: 'Close reference' }));
     expect(within(toolbar).getByRole('button', { name: 'Open document' })).toHaveFocus();
     expect(screen.getByRole('textbox', { name: 'Workspace draft' })).toHaveValue('unsaved work');
+    fireEvent.click(within(toolbar).getByRole("button", { name: "Open document" }));
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(screen.queryByRole("link", { name: title })).not.toBeInTheDocument();
   } finally {
     view.unmount();
     toolbar.remove();
@@ -104,9 +138,10 @@ it('keeps unchanged results mounted without reformatting them during inspection'
     records: [{ ...record, document_id: 'ed282c2b-90d2-4b7a-aae5-944cf1ef6062', kind: 'plan' }],
   } as Awaited<ReturnType<typeof listWorldPlanInventoryPage>>);
   const format = vi.spyOn(Date.prototype, 'toLocaleString');
-  const props = { worldId, query: 'exchange', onQueryChange: vi.fn(), onResultsReady: vi.fn() };
+  const props = { worldId, onResultsReady: vi.fn() };
   const view = render(<DocumentTitleSearch {...props} />);
   try {
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'exchange' } });
     const links = await screen.findAllByRole('link', { name: title });
     expect(links).toHaveLength(2);
     format.mockClear();
