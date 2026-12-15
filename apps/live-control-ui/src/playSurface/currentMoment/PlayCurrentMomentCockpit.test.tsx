@@ -18,7 +18,7 @@ import type {
 } from "../../api/types";
 import { admitNativeRunbook, overlayRuntimeOnV2Ready } from "../runbook/nativeRunbookProjection";
 import type { RunbookMutationStatus } from "./playRunMutation";
-import { PlaySceneOutline } from "./PlayCockpitPanels";
+import { PlayRecordedOutcomes, PlaySceneOutline } from "./PlayCockpitPanels";
 import { PlayCurrentMomentCockpit } from "./PlayCurrentMomentCockpit";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
 import { BREACH_DOGFOOD_RUNBOOK_MARKDOWN, breachDogfoodManifestV2 } from "../../test/breachDogfoodFixture";
@@ -1572,6 +1572,31 @@ describe("PlayCurrentMomentCockpit", () => {
       "belongs to a different or unreadable Run version and was not restored",
     );
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("resolves saved choice scenes in the notes pass and keeps missing targets read-only", () => {
+    const deck = readyWorldDeck(currentWorldRun());
+    const beat = deck.beats[0];
+    const read = vi.fn((index: number) => `scene:${index}`);
+    const sample = beat.scenes[0];
+    beat.scenes = Array.from({ length: 40 }, (_, index) => ({
+      ...sample, get id() { return read(index); }, title: `Room ${index}`,
+    }));
+    beat.choices = Array.from({ length: 41 }, (_, index) => {
+      const id = `choice:${index}`;
+      deck.run.progress.selections[id] = `option:${index}`;
+      return { kind: "choice", id, title: `Fork ${index}`, bodyText: "", beatId: beat.id, sceneId: `scene:${index}`,
+        options: [{ kind: "option", id: `option:${index}`, choiceId: id, title: "Enter", bodyText: "" }] };
+    });
+    const onInspect = vi.fn();
+    render(<PlayRecordedOutcomes deck={deck} collapsed={false} onToggle={vi.fn()} onInspect={onInspect} />);
+    expect(read).toHaveBeenCalledTimes(40);
+    const rows = within(screen.getByTestId("play-recorded-choices")).getAllByRole("listitem");
+    expect(rows[39]).toHaveTextContent("Room 39");
+    fireEvent.click(within(rows[39]).getByRole("button", { name: "Open scene" }));
+    expect(onInspect.mock.calls[0][0]).toBe(beat.scenes[39]);
+    expect(rows[40]).toHaveTextContent(beat.title);
+    expect(within(rows[40]).queryByRole("button")).toBeNull();
   });
 
   it("reads other saved notes only when Run record opens and refreshes on a newer deck", () => {
