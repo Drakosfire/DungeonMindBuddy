@@ -680,6 +680,36 @@ print(json.dumps({"content":read_content(run_id=sys.argv[1],world_id=sys.argv[2]
     )
 
 
+@pytest.mark.parametrize("expected_run_revision", [None, 42])
+def test_edition_digest_matches_persisted_json_format(expected_run_revision):
+    import hashlib
+    import json
+    from application_state.play.edition_service import request_digest
+
+    run_id, command_id = uuid4(), uuid4()
+    request = ContentCommit(
+        schema_version="dmb_world_play_run_content_commit_v1",
+        expected_origin={
+            "playable_artifact_id": str(uuid4()),
+            "playable_revision": 2,
+            "playable_work_revision_id": str(uuid4()),
+            "playable_content_sha256": "a" * 64,
+        },
+        expected_edition_revision=3,
+        expected_content_sha256="b" * 64,
+        expected_run_revision=expected_run_revision,
+        markdown='Café 🧙 "quote" \\ /\r\n\u2028' + "".join(map(chr, range(32))),
+    )
+    payload = {
+        "world_id": WORLD,
+        "run_id": str(run_id),
+        "command_id": str(command_id),
+        **request.model_dump(mode="json", exclude_none=True),
+    }
+    stored = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert request_digest(WORLD, run_id, command_id, request) == hashlib.sha256(stored.encode()).hexdigest()
+
+
 def test_exact_utf8_and_line_endings_survive_readback(application_state_dsn):
     _, _, run = create_source_run()
     first = read(run.run.run_id)
