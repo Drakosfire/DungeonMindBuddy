@@ -904,14 +904,12 @@ def get_world_owned_runbook_snapshot_v2(
 
 def get_workspace_document(root: Path, document_id: str) -> WorkspaceDocumentRecordAny:
     from application_state.content import pages
-    from application_state.content.service import snapshot_content
     from application_state.errors import ApplicationStateError
 
     try:
-        page = pages.find_page(document_id)
-        if page is not None:
-            return _record_from_page(page)
-        snap = snapshot_content(document_id)
+        snap = pages.workspace_record_state(document_id)
+        if isinstance(snap, pages.PageState):
+            return _record_from_page(snap)
         return _record_from_work_object(
             snap.work_object, from_working_copy=snap.from_working_copy
         )
