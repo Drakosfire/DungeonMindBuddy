@@ -70,18 +70,23 @@ def plan_work_options(operation, *, write_choices=None, connected_page=True):
 
 
 GRAPH_ADVICE = "how_to_connect"
-ADVICE_DESCRIPTION = (
-    "Show or explain how to make a connection without performing it. This includes quoted instructions, hypothetical "
-    "examples and requests to leave things unchanged. No action is authorized."
-)
+GRAPH_LOOKUP = "inspect_relationship"
 GRAPH_CONNECT = "graph_connect"
-CONNECT_DESCRIPTION = (
-    "The user asks to save a specific relationship between two existing World objects. "
-    "Mentioning two subjects or introducing a topic is discussion. They may be named earlier in the "
-    "conversation or referred to by pronouns. A request to save a fact about them belongs "
-    "in the Graph unless the user specifies another destination. Discussion, advice, "
-    "examples, hypotheticals, lookup and page edits do not authorize a Graph write."
-)
+WORLD_RELATIONSHIPS = MappingProxyType({
+    GRAPH_LOOKUP: "Look up an existing connection or check whether a relationship is recorded. Answer from evidence.",
+    GRAPH_ADVICE: "Explain how a person could make a connection. The user wants guidance without performing the change.",
+    GRAPH_CONNECT: (
+        "Make a persistent change now. The user directs Buddy to record a relationship between "
+        "two existing World objects. They may be named earlier or referred to by pronouns. "
+        "Save a fact in the Graph unless another destination is requested. "
+        "Introducing a topic or naming people and places for discussion requests no change."
+    ),
+})
+
+
+def conversation_work(choice):
+    """Saved work already has an independent source decision for replies."""
+    return "discuss" if choice in (GRAPH_ADVICE, GRAPH_LOOKUP) else choice
 
 
 def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):
@@ -98,8 +103,7 @@ def opening_action_menu(surface, *, plan_operation=None, offer_connect=False):
             name: _PLAN_DESCRIPTIONS[name] for name in plan_work_options(plan_operation)
         })
         if offer_connect and plan_operation is None:
-            menu[GRAPH_ADVICE] = ADVICE_DESCRIPTION
-            menu[GRAPH_CONNECT] = CONNECT_DESCRIPTION
+            menu.update(WORLD_RELATIONSHIPS)
         return menu
     if surface == "play":
         return dict(_PLAY_DESCRIPTIONS)

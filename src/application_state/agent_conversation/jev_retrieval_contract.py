@@ -525,13 +525,13 @@ def decode_selection(request: RetrievalDecisionInput, result: DecisionResult) ->
     if "revision_reply" in choices and choices["revision_reply"] not in menu["revision_reply"]:
         raise ValueError("Unknown reply to a revision offer")
     if world_opening:
-        from .surface_action_catalog import opening_action_menu
+        from .surface_action_catalog import GRAPH_LOOKUP, opening_action_menu
 
         work = choices["requested_work"]
         if work not in opening_action_menu("world", offer_connect=True):
             raise ValueError("The World opening did not offer this action")
         return RetrievalSelection(
-            operation="discover_more" if work == "read_source" else "finish_retrieval",
+            operation="discover_more" if work in ("read_source", GRAPH_LOOKUP) else "finish_retrieval",
             selected_handles=(),
         )
     return _selection_from_choices(request, choices)

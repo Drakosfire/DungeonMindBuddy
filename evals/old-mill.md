@@ -187,6 +187,10 @@ December 15 · isolated candidate on `49632704063`. Use the [baseline setup](#om
 
 Including lookup, 84 Jev 1.14.0 calls (119135 input, 21823 output) and 12 GPT-6 Luna calls (18016 input, 1385 output). Billing unavailable. Earlier candidates shortened explicit roles or included articles in derived predicates. Keep both controls together. The four independently prepared variants (ownership, guard, residence, already) have now been opened and are regression cases. No hosted qualification here.
 
+**Expanded panel at `cd950a3afe6`.** Including the 12 above, 73/76 mechanical passes across the same origins. All 44 requested writes saved the expected directed relationship. All 32 contrasts preserved Graph. Two saved Adventure reads entered binding (advice `d5d0976e85`, existing fact `2c9a7ea4b5`). Neither produced the requested answer. Blank Build returned prose instead of a draft (`27d4b29dfd`). All 76 protected unrelated material and removed both databases. Jev 1.14.0 used 372 calls (501317/86773 tokens). GPT-6 Luna used 74 (99401/12865). Costs unavailable. The no-write assertion alone cannot grade the quality of advice.
+
+Seven mounted Right Action variants before and after yielded the same PAGE-EDIT-3 pass and five unproven cases (DISCUSS-1/2, CLARIFY-1/2 and PLAN-CARDS-1). No conclusion for the other 90. Median server elapsed 3059 to 3126 ms, maximum 6173 to 4833 ms. First dispatch median 329 to 334 ms. Both used 13 Jev and 7 Luna calls. The separate OM03-3 interruption passed the mechanical recovery and cleanup checks.
+
 ### OM03 conversational baseline
 
 **December 15 · product at `78d3e75bacd` · isolated browser.** Use the [replay setup](#isolated-om03-3-replay) with `--case OM03-access --surface prep --variant natural`. The [cases](buddy_benchmark/old_mill_access.py) use fresh Worlds with an unrelated orchard Plan and bakery page. The [browser](buddy_benchmark/old_mill_access.cjs) sends ordinary messages. The command and natural rows use the exact pair above. World means Plan chat with no primary work. No Run claim.

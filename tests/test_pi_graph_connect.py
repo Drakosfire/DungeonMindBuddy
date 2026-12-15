@@ -82,6 +82,20 @@ def test_discussion_never_enters_mutation_path(message):
     assert command(message) is None
 
 
+def test_complete_connect_ignores_unrelated_prior_label_spans(explorer, monkeypatch):
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    prior = "Please give me a short overview of the political situation across all three coastal provinces."
+    request = connect.ConnectRequest(SAVE, (
+        dict(role="user", content=prior), dict(role="assistant", content="The provinces are at peace."),
+    ))
+    wire = Wire()
+    result = chat.execute(request, principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                          trace=None, transport=wire, calls=[], renew=lambda: None)
+    assert isinstance(result, chat.CommittedGraphWrite)
+    assert result.receipt.assertion_id and wire.calls == 2
+
+
 @pytest.mark.parametrize("choice", ["graph_connect", "clarify", "discuss", "page", "advice"])
 def test_named_pi_connect_and_recover(explorer, monkeypatch, choice):
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")

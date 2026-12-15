@@ -23,9 +23,14 @@ def has_write_authority(request, principal):
     )
 
 
+def question_only_retry(request):
+    return request.retry_of is not None and request.retry_of.question_only
+
+
 def can_connect(request, principal):
     return (
         has_write_authority(request, principal)
+        and not question_only_retry(request)
         and request.surface.surface_id in {"plan", "build", "index"}
         and not request.plan_requested_operation and not request.clarification_choice
         and not request.reviewed_step and not request.native_statement_selection

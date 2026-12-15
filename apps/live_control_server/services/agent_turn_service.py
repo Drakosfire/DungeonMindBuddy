@@ -7755,8 +7755,11 @@ def execute_agent_turn(
     submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
-    graph_command = conversation_graph_write.command_for_turn(request)
-    if (request.retry_of is not None
+    # A question-only retry stays under ordinary Build retry validation,
+    # even if the original message used a Graph command.
+    read_only_retry = conversation_graph_write.question_only_retry(request)
+    graph_command = None if read_only_retry else conversation_graph_write.command_for_turn(request)
+    if (request.retry_of is not None and not read_only_retry
             and canonical_world_id is not None and conversation_service is not None):
         try:
             original = conversation_service.inspect_turn(

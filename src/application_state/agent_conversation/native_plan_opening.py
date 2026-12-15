@@ -708,7 +708,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
             relation=relation, selected_alias=alias, scope=scope, paragraph_subject=subject)
     intent_input = getattr(request, "intent_opening", None)
     if intent_input is not None:
-        from .surface_action_catalog import opening_action_menu, GRAPH_ADVICE
+        from .surface_action_catalog import opening_action_menu, conversation_work
 
         questions = {"requested_work"}
         if intent_input.source_use_version is not None:
@@ -719,8 +719,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         choice = answers["requested_work"]
         if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation, offer_connect=intent_input.offer_connect):
             raise ValueError("Plan did not offer this requested work")
-        if choice == GRAPH_ADVICE:
-            choice = "discuss"
+        choice = conversation_work(choice)
         source_use = answers.get("source_use")
         limited = source_use == "selection_only"
         if limited and (intent_input.source_use_version != "v6" or not intent_input.selected_text):

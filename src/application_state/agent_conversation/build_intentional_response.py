@@ -493,7 +493,7 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     # A reply to the previous source never grants an edit of the open page.
     if answers.get("revision_reply") in {"repeat", "accept", "page_title", "passage", "redirect", "explain", "preview", "cancel", "unclear"}:
         return "discuss"
-    return "discuss" if choice in (RESOLVE_FROM_DIALOGUE, GRAPH_ADVICE) else choice
+    return "discuss" if choice == RESOLVE_FROM_DIALOGUE else conversation_work(choice)
 
 
 def _resolve_dialogue_first(response):
@@ -578,7 +578,7 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
 def selected(response, *, menu=None, tie_fallback=None):
     options = WORK if menu is None else _menu_work(menu)
     choice = _selected_choice(response["answers"]["requested_work"], options, tie_fallback=tie_fallback)
-    return "discuss" if choice == GRAPH_ADVICE else choice
+    return conversation_work(choice)
 
 
 def opening_image_choice(policy, response, answers, question):
@@ -992,11 +992,11 @@ only for a direction to write on the active page. Its presence alone never selec
 _RESEARCH_MENU_DIGEST = digest(question(guidance=_RESEARCH_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
-from .surface_action_catalog import GRAPH_ADVICE, ADVICE_DESCRIPTION, GRAPH_CONNECT, CONNECT_DESCRIPTION
+from .surface_action_catalog import GRAPH_ADVICE, GRAPH_CONNECT, WORLD_RELATIONSHIPS, conversation_work
 
 _WORLD_WORK = MappingProxyType({
-    GRAPH_ADVICE: Work("discuss", ADVICE_DESCRIPTION),
-    GRAPH_CONNECT: Work("create", CONNECT_DESCRIPTION, GRAPH_CONNECT),
+    **{key: Work("create", description, key) if key == GRAPH_CONNECT else Work("discuss", description)
+       for key, description in WORLD_RELATIONSHIPS.items()},
     **_SCOPED_BUILD_WORK,
 })
 _WORLD_GUIDANCE = (

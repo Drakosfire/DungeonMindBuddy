@@ -767,7 +767,13 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             binding = bind_add(command, graph)
         else:
             action_type = GraphConnect
-            binding = bind(mentions, graph)
+            # A complete request owns its own names and label spans. Only
+            # expand the search to the dialogue when it cannot stand alone.
+            binding = bind(command.message, graph)
+            if isinstance(binding, str) and prior:
+                binding = bind(mentions, graph)
+            else:
+                prior = ()
         if isinstance(binding, str):
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding
