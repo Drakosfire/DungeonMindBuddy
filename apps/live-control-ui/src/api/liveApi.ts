@@ -80,7 +80,6 @@ import type {
   RebasePlayRunRequest,
   CreateWorkspaceDocumentRequest,
   UpdateWorkspaceDocumentMetadataRequest,
-  WorkspaceDocumentRevisionRequest,
   WorldContainerRecord,
   WorldContainersListResponse,
   CreateWorldContainerRequest,
@@ -4008,26 +4007,6 @@ export async function updateWorkspaceDocumentMetadata(
   return apiFetch<WorkspaceDocumentRecord>(
     `/api/live/workspace-documents/${encodeURIComponent(documentId)}`,
     { method: "PATCH", body: JSON.stringify(request) },
-  );
-}
-
-export async function discardWorkspaceDocument(
-  documentId: string,
-  request: WorkspaceDocumentRevisionRequest = {},
-): Promise<WorkspaceDocumentRecord> {
-  return apiFetch<WorkspaceDocumentRecord>(
-    `/api/live/workspace-documents/${encodeURIComponent(documentId)}/discard`,
-    { method: "POST", body: JSON.stringify(request) },
-  );
-}
-
-export async function restoreWorkspaceDocument(
-  documentId: string,
-  request: WorkspaceDocumentRevisionRequest = {},
-): Promise<WorkspaceDocumentRecord> {
-  return apiFetch<WorkspaceDocumentRecord>(
-    `/api/live/workspace-documents/${encodeURIComponent(documentId)}/restore`,
-    { method: "POST", body: JSON.stringify(request) },
   );
 }
 

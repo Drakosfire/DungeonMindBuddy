@@ -2826,10 +2826,6 @@ export interface UpdateWorkspaceDocumentMetadataRequest {
   visibility_state?: WorldbuildingVisibilityState | null;
 }
 
-export interface WorkspaceDocumentRevisionRequest {
-  expected_revision?: number | null;
-}
-
 export interface WorkspaceDocumentSnapshot {
   layout_writer_profile?: "dmb_page_layout_writer_v1";
   schema_version: "dmb_workspace_document_snapshot_v1";

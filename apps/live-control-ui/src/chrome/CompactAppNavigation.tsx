@@ -1,5 +1,3 @@
-import { useCampaignTrashScope } from "../workspaceLifecycle/campaignTrashScope";
-import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { lazy, Suspense, useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
@@ -96,7 +94,6 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
       setSigningOut(false);
     }
   }
-  const campaignTrash = useCampaignTrashScope();
   const [expanded, setExpanded] = useState(() => !window.matchMedia?.("(max-width: 600px)").matches);
   const routesId = useId();
   const launcher = useRef<HTMLButtonElement>(null);
@@ -174,11 +171,8 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     <div className="app-nav-utilities">
       {(!localOnly || (auth.status === "authenticated" && world.kind === "legacy" && !guestBuildActive())) && <div className="app-nav-world-context">
         {!localOnly && <WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/adventure"} />}
-        {campaignTrash && !localOnly
-          ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} />
-          : auth.status === "authenticated" || world.kind === "managed"
-            ? <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />
-            : null}
+        {(auth.status === "authenticated" || world.kind === "managed") &&
+          <LibraryButton key={JSON.stringify([auth.subject, world.kind === "managed" ? world.worldId : null, activeRoute])} current={world.kind === "managed" ? world.worldId : undefined} />}
         {!localOnly && <AppChromeWorldGraphStatus activeRoute={activeRoute} />}
       </div>}
       {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
