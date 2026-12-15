@@ -88,7 +88,66 @@ def recorded_sources(conn):
     """, (WORLD_ID,)))
 
 
+def recap_span_witness(ledger, evidence, root):
+    """Rebuild the original export IDs offline. This confers no source-open authority."""
+    from hashlib import sha256
+    from dungeonmind.contracts.evidence import EvidenceRef, SourceDomain
+    from dungeonmind.domain.canonical import canonical_sha256
+    from graph_memory.evidence.source_artifact import build_recap_source_artifact_id
+    from graph_memory.source_span import build_source_span_index_for_text
+    from apps.live_control_server.integrations.dungeonmind.contribution_mapping import (
+        exported_contribution_evidence_ref_id,
+    )
+
+    directory = root / "corpus/eldyrwild-markdown/Longmont Campaign/Campaign 1/Session Recaps"
+    candidates = {}
+    artifacts = set()
+    for number, row in enumerate(ledger[:10], 1):
+        path = root / row["original_path"]
+        if (row["campaign_id"] != "longmont-c1" or row["session_id"] != f"session-{number}"
+                or path.suffix != ".md" or path.resolve().parent != directory.resolve()
+                or not directory.resolve().is_relative_to(root.resolve())):
+            raise ValueError("Longmont recap outside accepted scope")
+        raw = path.read_bytes()
+        digest = sha256(raw).hexdigest()
+        artifact = build_recap_source_artifact_id(
+            campaign_id=row["campaign_id"], session_id=row["session_id"], content_sha256=digest)
+        revision = "sha256:" + digest
+        if (row["original_sha256"], row["source_artifact_id"], row["source_revision_id"]) != (
+                digest, artifact, revision):
+            raise ValueError("Longmont recap differs from accepted source")
+        artifacts.add(artifact)
+        text = raw.decode("utf-8")
+        lines = text.splitlines(keepends=True)
+        index = build_source_span_index_for_text(
+            source_artifact_id=artifact, content_sha256=digest, text=text)
+        for span in index.spans:
+            key = f"evidence:{artifact}:{span.source_span_id}"
+            binding = EvidenceRef(evidence_ref_id=key, source_artifact_id=artifact,
+                                  source_revision_id=revision, source_domain=SourceDomain.OTHER,
+                                  can_open_source=False, can_highlight_span=False)
+            exported = exported_contribution_evidence_ref_id(key, binding)
+            paragraph = "".join(lines[span.start_line - 1:span.end_line])
+            candidates[exported] = (artifact, revision, span.start_line, span.end_line,
+                                    sha256(paragraph.encode()).hexdigest())
+
+    matched = {}
+    for ref in evidence:
+        if ref["source_artifact_id"] == "artifact:party-registry:longmont-c1":
+            continue  # The genesis roster is not a recap.
+        key = ref["evidence_ref_id"]
+        if (key in matched or key not in candidates or candidates[key][:2] != (
+                ref["source_artifact_id"], ref["source_revision_id"])):
+            raise ValueError("Longmont evidence lacks a unique original paragraph")
+        matched[key] = candidates[key]
+    if len(artifacts) != 10 or {item[0] for item in matched.values()} != artifacts:
+        raise ValueError("Longmont recap coverage is incomplete")
+    return {"recap_count": len(artifacts), "paragraph_count": len(matched),
+            "witness_sha256": canonical_sha256(matched)}
+
+
 def inspect_fixture(ledger):
+    from pathlib import Path
     from dungeonmind.application.compatibility import (
         decode_legacy_graph_revision, verify_historical_semantic_parity,
     )
@@ -124,6 +183,7 @@ def inspect_fixture(ledger):
     evidence = payload["evidence_refs"]
     references = {(item["source_artifact_id"], item["source_revision_id"]) for item in evidence}
     return {
+        "offline_recap_spans": recap_span_witness(ledger, evidence, Path(__file__).resolve().parents[2]),
         "revision_count": len(parents), "semantic_witness_sha256": witness,
         "object_count": len(payload["objects"]), "relationship_count": len(payload["relationships"]),
         "evidence_count": len(evidence), "openable_count": sum(item["can_open_source"] for item in evidence),
