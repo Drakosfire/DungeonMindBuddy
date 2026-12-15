@@ -2479,10 +2479,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it("cancels a closed-pane history subscription and ignores its late result after reopening", async () => {
+  it.each(["play", "build"] as const)("cancels a closed-pane history subscription and ignores its late result after reopening %s", async initial => {
     const releases:Array<(value:ReturnType<typeof history>)=>void>=[];
     vi.mocked(getWorldAgentConversationHistory).mockImplementation(() => new Promise(resolve=>{releases.push(resolve);}));
-    render(<Harness initial="play" />);
+    render(<Harness initial={initial} admitted={initial === "play"} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open",exact:true}));
     await waitFor(()=>expect(releases).toHaveLength(1));
     const signal=vi.mocked(readActiveConversationMessages).mock.calls[0][2];
@@ -4762,14 +4762,62 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(box()).toHaveValue("First page note"));
   });
 
-  it("clears saved Build context and keeps World chat available on return to empty", async () => {
-    const source = buildSourceSnapshot();
+  function mockBuildPage(source: WorkspaceDocumentSnapshot) {
     vi.mocked(listWorkspacePageInventory).mockResolvedValue({
       schema_version: "dmb_workspace_document_registry_v1", records: [source.record],
       campaign_tags: [], next_before_updated_at: null, next_before_document_id: null,
     });
     vi.mocked(getWorkspaceDocumentSnapshot).mockResolvedValue(source);
     vi.mocked(getCommittedPageSnapshot).mockResolvedValue(source);
+  }
+
+  it.each(["saved", "draft"] as const)("reopens %s Build with a ready composer", async mode => {
+    const source = buildSourceSnapshot();
+    if (mode === "draft") {
+      source.committed_markdown = null;
+      source.committed_content_sha256 = null;
+      source.record.content_status = "draft";
+    }
+    mockBuildPage(source);
+    window.history.pushState({}, "", `/build?world=${WORLD}&documentId=${source.record.document_id}`);
+
+    render(<RealBuildPageHarness />);
+    await screen.findByTestId("build-markdown-editor");
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    await screen.findByText("Original Plan answer");
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), {target: {value: "Pending note"}});
+    const send = () => screen.getByRole("button", { name: "Send message" });
+    await waitFor(() => expect(send()).toBeEnabled());
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Close conversation" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Pending note");
+    expect(send()).toBeEnabled();
+  });
+
+  it("retries failed draft Build history on reopen and honors an explicit refresh", async () => {
+    render(<Harness initial="build" admitted={false} />);
+    const open = () => fireEvent.click(screen.getByRole("button", {name: "Open", exact:true}));
+    const close = () => fireEvent.click(screen.getByRole("button", {name: "Close conversation"}));
+    await screen.findByRole("button", {name: "Open", exact:true});
+    expect(readActiveConversationMessages).not.toHaveBeenCalled();
+    open();
+    await screen.findByText("Original Plan answer");
+    vi.mocked(readActiveConversationMessages).mockRejectedValueOnce(new Error("Fixture refresh failed"));
+    fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
+    await screen.findByText(/Fixture refresh failed/);
+    close();
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([turn("plan", 2, "Refreshed answer")]));
+    open();
+    await screen.findByText("Refreshed answer");
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(3);
+    expect(postWorldQuestion).not.toHaveBeenCalled();
+  });
+
+  it("clears saved Build context and keeps World chat available on return to empty", async () => {
+    const source = buildSourceSnapshot();
+    mockBuildPage(source);
     window.history.pushState({}, "", `/build?world=${WORLD}`);
 
     render(<RealBuildPageHarness />);

@@ -3910,7 +3910,11 @@ export function WorldPlanAgentConversation({
   // Build reads saved page history on activation. Include the local request in
   // that first read instead of aborting it as soon as recovery publishes.
   const waitingForBuildRecovery = isBuild && pendingPlayLoadedWorldId !== verifiedWorldId && !pendingPlayTurn;
-  const historyRequested = Boolean(isBuild && buildMode?.savedSource) || agent.paneState.isOpen || sending || newConversationSending
+  // Closing a draft dock should not invalidate an already loaded World transcript.
+  // Leave first use demand-driven and retry failed reads when the dock reopens.
+  const keepBuildHistory = isBuild && (Boolean(buildMode?.savedSource)
+    || (worldOnly && messagePage?.world_id === worldId && !historyError));
+  const historyRequested = keepBuildHistory || agent.paneState.isOpen || sending || newConversationSending
     || Boolean(sharedConversation?.pendingTurn) || Boolean(pendingPlayTurn)
     || pendingAsks.some(item => item.envelope && !isPendingAskFailureConfirmed(item))
     || pendingCommands.some(item => item.envelope) || Boolean(confirmedAskNoticeRef.current);
