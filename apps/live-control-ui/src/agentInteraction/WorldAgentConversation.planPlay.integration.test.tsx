@@ -3551,6 +3551,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     if (choice === 'Retry') {
       selected.contextualProse = true;
       vi.mocked(readDiscussionRetryInput).mockRejectedValue(new LiveApiError('Authoring needs its target',409,{code:'build_authoring_retry_required'}));
+      const highlighted = insertionCapture();
+      highlighted.basis.selection = {end: 13, text: 'Unsaved page'};
+      vi.mocked(bridge.capture).mockResolvedValue(highlighted);
+      fireEvent.click(screen.getByRole('button', {name: 'Retry', exact: true}));
+      expect(await screen.findByText(/Clear the highlight to retry/)).toBeVisible();
+      expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
     } else selected.basis.selection = {end: 13, text: 'Unsaved page'};
     selected.pageBodyOffer = {end: 17};
     selected.pageEndOffer = {end: 17};

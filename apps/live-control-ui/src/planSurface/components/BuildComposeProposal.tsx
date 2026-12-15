@@ -122,6 +122,8 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
         ||captured.basis.visibility!==snapshot.visibility||captured.basis.draft_sha256!==snapshot.draft_sha256
         ||captured.basis.editor_sha256!==snapshot.editor_sha256||captured.basis.draft_generation!==snapshot.draft_generation))throw new Error('The page changed while preparing this request. Send again.');
     }
+    if(passageOnly && !requirePassage && !useImageAbove && captured?.basis.selection)
+      return {placementError:'Clear the highlight to retry, or choose Continue with selection to revise the highlighted text.'};
     if((requirePassage||useImageAbove)&&!captured?.basis.selection?.text.trim())
       return {placementError:'Select the passage on the page before continuing. Nothing was sent.'};
     let referenceImageId: string | undefined;

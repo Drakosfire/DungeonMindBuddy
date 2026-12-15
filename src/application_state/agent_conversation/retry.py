@@ -706,6 +706,11 @@ def validate_predecessor(conn, submission, capability=None):
             or intent.build_write_capability_sha256 != digest(capability.model_dump(mode="json"))
         ):
             raise RetryUnavailableError("The original passage could not be verified. Describe the change again or select a passage.")
+        if capability.basis.selection is None and conn.execute(
+            "SELECT 1 FROM agent.turn WHERE world_id=%s AND conversation_id=%s AND sequence>%s LIMIT 1",
+            (parent.world_id, parent.conversation_id, parent.sequence),
+        ).fetchone():
+            raise RetryUnavailableError("The conversation has moved on. Describe the change in a new message.")
     if reference.retained_snapshot_sha256 is not None:
         from .build_draft_context import digest
         record = retained_discussion_capture(parent)
