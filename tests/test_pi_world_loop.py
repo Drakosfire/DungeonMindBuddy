@@ -106,3 +106,17 @@ def test_reassessment_cancellation_or_repetition_ends_lease(workers, cancel):
         run(None, AsyncMock(return_value=pi.RevisionReassessment(resume)))
     forbidden.assert_not_called()
     assert pi._IDLE.empty()
+
+
+def test_worker_loss_before_reassessment_cannot_resume(workers):
+    resume = AsyncMock()
+
+    async def first():
+        workers[0].process.kill()
+        workers[0].process.wait(timeout=3)
+        return pi.RevisionReassessment(resume)
+
+    with pytest.raises((OSError, pi.PiUnavailable)):
+        run(None, first)
+    resume.assert_not_called()
+    assert pi._IDLE.empty()

@@ -1399,7 +1399,7 @@ This isolates one execution failure. It does not establish live model
 quality, mounted action selection, successful recovery or cross-surface parity.
 
 The inert Pi handoff on base `9c0552c3d01` passed five bundled worker
-and nine host checks, including cancellation, repeated reassessment and
+and ten host checks, including cancellation, repeated reassessment and
 unchanged dialogue. No production writer requests it yet. Repeating the
 controlled benchmark gave the same three rows in 23.14 seconds, including
 the missing save. The clone was removed. No paid calls. Run matched mounted
