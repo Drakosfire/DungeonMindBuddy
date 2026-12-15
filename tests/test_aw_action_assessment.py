@@ -819,9 +819,19 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
                           "body": {"turn_id": durable, "world_id": world, "attempts": [attempt]}},
     }
 
-    def assess(name):
+    def assess(name, writer=None):
         folder = tmp_path / name
         observation = {"fixture_sha256": sha256(fixture_bytes).hexdigest()}
+        if writer is not None:
+            immutable_save(folder, "writer", writer)
+            raw = (folder / "writer.json").read_bytes()
+            digest = sha256(raw).hexdigest()
+            observation["writer_prompt"] = {"path": "writer.json", "sha256": digest}
+            proposal["origin"].update(product_attempt=1, writer_attempt_id="writer", writer_envelope_sha256=digest)
+            attempt.update(attempt=1, observations=[
+                dict(kind="prompt_reference", sequence=0, provider_attempt_id="controller"),
+                dict(kind="prompt_reference", sequence=1, provider_attempt_id="writer", payload_sha256=digest,
+                     serializer_version="openai-sdk-json-v1", api_mode="responses", payload_utf8_bytes=len(raw))])
         for key, item in evidence.items():
             immutable_save(folder, key, item)
             path = folder / f"{key}.json"
@@ -841,6 +851,50 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
     evidence["context-trace"] = {"http_status": 503, "body": {"detail": "Trace unavailable"}}
     assert assess("trace_unavailable") == unproven
     evidence["context-trace"] = trace
+
+    assert unproven["selection_only_writer_messages"] is None
+    frames = [
+        dict(input_status="complete", user_question=fixture["question"], native_assertions=None,
+             native_body_evidence=dict(excerpts=[], source_access="unavailable", universal_absence_claimed=False),
+             native_statements=dict(statements=[], status="not_requested", universal_absence_claimed=False)),
+        dict(ruleset="dnd_2024_srd_5_2_1", lookups=[], supports=[]),
+        dict(requested_work="write_current_page", committed_plan_blocks=[], authored_sources=[],
+             session_evidence=[], dialogue_reference=[], focused_edit_target={
+                 "kind": "replace_selection", "selected_text": fixture["selection"]}),
+    ]
+
+    def packet():
+        return dict(tools=[], input=[dict(role="user", content=json.dumps(row)) for row in frames])
+
+    clean = assess("writer_clean", packet())
+    assert clean["selection_only_writer_messages"] is True
+    assert clean["status"] == "unproven" and clean["checks"]["selected_source_only"] is None
+    for i, (frame, key, value) in enumerate([
+        (frames[0]["native_body_evidence"], "excerpts", ["extra"]),
+        (frames[1], "lookups", ["extra"]),
+        (frames[2], "dialogue_reference", ["extra"]),
+        (frames[2], "committed_plan_blocks", [content]),
+        (frames[2]["focused_edit_target"], "selected_text", "different"),
+    ]):
+        prior, frame[key] = frame[key], value
+        leaked = assess(f"leak_{i}", packet())
+        assert leaked["selection_only_writer_messages"] is False
+        assert leaked["status"] == "fail" and leaked["checks"]["selected_source_only"] is False
+        frame[key] = prior
+
+    import pytest
+    from evals.buddy_benchmark.plan_cards import writer_reference, _selection_messages
+
+    reference = writer_reference(trace, proposal)
+    with pytest.raises(ValueError, match="bytes differ"):
+        _selection_messages(b"{}", reference, fixture)
+    attempt["observations"].append(reference)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        writer_reference(trace, proposal)
+    attempt["observations"].pop()
+    reference["payload_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="differs from the producing"):
+        writer_reference(trace, proposal)
 
     attempt["observations"] = [{"kind": "source_passage", "sequence": 0}]
     read = assess("extra_read")

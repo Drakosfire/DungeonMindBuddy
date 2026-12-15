@@ -1062,3 +1062,14 @@ Both disposable Adventures went to recoverable Trash. The browser's
 clicked without the required batch confirmation. Treat this control as final.
 Buddy reported two deletions, zero failures and zero skips. A read-only
 check found zero conversation and turn rows for each ID and the prior 7123 ID.
+
+### Mounted Plan writer messages
+
+Reassessed disposable copies of three original PLAN-CARDS-1 captures using
+the retained SDK request, without changing pinned reports or calling providers.
+The pre-Pi `baseline-cb1c3242` (before turn inventories) and `scene3-7ed4999d`
+both exposed the saved blocks, draft and authored sources. These are now
+observed failures on reanalysis. The #7138 `restrict8-cad4c554` request
+passed the message check. The overall source restriction remains unproven.
+Two focused assessment and registration tests exercised missing, extra,
+altered and ambiguous evidence. No product route or rubric changed.
