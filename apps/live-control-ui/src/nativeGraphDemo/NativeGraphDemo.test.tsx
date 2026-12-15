@@ -923,6 +923,10 @@ describe("NativeGraphDemo", () => {
     expect(readChronology).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Chronology" }));
     expect(await screen.findByText("Partial chronology")).toBeInTheDocument();
+    expect(screen.getByText("No Events in the loaded graph.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Mara, npc" }));
+    expect(screen.getByText("No linked Events in this view.")).toBeInTheDocument();
+    expect(screen.queryByText("No Events in the loaded graph.")).toBeNull();
     expect(readChronology).toHaveBeenCalledTimes(1);
   });
 
@@ -1012,6 +1016,7 @@ describe("NativeGraphDemo", () => {
     const chronology = within(screen.getByRole("complementary", { name: "Chronology" }));
     expect(chronology.getByRole("heading", { name: "World chronology · Elderwyld" })).toBeInTheDocument();
     expect(await chronology.findByRole("button", { name: unrelated.name })).toBeInTheDocument();
+    expect(chronology.queryByText("No Events in the loaded graph.")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Mara, npc" }));
     expect(chronology.getByRole("heading", { name: "Chronology · Mara" })).toBeInTheDocument();
