@@ -589,6 +589,7 @@ def test_exact_revision_rejects_stale_digest_with_tampered_mechanics() -> None:
     payload = _reseal_exact_revision_payload(_fixture("exact-revision-response.json"))
     payload = json.loads(json.dumps(payload))
     payload["definition"]["abilities"]["strength"] = 19
+    payload["canonical_definition"] = canonicalize_definition_dict(payload["definition"])
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=payload)
@@ -597,10 +598,7 @@ def test_exact_revision_rejects_stale_digest_with_tampered_mechanics() -> None:
     with pytest.raises(StatblockIntegrationError) as exc_info:
         client.get_exact_revision("sb_000001", "rev_000002")
     assert exc_info.value.category == "downstream_unexpected"
-    assert exc_info.value.message in {
-        "exact revision canonical_definition does not match definition",
-        "exact revision definition_digest does not match definition",
-    }
+    assert exc_info.value.message == "exact revision definition_digest does not match definition"
 
 
 def test_exact_revision_rejects_canonical_definition_mismatch() -> None:
@@ -640,11 +638,17 @@ def _variant_b_definition() -> dict[str, Any]:
     return definition
 
 
-def test_verify_exact_revision_mechanics_integrity_accepts_fixture() -> None:
+def test_exact_revision_integrity_canonicalizes_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import Mock
+    from apps.live_control_server.integrations.dungeonmind_statblocks import definition_digest
+
     revision = ExactRevisionResourceV1.model_validate(
         _reseal_exact_revision_payload(_fixture("exact-revision-response.json"))
     )
+    canonicalize = Mock(wraps=canonicalize_definition_dict)
+    monkeypatch.setattr(definition_digest, "canonicalize_definition_dict", canonicalize)
     verify_exact_revision_mechanics_integrity(revision)
+    canonicalize.assert_called_once()
 
 
 def test_oversized_response_body_rejected_before_parse() -> None:
