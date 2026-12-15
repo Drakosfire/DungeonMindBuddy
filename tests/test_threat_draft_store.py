@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import threading
 import uuid
+from unittest.mock import patch
 from pathlib import Path
 
 import pytest
@@ -109,7 +110,11 @@ def test_world_draft_version_and_scope_survive_store_lifecycle(tmp_path: Path) -
     from apps.live_control_server.services.threat_draft_store import verify_statblock_purge_owner
 
     exact = dict(draft_id=loaded.draft_id, expected_version=loaded.version, statblock_id="sb_world")
-    verify_statblock_purge_owner(tmp_path, world_id="world_1", **exact)
+    from apps.live_control_server.services import threat_draft_store as store
+
+    with patch.object(store, "_load_index", wraps=store._load_index) as read_index:
+        verify_statblock_purge_owner(tmp_path, world_id="world_1", **exact)
+    read_index.assert_called_once_with(tmp_path)
     with pytest.raises(ThreatDraftStoreError) as error:
         verify_statblock_purge_owner(tmp_path, world_id="world_2", **exact)
     assert error.value.status_code == 404
@@ -1750,3 +1755,23 @@ def test_summary_models_only_built_for_requested_page(tmp_path, monkeypatch):
         assert page[0].campaign_id == draft.campaign_id
         assert built == [draft.draft_id]
         built.clear()
+
+
+def test_locked_scans_resolve_one_directory_and_check_each_file(tmp_path):
+    from apps.live_control_server.services import threat_draft_store as store
+
+    ids = [create_threat_draft(tmp_path, _world_create_request()).draft_id for _ in range(3)]
+    with patch.object(store, "_resolved_store", wraps=store._resolved_store) as resolve:
+        assert store.find_threat_draft_for_candidate(tmp_path, "cand_missing999") is None
+        resolve.assert_called_once_with(tmp_path)
+        resolve.reset_mock()
+        with store.locked_threat_drafts(tmp_path, ids) as batch:
+            assert list(batch) == ids
+        resolve.assert_called_once_with(tmp_path)
+
+    path = _draft_path(tmp_path, ids[-1])
+    outside = path.rename(tmp_path / "outside.json")
+    path.symlink_to(outside)
+    with pytest.raises(ThreatDraftStoreError, match="corrupt threat draft index"):
+        with store.locked_threat_drafts(tmp_path, ids):
+            pytest.fail("An external draft reached the caller")

@@ -5025,7 +5025,7 @@ def test_hosted_deletes_exact_statblock_and_retries_cleanup(prepared, hosted):
         before, _ = threat_draft_store.list_threat_drafts(fixture.root, world_id=world)
         assert len(before) == 1
         owner_record = hosted.records[world]
-        load_draft = threat_draft_store._load_draft_unlocked
+        load_draft = threat_draft_store._read_draft_file
 
         def transfer_during_lookup(*args):
             draft = load_draft(*args)
@@ -5033,7 +5033,7 @@ def test_hosted_deletes_exact_statblock_and_retries_cleanup(prepared, hosted):
             return draft
 
         with patch.context() as transfer:
-            transfer.setattr(threat_draft_store, "_load_draft_unlocked", transfer_during_lookup)
+            transfer.setattr(threat_draft_store, "_read_draft_file", transfer_during_lookup)
             denied = hosted.client.request("DELETE", path)
         assert denied.status_code == 403, denied.text
         visible, _ = threat_draft_store.list_threat_drafts(fixture.root, world_id=world)
