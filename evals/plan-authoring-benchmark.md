@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Recover an accepted passage edit.** [Keep the same turn](#objective-recovery) when the first writer explicitly returns no wording. Recheck the selected text and authority, then reassess once with changed instructions. Only the producing response can save. An uncertain result must never trigger another dispatch.
+
 **Reply about a saved Adventure edit.** [Resolve the exact clarification](../tests/application_state/test_plan_action_consultation.py) even after 50 later actions. Require the same conversation, pointer, saved revision, draft, directional selection and original instruction. Race two answers and allow only one successor. Use [Reply about this edit](../apps/live-control-ui/src/planSurface/WorldPlanAgentConversation.worldHistory.test.tsx) to restore the selection. Require one native capture with the saved question, no separate submission or automatic Apply and a [matching origin on reload](../apps/live-control-ui/src/api/planAuthoringReviewApi.test.ts). On the [ordinary Plan turn](../tests/test_plan_jev_authoring.py), inspect the decision and writer inputs for both prior messages and absence of host IDs. Retry after completion and after an uncertain writer outcome. Count one action and at most one writer.
 
 **Draft in chat.** For an explicitly requested chat draft using only supplied context, expect one editable conversation draft, unchanged page and no source navigation. Replay must reuse the same draft. A factual lookup still follows the evidence path. Merely correcting a fact or asking whether to revise it is discussion.
@@ -373,13 +375,17 @@ Run from blank and unrelated saved Build, World chat, Adventure Prep and authori
 
 #### Objective recovery
 
-Run `python -m pytest -q -s tests/do_it_recovery_benchmark.py` explicitly with an isolated App database and the bundled Pi worker. The controlled Build transport supplies the same accepted correction and the same authorized source. Change only the first writer outcome. Count provider calls and compare durable records after an identical client retry. Preserve this as a separate execution check alongside the four mounted DO-IT families.
+Run `python -m pytest -q -s tests/do_it_recovery_benchmark.py` explicitly with an isolated App database and the bundled Pi worker. The controlled Build transport supplies the same accepted correction and the same authorized source. Vary the writer outcome at each dispatch boundary. Count provider calls and compare durable records after an identical client retry. Preserve this as a separate execution check alongside the four mounted DO-IT families.
 
 | First response | Required evidence |
 | --- | --- |
 | Valid replacement | One wording attempt, one matching receipt, one revision and one ingestion job |
 | Acknowledged null on an applicable correction | Reassess the original passage within the same turn. One further wording attempt with materially changed input, same authority and the same final evidence as the control. |
-| Timeout after dispatch | One attempted call, no second dispatch, no receipt and no page change |
+| Timeout after first dispatch | One attempted call, no second dispatch, no receipt and no page change |
+| Timeout after reassessment | Two attempts, no third dispatch, no receipt and no page change |
+| Two acknowledged nulls | Two attempts, explicit unsaved response and no page change |
+
+Run the matched `empty_accept_offer`, `empty_prep_accept` and `empty_run_accept` cases in `tests/test_plan_jev_harness.py` alongside their ordinary controls. The second prompt must differ. Keep all existing receipt, access and replay assertions.
 
 For mounted samples, include an already satisfied correction and a conflicting edit. Verify the first against the current page with zero writes. Ask about the specific conflict in the second. Record intervening reads, visible questions, original and final targets, provider attempts, latency, usage and durable effects independently. Fail a recoverable stop, a redundant user instruction, an unsupported success claim or a repeated effect. A fresh offer after a refusal is a new run.
 

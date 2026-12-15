@@ -238,7 +238,7 @@ def test_ordinary_empty_discovery_recovers_typed_subjects_and_delivers_current_c
 
 
 @pytest.mark.parametrize("surface", ["build", "plan"])
-@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "run_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
+@pytest.mark.parametrize("evidence", ["pi_terminal_loss", "kill_retrieval", "kill_writer", "kill_handoff", "kill_commit", "empty_accept_offer", "empty_prep_accept", "empty_run_accept", "graph", "reclaim", "abandon", "resume_opening", "resume_claim", "lost_authorization", "offer", "accept_offer", "prep_repeat", "prep_offer", "run_offer", "prep_accept", "prep_compare", "prep_stale", "prep_revoke", "run_accept", "run_compare", "run_stale", "run_revoke", "quoted_offer", "discover_offer", "title_offer", "revoke_offer", "source", "note", "reordered", "unavailable", "direct", "clarify", "opening", "replace_selection", "section", "branch"])
 def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_path, surface, evidence, request):
     from types import SimpleNamespace
     from uuid import uuid4
@@ -249,6 +249,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     from tests.test_native_plan_statements import query as prepare_query
     from tests.test_native_corpus_source_access import GM
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    empty_first = evidence.startswith("empty_")
+    evidence = evidence.removeprefix("empty_")
+    wording_inputs = []
     reclaim = evidence == "reclaim"
     published = evidence.startswith("kill_") or evidence in {"graph", "pi_terminal_loss", "resume_opening", "resume_claim"} or reclaim
     run_accept = evidence in {"run_accept", "run_compare", "run_stale", "run_revoke"}
@@ -472,7 +475,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 expected = "Éphanna heard four bells" if adventure_offer else "Éphanna heard three bells"
                 assert expected in revision["author_correction"]
                 assert not rules["lookups"]
-                self.text = json.dumps(dict(replacement=expected + "."))
+                wording_inputs.append(packet["instructions"])
+                self.text = json.dumps(dict(replacement=None if empty_first and len(wording_inputs) == 1 else expected + "."))
                 return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")
@@ -595,7 +599,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
     app.include_router(conversation_library.router)
     monkeypatch.setattr(conversation_library, "enforce_native_graph_gm", lambda _: GM)
 
+    runtime = None
+
     def switch_to_adventure(message):
+        nonlocal runtime
         from application_state.content.service import create_world_plan, commit_plan
         from apps.live_control_server.services import plan_jev_harness
         monkeypatch.setattr(agent, "_work_resolver", resolve_plan[0])
@@ -1065,8 +1072,9 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             if revoke and reply_relation == "accept":
                 reader = Mock(wraps=native_corpus_source.cited_workspace_origin)
                 monkeypatch.setattr(native_corpus_source, "cited_workspace_origin", reader)
-            if adventure_accept and compare and reply_relation == "accept" and surface == "build":
-                # Lose the worker after the opening commits but before the comparison starts.
+            lose_second = empty_first and evidence == "prep_accept" and surface == "build"
+            if (adventure_accept and compare or lose_second) and reply_relation == "accept" and surface == "build":
+                # Stop after a durable handoff but before the next provider call.
                 from apps.live_control_server.services import agent_turn_service
                 from application_state.agent_conversation import library
                 import psycopg
@@ -1075,8 +1083,20 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                     pass
 
                 with monkeypatch.context() as patch:
-                    patch.setattr(AgentConversationService, "revision_comparison",
-                                  Mock(side_effect=LostBeforeComparison()))
+                    if lose_second:
+                        from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+                        authorize = PlanJevWriter.authorize
+
+                        def lose_after_second(writer, prepared):
+                            allowed = authorize(writer, prepared)
+                            if allowed and writer.prior_empty_wording is not None:
+                                raise LostBeforeComparison()
+                            return allowed
+
+                        patch.setattr(PlanJevWriter, "authorize", lose_after_second)
+                    else:
+                        patch.setattr(AgentConversationService, "revision_comparison",
+                                      Mock(side_effect=LostBeforeComparison()))
                     patch.setattr(agent_turn_service, "_interrupt_policy_delivery",
                                   Mock(side_effect=LostBeforeComparison()))
                     with pytest.RaisesGroup(LostBeforeComparison, allow_unwrapped=True):
@@ -1115,7 +1135,12 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
             assert "question (World)" in QUESTION and "pending_revision" in QUESTION
             assert asyncio.run(post()).status_code == 200
             assert history.call_count == 1
-            assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1)
+            extra = int(empty_first and reply_relation == "accept")
+            assert (len(decisions.calls), len(wire.calls)) == (calls[0] + 1 + int(comparing), calls[1] + 1 + extra)
+            if extra:
+                assert len(set(wording_inputs)) == 2
+                if adventure_accept and not lose_second:
+                    assert len([c for c in runtime.calls if c.get("provider") == "openai"]) == 2
             from application_state.agent_conversation.response_prompt import DIALOGUE_RECALL
             writing = reply_relation == ("page_title" if naming else "accept")
             if adventure_stale and writing:

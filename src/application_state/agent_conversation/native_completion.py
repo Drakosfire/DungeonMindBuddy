@@ -830,17 +830,18 @@ def _join_retained_completion(completion, receipt, execution, producer, bindings
         raise ValueError('Retained native completion differs from its actual producing owner')
     if isinstance(completion,SurfaceNativeCompletionV1):
         completion = SurfaceNativeCompletionV1.model_validate_json(completion.model_dump_json(by_alias=True))
-    auths=[e for e in execution.events if type(e) in NATIVE_WRITER_TYPES]
-    if len(auths)!=1 or auths[0].provider_attempt_id != producer:
+    from .revision_output import producing_writer
+    auth = producing_writer(execution)
+    if auth is None or auth.provider_attempt_id != producer:
         raise ValueError('Retained native completion requires its unique writer')
-    auth=auths[0]
     responses=[e for e in execution.events if isinstance(e,t.ProviderOutcomeEventV1)
         and e.provider_attempt_id==producer and e.outcome=='response_received']
     if (len(responses)!=1 or any(not isinstance(e,t.CompletionBindingEventV1) for e in execution.events if e.sequence>responses[0].sequence)):
         raise ValueError('Retained native completion lacks its final acknowledged output')
     if isinstance(completion,(t.BuildAuthoringCompletionV1,t.BuildImagePreparationCompletionV1)):
         return
-    prefix = execution.model_copy(update={'events': execution.events[:auth.sequence]})
+    from .revision_output import evidence_prefix
+    prefix = evidence_prefix(execution)
     from .native_context import BuildPendingContextReceiptV1
     if type(receipt) is BuildPendingContextReceiptV1:
         from .build_source_free import validate_pending_execution_binding

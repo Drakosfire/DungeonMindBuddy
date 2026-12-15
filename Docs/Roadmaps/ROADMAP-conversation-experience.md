@@ -67,7 +67,7 @@ Buddy owns an accepted objective until the user changes direction, the intended 
 Deliver serially through the existing milestones. Each change removes the terminal branch it supersedes and runs the [DO-IT recovery checks](../../evals/plan-authoring-benchmark.md#objective-recovery) alongside matched mounted samples.
 
 1. Pin [the observed failures](../Reports/REPORT-pi-conversation.md#objective-recovery-audit), one successful control and one uncertain outcome before changing execution.
-2. Enable the shared writer handoff only with durable replay proof. The worker protocol alone leaves the missing save open. Record a confirmed non-effect separately from the single producing response. Stop turning an empty replacement into a completed objective. Prove no additional calls for the ordinary success case.
+2. Enable the shared writer handoff only with durable replay proof. [Pi handoff #7172](https://github.com/Drakosfire/DungeonMindBuddy/pull/7172) merged. The controlled Build benchmark now passes the five writer outcomes locally. Live proof and semantic conflict handling remain open. Record a confirmed non-effect separately from the single producing response. Stop turning an empty replacement into a completed objective. Prove no additional calls for the ordinary success case.
 3. Return recoverable source and placement failures to the existing read and comparison tools. Carry forward accepted constraints, require new information for each step and bound work by the admitted budget. Remove mandatory title questions when only passage identity is unresolved.
 4. Prove the complete flows at each origin, including worker loss at the new boundary. Require one revision, receipt, ingestion job and usable link. Keep P12 open for every original gate.
 

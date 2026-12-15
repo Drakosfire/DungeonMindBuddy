@@ -5204,8 +5204,10 @@ def validate_controller_writer_execution(execution, *, reviewed_action=None) -> 
                         and reviewed_action.operation == "propose_build_insertion"
                         and reviewed_action.sequence < event.sequence):
                     raise ValueError("first provider authorization must be controller")
-                if writer_attempt is not None:
-                    raise ValueError("only one writer authorization is permitted")
+                if writer_attempt is not None or getattr(event, "prior_empty_wording", None) is not None:
+                    from .revision_output import producing_writer
+                    if producing_writer(execution) != event or writer_attempt is None:
+                        raise ValueError("only one writer authorization is permitted")
                 writer_attempt = event.provider_attempt_id
             else:
                 raise ValueError("provider identity is outside the frozen controller/writer roles")

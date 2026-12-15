@@ -695,9 +695,8 @@ class BuildJevHarness:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)
             self.calls.extend(getattr(adapter, "revision_calls", ()))
-            if writer is not None and writer.call is not None:
-                self.calls.append(writer.call)
             if writer is not None:
+                self.calls.extend(writer.calls)
                 self.output_limit_exceeded = writer.output_limit_exceeded
                 self.failure_stage = {"prepare":"writer_prepare", "generation":"writer_generation", "capture":"writer_validation"}[writer.failure_stage]
             if adapter.fence is not None:
