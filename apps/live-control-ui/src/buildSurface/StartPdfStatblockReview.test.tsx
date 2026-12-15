@@ -103,9 +103,14 @@ it("shows a safe unknown error code without exposing server detail", async () =>
 it("offers an existing review after a conflict", async () => {
   const fetch = vi.mocked(authenticatedApiFetch);
   fetch.mockResolvedValue({ response: new Response(null, { status: 409 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
-  render(<StartPdfStatblockReview worldId="elderwyld" regions={[first]} onRemoveRegion={vi.fn()} />);
+  const view = (regions: typeof first[]) =>
+    <StartPdfStatblockReview worldId="elderwyld" regions={regions} onRemoveRegion={vi.fn()} />;
+  const { rerender } = render(view([first]));
   fireEvent.click(screen.getByRole("button", { name: "Create statblock review" }));
-  expect(await screen.findByRole("link", { name: "Open existing statblock review" })).toBeInTheDocument();
+  const link = await screen.findByRole("link", { name: "Open existing statblock review" });
+  fireEvent.click(screen.getByRole("button", { name: /Remove region/ }));
+  rerender(view([]));
+  expect(link).toHaveFocus();
 });
 
 it("prepares the current crop and routes directly to the saved editor", async () => {

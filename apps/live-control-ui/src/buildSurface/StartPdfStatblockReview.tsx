@@ -112,7 +112,7 @@ export function StartPdfStatblockReview({
           onClick={event => {
             const item = event.currentTarget.closest("li");
             const neighbor = item?.nextElementSibling ?? item?.previousElementSibling;
-            (neighbor?.querySelector("button") ?? item?.closest("section")?.querySelector("summary"))?.focus();
+            (neighbor?.querySelector("button") ?? item?.closest("section")?.querySelector<HTMLElement>("summary, a"))?.focus();
             onRemoveRegion(region);
           }} />
       </li>)}
