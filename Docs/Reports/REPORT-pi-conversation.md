@@ -1032,3 +1032,33 @@ unavailable. The lab removed the seed and reader. Review found that changing
 to clarification could restore the full context. Keep the restriction through
 fallback and require exactly one matching prose message for that path or three
 JSON messages for editing. Reject extra or multipart history on replay.
+
+### Selection-only release proof
+
+[PR #7138](https://github.com/Drakosfire/DungeonMindBuddy/pull/7138)
+passed 38 focused checks and independent re-review at `a3eaa25d099`.
+Mounted `restrict8-cad4c554` retained the same five verdicts. Median 2,997 ms
+versus 2,830 pre-Pi, Prep 4,455 versus 5,383. Five gpt-6-luna calls used
+9,419 input and 564 output tokens. Eleven Jev 1.14.0 calls used 13,291 input
+and 1,672 output tokens. Full cost unavailable. Seed and reader removed.
+The first activation stopped before cutover because I supplied the serving
+digest in the image ID field. After checking the running image, I corrected
+that field and [deployed dde2b2d4794](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49439648498).
+
+Signed-in Adventure showed a one-sentence past tense replacement for Leda's
+selected paragraph. During loading it briefly asked to open the original page
+while already on that page. The inline review then appeared without navigation.
+Dismiss left the original text intact. The one completed turn had one writer
+authorization with no native read IDs. The stored request matched the authorized
+hash. It contained the selection once, neither distinctive term from the other
+paragraph, and no saved Plan blocks, authored sources, history or session evidence.
+This verifies the writer input on this turn. It cannot exclude acquisition
+attempts outside the recorded reads. Keep PLAN-CARDS-1 open.
+
+Both disposable Adventures went to recoverable Trash. The browser's
+**Delete selected permanently** control immediately deleted Ferry Bell 7129
+(`2cb2bde7-494f-452c-aa75-4413d86071ea`) and Narrow 7138
+(`17adf43f-a322-482b-acda-f9aa36305834`). I expected a second dialog and
+clicked without the required batch confirmation. Treat this control as final.
+Buddy reported two deletions, zero failures and zero skips. A read-only
+check found zero conversation and turn rows for each ID and the prior 7123 ID.
