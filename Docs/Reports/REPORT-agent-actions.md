@@ -4,9 +4,9 @@
 
 The [Jev-first Pi roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) tracks delivery against the frozen 32 app-supported requests. This report records current availability.
 
-**Buddy can research and draft across the World. Its ability to change the World, prepare playable material and run a session is much narrower.** Of 72 selected GM requests, chat can deliver 18 within the stated scope, help with 14 and cannot carry out 40. Of those 40, **32 already work through the app**, four have some underlying pieces and four remain ideas. Start with the 32 when looking for existing work to reuse. In the CSV filter App to Yes and Chat to No.
+**Buddy can research and draft across the World. Its ability to change the World, prepare playable material and run a session is much narrower.** Of 72 selected GM requests, chat can deliver 19 within the stated scope, help with 14 and cannot carry out 39. Of those 39, **31 already work through the app**, four have some underlying pieces and four remain ideas. In the CSV filter App to Yes and Chat to No.
 
-Consider one prep session. A GM can ask about a place, have Buddy create a person connected to it and ask about the connection in a fresh conversation. If the person already exists, the GM must make the connection in Graph. Buddy can draft the next scene, but the GM still wires its choices, prepares the encounter and starts the session. Those are separate decisions about agent access.
+Consider one prep session. A GM can ask about a place, have Buddy create a person connected to it and ask about the connection in a fresh conversation. If both objects already exist, the GM can name them and ask Buddy to save the relationship directly from Prep. Buddy can draft the next scene, but the GM still wires its choices, prepares the encounter and starts the session. Those are separate decisions about agent access.
 
 ## How to read the matrix
 
@@ -28,12 +28,12 @@ The **Basis** column pairs a source with operation IDs in the inventory. IDs on 
 | --- | ---: | ---: | ---: | ---: |
 | Research and conversation | 9 | 3 | 1 | 13 |
 | Write and revise sources | 3 | 5 | 3 | 11 |
-| World memory and sources | 1 | 1 | 9 | 11 |
+| World memory and sources | 2 | 1 | 8 | 11 |
 | Prepare an Adventure | 1 | 2 | 8 | 11 |
 | Creatures and encounters | 2 | 1 | 5 | 8 |
 | Images and maps | 1 | 2 | 5 | 8 |
 | Run a session and carry history forward | 1 | 0 | 9 | 10 |
-| Total | 18 | 14 | 40 | 72 |
+| Total | 19 | 14 | 39 | 72 |
 
 ## Research and conversation
 
@@ -75,7 +75,7 @@ The **Basis** column pairs a source with operation IDs in the inventory. IDs on 
 | --- | --- | --- | --- | --- | --- | --- |
 | G01 | Create a named person or location and connect it in one commit | Yes | **Yes** | Handler | Exact command grammar, eligible owner and unambiguous existing target. Returns both records and supports retry. | [Contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md#explicit-create-and-connect-commands-in-chat) [Graph](../Roadmaps/ROADMAP-graph-writing.md) · G3.3, G5.2 |
 | G02 | Create a standalone World object | Yes | **No** | None | Graph Add exists. The chat shortcut requires an edge. | [Graph](../Roadmaps/ROADMAP-graph-writing.md) · G3.1 |
-| G03 | Connect two existing objects with a directed relationship | Yes | **No** | None | Graph Connect exists. The shortcut creates a new endpoint. | [Contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md#explicit-create-and-connect-commands-in-chat) · G3.2, G3.4 |
+| G03 | Connect two existing objects with a directed relationship | Yes | **Yes** | Pi | An explicit save in unrelated Prep creates one directed edge between uniquely named existing objects. The World must permit the label. | [Old Mill](../../evals/old-mill.md#om03-boundary-checks) · G3.2, G3.4 |
 | G04 | Publish a supported relationship from a saved document | Yes | **Partial** | Review | A review path exists. Direct publication from an ordinary Build decision is unavailable. | [Catalog](../../evals/plan-authoring-benchmark.md#action-catalog) · G5.3, G5.4 |
 | G05 | Record a deliberate fact with its supporting passage | Yes | **No** | None | Manual knowledge publication has its own evidence and confirmation flow. | [Stories](../Design/UX-STORIES-hermes-campaign-authoring-foundation.md) · B7.1, B7.3 |
 | G06 | Correct a misspelled name in one recap occurrence | Yes | **No** | None | The review workbench owns occurrence changes. General prose replacement does not correct extracted identity. | [Workflow](../Backlog/IDEA-aw-workflow-capabilities.md) · I2.4, I3.3 |
