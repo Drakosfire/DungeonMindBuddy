@@ -760,6 +760,14 @@ Report `selection_only_writer_messages` separately. It covers the messages,
 not every instruction or schema string. Missing prompt evidence or clean
 messages with only a partial acquisition trace leave the gate unproven.
 
+For PLAN-CARDS-1 the existing Python inventory also records starts at
+session, related-page, Graph, native corpus and Rules readers. It identifies
+the actual code object even through an imported alias. A start inside the
+mounted request context fails the source restriction, including an exception
+or empty result. Keep background starts in the inventory but do not assign
+them to the turn. Absence of starts cannot prove coverage of workers without
+context propagation, other readers or non-Python calls.
+
 The mounted clarification capture also records request-scoped attempts at
 Build proposal reservation, conversation draft creation, committed page
 creation, and page commit. An attempt at any of these write owners fails
