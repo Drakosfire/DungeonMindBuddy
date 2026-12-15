@@ -4,9 +4,9 @@
 
 The [Jev-first Pi roadmap](../Roadmaps/ROADMAP-jev-first-pi.md) tracks delivery against the frozen 32 app-supported requests. This report records current availability.
 
-**Buddy can research and draft across the World. Its ability to change the World, prepare playable material and run a session is much narrower.** Of 72 selected GM requests, chat can deliver 20 within the stated scope, help with 14 and cannot carry out 38. Of those 38, **30 already work through the app**, four have some underlying pieces and four remain ideas. In the CSV filter App to Yes and Chat to No.
+**Buddy can research and draft across the World. Its ability to change the World, prepare playable material and run a session is much narrower.** Of 72 selected GM requests, chat can deliver 17 within the stated scope, help with 17 and cannot carry out 38. Of those 38, **30 already work through the app**, four have some underlying pieces and four remain ideas. In the CSV filter App to Yes and Chat to No.
 
-Consider one prep session. A GM can ask about a place, have Buddy create a person connected to it and ask about the connection in a fresh conversation. If both objects already exist, the GM can name them and ask Buddy to save the relationship directly from Prep. Buddy can draft the next scene, but the GM still wires its choices, prepares the encounter and starts the session. Those are separate decisions about agent access.
+The [Graph access audit](../../evals/old-mill.md#graph-conversation-access) found that G01–G03 work only with recognized commands. G02 and G03 remain in the frozen 32. G01 was an existing command and remains a required preservation check. Consider one prep session using the recognized wording. A GM can ask about a place, have Buddy create a person connected to it and ask about the connection in a fresh conversation. If both objects already exist, the GM can name them and ask Buddy to save the relationship directly from Prep. Buddy can draft the next scene, but the GM still wires its choices, prepares the encounter and starts the session. Those are separate decisions about agent access.
 
 ## How to read the matrix
 
@@ -28,12 +28,12 @@ The **Basis** column pairs a source with operation IDs in the inventory. IDs on 
 | --- | ---: | ---: | ---: | ---: |
 | Research and conversation | 9 | 3 | 1 | 13 |
 | Write and revise sources | 3 | 5 | 3 | 11 |
-| World memory and sources | 3 | 1 | 7 | 11 |
+| World memory and sources | 0 | 4 | 7 | 11 |
 | Prepare an Adventure | 1 | 2 | 8 | 11 |
 | Creatures and encounters | 2 | 1 | 5 | 8 |
 | Images and maps | 1 | 2 | 5 | 8 |
 | Run a session and carry history forward | 1 | 0 | 9 | 10 |
-| Total | 20 | 14 | 38 | 72 |
+| Total | 17 | 17 | 38 | 72 |
 
 ## Research and conversation
 
@@ -73,9 +73,9 @@ The **Basis** column pairs a source with operation IDs in the inventory. IDs on 
 
 | ID | What the GM asks Buddy to do | App | Chat | Route | What happens today | Basis |
 | --- | --- | --- | --- | --- | --- | --- |
-| G01 | Create a named person or location and connect it in one commit | Yes | **Yes** | Pi | An explicit request can create a person or location with one directed relationship. Pi resolves a unique recorded name and returns both links. A sibling request can use a unique given name. Signed-in Prep reused the new object for a second explicit link in a separate commit. All three records reopened after reload. | [Contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md#explicit-create-and-connect-commands-in-chat) [Old Mill](../../evals/old-mill.md#om04-interrupted-composition) · G3.3, G5.2 |
-| G02 | Create a standalone World object | Yes | **Yes** | Pi | An explicit request in signed-in Prep adds a named person or location. A standalone save links the node only. Exact duplicate names are refused. | [Old Mill](../../evals/old-mill.md#om04-standalone-control) · G3.1 |
-| G03 | Connect two existing objects with a directed relationship | Yes | **Yes** | Pi | An explicit save in unrelated Prep creates one directed edge between uniquely named existing objects. The World must permit the label. Diagnostics identify the operation and visible assertion. Prep can quote the immediately preceding Graph save. A dropped acknowledgement recovered both links in an isolated browser run. | [Old Mill](../../evals/old-mill.md#om03-boundary-checks) · G3.2, G3.4 |
+| G01 | Create a named person or location and connect it in one commit | Yes | **Partial** | Pi | Recognized commands saved a person and sibling edge atomically. A second link survived recovery, but discovery depends on fixed creation and follow-on wording. | [Contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md#explicit-create-and-connect-commands-in-chat) [Old Mill](../../evals/old-mill.md#om04-interrupted-composition) · G3.3, G5.2 |
+| G02 | Create a standalone World object | Yes | **Partial** | Pi | Recognized commands saved one standalone object. Equivalent ordinary wording missed discovery before Jev. | [Old Mill](../../evals/old-mill.md#om04-standalone-control) · G3.1 |
+| G03 | Connect two existing objects with a directed relationship | Yes | **Partial** | Pi | Recognized commands saved one directed edge and recovered both links. A natural patron request entered Build writing instead. Reversed mention order needs conversational proof. | [Old Mill](../../evals/old-mill.md#om03-boundary-checks) · G3.2, G3.4 |
 | G04 | Publish a supported relationship from a saved document | Yes | **Partial** | Review | A review path exists. Direct publication from an ordinary Build decision is unavailable. | [Catalog](../../evals/plan-authoring-benchmark.md#action-catalog) · G5.3, G5.4 |
 | G05 | Record a deliberate fact with its supporting passage | Yes | **No** | None | Manual knowledge publication has its own evidence and confirmation flow. | [Stories](../Design/UX-STORIES-hermes-campaign-authoring-foundation.md) · B7.1, B7.3 |
 | G06 | Correct a misspelled name in one recap occurrence | Yes | **No** | None | The review workbench owns occurrence changes. General prose replacement does not correct extracted identity. | [Workflow](../Backlog/IDEA-aw-workflow-capabilities.md) · I2.4, I3.3 |
