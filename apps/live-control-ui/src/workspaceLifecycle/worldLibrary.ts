@@ -6,7 +6,7 @@ import { buildSavedStatblockHref } from "../statblocks/savedStatblockLocation";
 export const folders = ["Pages", "Adventures", "Sessions", "PDFs", "Statblocks"] as const;
 export type Folder = typeof folders[number];
 export type Cursor = { updatedAt: string; documentId: string } | { after: string };
-export type Entry = { name: string; href: string; removal?: { id: string; revision: number } & ({folder:"sessions"; plan:string} | {folder:"adventures" | "pages"}); statblock?: { draftId: string; version: number } };
+export type Entry = { name: string; href: string; removal?: { id: string; revision: number } & ({folder:"sessions"; plan:string; activeSource:boolean} | {folder:"adventures" | "pages"}); statblock?: { draftId: string; version: number } };
 export type Page = { items: Entry[]; next?: Cursor };
 
 export async function readFolder(world: string, folder: Folder, signal: AbortSignal, before?: Cursor): Promise<Page> {
@@ -14,7 +14,7 @@ export async function readFolder(world: string, folder: Folder, signal: AbortSig
     const sessions = await listLibrarySessions(world, signal);
     return { items: sessions.map(run => ({
       name: (run.title || "Session") + " · " + new Date(run.created_at).toLocaleString(),
-      removal: { folder:"sessions" as const, id: run.run_id, revision: run.run_revision, plan: run.playable_artifact_id },
+      removal: { folder:"sessions" as const, id: run.run_id, revision: run.run_revision, plan: run.playable_artifact_id, activeSource: run.title !== null },
       href: adventureHref("run", new URLSearchParams({ world, run: run.run_id })),
     })) };
   }

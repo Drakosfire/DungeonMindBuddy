@@ -45,11 +45,35 @@ export function readHomeContinuation(subject: string): HomeContinuation | null {
   } catch { return null; }
 }
 
-export function forgetHomeBuildPage(subject: string, worldId: string, documentId: string) {
+type DeletedTarget =
+  | { folder: "pages" | "adventures" | "statblocks"; id: string }
+  | { folder: "sessions"; id: string; plan: string; activeSource: boolean };
+
+export function forgetHomeTarget(subject: string, worldId: string, target: DeletedTarget) {
   const saved = readHomeContinuation(subject);
   if (saved?.worldId !== worldId) return;
-  const url = new URL(saved.href, "https://buddy.invalid");
-  if (url.pathname !== "/build" || url.searchParams.get("documentId") !== documentId) return;
-  url.searchParams.delete("documentId");
-  rememberHomeContinuation(subject, saved.worldName, url.pathname + url.search);
+  const { pathname, searchParams: query } = new URL(saved.href, "https://buddy.invalid");
+  let href: string;
+  switch (target.folder) {
+    case "pages":
+      if (pathname !== "/build" || query.get("documentId") !== target.id) return;
+      query.delete("documentId");
+      href = pathname + "?" + query;
+      break;
+    case "statblocks":
+      if ((pathname !== "/build" && pathname !== "/statblock") || query.get("draft") !== target.id) return;
+      for (const key of ["draft", "revision", "sourceReview"]) query.delete(key);
+      href = "/build?" + (pathname === "/build" ? query : new URLSearchParams({world: worldId}));
+      break;
+    case "sessions":
+      if (pathname !== "/adventure" || query.get("mode") !== "run" || query.get("run") !== target.id) return;
+      href = "/adventure?" + new URLSearchParams(target.activeSource
+        ? {world: worldId, documentId: target.plan} : {world: worldId});
+      break;
+    case "adventures":
+      if (pathname !== "/adventure" || query.get("documentId") !== target.id || query.get("mode") === "run") return;
+      href = "/adventure?" + new URLSearchParams({world: worldId});
+      break;
+  }
+  rememberHomeContinuation(subject, saved.worldName, href);
 }

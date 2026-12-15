@@ -1063,3 +1063,7 @@ Reviewed home/homeContinuation.ts 1–55 and tests 1–44, SignedInHome.tsx 13�
 ### Rendered Home deletion regression (base 0c332a4eab4)
 
 Reviewed workspaceLifecycle/WorldLibrary.test.tsx 1–32 and 217–251 against home/SignedInHome.tsx 13–52. Replace storage-only evidence with the rendered Continue href through preview, cancel, successful confirmation and a fresh Home mount. Temporarily removing Home's inventory subscription failed the mounted assertion with documentId=a still present. Restoring it passed all 23 library tests. This isolates the account and chrome wrapper and does not replace hosted deletion verification.
+
+### Continue after deleting library objects (base 06ca6e0a1ee)
+
+Reviewed home/homeContinuation.ts 1–79 and tests 1–67, workspaceLifecycle/worldLibrary.ts 9–53, WorldLibrary.tsx 25–56 and 201–240, WorldLibrary.test.tsx 78–189, statblocks/savedStatblockLocation.ts 1–26 and chrome/appNavigation.ts 25–31. The three successful deletions left the saved Home link pointing at a removed object. Reuse the session's parent identity, discard stale card and revision references, keep unrelated Build content and preserve other sessions. No new request or listener. Prep can retain an unrelated run, so follow the mode decision in chrome/appNavigation.ts 78–85. Only resume active sources per playable_admission.py 220–234. Three red regression cases, then 44 focused checks passed plus TypeScript. Hosted destructive checks pending. This covers confirmed deletions in this browser only.
