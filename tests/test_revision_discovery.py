@@ -126,6 +126,9 @@ def test_comparison_requires_unique_original(discover, monkeypatch, labels, expe
             label = "original"
             probabilities.update(original=.5, mention=.5)
         answers[f"passage{i}"] = NS(selected=label, probabilities=probabilities)
+    choice = f"passage{expected+1}" if isinstance(expected, int) else "unresolved"
+    answers["intended_passage"] = NS(selected=choice, probabilities={
+        key: float(key == choice) for key in ("unresolved", "passage1", "passage2")})
     if expected == "invalid":
         with pytest.raises(ValueError, match="Invalid actual semantic selection"):
             selection.decide(NS(answers=answers), leads)

@@ -120,7 +120,7 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
 
 
 
-def prepare(lane, tmp_path, monkeypatch, *, competing=False):
+def prepare(lane, tmp_path, monkeypatch, *, competing=False, split=False):
     def send(client, world, body, decisions):
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
@@ -131,7 +131,7 @@ def prepare(lane, tmp_path, monkeypatch, *, competing=False):
     doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
         title="Treaty", kind="worldbuilding_source", source_domain="worldbuilding",
         document_class="lore", authority_state="draft", visibility_state="internal")
-    old = "The truce was sealed by an oath at dusk." if competing else "The truce was sealed by an oath."
+    old = "The truce was sealed by an oath at dusk." if competing or split else "The truce was sealed by an oath."
     new = "The oath was broken."
     source = f"Unrelated. 🌿\n\n{old}\n\nFin."
     if competing:
@@ -228,3 +228,25 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     assert case.writer.revision_input["author_correction"] == correction
     assert after.revision.markdown == source.replace(old, new)
     assert after.page.object_revision == before.page.object_revision + 1
+
+@pytest.mark.parametrize("detail", [False, True])
+def test_two_pages_one_passage_each(lane, tmp_path, monkeypatch, detail):
+    case, send, snapshot, before, _, source, old, new, _ = prepare(lane, tmp_path, monkeypatch, split=True)
+    other = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+        title="Accord", kind="worldbuilding_source", source_domain="worldbuilding",
+        document_class="lore", authority_state="draft", visibility_state="internal")
+    save_page(tmp_path, other.document_id, "The truce was sealed by an oath at dawn.")
+    dawn = pages.committed_page(other.document_id, world_id=case.world)
+    case.writer.mistaken_first = True
+    case.writer.replacement = new
+    data = case.request | dict(turn_id=str(uuid4()), message="Do it, the one at dusk." if detail else "Do it.")
+    assert send(case.client, case.world, data, case.decisions).status_code == 200
+    counts = len(case.writer.calls), len(case.decisions.calls)
+    assert send(case.client, case.world, data, case.decisions).status_code == 200
+    assert counts == (len(case.writer.calls), len(case.decisions.calls))
+    assert pages.committed_page(other.document_id, world_id=case.world) == dawn
+    if detail:
+        assert snapshot().revision.markdown == source.replace(old, new)
+        assert snapshot().page.object_revision == before.page.object_revision + 1
+    else:
+        assert snapshot() == before
