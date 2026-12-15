@@ -1077,3 +1077,11 @@ Disposable PostgreSQL test_play_runtime_postgres.py 123–155 observed two manif
 ### Hosted denial expectations (base a22b56c0135)
 
 Resolved the deferred route test mismatch above. Reviewed tests/test_hosted_auth.py 34–54, 152–162 and 1134–1162, main.py 540–544, hosted_native_graph_access.py 196–207 and hosted_auth.py 700–716. Explorer prepare, confirm and operation reads have registered World resolvers and reject empty context. Legacy query and campaign listing lack hosted resolvers. Assert each specific denial and keep the OpenAPI check. Removed redundant environment setup. Three focused tests passed across five 403 responses. No product access change.
+
+### Inventory refresh and session progress (aab463db5e7)
+
+Compared recursive path and blob identity to 767fe504f92. Of 9,972 paths, 9,137 are identical, 714 changed and 121 new. Another 19 were removed. Counted 116 NUL-containing blobs and 2,746,264 lines in the remaining files including final unterminated lines. This is inventory only. Unreviewed and changed ranges remain open.
+
+Reviewed apps/live_control_server/services/play_run_registry.py 130–185, 398–429, 610–644, 652–682 and 743–771, src/application_state/play/service.py 187–230 and tests/test_play_run_progress.py 192–216. Both callers check already parsed progress. Avoid recreating it, sorting resolved beats and copying maps to check emptiness. Keep normalization for admission and require absent optional identifiers, rejecting even empty strings as evidence of an empty session.
+
+Median microseconds per call over five batches of 2,000 using timeit on empty_play_run_progress with 0, 10 or 1,000 distinct beat IDs and matching note entries were 1.592 to 0.118, 2.091 to 0.043 and 69.525 to 0.043. Excludes storage, networking and rendering. The new field matrix failed before the change. Nine focused cases passed with disposable PostgreSQL including native readiness, corrupt progress, historical V1, V2 replay and hosted owner checks. Separate remaining candidate at play_run_reference_manifest.py 872–878 parses the sealed manifest again after admission.

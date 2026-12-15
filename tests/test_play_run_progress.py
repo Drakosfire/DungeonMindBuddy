@@ -189,6 +189,32 @@ def _progress(**overrides: object) -> PlayRunProgress:
     return PlayRunProgress.model_validate(payload)
 
 
+def test_empty_progress_checks_every_field_without_canonicalizing(monkeypatch):
+    from apps.live_control_server.services import play_run_registry as registry
+
+    values = {
+        "current_scene_id": "",
+        "current_beat_id": "",
+        "resolved_beat_ids": ["beat:b", "beat:a", "beat:b"],
+        "selections": {"choice:a": "option:b"},
+        "notes_by_element_id": {"scene:a": ""},
+        "group_scene_ids": {"team": "scene:a"},
+        "active_group": "",
+        "party_positions": {"hero": {"group": None, "location": None}},
+        "group_locations": {"team": "village"},
+        "session_forks": [dict(fork_id="fork:" + "a" * 32, from_scene_id="scene:a",
+                               rejoin_scene_id=None, title="Detour", cue="", visited=False)],
+        "active_fork_id": "",
+    }
+    assert values.keys() == PlayRunProgress.model_fields.keys()
+    monkeypatch.setattr(registry, "_canonicalize_progress", lambda _: pytest.fail("unexpected normalization"))
+    empty = empty_play_run_progress()
+    assert registry._progress_is_empty(empty)
+    for key, value in values.items():
+        progress = PlayRunProgress.model_validate({**empty.model_dump(), key: value})
+        assert not registry._progress_is_empty(progress), key
+
+
 def test_valid_snapshot_persists_and_reloads(tmp_path: Path) -> None:
     snapshot = _create_committed_runbook(tmp_path)
     record, manifest = _seal(tmp_path, snapshot)
