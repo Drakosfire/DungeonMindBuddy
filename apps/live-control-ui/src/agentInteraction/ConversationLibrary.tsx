@@ -304,7 +304,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     {onBulkLifecycle&&<input type="checkbox" aria-label={`Select ${item.title}`} checked={bulkSelection.has(item.conversation_id)}
      disabled={libraryBusy||Boolean(bulkRetry)} onChange={()=>toggleBulkSelection(item)}/>}
     <button type="button" disabled={libraryBusy} aria-pressed={selected===item.conversation_id} title={item.title} onClick={()=>void select(item.conversation_id)}>
-    <strong>{item.title}</strong><span><span className={item.status==='active'?'conversation-library__current':undefined}>{item.status==='active'?'Current':item.status==='trashed'?'Trash':item.library_archived?'Archived':'Saved'}</span> · {item.turn_count} {item.turn_count===1?'turn':'turns'} · {new Date(item.updated_at).toLocaleDateString()}</span></button></li>)}</ul>
+    <ConversationRowLabel item={item}/></button></li>)}</ul>
    {listing&&<p role="status">Loading conversations…</p>}{!listing&&!items.length&&!listError&&<p>{filter==='trashed'?'Trash is empty.':filter==='explicitly_archived'?'No archived conversations.':'No recent conversations.'}</p>}
    {!listing&&items.length>0&&!visibleItems.length&&<p>No loaded conversations match.</p>}
    {next&&<button type="button" className="conversation-library__more" disabled={listing||libraryBusy} onClick={()=>void loadList(true)}>More conversations</button>}</div>
@@ -340,6 +340,14 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   </div></section></div>
  </dialog>,document.body);
 }
+
+const ConversationRowLabel=memo(function ConversationRowLabel({item}:{item:ConversationSummary}){
+ const status=item.status==='active'?'Current':item.status==='trashed'?'Trash':item.library_archived?'Archived':'Saved';
+ return <>
+  <strong>{item.title}</strong>
+  <span><span className={item.status==='active'?'conversation-library__current':undefined}>{status}</span> · {item.turn_count} {item.turn_count===1?'turn':'turns'} · {new Date(item.updated_at).toLocaleDateString()}</span>
+ </>;
+});
 
 const SavedTranscript=memo(function SavedTranscript({turns,worldId,conversationId,fullDetails}:{
  turns:LibraryTurn[];
