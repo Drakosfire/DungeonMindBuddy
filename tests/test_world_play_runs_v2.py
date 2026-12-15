@@ -263,7 +263,7 @@ def test_world_runbook_revision_reads_one_snapshot(application_state_dsn, world_
     ident = str(book.work_object_id)
     _, latest = commit_runbook(ident, "Second")
     plan = create_world_plan(title="Wrong kind", world_id=owner)
-    service.autosave_runbook(ident, "Private draft")
+    service.autosave_runbook(ident, first.markdown)
     queries = []
     execute = psycopg.Cursor.execute
 
