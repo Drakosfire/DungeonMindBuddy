@@ -406,6 +406,20 @@ def test_interrupted_command_kills_child_and_removes_worktree(sandbox, monkeypat
     assert report["cleanup_complete"] and report["error"] == "KeyboardInterrupt"
 
 
+@pytest.mark.parametrize("name", ["hosted-validation", "world-ownership-core", "agent-legacy-import", "rules-only-runtime"])
+def test_app_workstream_root_is_resolved_on_the_runner_step(name):
+    workflow = yaml.load((local.ROOT / ".github/workflows" / f"{name}.yml").read_text(), Loader=yaml.BaseLoader)
+    contracts = []
+    for job in workflow["jobs"].values():
+        assert "DMB_CI_WORKSTREAM_ROOT" not in job.get("env", {})
+        for step in job.get("steps", []):
+            if "scripts/ci_contract.py run " in step.get("run", ""):
+                contracts.append(step)
+    assert contracts
+    for step in contracts:
+        assert step["env"]["DMB_CI_WORKSTREAM_ROOT"] == "${{ runner.temp }}/buddy-ci-app"
+
+
 def test_long_workflows_manual_and_short_security_regressions_preserved():
     for name in ["hosted-validation.yml", "world-ownership-core.yml"]:
         workflow = yaml.load(
