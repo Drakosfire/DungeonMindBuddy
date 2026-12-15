@@ -1,7 +1,8 @@
 import {proposalReview,type BuildProposalReview} from '../api/buildProposalReviewApi';
 import { AskPluginSlotProvider } from "../agentInteraction/AskPluginSlot";
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { legacyPendingKey, pendingTurnSlotLock } from '../agentInteraction/pendingTurnSlot';
 import { webcrypto } from 'node:crypto';
 import { useAgentInteraction } from '../agentInteraction/useAgentInteraction';
 import { AgentInteractionProvider } from '../agentInteraction/AgentInteractionProvider';
@@ -35,8 +36,10 @@ const history: WorldAgentConversationHistoryResponse = { schema: 'dmb_agent_conv
   pointer_revision: 1, conversation_state: 'active', turns: [], next_before_sequence: null };
 let session: ReturnType<typeof useMarkdownCanvasSession>;
 async function proposalSave() {
-  const review = await screen.findByRole('region', {name:'Proposed page change'});
-  return within(review).getByRole('button', {name:'Save', exact:true});
+  return waitFor(() => {
+    const review = screen.getByRole('region', {name:'Proposed page change'});
+    return within(review).getByRole('button', {name:'Save', exact:true});
+  });
 }
 function Controls() {
   session = useMarkdownCanvasSession();
@@ -174,10 +177,17 @@ it('uses the Harness for a discussion follow-up and exposes its durable preview 
 
 it.each(['click', 'enter'])('holds a new Harness request by %s while preserving an uncertain earlier turn', async method => {
   vi.mocked(api.getWorldAgentConversationHistory).mockResolvedValue(history);
-  const key = 'dmb:world-play-pending-turn:v1:elderwyld';
+  const key = legacyPendingKey('elderwyld');
+  const turnId = '44444444-4444-4444-8444-444444444444';
+  const retained = `${key}:retained:${turnId}`;
+  // Model another tab holding the slot while the workbench mounts.
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const lock = navigator.locks.request(pendingTurnSlotLock('elderwyld'), () => gate);
+  onTestFinished(release);
   const pending = JSON.stringify({ schema: 'dmb_world_play_pending_turn_v1', request: {
     schema: 'dmb_agent_turn_request_v1', client_thread_id: '33333333-3333-4333-8333-333333333333',
-    turn_id: '44444444-4444-4444-8444-444444444444', surface: { surface_id: 'build', instance_id: `build:${DOC}` },
+    turn_id: turnId, surface: { surface_id: 'build', instance_id: `build:${DOC}` },
     owner_scope: { kind: 'world', world_id: 'elderwyld' },
     primary_work: { kind: 'build', object_id: DOC, expected_revision: 1, expected_content_sha256: 'a'.repeat(64) },
     client_work_state: 'saved_clean', graph_request: { mode: 'none' }, graph_selection: null,
@@ -200,9 +210,14 @@ it.each(['click', 'enter'])('holds a new Harness request by %s while preserving 
   expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
   expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
   expect(localStorage.getItem(key)).toBe(pending);
+  expect(localStorage.getItem(retained)).toBeNull();
   expect(session.dirty).toBe(false);
-  fireEvent.change(composer, { target: { value: 'What do you know about Edge?' } });
-  expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+  await act(async () => { release(); await lock; });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled());
+  expect(localStorage.getItem(retained)).toBe(pending);
+  expect(localStorage.getItem(key)).toBe(pending);
+  expect(turnApi.postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  expect(proposals.composeBuildProposal).not.toHaveBeenCalled();
 });
 
 it('reloads a proposal and inserts at its original position after the author moves the caret', async () => {
