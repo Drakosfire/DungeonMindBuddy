@@ -1651,3 +1651,24 @@ it.each(["existing body", "selected title"])("keeps the original target when the
   const { capture } = await captureWorldPlanAuthoringTarget(current, () => current, authoringIdentity);
   expect(firstPlanSuggestionPlacement(editor, capture)).toBe(capture);
 });
+
+it.each(['', '# Crossing\n\n'])('replaces the whole final paragraph with a reviewed Scene under %s', async prefix=>{
+  const paragraph='The bell rings.';
+  const {editor,state}=mountedState(prefix+paragraph+'\n');
+  const end=editor.state.doc.content.size-1;
+  editor.commands.setTextSelection({from:end-paragraph.length,to:end});
+  const current=worldState(state);
+  const {target}=await captureWorldPlanAuthoringTarget(current,()=>current,authoringIdentity);
+  const fragment='<!-- dmb-playable-element:v2 kind=beat id=beat:test beat_kind=spine -->\n## Opening Beat\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:test -->\n### Ferry Bell\n\n> [!READ-ALOUD]\n> The ferry bell rings.\n\n> [!GM-NOTE]\n> Play the bell as the cue.';
+  const prepared=await preparePlanAuthoringApplication(target,fragment,'scene-action',()=>current,expectedAgentBinding(),matchingAgentBinding);
+  expect(prepared.afterMarkdown).toBe(prefix+prepared.admitted.canonicalMarkdown);
+  const after=JSON.parse(prepared.afterEditorJson);
+  expect(after.content[prefix?1:0].attrs?.playableElementKind).toBe('beat');
+  expect(after.content[prefix?2:1].attrs?.playableElementKind).toBe('scene');
+  expect(editor.getText()).toContain(paragraph);
+  await applyWorldPlanEditProposal({captured:target,admitted:prepared.admitted,getCurrent:()=>current,
+    expectedAgentBinding:expectedAgentBinding(),getAgentBinding:matchingAgentBinding});
+  expect(editor.getJSON()).toEqual(after);
+  expect(tiptapJsonToSemanticMarkdown(mountedState(prepared.afterMarkdown).editor.getJSON()))
+    .toBe(prepared.afterMarkdown);
+});

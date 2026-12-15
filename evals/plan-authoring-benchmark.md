@@ -750,3 +750,6 @@ remaining absent from Contents. Require one navigable v2 Scene under a
 Beat, no exposed marker, preservation of earlier blocks and no save
 before approval. Exercise the exact final paragraph and a browser range
 including just its preceding separator. Ordinary prose stays prose.
+Test Save with a single paragraph and no preceding title as well.
+Verify that editor JSON and reloaded Markdown both start at the Beat
+without an extra empty paragraph.
