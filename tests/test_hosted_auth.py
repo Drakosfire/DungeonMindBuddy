@@ -54,6 +54,34 @@ class _AsyncASGITestClient:
             return await client.request(method, path, **kwargs)
 
 
+def test_inventory_duration_only_on_successful_inventory_reads():
+    import re
+    from apps.live_control_server.main import HostedRequestTiming
+
+    app = FastAPI()
+    app.add_middleware(HostedRequestTiming)
+    pages = "/api/live/workspace-documents/pages/inventory"
+    plans = "/api/live/workspace-documents/world-plans/page"
+
+    @app.get(pages)
+    @app.get(plans)
+    @app.post(plans)
+    @app.get("/other")
+    async def inventory(deny: bool = False):
+        if deny:
+            raise HTTPException(403)
+        return {"records": []}
+
+    client = _AsyncASGITestClient(app)
+    for path in (pages, plans):
+        response = client.get(path + "?title_query=private&world_id=secret")
+        assert response.json() == {"records": []}
+        assert re.fullmatch(r"buddy;dur=[0-9]+[.][0-9]", response.headers["server-timing"])
+        assert "server-timing" not in client.get(path + "?deny=true").headers
+    assert "server-timing" not in client.post(plans).headers
+    assert "server-timing" not in client.get("/other").headers
+
+
 def _app(
     *,
     principal: DmsPrincipal | None,

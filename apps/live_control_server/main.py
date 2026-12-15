@@ -250,6 +250,7 @@ HOSTED_WORLD_COLLECTION_AUTHORIZERS = {
 PDF_STATBLOCK_REVIEWS_PATH = f"{BUILD_PDF_SOURCES_PATH}/statblock-reviews"
 PDF_STATBLOCK_REVIEW_PATH = f"{PDF_STATBLOCK_REVIEWS_PATH}/{{review_id}}"
 
+_PLAN_INVENTORY_PATH = "/api/live/workspace-documents/world-plans/page"
 HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("POST", "/api/live/worlds/{world_id}/guest-releases"): resolve_hosted_guest_release_world,
     ("GET", "/api/live/worlds/{world_id}/guest-releases/status"): resolve_hosted_guest_release_world,
@@ -401,7 +402,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/workspace-documents/world-runbooks/{document_id}/committed-revision/{revision_n}"): resolve_hosted_runbook_read,
     ("GET", "/api/live/extract-promote/worldbuilding/capabilities"): resolve_hosted_plan_world_context,
     ("GET", "/api/live/workspace-documents/world-plans"): resolve_hosted_plan_world_context,
-    ("GET", "/api/live/workspace-documents/world-plans/page"): resolve_hosted_plan_inventory_page,
+    ("GET", _PLAN_INVENTORY_PATH): resolve_hosted_plan_inventory_page,
     ("GET", "/api/live/workspace-documents/{document_id}/committed-revision"): resolve_hosted_committed_plan,
     ("GET", "/api/live/workspace-documents/{document_id}/committed-revision/{revision_n}"): resolve_hosted_committed_plan,
     ("POST", "/api/live/workspace-documents/world-plans"): resolve_hosted_plan_create,
@@ -668,6 +669,11 @@ class HostedRequestTiming:
                 headers_at = monotonic()
                 if timing is not None:
                     timing.mark("response_start", at=headers_at)
+                if status == 200 and scope["method"] == "GET" and scope["path"] in (
+                    BUILD_PAGE_INVENTORY_PATH, _PLAN_INVENTORY_PATH,
+                ):
+                    duration = f"buddy;dur={(headers_at - started) * 1000:.1f}"
+                    message["headers"] = [*message.get("headers", ()), (b"server-timing", duration.encode("ascii"))]
                 if read is not None and status == 200:
                     message["headers"] = [*message.get("headers", ()),
                                           (read.receipt_header, read.trace_id.encode("ascii"))]

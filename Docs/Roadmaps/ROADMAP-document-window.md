@@ -129,7 +129,13 @@ Read `data-passage-ms`, `data-passage-read` and `data-passage-chars` from the
 rendered document pane after the target text is visible. Compare
 `data-passage-read-ms` with the total to separate the authorized read and digest
 verification from the remaining body render and positioning time. Read
-`data-document-search-ms` from the rendered results. Use a fresh tab with no
+`data-document-search-ms` from the first complete visible matches. Subtract
+`data-search-delay-ms` and the larger of `data-search-build-ms` and
+`data-search-plan-ms` to estimate time after both reads until the frame callback.
+Each parallel read includes JSON decoding and filtering. Compare with its
+optional `data-search-build-server-ms` or `data-search-plan-server-ms` for
+hosted Buddy time through response headers. The difference includes transport
+and browser work. Measure before pagination. Use a fresh tab with no
 reader activation for an uncached sample and reopen the same source immediately
 in that tab for the reuse sample. Record bundle and response cache conditions
 separately from the observation labels.

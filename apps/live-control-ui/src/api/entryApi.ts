@@ -22,10 +22,23 @@ export type WorkspacePageInventoryResponse = WorkspaceDocumentsListResponse & {
   next_before_document_id: string | null;
 };
 
+function inventoryObservation(record?: (ms: number) => void) {
+  if (!record) return undefined;
+  return {
+    receiptHeader: "server-timing",
+    startRequest: () => (value?: string) => {
+      const duration = value?.match(/(?:^|,)\s*buddy;dur=(\d+(?:\.\d+)?)\s*(?:,|$)/)?.[1];
+      if (duration && Number.isFinite(Number(duration))) record(Number(duration));
+    },
+    startJson: () => undefined,
+  };
+}
+
 export function listWorkspacePageInventory(
   filters: { worldId?: string; campaignId?: string; status?: "active" | "discarded"; titleQuery?: string; limit?: number },
   before?: { updatedAt: string; documentId: string },
   signal?: AbortSignal,
+  onServerMs?: (ms: number) => void,
 ): Promise<WorkspacePageInventoryResponse> {
   const query = new URLSearchParams();
   if (filters.worldId) query.set("world_id", filters.worldId);
@@ -40,6 +53,7 @@ export function listWorkspacePageInventory(
   const suffix = query.size ? `?${query}` : "";
   return apiFetch<WorkspacePageInventoryResponse>(
     `/api/live/workspace-documents/pages/inventory${suffix}`, { signal },
+    undefined, undefined, inventoryObservation(onServerMs),
   );
 }
 
@@ -77,6 +91,7 @@ export function listWorldPlanInventoryPage(
   before?: { updatedAt: string; documentId: string },
   signal?: AbortSignal,
   search?: { titleQuery: string; limit: number },
+  onServerMs?: (ms: number) => void,
 ): Promise<WorldPlanInventoryPage> {
   const query = new URLSearchParams({ world_id: worldId });
   if (before) {
@@ -90,6 +105,7 @@ export function listWorldPlanInventoryPage(
   return apiFetch<WorldPlanInventoryPage>(
     `/api/live/workspace-documents/world-plans/page?${query}`,
     { signal },
+    undefined, undefined, inventoryObservation(onServerMs),
   );
 }
 

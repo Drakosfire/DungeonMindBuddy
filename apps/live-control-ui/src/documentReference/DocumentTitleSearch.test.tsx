@@ -128,6 +128,40 @@ it('chooses a World inside the Home dialog using the toolbar shortcut', async ()
   }
 });
 
+it('reports only complete current reads, ignoring cancelled and partial searches', async () => {
+  const result = { records: [{ document_id: id, title, world_id: worldId, status: 'active',
+    updated_at: '2026-12-10T00:00:00Z', kind: 'worldbuilding_source', content_status: 'committed' }] } as Awaited<ReturnType<typeof listWorkspacePageInventory>>;
+  let finish!: () => void;
+  vi.mocked(listWorkspacePageInventory).mockReset()
+    .mockImplementationOnce((_, __, ___, record) => new Promise(resolve => {
+      finish = () => { record?.(99); resolve(result); };
+    }))
+    .mockImplementation(async (_, __, ___, record) => { record?.(12); return result; });
+  vi.mocked(listWorldPlanInventoryPage).mockReset()
+    .mockImplementation(async (_, __, ___, ____, record) => {
+      record?.(15);
+      return { records: [] } as Awaited<ReturnType<typeof listWorldPlanInventoryPage>>;
+    });
+  const view = render(<DocumentTitleSearch worldId={worldId} onResultsReady={vi.fn()} />);
+  try {
+    const input = screen.getByRole('searchbox');
+    const row = view.container.firstElementChild;
+    fireEvent.change(input, { target: { value: 'old' } });
+    fireEvent.change(input, { target: { value: 'current' } });
+    await waitFor(() => expect(row).toHaveAttribute('data-document-search-ms'));
+    await act(async () => finish());
+    expect(row).toHaveAttribute('data-search-build-server-ms', '12.0');
+    expect(row).toHaveAttribute('data-search-plan-server-ms', '15.0');
+    vi.mocked(listWorldPlanInventoryPage).mockRejectedValueOnce(new Error('failed'));
+    fireEvent.change(input, { target: { value: 'new' } });
+    await screen.findByRole('button', { name: 'Retry search' });
+    expect(row).not.toHaveAttribute('data-document-search-ms');
+    expect(row).not.toHaveAttribute('data-search-build-server-ms');
+  } finally {
+    view.unmount();
+  }
+});
+
 it('keeps unchanged results mounted without reformatting them during inspection', async () => {
   const updated_at = '2026-12-10T00:00:00Z';
   const record = { document_id: id, title, world_id: worldId, status: 'active', updated_at };
