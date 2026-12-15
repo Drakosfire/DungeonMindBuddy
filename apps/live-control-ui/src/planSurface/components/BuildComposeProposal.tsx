@@ -8,7 +8,7 @@ import { composeBuildProposal, getBuildProposal, getBuildProposalPrompt, listBui
   type BuildProposalRecord } from '../../api/buildDocumentProposalApi';
 import { getAgentNativeBodyExcerpt, getWorldAgentConversationHistory, postWorldAgentNewConversation, getWorldAgentNewConversationStatus } from '../../api/liveApi';
 import type { WorldAgentConversationHistoryResponse } from '../../api/types';
-import type { BuildComposeBridge, CapturedBuildInsertion } from '../../buildSurface/buildComposeBridge';
+import { NoProsePlacement, type BuildComposeBridge, type CapturedBuildInsertion } from '../../buildSurface/buildComposeBridge';
 import { admitMarkdownInsertion } from '../../documentEditing/markdownInsertion';
 import { WorldPlanAgentAnswer } from './WorldPlanAgentAnswer';
 import { SourceCitationEvidence } from './SourceCitationEvidence';
@@ -113,9 +113,11 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
       catch(reason){
         if (offerImageMove) {
           try { selectedImage = Boolean(start.bridge.captureImageMoves?.().selected); }
-          catch { /* A non-image selection retains the normal placement guidance. */ }
+          catch { /* No image move is available. */ }
         }
-        if (!selectedImage) return {placementError:reason instanceof Error?reason.message:'Choose where this writing should go.'};
+        const optionalProse = contextualPlacement && !requirePassage && !useImageAbove && !passageOnly;
+        if (!selectedImage && !(optionalProse && reason instanceof NoProsePlacement))
+          return {placementError:reason instanceof Error?reason.message:'Choose where this writing should go.'};
       }
       if(captured && (captured.basis.world_id!==snapshot.world_id||captured.basis.document_id!==snapshot.document_id
         ||captured.basis.registry_revision!==snapshot.registry_revision||captured.basis.content_sha256!==snapshot.content_sha256

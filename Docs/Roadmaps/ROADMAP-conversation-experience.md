@@ -54,6 +54,8 @@ flowchart TD
 
 ### Objective recovery before P12
 
+[Build placement](../Reports/REPORT-pi-conversation.md#ordinary-build-messages-without-prose-placement) is optional on ordinary Send. Test the first message after creating a page as well as a reloaded page.
+
 Buddy owns an accepted objective until the user changes direction, the intended result is verified or a specific blocker remains. Passing a transport check or producing prose does not satisfy an edit. Keep the same conversation and operation. Use the existing Pi loop and host ledger. No second planner, retry queue or session store.
 
 | Observation | Next action | Boundary |
