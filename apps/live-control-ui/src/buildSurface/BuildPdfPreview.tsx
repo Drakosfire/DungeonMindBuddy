@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { PdfAdventureEventReview } from "./PdfAdventureEventReview";
 import { StartPdfStatblockReview } from "./StartPdfStatblockReview";
 import { completePdfTextLines, hasClippedPdfTextLine, pdfTextBoundsOverlap } from "./completePdfTextLines";
-import { hasRecognizablePdfStatblockStructure, PdfStatblockCandidate } from "./PdfStatblockCandidate";
+import { PdfStatblockCandidate } from "./PdfStatblockCandidate";
 import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
 import { openRetainedPdf, PdfUploadError, uploadPdfSource, pdfRegionKey, readRetainedPdfRegions, retainedPdfKey, type PdfLocator, type PdfReceipt, type RetainedPdf } from "../api/retainedPdfRegions";
@@ -83,7 +83,7 @@ export function CropOcr({ worldId, region, hasPdfText }: { worldId: string; regi
       {imageOnly && <p role="status">OCR found an image in this region without transcribing any text.</p>}
       {text && !imageOnly && <label>{review ? `Buddy’s review · Page ${region.page}` : "OCR transcription"}<textarea readOnly rows={8} value={text} /></label>}
       {!review && text && !imageOnly && <PdfAdventureEventReview key={pdfRegionKey(region)} worldId={worldId} locator={region} text={text} />}
-      {!review && text && !imageOnly && hasRecognizablePdfStatblockStructure(text) && <PdfStatblockCandidate text={text} locator={region} />}
+      {!review && text && !imageOnly && <PdfStatblockCandidate requireComplete text={text} locator={region} />}
     </div>
   );
 }
