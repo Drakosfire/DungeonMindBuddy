@@ -474,7 +474,7 @@ def _validate_completion_app_access(conn, context, pointer, authorize_current_ac
 @storage_phase("completion_binding_validation")
 def _validated_base_execution_locked(
     conn, turn: Turn, result: TurnResult, *, prepared_recovery: bool = False,
-    mixed_output_context=None, native_output_verified=False, revision_receipt=None,
+    mixed_output_context=None, native_output_verified=False, revision_result=None,
 ):
     """Validate the unchanged base-domain completion without committing a Turn."""
     from .native_execution import SurfaceNativeExecutionV1, BuildPendingExecutionV1
@@ -485,7 +485,9 @@ def _validated_base_execution_locked(
             raise ApplicationStateValidationError('Shared native completion requires its locked producing-output owner')
         if result is None or result.completion is None or result.claim_graph_event_ids != {} or result.build_section_bindings:
             raise ApplicationStateValidationError('Shared native completion requires its exact native binding')
-        binding=CompletionBindingEventV1(kind='completion_binding',event_id=uuid4(),revision_receipt=revision_receipt,
+        binding=CompletionBindingEventV1(kind='completion_binding',event_id=uuid4(),
+            revision_no_change=revision_result if isinstance(revision_result, str) else None,
+            revision_receipt=None if isinstance(revision_result, str) else revision_result,
             sequence=len(turn.graph_context_execution.events),provider_attempt_id=result.producing_provider_attempt_id,
             completion_sha256=canonical_sha256(result.completion),claim_graph_event_ids={})
         try:
@@ -6413,15 +6415,15 @@ class AgentConversationService:
                 except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 native_output_verified = True
-            saved_revision = None
+            revision_result = None
             if native_output_verified and native_output_proof is not None:
                 from . import revision_commit, revision_output
 
                 if revision_output.eligible(turn.graph_context_execution) != (revision_authority is not None):
                     raise ApplicationStateValidationError("Revision requires its own authorized completion")
                 if revision_authority is not None:
-                    saved_revision = revision_commit.commit(conn, turn, native_output_proof, **revision_authority)
-            execution = _validated_base_execution_locked(conn, turn, result, revision_receipt=saved_revision,
+                    revision_result = revision_commit.commit(conn, turn, native_output_proof, **revision_authority)
+            execution = _validated_base_execution_locked(conn, turn, result, revision_result=revision_result,
                 prepared_recovery=prepared_recovery, native_output_verified=native_output_verified)
             with storage_phase("completion_before_turn_write"):
                 if pending_current_access is not None:

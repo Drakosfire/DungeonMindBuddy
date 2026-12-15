@@ -476,7 +476,10 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 assert expected in revision["author_correction"]
                 assert not rules["lookups"]
                 wording_inputs.append(packet["instructions"])
-                self.text = json.dumps(dict(replacement=None if empty_first and len(wording_inputs) == 1 else expected + "."))
+                result = dict(replacement=None if empty_first and len(wording_inputs) == 1 else expected + ".")
+                if empty_first and len(wording_inputs) > 1:
+                    result["outcome"] = "revised"
+                self.text = json.dumps(result)
                 return await super().handle_async_request(req)
             if reply_relation:
                 segment = dict(kind="discussion", text="The revision concerns the number of bells.")

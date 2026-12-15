@@ -16,6 +16,24 @@ from tests.test_native_plan_assertions import lane as lane
 from tests.test_surface_native_build_ordinary import _fresh_case
 
 
+@pytest.mark.parametrize("outcome", ["already_present", "absent_account", "needs_detail", "multiple_passages"])
+def test_confirmed_no_change_contract(outcome):
+    from types import SimpleNamespace
+    from application_state.agent_conversation.revision_output import no_change_text, wording
+
+    first = SimpleNamespace(prior_empty_wording=None)
+    second = SimpleNamespace(prior_empty_wording='{"replacement":null}')
+    reason = dict(replacement=None, outcome=outcome)
+    assert wording(reason, second).outcome == outcome
+    assert no_change_text(outcome).endswith("Nothing was saved.")
+    for invalid in (dict(replacement=None), dict(replacement=None, outcome="revised"),
+                    dict(reason, replacement="Unrelated edit."), dict(reason, outcome="guess")):
+        with pytest.raises(ValueError):
+            wording(invalid, second)
+    with pytest.raises(ValueError):
+        wording(reason, first)
+
+
 @pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "second_unknown"])
 def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     case, send, snapshot, before, offer_id, source, old, new, correction = prepare(lane, tmp_path, monkeypatch)
@@ -32,7 +50,10 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
             if (fault, len(attempts)) in {("unknown", 1), ("second_unknown", 2)}:
                 raise httpx.ReadTimeout("lost writer reply", request=req)
             empty = fault == "still_empty" or (fault in {"no_wording", "second_unknown"} and len(attempts) == 1)
+            assert ("outcome" in candidate) == (len(attempts) == 2)
             candidate = dict(replacement=None if empty else new)
+            if len(attempts) == 2:
+                candidate["outcome"] = "needs_detail" if empty else "revised"
         return original(req, body, candidate)
 
     monkeypatch.setattr(case.writer, "output_response", respond)
@@ -81,7 +102,14 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     if fault == "still_empty":
         assert len(attempts) == 2 and inputs[0] != inputs[1]
         assert receipt is None and before == after
-        assert "Nothing was saved" in turn.assistant_text
+        assert turn.graph_context_execution.events[-1].revision_no_change == "needs_detail"
+        assert replayed.graph_context_execution.events[-1].revision_no_change == "needs_detail"
+        assert "more detail" in turn.assistant_text and "Nothing was saved" in turn.assistant_text
+        events = list(turn.graph_context_execution.events)
+        events[-1] = events[-1].model_copy(update={"revision_no_change": "already_present"})
+        changed = turn.graph_context_execution.model_copy(update={"events": events})
+        with pytest.raises(ValueError, match="No-change outcome"):
+            revision_commit.receipt(turn.model_copy(update={"graph_context_execution": changed}))
         return
     if fault in {"unknown", "second_unknown"}:
         assert len(attempts) == (1 if fault == "unknown" else 2)

@@ -1809,7 +1809,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 assert revision["latest_author_reply"] == self.adapter.turn.user_text
                 assert not rules["lookups"]
                 self.revision_input = revision
-                return self.output_response(req, body, dict(replacement=getattr(self, "replacement", None)))
+                replacement = getattr(self, "replacement", None)
+                result = dict(replacement=replacement)
+                if "outcome" in body["text"]["format"]["schema"]["properties"]:
+                    result["outcome"] = "needs_detail" if replacement is None else "revised"
+                return self.output_response(req, body, result)
             placement_question = contextual in {"ambiguous", "missing"} and self.adapter.request.message == message
             if placement_question or requested_work == "clarify_request":
                 mode = False

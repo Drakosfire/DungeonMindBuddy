@@ -50,6 +50,17 @@ def receipt(turn):
     execution = turn.graph_context_execution
     events = getattr(execution, "events", ())
     receipts = [e for e in events if getattr(e, "revision_receipt", None) is not None]
+    if events and (reason := getattr(events[-1], "revision_no_change", None)):
+        from .revision_output import eligible, no_change_text, producing_writer
+        from .types import CompletionBindingEventV1
+        writer = producing_writer(execution)
+        if (type(events[-1]) is not CompletionBindingEventV1 or turn.status != "completed"
+                or receipts or events[-1].revision_replay or not eligible(execution)
+                or writer is None or writer.prior_empty_wording is None
+                or events[-1].provider_attempt_id != writer.provider_attempt_id
+                or turn.assistant_text != no_change_text(reason)):
+            raise ValueError("No-change outcome differs from its completed reassessment")
+        return None
     if not receipts:
         if turn.status == "completed" and events and getattr(events[-1], "kind", None) == "completion_binding":
             from .revision_output import SAVED, eligible
@@ -137,7 +148,7 @@ def writer_input(conn, turn, readers):
 
 def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_write, write_paragraph):
     """Called only after the shared producer proof and captured answer match the locked turn."""
-    from .revision_output import FORMAT, Wording, verify_messages
+    from .revision_output import FORMAT, producing_writer, verify_messages, wording
     from .source_writer_output import strict_json
     from application_state.content import pages
     from .revision_destination import paragraph_identity
@@ -145,9 +156,10 @@ def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_wr
     body = strict_json(proof.prepared_request_json)
     if body["text"]["format"]["name"] != FORMAT:
         raise ApplicationStateConflictError("Expected a verified passage writer")
-    replacement = Wording.model_validate(strict_json(proof.raw_output_json)).replacement
+    result = wording(strict_json(proof.raw_output_json), producing_writer(turn.graph_context_execution))
+    replacement = result.replacement
     if replacement is None:
-        return None
+        return result.outcome
     prepared = writer_input(conn, turn, readers)
     if prepared.prompt() != verify_messages(turn.graph_context_execution, body):
         raise ApplicationStateConflictError("Revision writer input changed")
