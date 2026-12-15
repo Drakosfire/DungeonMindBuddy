@@ -1,0 +1,241 @@
+const assert = require("node:assert/strict");
+const { writeFileSync } = require("node:fs");
+const { chromium } = require(process.env.DMB_BENCHMARK_PLAYWRIGHT);
+const env = process.env;
+const origin = env.DMB_BENCHMARK_BROWSER_ORIGIN;
+const world = env.DMB_BENCHMARK_WORLD;
+const prep = origin + "/plan?world=" + world + "&documentId=" + env.DMB_BENCHMARK_DOCUMENT_ID;
+const headers = { authorization: "Bearer " + env.DMB_BENCHMARK_BROWSER_TOKEN };
+const result = {};
+async function run() {
+  assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  const browser = await chromium.launch({ executablePath: env.DMB_BENCHMARK_CHROMIUM });
+  const context = await browser.newContext({ serviceWorkers: "block" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7000);
+  try {
+    await context.route("**/*", (route) => {
+      if (new URL(route.request().url()).origin !== origin) return route.abort();
+      return route.continue({ headers: { ...route.request().headers(), ...headers } });
+    });
+    page.on("response", (r) => {
+      if (r.status() >= 400) console.log(r.status(), new URL(r.url()).pathname);
+    });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const composer = page.getByPlaceholder("Ask Buddy, or tell it what to change…");
+    async function open() {
+      await page.goto(prep);
+      if (!(await composer.isVisible()))
+        await page.locator(".plan-conversation-dock__launcher").getByRole("button").click();
+      await composer.waitFor();
+      await page
+        .locator(".world-plan-visual-editor .ProseMirror:visible")
+        .getByText("At noon the bakers serve apple pie beneath the orchard trees.", { exact: true })
+        .waitFor();
+    }
+    const api = "/api/live/agent/worlds/" + world;
+    const read = async (path, data) => {
+      const resp = await context.request.fetch(origin + path, {
+        headers,
+        maxRedirects: 0,
+        method: data ? "POST" : "GET",
+        data,
+      });
+      assert.equal(resp.status(), 200, path);
+      return resp.json();
+    };
+    const graph = async () =>
+      (await read("/api/live/native-graph-explorer/graph", { managed_world_id: world })).graph;
+    const before = (result.before = await graph());
+    assert.equal(before.completeness.status, "complete");
+    assert.equal(before.capabilities.allows_custom_predicates, true);
+    assert.deepEqual(before.edges, []);
+    const names = before.nodes.map((x) => x.name).sort();
+    assert.deepEqual(names, ["Elira Vale", "Northern Watch", "Old Mill"]);
+    async function fresh(title) {
+      await button("New conversation").click();
+      await button("Conversation history").click();
+      await page.getByTitle("Untitled conversation", { exact: true }).first().click();
+      await page.getByLabel("Conversation actions").click();
+      await button("Rename conversation").click();
+      await page.getByLabel("Conversation name").fill(title);
+      await button("Save name").click();
+      await page.getByLabel("Select " + title).waitFor();
+      await button("Close conversations").click();
+    }
+    const write = "Elira Vale leads the Northern Watch. Save that relationship.";
+    const lookup = "Who leads the Northern Watch?";
+    await open();
+    await fresh("[TEST] Old Mill Connect");
+    const posts = (result.posts = []);
+    const turn = origin + "/api/live/agent/turn";
+    const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
+    const trace = (id) => read(api + "/conversation/turns/" + id + "/context-trace");
+    let started;
+    const { promise: dropped, resolve, reject } = Promise.withResolvers();
+    const failed = page.waitForEvent("requestfailed", { predicate: (r) => r.url() === turn, timeout: 95000 });
+    await page.route(turn, async (route) => {
+      try {
+        const request = route.request();
+        const id = request.postDataJSON().turn_id;
+        posts.push(id);
+        if (posts.length > 1) return route.fallback();
+        const reply = await route.fetch({
+          headers: { ...request.headers(), ...headers },
+          maxRedirects: 0,
+          timeout: 90000,
+        });
+        assert.equal(reply.status(), 200);
+        assert.match(await reply.text(), /graph_write_receipt/);
+        result.write = await outcome(id);
+        const after = (result.after = await graph());
+        assert.equal(after.edges.length, 1);
+        const edge = after.edges[0];
+        const saved = result.write.saved_turn;
+        assert.equal(saved.graph_write_receipt.assertion_id, edge.id);
+        await route.abort("failed");
+        result.dropMs = performance.now() - started;
+        resolve();
+      } catch (e) {
+        await route.abort().catch(() => {});
+        reject(e);
+      }
+    });
+    async function send(text) {
+      await composer.fill(text);
+      started = performance.now();
+      await button("Send message").click();
+    }
+    await send(write);
+    const [, lost] = await Promise.all([dropped, failed]);
+    assert.equal(lost.postDataJSON().turn_id, posts[0]);
+    const link = (name) => page.getByRole("link", { name: "Open saved " + name });
+    await link("relationship").waitFor({ timeout: 25000 });
+    result.recoveredMs = performance.now() - started;
+    result.trace = await trace(result.write.saved_turn.turn_id);
+    const saved = result.write.saved_turn;
+    const edge = result.after.edges[0];
+    assert.equal(saved.client_turn_id, posts[0]);
+    assert.equal(saved.user_text, write);
+    assert.equal(saved.status, "completed");
+    assert.equal(saved.sequence, 1);
+    assert.equal(saved.graph_write_receipt.node_id, edge.source_id);
+    assert.equal(result.after.completeness.status, "complete");
+    assert.equal(posts.length, 1);
+    await page.getByText(write, { exact: true }).waitFor();
+    function checkPrep(turn) {
+      assert.equal(turn.world_id, world);
+      assert.equal(turn.provenance.surface_id, "plan");
+      const work = turn.provenance.primary_work;
+      assert.equal(work.resolution, "resolved");
+      assert.equal(work.kind, "plan");
+      assert.equal(work.object_id, env.DMB_BENCHMARK_DOCUMENT_ID);
+      assert.equal(work.revision_n, 1);
+    }
+    checkPrep(saved);
+    assert.equal(saved.assistant_text, "Saved in Graph — Elira Vale → leads → Northern Watch.");
+    async function checkReply() {
+      await page.getByRole("log").getByText(saved.assistant_text, { exact: true }).waitFor();
+      for (const [name, key, id] of [
+        ["node", "node", edge.source_id],
+        ["relationship", "edge", edge.id],
+      ]) {
+        const target = new URL(await link(name).getAttribute("href"), origin);
+        assert.equal(target.origin, origin);
+        assert.equal(target.pathname, "/graph");
+        assert.equal(target.searchParams.get("world"), world);
+        assert.equal(target.searchParams.get(key), id);
+      }
+    }
+    await checkReply();
+    assert.equal(result.trace.attempts[0].terminal_status, "completed");
+    assert(
+      result.trace.attempts[0].observations.some(
+        (o) => o.kind === "provider_call" && o.provider === "typesafe" && o.outcome === "response_received",
+      ),
+    );
+    assert.deepEqual(result.after.nodes, before.nodes);
+    const idFor = (name) => before.nodes.find((n) => n.name === name).id;
+    assert.deepEqual(edge, {
+      id: edge.id,
+      source_id: idFor("Elira Vale"),
+      target_id: idFor("Northern Watch"),
+      predicate: "leads",
+    });
+    assert.equal(result.trace.attempts.length, 1);
+    const actions = result.trace.attempts[0].observations.filter((x) => x.kind === "pi_action");
+    assert.deepEqual(
+      actions.map((x) => x.stage),
+      ["selected", "invoked", "committed"],
+    );
+    assert(actions.every((x) => x.tool === "graph_connect" && x.operation_id === actions[0].operation_id));
+    assert.equal(actions[2].assertion_id, edge.id);
+    const heading = (name) => page.getByRole("heading", { name, exact: true });
+    await open();
+    await link("node").click();
+    await heading("Elira Vale").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("node"), edge.source_id);
+    await open();
+    await link("relationship").click();
+    const relationship = page.getByRole("region", { name: "Saved relationship" });
+    await relationship.waitFor();
+    await page.reload();
+    await relationship.waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("edge"), edge.id);
+    assert.match(await relationship.innerText(), /Elira Vale → leads → Northern Watch/);
+    await button("Northern Watch, location").click();
+    await heading("Northern Watch").waitFor();
+    await open();
+    await fresh("[TEST] Old Mill Lookup");
+    assert.equal(await link("relationship").count(), 0);
+    await send(lookup);
+    const fact = page.getByRole("region", { name: "World Graph fact" });
+    await fact.first().waitFor({ timeout: 90000 });
+    result.lookupMs = performance.now() - started;
+    result.fact = await fact.allInnerTexts();
+    assert.equal(posts.length, 2);
+    result.lookup = await outcome(posts[1]);
+    const found = result.lookup.saved_turn;
+    result.lookupTrace = await trace(found.turn_id);
+    assert.notEqual(found.conversation_id, saved.conversation_id);
+    assert.equal(found.sequence, 1);
+    assert.equal(found.user_text, lookup);
+    checkPrep(found);
+    assert.equal(found.client_turn_id, posts[1]);
+    assert.equal(found.status, "completed");
+    assert(!found.graph_write_receipt);
+    assert.equal(result.lookupTrace.attempts.length, 1);
+    assert(
+      result.lookupTrace.attempts[0].native_assertion_steps.some(
+        (step) => step.revision_id === result.after.revision_id && step.assertion_ids.includes(edge.id),
+      ),
+    );
+    assert.match(result.fact.join(" "), /Elira Vale leads (the )?Northern Watch/i);
+    await button("Conversation history").click();
+    await page.getByTitle("[TEST] Old Mill Connect", { exact: true }).first().click();
+    await button("Continue conversation").click();
+    await link("relationship").waitFor();
+    await open();
+    await link("relationship").waitFor();
+    await page.getByText(write, { exact: true }).waitFor();
+    assert.equal(
+      new URL(await link("relationship").getAttribute("href"), origin).searchParams.get("edge"),
+      edge.id,
+    );
+    await checkReply();
+    assert.equal((await outcome(posts[0])).saved_turn.turn_id, saved.turn_id);
+    assert.deepEqual(await graph(), result.after);
+    assert.equal(posts.length, 2);
+    result.resumed = true;
+  } catch (e) {
+    console.log((await page.locator("body").ariaSnapshot()).slice(-950));
+    throw e;
+  } finally {
+    writeFileSync(env.DMB_BENCHMARK_BROWSER_RESULT, JSON.stringify(result, null, 2));
+    await browser.close();
+  }
+}
+run().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
