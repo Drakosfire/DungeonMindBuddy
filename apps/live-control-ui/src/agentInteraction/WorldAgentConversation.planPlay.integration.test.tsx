@@ -244,10 +244,12 @@ function ProposalFixture() {
     agent.updateThread({ ...thread, worldPlanProposalHistory: "world_plan_proposals_v1", turns: [proposal] });
   }}>Seed Plan proposal</button>;
 }
-function NewerPendingFixture() {
+const pendingSurfaceTurn = "88888888-8888-4888-8888-888888888888";
+function NewerPendingFixture({surface}: {surface: "plan" | "play" | "build"}) {
   const state = useWorldAgentConversationState();
   return <><button type="button" onClick={() => state?.setPendingTurn({ surface: "plan", turnId: "newer-client-request" })}>Seed newer pending request</button>
-    <button type="button" data-verified-count={state?.history?.turns.length} onClick={() => state?.setHistoryRefreshNonce(value => value + 1)}>Refresh shared history fixture</button>
+    <button type="button" onClick={() => state?.setPendingTurn({surface, turnId: pendingSurfaceTurn})}>Seed current surface request</button>
+    <button type="button" data-verified-count={state?.history?.turns.length} data-verified-turn={state?.history?.turns.at(-1)?.turn_id} onClick={() => state?.setHistoryRefreshNonce(value => value + 1)}>Refresh shared history fixture</button>
     <button type="button" onClick={() => {
       const conversationId = "22222222-2222-4222-8222-222222222222";
       state?.setHistory(current => current ? {...current, turns: [], conversation_id: conversationId,
@@ -280,7 +282,7 @@ function Harness({ blank=false,guided=false,repeatCorrelation,initial = "plan", 
       <button type="button" onClick={() => { selectedWorld.id = "world-two"; setWorld("world-two"); }}>Switch World</button>
       <button type="button" onClick={() => setRunRevision(value => value === 3 ? 4 : 3)}>Switch Run revision</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
-      <ProposalFixture /><NewerPendingFixture />
+      <ProposalFixture /><NewerPendingFixture surface={surface} />
       {surface === "plan" ? <PlanPublisher documentId={blank ? null : documentId} editBridge={editBridge} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
       {editContent ? <SceneEditorFixture content={editContent} allowed={!sessionCopy} onUnsubmitted={setSessionCopy} /> : null}
       <AgentInteractionChrome />
@@ -2414,25 +2416,20 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.capture).toHaveBeenCalledTimes(2);
     expect(bridge.insert).not.toHaveBeenCalled();
   });
-  it.each(["plan", "play", "build"] as const)("reuses Build page history and demand-loads %s conversation history", async initial => {
+  it.each(["plan", "play", "build"] as const)("demand-loads %s conversation history", async initial => {
     render(<Harness initial={initial} />);
     const open = await screen.findByRole("button", { name: "Open", exact: true });
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    if (initial === "build") {
-      await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(1));
-    } else {
-      expect(getWorldAgentConversationHistory).not.toHaveBeenCalled();
-    }
+    await act(async () => {});
+    expect(readActiveConversationMessages).not.toHaveBeenCalled();
     fireEvent.click(open);
-    await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(readActiveConversationMessages).toHaveBeenCalledTimes(1));
     await screen.findByText("Original Plan answer");
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Keep my draft" } });
-    fireEvent.click(screen.getByRole("button", { name: initial === "plan" ? "Close chat" : "Close conversation", exact: true }));
-    const count = vi.mocked(getWorldAgentConversationHistory).mock.calls.length;
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(count);
+    fireEvent.click(screen.getByRole("button", { name: "Close conversation", exact: true }));
+    await act(async () => {});
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Open", exact: true }));
-    await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(initial === "build" ? count : count + 1));
+    await waitFor(() => expect(readActiveConversationMessages).toHaveBeenCalledTimes(initial === "build" ? 1 : 2));
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Keep my draft");
     expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
@@ -2441,14 +2438,25 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each(["plan", "play", "build"] as const)("continues %s pending-turn reconciliation with Buddy closed", async initial => {
     render(<Harness initial={initial} />);
-    await screen.findByRole("button", { name: "Open", exact:true });
-    if (initial === "build") {
-      await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(1));
-    } else {
-      expect(getWorldAgentConversationHistory).not.toHaveBeenCalled();
-    }
-    fireEvent.click(screen.getByRole("button", {name:"Seed newer pending request"}));
-    await waitFor(() => expect(getWorldAgentConversationHistory).toHaveBeenCalledTimes(initial === "build" ? 2 : 1));
+    // A same-tab pending turn originates from an already activated controller.
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    await screen.findByText("Original Plan answer");
+    fireEvent.click(screen.getByRole("button", { name: "Close conversation" }));
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(1);
+    const reply = turn(initial === "plan" ? "plan" : "play", 2, "Background answer");
+    const terminal = {
+      ...reply, turn_id: pendingSurfaceTurn,
+      idempotency_key: await expectedHistoryCorrelationKey(WORLD, pendingSurfaceTurn),
+      provenance: initial === "build" ? {...reply.provenance, surface_id: "build" as const,
+        surface_instance_id: "build-instance", primary_work: {...reply.provenance.primary_work,
+          kind: "build" as const, object_id: "source-one"}} : reply.provenance,
+    };
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),
+      schema: "dmb_agent_conversation_history_v3", turns: [terminal]});
+    fireEvent.click(screen.getByRole("button", { name: "Seed current surface request" }));
+    const shared = screen.getByRole("button", { name: "Refresh shared history fixture" });
+    await waitFor(() => expect(shared).toHaveAttribute("data-verified-turn", pendingSurfaceTurn));
+    expect(readActiveConversationMessages).toHaveBeenCalledTimes(initial === "build" ? 3 : 2);
     expect(screen.getByRole("button", { name:"Open", exact:true })).toBeInTheDocument();
     expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
