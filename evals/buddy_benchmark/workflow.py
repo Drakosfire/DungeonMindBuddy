@@ -1942,6 +1942,7 @@ def action_report(manifest_path, *, expected_sha256=None):
     for case in cases:
         observation = json.loads(read_pin(case["observation"], path.parent))
         kind = case.get("kind", "conversation_only")
+        inventory = None
         if "turn_inventory" in case:
             inventory = json.loads(read_pin(case["turn_inventory"], path.parent))
             client_id = (json.loads(read_pin(observation["request"], path.parent))["turn_id"]
@@ -1975,7 +1976,7 @@ def action_report(manifest_path, *, expected_sha256=None):
         elif kind == "plan_cards":
             from .plan_cards import assess_plan_cards
 
-            assessment = assess_plan_cards(case["id"], observation, path.parent)
+            assessment = assess_plan_cards(case["id"], observation, path.parent, inventory=inventory)
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}

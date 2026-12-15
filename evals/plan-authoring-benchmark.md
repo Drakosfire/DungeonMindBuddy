@@ -772,3 +772,7 @@ A clean writer request alone leaves source acquisition unproven.
 PLAN-CARDS-1 now [checks the saved SDK messages](../Docs/Reports/REPORT-pi-conversation.md#mounted-plan-writer-messages)
 against the proposal's producing attempt. Retain the independent acquisition
 requirement even when the messages are clean.
+
+On the selected-only Plan case check reader attempts as well as messages.
+A recent-session query counts even with zero ended sessions. The mandatory
+saved Plan revision check remains separate.

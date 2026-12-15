@@ -109,7 +109,21 @@ def _selected_source_only(envelope, *, turn, world, conversation):
     return False if found else None
 
 
-def assess_plan_cards(case, observation, base):
+def _source_attempts(inventory, client_turn):
+    if inventory is None or "source_starts" not in inventory:
+        return None
+    if inventory["client_turn_id"] != client_turn or not isinstance(inventory["source_starts"], list):
+        raise ValueError("Plan source inventory differs from the submitted request")
+    attempts = []
+    for row in inventory["source_starts"]:
+        if row["entry"] not in inventory["entries"] or type(row["scoped"]) is not bool:
+            raise ValueError("Source observation lacks a matching Python entry")
+        if row["scoped"]:
+            attempts.append(row["entry"][:2])
+    return attempts
+
+
+def assess_plan_cards(case, observation, base, *, inventory=None):
     from .workflow import _request_turns, read_pin
 
     fixture_bytes = FIXTURE.read_bytes()
@@ -159,6 +173,7 @@ def assess_plan_cards(case, observation, base):
         messages = _selection_messages(read_pin(observation["writer_prompt"], base), reference, fixture)
     source = _selected_source_only(trace, turn=turn["turn_id"], world=world,
                                    conversation=history["conversation_id"])
+    attempts = _source_attempts(inventory, request["turn_id"])
     result = _assessment({
         "single_submission": browser["plan_keyboard_send"]["turn_posts"] == 1,
         "staged_plan_proposal": staged,
@@ -166,10 +181,11 @@ def assess_plan_cards(case, observation, base):
         "rendered_review": bool(visible and rendered["save_enabled"]
                                 and rendered["text"].partition("\n")[0].strip() == fixture["title"]
                                 and all(term in rendered["text"].casefold() for term in terms)),
-        "selected_source_only": False if messages is False else source,
+        "selected_source_only": False if messages is False or attempts else source,
         "typed_playable_scene": _has_scene_card(markdown, fixture["title"]),
         "committed_plan_unchanged": before == after,
     })
+    result["observed_source_attempts"] = attempts
     result["selection_only_writer_messages"] = messages
     result["fixture_binding"] = {
         "plan_cards": digest,

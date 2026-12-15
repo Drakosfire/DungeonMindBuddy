@@ -819,7 +819,7 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
                           "body": {"turn_id": durable, "world_id": world, "attempts": [attempt]}},
     }
 
-    def assess(name, writer=None):
+    def assess(name, writer=None, *, inventory=None):
         folder = tmp_path / name
         observation = {"fixture_sha256": sha256(fixture_bytes).hexdigest()}
         if writer is not None:
@@ -836,7 +836,7 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
             immutable_save(folder, key, item)
             path = folder / f"{key}.json"
             observation[key] = {"path": path.name, "sha256": sha256(path.read_bytes()).hexdigest()}
-        return assess_plan_cards(fixture["id"], observation, folder)
+        return assess_plan_cards(fixture["id"], observation, folder, inventory=inventory)
 
     wrong = assess("wrong")
     assert wrong["status"] == "fail"
@@ -869,6 +869,15 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
     clean = assess("writer_clean", packet())
     assert clean["selection_only_writer_messages"] is True
     assert clean["status"] == "unproven" and clean["checks"]["selected_source_only"] is None
+    entry = ["application_state.play.session_evidence", "recent_session_evidence", 45]
+    inventory = {"client_turn_id": submitted, "entries": [entry],
+                 "source_starts": [dict(entry=entry, scoped=False)]}
+    assert assess("other_worker", packet(), inventory=inventory)["status"] == "unproven"
+    inventory["source_starts"][0]["scoped"] = True
+    queried = assess("session_attempt", packet(), inventory=inventory)
+    assert queried["observed_source_attempts"] == [entry[:2]]
+    assert queried["selection_only_writer_messages"] is True
+    assert queried["status"] == "fail" and queried["checks"]["selected_source_only"] is False
     for i, saved_proposal in enumerate([None, dict(proposal, replacement_markdown="Different")]):
         turn["plan_proposal"] = saved_proposal
         lost = assess(f"lost_{i}", packet())
@@ -1058,3 +1067,33 @@ def test_action_report_checks_inventory_digest_and_client_turn(tmp_path):
     (tmp_path / "inventory").write_text("{}")
     with pytest.raises(ValueError):
         workflow.action_report(tmp_path / "assessment")
+
+
+def test_plan_reader_inventory_distinguishes_failed_attempts_from_background_work(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from contextvars import copy_context
+    import json
+    import pytest
+    from application_state.play.session_evidence import recent_session_evidence as alias
+    from application_state.errors import ApplicationStateValidationError
+    from evals.buddy_benchmark.turn_inventory import capture_turn_inventory, plan_source_readers
+    from evals.buddy_benchmark.plan_cards import _source_attempts
+
+    def rejected():
+        with pytest.raises(ApplicationStateValidationError):
+            alias(world_id="owned-world", limit=0)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(lambda: None).result()
+        with capture_turn_inventory(tmp_path, "test", readers=plan_source_readers()):
+            pool.submit(rejected).result()
+            pool.submit(copy_context().run, rejected).result()
+            rejected()
+    data = json.loads((tmp_path / "turn-inventory.json").read_bytes())
+    assert [row["scoped"] for row in data["source_starts"]] == [False, True, True]
+    assert _source_attempts(data, "test") == [[alias.__module__, alias.__qualname__]] * 2
+    with pytest.raises(ValueError, match="submitted request"):
+        _source_attempts(data, "other")
+    data["entries"] = []
+    with pytest.raises(ValueError, match="matching Python entry"):
+        _source_attempts(data, "test")

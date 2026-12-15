@@ -1073,3 +1073,15 @@ observed failures on reanalysis. The #7138 `restrict8-cad4c554` request
 passed the message check. The overall source restriction remains unproven.
 Two focused assessment and registration tests exercised missing, extra,
 altered and ambiguous evidence. No product route or rubric changed.
+
+### Plan source attempts
+
+[Writer messages #7143](https://github.com/Drakosfire/DungeonMindBuddy/pull/7143)
+cannot detect a lookup whose result is discarded. The prior process inventory
+included `recent_session_evidence`. The Plan work resolver calls it before
+the opening decision, fetching up to three ended sessions. Test this on
+the actual mounted request. Record reader starts under the propagated request
+context independently of the returned rows, writer and product trace.
+A coincident call on a worker lacking that context cannot establish failure.
+Keep zero observed starts unproven. Six focused checks include alias calls,
+exceptions, worker attribution and mismatched inventory.

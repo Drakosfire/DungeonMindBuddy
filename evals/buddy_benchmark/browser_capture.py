@@ -19,7 +19,7 @@ import uvicorn
 
 from evals.buddy_benchmark import artifacts, workflow
 from evals.buddy_benchmark.context_capture import ContextCapture
-from evals.buddy_benchmark.turn_inventory import capture_turn_inventory
+from evals.buddy_benchmark.turn_inventory import capture_turn_inventory, plan_source_readers
 
 
 @contextmanager
@@ -716,7 +716,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
 
             try:
                 if clarification or (live_plan and case["id"] == "PLAN-CARDS-1"):
-                    with (capture_turn_inventory(directory, parsed["turn_id"]),
+                    readers = plan_source_readers() if live_plan else ()
+                    with (capture_turn_inventory(directory, parsed["turn_id"], readers=readers),
                           capture_clarification_owners(directory) if clarification else nullcontext()):
                         return await application(scope, deliver_body, retain_build_response)
                 if lore_page is None and not image_flow:
