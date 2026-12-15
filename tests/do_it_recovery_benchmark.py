@@ -517,6 +517,12 @@ def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state
         AgentConversationService._complete_turn = committed
         post()
 
+    def jobs():
+        with pages.page_read_snapshot() as conn:
+            return set(conn.execute("SELECT work_id, revision_id FROM ingest.document_revision_work WHERE source_id=%s",
+                                    (before.page.work_object_id,)).fetchall())
+
+    initial_jobs = jobs()
     kill_worker_at(execute)
     assert ledger.read_text().splitlines()[-1] == stage
     status = library.read_turn_status(case.world, request["turn_id"])
@@ -552,9 +558,9 @@ def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state
         assert row["status"] == ("unconfirmed" if stage == "dispatch" else "completed")
         message, = [item for item in history.json()[key] if item["turn_id"] == str(identity)]
         if stage == "dispatch":
-            assert not row["assistant_text"] and not message.get("saved_passage")
+            assert not row["assistant_text"] and not message["assistant_text"] and not message.get("saved_passage")
         else:
-            assert row["assistant_text"] == SAVED + new
+            assert message["assistant_text"] == row["assistant_text"] == SAVED + new
             assert message["saved_passage"] == dict(turn_id=str(identity),
                 document_id=str(before.page.work_object_id), title="Treaty")
     turns = AgentConversationService().list_turns(case.world, case.turn.conversation_id)
@@ -562,12 +568,14 @@ def test_reassessment_worker_loss(lane, tmp_path, monkeypatch, application_state
     calls = ledger.read_text().splitlines()
     assert calls == ["decision", "decision", "first", "handoff", "dispatch"] + (["commit"] if stage == "commit" else [])
     receipt = revision_commit.receipt(turns[-1])
+    final_jobs = jobs()
     if stage == "dispatch":
+        assert final_jobs == initial_jobs
         assert receipt is None and snapshot() == before
         return
     assert receipt.offer_turn_id == offer_id and receipt.accepting_turn_id == identity
     assert snapshot().revision.markdown == source.replace(old, new)
     assert snapshot().page.object_revision == before.page.object_revision + 1
-    with pages.page_read_snapshot() as conn:
-        assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
-            (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
+    assert initial_jobs < final_jobs
+    (_, revision_id), = final_jobs - initial_jobs
+    assert revision_id == receipt.after.work_revision_id
