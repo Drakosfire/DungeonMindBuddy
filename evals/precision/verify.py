@@ -47,18 +47,14 @@ def compare(queries, evaluation, archive, packets):
         yield [any(set(a) <= ids for a in group) for group in case["groups"]]
 
 
-def verify_run(fixture, benchmark, evidence, run):
-    import tiktoken
-
+def _checked_rows(run, benchmark, evidence):
     plan = json.loads(Path(__file__).with_name("reproduction.json").read_bytes())
     archive = pinned(evidence, plan["evidence_sha256"])["rows"]
-    chunks = pinned(fixture / "inputs.json", CONTROL["inputs.json"])["chunks"]
     queries = pinned(benchmark / "benchmark/queries.json", plan["freeze"]["benchmark"])
     evaluation = pinned(
         benchmark / "benchmark/evaluation.json", plan["freeze"]["evaluation"]
     )
-    path = run / "packets.jsonl"
-    raw = path.read_bytes()
+    raw = (run / "packets.jsonl").read_bytes()
     rows = [json.loads(line) for line in raw.splitlines()]
     scores = list(compare(queries, evaluation, archive, rows))
     counts = (
@@ -69,6 +65,24 @@ def verify_run(fixture, benchmark, evidence, run):
     )
     if counts != (113, 436, 440, 110):
         raise ValueError(f"Unexpected scores {counts}")
+    return raw, rows, counts
+
+
+def check_control(run, benchmark, evidence):
+    raw, _, _ = _checked_rows(run, benchmark, evidence)
+    report = json.loads((run / "parity.json").read_bytes())
+    if (
+        report["packets_sha256"] != hashlib.sha256(raw).hexdigest()
+        or report["median_tokens"] != 16839
+    ):
+        raise ValueError("Changed control")
+
+
+def verify_run(fixture, benchmark, evidence, run):
+    import tiktoken
+
+    raw, rows, counts = _checked_rows(run, benchmark, evidence)
+    chunks = pinned(fixture / "inputs.json", CONTROL["inputs.json"])["chunks"]
     enc = tiktoken.get_encoding("o200k_base")
     lengths = []
     for row in rows:

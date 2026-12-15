@@ -30,3 +30,22 @@ The evaluator writes parity.json only on exact success. Recheck the packets dige
 The 3C registry (SHA-256 e66ef2ea39b9e23b92f47a47719efd3ff5de3cc4cf7b71e8e0927df34ad936f4) and all 172 saved result hashes were checked before replay. Preserve the earlier finding that the smaller 3B architecture confounds knowledge substitution with search changes. The first reconstruction lacked section bridges and changed 112 packets even though the protected evidence and Ettin selections matched. Restoring the existing bridge step recovered all 113 recorded traces. Regraded 436/440 groups, 110/113 complete and median 16,839 evidence tokens. Two pinned workstation CPUs, 4.0 s setup, 89.9 s total, retrieval p50/p95 696/1431 ms. No provider cost. This is a single local pass.
 
 Curated claim IDs, object aliases, typed edges, hand-authored class and condition lookups and reviewed evidence bindings are control dependencies. Keep mixed arms diagnostic. An automatic candidate must construct its own identities, links and supports from saved source evidence, with no expected passage IDs, answer keys or case dispatch.
+
+## Paired substitution protocol
+
+Run the control first. Add `--arm B --control "$OUT"` to the retrieval command, using a new output directory B. Verify B independently before passing `--control B --cache "$THREE_C/reps" --arm C` and continuing in order through H. Use a separate admission plan and fresh output for each run. The helper `comparison.profile(arm)` lists the actual capabilities. Inherit unchanged fields, explain each change, and label multiple substitutions as ablations against A. Retain every paired packet. The verifier checks the archived trace again before each comparison. Evaluator files stay in the admission and scoring path. No scoring data is passed to search.
+
+| Arm | Change from previous arm | Limit on interpretation |
+| --- | --- | --- |
+| A | Pinned Historical Precision | Reviewed and curated |
+| B | Same data through the comparison entry point | Exact parity required |
+| C | Native passages, physical citations, grids and saved passage vectors | Crosswalk diagnostic. Missing anchors remain unbound |
+| D | Accepted proposal vectors and text for primary claim search | Later dependency stages still use reviewed claims |
+| E | Proposal subjects, supports and corresponding protected walks | Identity and walk adjacency must change together |
+| F | Proposal graph for remaining follow-ups, role expansion and path ranking | Historical feature hooks still enabled |
+| G | Index terms from proposal subjects with bounded ambiguity | Same control hooks |
+| H | Disable curated named, condition and structured hooks | Automatic input candidate only |
+
+Claims, graph walks, and passage vectors share row positions within their respective indexes. The adapter checks fixed input digests, ID order, source version, physical page and evidence membership. It reuses 3C claim representations built from the saved 3B record fields and quoted evidence. The 3B native passage vectors encode the original native text. Lexical lookup, residual ranking and packet rendering preserve the Docling grid as HTML. C therefore measures a grouped change in evidence units, text representation and vector cache.
+
+F–H build only from native evidence and accepted proposals. Use a benchmark mount with no reviewed graph in the model directory for isolation checks. The admission process still verifies the reference artifacts locally. Rebinding in C–E cannot serve as evidence for automatic ownership. Always report the frozen score alongside the repeated-text ownership sensitivity from the 3C collision audit.
