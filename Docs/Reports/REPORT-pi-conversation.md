@@ -1712,3 +1712,11 @@ The final probes changed the inventory, changed a departure while keeping the ad
 A verified request for detail used to end the accepted edit. The next message lost both the offer and the paragraph. Keep the original correction and the author's successive answers with the active objective. The host keeps the exact paragraph identity private and checks World access, working copy and saved bytes again. A short answer can complete the edit without a new search or another approval.
 
 The controlled Build cases in [objective recovery](../../evals/plan-authoring-benchmark.md#objective-recovery) cover a direct answer, another wording question, inconclusive assent, cancellation, changed content and exact replay. This does not resolve missing accounts or edits spanning passages.
+
+### Seabrook alternatives
+
+[Release #7233](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49530702213) passed 53 focused checks and matched the mounted PAGE-EDIT-3 control. Signed-in acceptance failed before the short answer. From a bakery page Buddy found a separate schedule with two noon ferries and offered north or south. “Do it” supplied no choice. The first writer returned null. The second appended the offer verbatim and saved both original departures unchanged. The disposable crossing page gained one unintended revision, receipt and ingestion job. The bakery and earlier schedule did not change.
+
+Treat assent as permission to proceed only as far as the author's choices permit. Both writer calls must distinguish dialogue from prose. Compare the output with the verified offer at normalization and commit. A newly copied offer question on either pass keeps the edit open without writing. The host derives this outcome, so the provider cannot select it. This check covers literal copies. It does not detect every paraphrase.
+
+Seven isolated gpt-6-luna calls (requested and returned) used 3,112 uncached input, zero cached and 428 output tokens, about $0.000525 at planner rates. Both passes left two unresolved departures or gates alone, both short answers revised the correct subject, and a fully specified offer proceeded directly.

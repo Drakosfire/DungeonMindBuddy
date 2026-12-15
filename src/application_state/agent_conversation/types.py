@@ -4077,7 +4077,7 @@ class PlaySourceProviderInclusionV1(GraphExecutionEventBaseV1):
 
 
 class CompletionBindingEventV1(GraphExecutionEventBaseV1):
-    revision_no_change: NoChange | None = Field(default=None, exclude_if=lambda value: value is None)
+    revision_no_change: NoChange | Literal["echoed_offer"] | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_replay: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
     revision_receipt: RevisionCommitted | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["completion_binding"]
