@@ -2496,6 +2496,23 @@ it("keeps a late World A create acknowledgement in A's recovery journal after na
   expect(create).toHaveBeenCalledTimes(1);
 });
 
+it("rejects a falsy recovery layout even with a matching fingerprint", async () => {
+  const markdown = "Saved paragraph.\n";
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 8, 8, markdown);
+  const key = `dmb:world-plan-local-draft:v2:${worldId}`;
+  const invalid = JSON.parse("false");
+  const draft = JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: worldId,
+    document_id: record.document_id, title: record.title, markdown: "Private draft.", revision: 7, edit_generation: 2,
+    page_presentation: invalid, page_presentation_sha256: presentationFingerprint(invalid),
+  });
+  localStorage.setItem(key, draft);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}`;
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  await screen.findByText(/invalid presentation object/);
+  expect(localStorage.getItem(key)).toBe(draft);
+});
+
 it.each(["matching", "changed-text", "changed-title", "matching-layout", "changed-layout", "saved-layout"] as const)(
   "reopens a committed Plan with %s recovery state",
   async (variant) => {

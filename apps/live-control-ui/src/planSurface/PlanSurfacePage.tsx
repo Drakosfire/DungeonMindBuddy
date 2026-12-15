@@ -269,7 +269,8 @@ function checkedPlanLayout(markdown: string, fields: PlanPresentationFields): Pl
   if (presentationFingerprint(presentation) !== (fields.page_presentation_sha256 ?? null)) {
     throw new Error("The Plan layout fingerprint could not be verified.");
   }
-  return presentation && {
+  if (presentation === null) return null;
+  return {
     presentation,
     verified: { markdown, doc: hydratePresentation(markdown, presentation) },
   };
