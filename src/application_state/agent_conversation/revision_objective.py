@@ -33,6 +33,15 @@ SOURCE_QUESTION = (
 
 
 TITLE_OPTIONS = ("page_title", *(choice for choice in OPTIONS if choice != "accept"))
+PASSAGE_OPTIONS = ("passage", *TITLE_OPTIONS[1:])
+PASSAGE_TEMPLATE = (
+    "Classify only the current message in {field}. The author accepted a correction. "
+    "Which passage on the known page did they mean? Choose passage for a distinguishing "
+    "description or quotation identifying one passage. Choose unclear for a page title alone, "
+    "multiple choices, uncertainty or hypothetical statements. Choose explain for a question, "
+    "preview for a preview, cancel for withdrawal, amend for changed wording, redirect for a "
+    "different named page and new_topic for unrelated work."
+)
 TITLE_TEMPLATE = (
     'Classify the current message ({field}) as a reply to “Which '
     'original page should I revise?” Choose page_title for the name of a page, including a bare title, or '
@@ -70,6 +79,9 @@ def reply_questions(pending, *, adventure=False):
     if isinstance(pending, dict) and pending.get("status") == "saved":
         question = REPEAT_QUESTION.format(field="user_utterance" if adventure else "user_question in Build or question in World")
         return (("revision_reply", question, REPEAT_OPTIONS),)
+    if isinstance(pending, dict) and pending.get("awaiting") == "original_passage":
+        field = "user_utterance" if adventure else "user_question in Build, question in World"
+        return (("revision_reply", PASSAGE_TEMPLATE.format(field=field), PASSAGE_OPTIONS),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
         return (("revision_reply", TITLE_TEMPLATE.format(field="user_utterance") if adventure else TITLE_QUESTION, TITLE_OPTIONS),)
     questions = (("revision_reply", QUESTION_TEMPLATE.format(field="user_utterance") if adventure else QUESTION, OPTIONS),)
@@ -102,11 +114,14 @@ class RevisionObjective(Closed):
     proposal: HistoricalOffer
     citations: tuple[AccountCitation, ...]
     completed: CompletedRevision | None = Field(default=None, exclude_if=lambda value: value is None)
+    awaiting_passage: bool = Field(default=False, exclude_if=lambda value: not value)
     awaiting_source: str | None = Field(default=None, pattern=r"^(cited|[a-f0-9]{64})$",
                                         exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def witnesses(self):
+        if self.awaiting_passage and self.awaiting_source in (None, "cited"):
+            raise ValueError("A passage question requires pinned candidates")
         if self.completed and self.awaiting_source:
             raise ValueError("A saved revision cannot await a source")
         if self.proposal.author_quote not in self.correction:
@@ -129,7 +144,7 @@ class RevisionObjective(Closed):
             return {"status": "saved", "offer": self.proposal.text, "correction": self.correction}
         if self.awaiting_source:
             return {"correction": self.correction, "offer": self.proposal.text,
-                    "awaiting": "original_page_title"}
+                    "awaiting": "original_passage" if self.awaiting_passage else "original_page_title"}
         if self.multiple_sources:
             return {"correction": self.correction, "offer": self.proposal.text}
         return self.proposal.text
@@ -141,7 +156,7 @@ class RevisionObjective(Closed):
 
 class RevisionResponse(Closed):
     objective: RevisionObjective
-    relation: Reply | Literal["page_title", "repeat"]
+    relation: Reply | Literal["page_title", "passage", "repeat"]
     original_account: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
@@ -151,7 +166,9 @@ class RevisionResponse(Closed):
                 raise ValueError("A saved revision cannot authorize another edit")
         elif self.relation == "repeat":
             raise ValueError("Only a saved revision can be recalled")
-        if self.relation == "page_title" and not self.objective.awaiting_source:
+        if self.relation == "passage" and not self.objective.awaiting_passage:
+            raise ValueError("A passage answer requires a pending passage question")
+        if self.relation == "page_title" and (not self.objective.awaiting_source or self.objective.awaiting_passage):
             raise ValueError("A title answer requires a previously accepted unresolved revision")
         if self.original_account and (self.relation != "accept" or not self.objective.multiple_sources):
             raise ValueError("Source selection requires acceptance of a multi-source offer")
@@ -165,8 +182,9 @@ class RevisionResponse(Closed):
 def requires_destination(response):
     """An uncertain answer can only be checked against an already requested title."""
     return response is not None and (
-        response.relation in ("accept", "page_title", "redirect")
-        or (response.relation == "unclear" and bool(response.objective.awaiting_source))
+        response.relation in ("accept", "page_title", "passage", "redirect")
+        or (response.relation == "unclear" and bool(response.objective.awaiting_source)
+            and not response.objective.awaiting_passage)
     )
 
 
@@ -220,6 +238,13 @@ def resolved_title(execution):
                 and isinstance(settled_destination(execution), CitedParagraph))
 
 
+def competing_passages(opening):
+    if not opening:
+        return False
+    refs = opening.revision_destination.passages
+    return len(refs) > 1 and len({ref.document_id for ref in refs}) == 1
+
+
 def active_objective(turns, *, world_id, conversation_id, revisions):
     """Only the last completed owner may carry a proposal. Never search back past a new topic."""
     from .dialogue_projection import prior_base
@@ -249,7 +274,7 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     saved = receipt(prior) if getattr(execution.events[-1], "revision_receipt", None) else None
     if saved:
         return response.objective.model_copy(update={
-            "awaiting_source": None,
+            "awaiting_source": None, "awaiting_passage": False,
             "completed": CompletedRevision(accepting_turn_id=saved.accepting_turn_id,
                 document_id=saved.after.document_id, title=saved.document_title,
                 receipt_sha256=saved.receipt_sha256),
@@ -263,7 +288,9 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
         # Cited identities are already pinned on the offer. Search results need their own pin.
         pin = ("cited" if not opening or response.objective.awaiting_source == "cited"
                else opening.revision_destination.candidate_digest())
-        return response.objective.model_copy(update={"awaiting_source": pin})
+        return response.objective.model_copy(update={
+            "awaiting_source": pin, "awaiting_passage": competing_passages(opening) and pin != "cited",
+        })
     # Older unclear replies with no attempted resolution still await a source.
     return response.pending if destination is None else None
 
@@ -356,7 +383,8 @@ def decide_response(objective, result):
                                 options, top_tie_fallback=fallback)
     if objective.completed:
         return RevisionResponse(objective=objective, relation=vote("revision_reply", REPEAT_OPTIONS, "unclear"))
-    relation = vote("revision_reply", TITLE_OPTIONS if objective.awaiting_source else OPTIONS, "unclear")
+    (_, _, options), *_ = reply_questions(objective.pending_prompt())
+    relation = vote("revision_reply", options, "unclear")
     if objective.multiple_sources and not objective.awaiting_source:
         source = vote("revision_source", SOURCE_OPTIONS, "other_or_unclear")
         if relation == "accept" and source == "original_account":
@@ -372,7 +400,7 @@ def response_guidance(execution):
     if requires_destination(decision):
         destination = settled_destination(execution)
         if resolved_title(execution):
-            return ("The author named the page and the original passage was identified. "
+            return ("The original passage was identified from the author’s answer. "
                     "Acknowledge the selected page and exact correction. Nothing was saved. "
                     "This is not a missing fact. Leave limitations and requested_detail_gaps empty.")
         if decision.relation == "redirect":
@@ -383,6 +411,11 @@ def response_guidance(execution):
             return ("The original changed or is no longer available. Nothing was saved. "
                     "Explain that the source must be checked again before editing.")
         if destination == "competing":
+            from .revision_selection import accepted
+            if competing_passages(accepted(execution.events)) and decision.objective.awaiting_source != "cited":
+                return ("The page is known but more than one passage could fit. Ask for one distinguishing "
+                        "detail or a short quote. Do not request the page title, a selection or another "
+                        "confirmation. Nothing was saved.")
             return ("The intended source is ambiguous. Ask one short question for the exact title "
                     "of the original page to revise. Do not guess titles, draft the revision, "
                     "ask for confirmation again or imply a save.")

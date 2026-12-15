@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+**Distinguish passages on one page.** [Compare both accounts](../tests/do_it_recovery_benchmark.py) against the accepted correction. When dawn and dusk remain plausible, ask for one distinguishing detail. “The one at dusk” must save only that paragraph once, including after replay. A page title alone or changed candidates cannot authorize a write.
+
 **Show the saved revision.** After “Do it”, check the open clean Build page before reload and again after reload. Require the corrected sentence, unchanged neighbors and a working passage link. Switching pages, editing during the read or replaying history must leave the editor untouched.
 
 **Discuss a page without a selection.** Send a question or accept a saved-source revision on a newly created page with a non-text selection. Expect one dispatch with draft context and no local insertion capability. Explicit passage edits still need their target.

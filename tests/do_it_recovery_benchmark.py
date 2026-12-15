@@ -18,34 +18,7 @@ from tests.test_surface_native_build_ordinary import _fresh_case
 
 @pytest.mark.parametrize("fault", ["control", "no_wording", "unknown", "still_empty", "second_unknown"])
 def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
-    def send(client, world, body, decisions):
-        body["build_authored_references"] = None
-        return client.post("/api/live/agent/turn", json=body)
-
-    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
-        message="Brainstorm with me from this page alone.", requested_work="discuss",
-        source_need="anchored", dispatch=send, capture_pending=True)
-    doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
-        title="Treaty", kind="worldbuilding_source", source_domain="worldbuilding",
-        document_class="lore", authority_state="draft", visibility_state="internal")
-    old = "The truce was sealed by an oath."
-    new = "The oath was broken."
-    source = f"Unrelated. 🌿\n\n{old}\n\nFin."
-    save_page(tmp_path, doc.document_id, source)
-
-    def snapshot():
-        return pages.committed_page(doc.document_id, world_id=case.world)
-
-    before = snapshot()
-    case.writer.discussion_segment = dict(kind="revision_offer",
-        text="Replace the truce with a broken oath and keep the ending?",
-        author_quote="broken oath", basis_quote=case.turn.assistant_text)
-    correction = "Actually use a broken oath and keep the ending."
-    offer = case.request | dict(turn_id=str(uuid4()), message=correction)
-    assert send(case.client, case.world, offer, case.decisions).status_code == 200
-    offer_id = case.writer.adapter.turn.turn_id
-    assert snapshot() == before
-    case.writer.revision_relation = "accept"
+    case, send, snapshot, before, offer_id, source, old, new, correction = prepare(lane, tmp_path, monkeypatch)
     attempts = []
     inputs = []
     turn_ids = []
@@ -144,3 +117,76 @@ def test_accepted_revision_recovery(lane, tmp_path, monkeypatch, fault):
     with pages.page_read_snapshot() as conn:
         assert conn.execute("SELECT count(*) FROM ingest.document_revision_work WHERE source_id=%s AND revision_id=%s",
             (receipt.after.document_id, receipt.after.work_revision_id)).fetchone() == (1,)
+
+
+
+def prepare(lane, tmp_path, monkeypatch, *, competing=False):
+    def send(client, world, body, decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
+        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        source_need="anchored", dispatch=send, capture_pending=True)
+    doc = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+        title="Treaty", kind="worldbuilding_source", source_domain="worldbuilding",
+        document_class="lore", authority_state="draft", visibility_state="internal")
+    old = "The truce was sealed by an oath at dusk." if competing else "The truce was sealed by an oath."
+    new = "The oath was broken."
+    source = f"Unrelated. 🌿\n\n{old}\n\nFin."
+    if competing:
+        source = "The truce was sealed by an oath at dawn.\n\n" + source
+    save_page(tmp_path, doc.document_id, source)
+
+    def snapshot():
+        return pages.committed_page(doc.document_id, world_id=case.world)
+
+    before = snapshot()
+    case.writer.discussion_segment = dict(kind="revision_offer",
+        text="Replace the truce with a broken oath and keep the ending?",
+        author_quote="broken oath", basis_quote=case.turn.assistant_text)
+    correction = "Actually use a broken oath and keep the ending."
+    offer = case.request | dict(turn_id=str(uuid4()), message=correction)
+    assert send(case.client, case.world, offer, case.decisions).status_code == 200
+    offer_id = case.writer.adapter.turn.turn_id
+    assert snapshot() == before
+    case.writer.revision_relation = "accept"
+    return case, send, snapshot, before, offer_id, source, old, new, correction
+
+
+@pytest.mark.parametrize("answer", ["detail", "unclear", "changed"])
+def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
+    from application_state.agent_conversation.revision_objective import response_guidance
+
+    case, send, snapshot, before, offer_id, source, old, new, correction = prepare(
+        lane, tmp_path, monkeypatch, competing=True)
+    service = AgentConversationService()
+
+    def submit(message):
+        data = case.request | dict(turn_id=str(uuid4()), message=message)
+        result = send(case.client, case.world, data, case.decisions)
+        assert result.status_code == 200, result.text[:300]
+        counts = len(case.writer.calls), len(case.decisions.calls)
+        assert send(case.client, case.world, data, case.decisions).status_code == 200
+        assert counts == (len(case.writer.calls), len(case.decisions.calls))
+        return service.inspect_turn(world_id=case.world, turn_id=case.writer.adapter.turn.turn_id)
+
+    first = submit("Do it.")
+    assert snapshot() == before
+    assert "distinguishing" in response_guidance(first.graph_context_execution)
+    if answer == "changed":
+        save_page(tmp_path, str(before.page.work_object_id), source + "\n\nChanged.")
+    basis = snapshot()
+    case.writer.revision_relation = "unclear" if answer == "unclear" else "passage"
+    case.writer.replacement = new
+    turn = submit("Treaty" if answer == "unclear" else "The one at dusk.")
+    after = snapshot()
+    if answer != "detail":
+        assert basis == after
+        assert not getattr(turn.graph_context_execution.events[-1], "revision_receipt", None)
+        return
+    receipt = revision_commit.receipt(turn)
+    assert receipt.offer_turn_id == offer_id and receipt.accepting_turn_id == turn.turn_id
+    assert case.writer.revision_input["author_correction"] == correction
+    assert after.revision.markdown == source.replace(old, new)
+    assert after.page.object_revision == before.page.object_revision + 1

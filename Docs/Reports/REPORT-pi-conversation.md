@@ -1482,3 +1482,28 @@ Nine focused checks passed, including late completion behind a newer question
 and both overlapping read orders. The initial wider run passed 104 checks.
 The remaining queued starter test also failed on untouched 8f2d99ef712
 with an obsolete unscoped session key.
+
+[Live Starfen check](https://github.com/Drakosfire/DungeonMindBuddy/pull/7183#issuecomment-7724987519)
+on b020b96fc0c verified the question, offer and acceptance without selecting
+text. The editor updated just after the reply. The saved link opened
+revision 3 after reload with four lamps and both neighbors intact.
+
+### Distinguish passages within a page
+
+The same comparison result previously asked for a title whether two pages
+or two passages competed. Compare the original account and offer first.
+When the candidate set spans multiple paragraphs on just one page, keep
+its digest with the accepted correction. A distinguishing detail reopens
+that same comparison with all candidates. An uncertain reply cannot select
+a paragraph. Page identity, access and unchanged revisions remain host checks.
+
+Mounted Right Action sample `onepage7183-f6d5f270` against the same sc8
+browser bundle matched `reviseproof2-a8918d8b`. Coverage manifest SHA-256
+`a5d4c588f6b4e54991df2aee7b14c5d47fa2a792857e73a451fada9955133ac1`.
+Both PAGE-EDIT-3 variants passed. DISCUSS-1/2 and CLARIFY-1/2 still lack
+semantic and side-effect proof. PLAN-CARDS-1 still lacks source exclusivity
+proof. Ninety cases had no observations. Across all seven captures,
+13 jev-1.14.0 calls used 16,036 input / 2,034 output tokens (median 544 ms)
+and seven gpt-6-luna calls used 11,596 / 1,535 (median 1,844 ms).
+Cost unavailable. Seed and reader cleanup verified. The new controlled
+Build cases separately exercise detail, ambiguity and intervening change.
