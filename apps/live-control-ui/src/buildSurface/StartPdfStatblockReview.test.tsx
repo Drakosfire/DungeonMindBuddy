@@ -61,16 +61,19 @@ it("explains an invalid structured response without offering a saved review", as
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 
-it("surfaces the generation failure code with an actionable explanation", async () => {
+it.each([
+  ["pdf_statblock_generation_unavailable", "could not generate a structured statblock"],
+  ["pdf_statblock_ocr_unavailable", "could not read the selected regions with OCR"],
+])("explains %s without offering a saved draft", async (code, message) => {
   const fetch = vi.mocked(authenticatedApiFetch);
   fetch.mockResolvedValue({ response: Response.json({ detail: {
-    code: "pdf_statblock_generation_unavailable",
+    code,
   } }, { status: 503 }) } as Awaited<ReturnType<typeof authenticatedApiFetch>>);
   render(<StartPdfStatblockReview worldId="elderwyld" regions={[first]} onRemoveRegion={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Create statblock review" }));
   const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("could not generate a structured statblock");
-  expect(alert).toHaveTextContent("pdf_statblock_generation_unavailable");
+  expect(alert).toHaveTextContent(message);
+  expect(alert).toHaveTextContent(code);
   expect(screen.queryByRole("link")).not.toBeInTheDocument();
 });
 

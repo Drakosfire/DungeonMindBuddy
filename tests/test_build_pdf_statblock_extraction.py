@@ -379,7 +379,7 @@ def test_incomplete_pdf_statblock_extraction_does_not_save(monkeypatch, rebind):
     assert writes == []
 
 
-@pytest.mark.parametrize("failure", ["invalid_region", "ocr", "model"])
+@pytest.mark.parametrize("failure", ["invalid_region", "ocr", "invalid_png", "model"])
 def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
     from fastapi import HTTPException
     from application_state import pdf_statblock_review
@@ -406,12 +406,21 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
 
         _stub_pdf_region(monkeypatch, Region())
         monkeypatch.setattr(agent, "_render_build_pdf_region", lambda *args, **kwargs: b"PNG")
-        if failure == "ocr":
-            def reject_ocr(crop):
-                calls.append("ocr")
-                raise HTTPException(status_code=503, detail={"code": "pdf_statblock_ocr_unavailable"})
+        if failure in ("ocr", "invalid_png"):
+            from io import BytesIO
+            from PIL import Image
 
-            monkeypatch.setattr(agent, "read_crop_png", reject_ocr)
+            png = BytesIO()
+            Image.new("RGB", (8, 8)).save(png, format="PNG")
+            monkeypatch.setenv("BUDDY_OCR_REMOTE_URL", "")
+            monkeypatch.delenv("BUDDY_OCR_REMOTE_TOKEN", raising=False)
+
+            def render(*args, **kwargs):
+                calls.append("render")
+                return png.getvalue() if failure == "ocr" else b"invalid"
+
+            monkeypatch.setattr(agent, "_render_build_pdf_region", render)
+            monkeypatch.setattr(extraction, "extract_statblock", lambda *_: pytest.fail("unexpected generation"))
         else:
             monkeypatch.setattr(agent, "read_crop_png", lambda crop: {"text": "Ironhide Brute"})
 
@@ -436,9 +445,11 @@ def test_pdf_statblock_failures_never_save_a_review(monkeypatch, failure):
     else:
         pytest.fail("expected the route to reject the failed PDF statblock request")
 
-    assert status_code == (403 if failure == "invalid_region" else 503)
+    assert status_code == {"invalid_region": 403, "invalid_png": 422}.get(failure, 503)
     assert writes == []
-    assert calls == ({"invalid_region": ["region"], "ocr": ["ocr"], "model": ["model"]}[failure])
+    assert calls == {"invalid_region": ["region"], "model": ["model"]}.get(failure, ["render"])
+    if failure == "ocr":
+        assert detail == {"code": "pdf_statblock_ocr_unavailable"}
     if failure == "model":
         assert detail == {"code": "pdf_statblock_generation_provider_error"}
 

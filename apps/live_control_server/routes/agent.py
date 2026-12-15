@@ -3170,7 +3170,12 @@ def post_extract_pdf_statblock_review(world_id: str, review_id: UUID, body: dict
         )
         png = _render_build_pdf_region(pdf, region, render_page=render_page)
         check_extraction_access()
-        transcription = read_crop_png(png, allow_empty=True) if whole_pdf else read_crop_png(png)
+        try:
+            transcription = read_crop_png(png, allow_empty=True) if whole_pdf else read_crop_png(png)
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+            raise HTTPException(503, detail={"code": "pdf_statblock_ocr_unavailable"}) from exc
         text = transcription.get("text") if isinstance(transcription, dict) else None
         authorized_regions.append(region.model_dump(mode="json"))
         if whole_pdf and isinstance(text, str) and not text.strip():
