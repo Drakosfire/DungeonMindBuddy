@@ -776,12 +776,14 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     sealed = client.put(manifest_url, params={"world_id": "demo-world-a"})
     assert sealed.status_code == 405
 
-    progressed = client.put(
-        f"{path}/progress",
-        params={"world_id": "demo-world-a"},
-        json={"expected_run_revision": 1, "progress": gate_progress().model_dump(mode="json")},
-    )
+    with patch.object(manifests, "parse_manifest_payload", wraps=manifests.parse_manifest_payload) as parse:
+        progressed = client.put(
+            f"{path}/progress",
+            params={"world_id": "demo-world-a"},
+            json={"expected_run_revision": 1, "progress": gate_progress().model_dump(mode="json")},
+        )
     assert progressed.status_code == 200, progressed.text
+    assert parse.call_count == 1
     assert progressed.json()["run_revision"] == 2
 
     # Campaign V1 keeps its shape and cannot expose or mutate this World Run.
@@ -1069,16 +1071,21 @@ def test_world_rebase_is_same_owner_newer_only_and_uses_run_revision_cas(
     )
     assert target_work_object.world_id == "demo-world-a"
 
-    rebased = client.put(
-        f"{path}/rebase",
-        params={"world_id": "demo-world-a"},
-        json={
-            "expected_run_revision": created["run_revision"],
-            "target_playable_revision": second_revision.revision_n,
-            "target_playable_content_sha256": second_revision.content_sha256,
-        },
-    )
+    from unittest.mock import patch
+    from apps.live_control_server.services import play_run_reference_manifest as manifests
+
+    with patch.object(manifests, "parse_manifest_payload", wraps=manifests.parse_manifest_payload) as parse:
+        rebased = client.put(
+            f"{path}/rebase",
+            params={"world_id": "demo-world-a"},
+            json={
+                "expected_run_revision": created["run_revision"],
+                "target_playable_revision": second_revision.revision_n,
+                "target_playable_content_sha256": second_revision.content_sha256,
+            },
+        )
     assert rebased.status_code == 200, rebased.text
+    assert parse.call_count == 2
     rebased_record = rebased.json()
     assert rebased_record["world_id"] == "demo-world-a"
     assert rebased_record["run_revision"] == 2

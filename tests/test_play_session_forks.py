@@ -3,7 +3,7 @@ from uuid import UUID
 import pytest
 
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
-from application_state.play.service import _admit_progress_payload, _validate_session_fork_transition
+from application_state.play.service import _admit_progress_payload, _parse_manifest_document, _validate_session_fork_transition
 
 
 RUN_ID = UUID("33333333-3333-4333-8333-333333333333")
@@ -45,7 +45,8 @@ MANIFEST = {
 
 
 def admit(progress, previous=BASE):
-    result = _admit_progress_payload(progress, MANIFEST, run_id=RUN_ID, status_code=422)
+    manifest = _parse_manifest_document(MANIFEST, run_id=RUN_ID)
+    result = _admit_progress_payload(progress, manifest, status_code=422)
     _validate_session_fork_transition(previous, result)
     return result
 

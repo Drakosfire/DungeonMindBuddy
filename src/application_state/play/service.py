@@ -187,17 +187,6 @@ def _parse_manifest_document(payload: dict, *, run_id: UUID):
         raise ApplicationStateIntegrityError(str(exc), status_code=exc.status_code) from exc
 
 
-def _require_same_grammar(
-    source_payload: dict, target_payload: dict, *, run_id: UUID
-) -> None:
-    source = _parse_manifest_document(source_payload, run_id=run_id)
-    target = _parse_manifest_document(target_payload, run_id=run_id)
-    if source.schema_version != target.schema_version:
-        raise ApplicationStateConflictError(
-            "cross-grammar Play Run rebase is fail-closed"
-        )
-
-
 def _verified_aggregate(
     run: PlayRun, manifest: PlayRunManifest | None
 ) -> tuple[PlayRunManifest, AnyPlayRunReferenceManifest, PlayRunProgress]:
@@ -251,9 +240,8 @@ def _readable_aggregate(run: PlayRun, manifest: PlayRunManifest | None) -> PlayR
 
 def _admit_progress_payload(
     progress: dict,
-    manifest_payload: dict,
+    manifest: AnyPlayRunReferenceManifest,
     *,
-    run_id: UUID,
     status_code: int,
     existing_progress: dict | None = None,
 ) -> dict:
@@ -278,13 +266,11 @@ def _admit_progress_payload(
         and progress.get("active_fork_id") is None
     )
     if incoming_empty:
-        parsed = _parse_manifest_document(manifest_payload, run_id=run_id)
         existing_beat = None
         if isinstance(existing_progress, dict):
             existing_beat = existing_progress.get("current_beat_id")
         if (
-            getattr(parsed, "schema_version", None)
-            == "dmb_play_run_reference_manifest_v2"
+            manifest.schema_version == "dmb_play_run_reference_manifest_v2"
             and existing_beat
         ):
             raise ApplicationStateValidationError(
@@ -297,11 +283,10 @@ def _admit_progress_payload(
         _admit_progress,
     )
 
-    parsed = _parse_manifest_document(manifest_payload, run_id=run_id)
     try:
         admitted = _admit_progress(
             PlayRunProgress.model_validate(progress),
-            manifest=parsed,
+            manifest=manifest,
             status_code=status_code,
         )
     except PlayRunRegistryError as exc:
@@ -595,7 +580,7 @@ def _replace_play_run_progress(
             _require_campaign_run(run)
         else:
             _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
-        manifest = require_persisted_aggregate_integrity(
+        manifest, parsed_manifest, _ = _verified_aggregate(
             run, repo.get_manifest(conn, canonical_run_id)
         )
 
@@ -610,8 +595,7 @@ def _replace_play_run_progress(
 
         admitted = _admit_progress_payload(
             progress,
-            manifest.manifest,
-            run_id=canonical_run_id,
+            parsed_manifest,
             status_code=422,
             existing_progress=run.progress,
         )
@@ -720,7 +704,7 @@ def _rebase_play_run(
                 run.playable_work_object_id,
                 expected_world_id=canonical_world_id,
             )
-        manifest = require_persisted_aggregate_integrity(
+        manifest, parsed_manifest, _ = _verified_aggregate(
             run, repo.get_manifest(conn, canonical_run_id)
         )
 
@@ -787,10 +771,12 @@ def _rebase_play_run(
             playable_content_sha256=admitted.work_revision.content_sha256,
             sealed_at=now,
         )
-        _require_same_grammar(manifest.manifest, document, run_id=canonical_run_id)
-        _admit_progress_payload(
-            run.progress, document, run_id=canonical_run_id, status_code=409
-        )
+        target = _parse_manifest_document(document, run_id=canonical_run_id)
+        if parsed_manifest.schema_version != target.schema_version:
+            raise ApplicationStateConflictError(
+                "cross-grammar Play Run rebase is fail-closed"
+            )
+        _admit_progress_payload(run.progress, target, status_code=409)
         if authorize_world is not None:
             authorize_world()
         updated = repo.update_run_binding(
