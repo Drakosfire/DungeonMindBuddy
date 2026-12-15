@@ -541,3 +541,22 @@ def test_session_deletion_rolls_back_late_denial_and_fences_create_replay(scene_
     assert service.inspect_creation(**scope)["state"] == "canceled"
     with pytest.raises(ApplicationStateConflictError, match="canceled"):
         service.create_session(**scope, request=request)
+
+
+def test_encounter_without_preparation_receipt_still_prevents_rebase(scene_case):
+    from application_state.play.service import rebase_world_play_run
+    from tests.application_state.play_runtime_helpers import fetch_play_runtime_state
+
+    run_id, request, _ = materialization_case(scene_case)
+    service.materialize_encounter(world_id="elderwyld", run_id=run_id, scene_id="scene:gate", request=request)
+    with psycopg.connect(scene_case.dsn) as conn:
+        assert conn.execute("DELETE FROM play.session_preparation WHERE run_id=%s", (run_id,)).rowcount == 1
+        assert conn.execute("SELECT 1 FROM combat.run_scene_encounter WHERE run_id=%s", (run_id,)).fetchone()
+    before = fetch_play_runtime_state(scene_case.dsn, str(run_id))
+    with pytest.raises(ApplicationStateConflictError, match="captured encounter preparation"):
+        rebase_world_play_run(
+            world_id="elderwyld", run_id=run_id, expected_run_revision=1,
+            target_playable_revision=scene_case.rev.revision_n,
+            target_playable_content_sha256=scene_case.rev.content_sha256,
+        )
+    assert fetch_play_runtime_state(scene_case.dsn, str(run_id)) == before

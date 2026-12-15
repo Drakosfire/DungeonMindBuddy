@@ -1405,3 +1405,5 @@ Reviewed apps/live-control-ui/src/playSurface/PlaySurfacePage.tsx 449–508 and 
 Reviewed src/application_state/play/service.py 482–521 and 685–811, repository.py 140–204, tests/application_state/test_play_runtime_world_runs_postgres.py 206–251, test_play_runtime_rebase_transaction.py 47–125 and test_run_scene_encounters_postgres.py 253–265. Rebase already locks the Run and verifies the old manifest before replacing it. Combine the two encounter exclusions and update the existing manifest with RETURNING. Never reconstruct a missing row on rebase.
 
 Disposable PostgreSQL cursor trace for a successful World rebase counted four SELECTs touching encounter guards or manifests before and two after. Other reads excluded. 59 focused tests passed, then all nine rebase transaction tests passed with the new missing-row rollback case. No hosted latency claim.
+
+Independent review added separate proof for a materialized encounter without its preparation receipt in test_run_scene_encounters_postgres.py. Both isolated guard cases passed. The encounter-only check compares Run and manifest before and after rejection.
