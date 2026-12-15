@@ -41,6 +41,7 @@ import {
   putPlayRunReferenceManifest,
   getWorldPlayRun,
   getWorldPlayRunOpening,
+  getAdventureResumeId,
   listWorldPlayRuns,
   putWorldPlayRun,
   putWorldPlayRunProgress,
@@ -2781,6 +2782,19 @@ describe("World Play V2 API transport", () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[5]?.[1]?.body))).toMatchObject({ scope_mode: "world", world_id: worldId });
     expect(JSON.parse(String(fetchSpy.mock.calls[10]?.[1]?.body))).toEqual(progress);
     expect(JSON.parse(String(fetchSpy.mock.calls[11]?.[1]?.body))).toEqual(rebase);
+  });
+
+  it("accepts only a scoped Adventure resume ID or explicit absence", async () => {
+    const found = { world_id: worldId, playable_artifact_id: documentId, run_id: run.run_id };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJsonResponse(found));
+    await expect(getAdventureResumeId(worldId, documentId)).resolves.toBe(run.run_id);
+    expect(fetchSpy.mock.calls[0]?.[0]).toContain(`world_id=world%20one&view=resume&playable_artifact_id=${documentId}`);
+    fetchSpy.mockResolvedValueOnce(mockJsonResponse({ ...found, run_id: null }));
+    await expect(getAdventureResumeId(worldId, documentId)).resolves.toBeNull();
+    for (const bad of [{ world_id: "other" }, { playable_artifact_id: "other" }, { run_id: "bad" }, { run_id: undefined }]) {
+      fetchSpy.mockResolvedValueOnce(mockJsonResponse({ ...found, ...bad }));
+      await expect(getAdventureResumeId(worldId, documentId)).rejects.toThrow(/resume response/);
+    }
   });
 
   it("limits World history to the selected playable artifact", async () => {

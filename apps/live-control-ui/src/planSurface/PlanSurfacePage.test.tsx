@@ -984,9 +984,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  vi.spyOn(liveApi, "listWorldPlayRuns").mockImplementation(async world => ({
-    schema_version: "dmb_world_play_runs_list_v2", world_id: world, records: [],
-  }));
+  vi.spyOn(liveApi, "getAdventureResumeId").mockResolvedValue(null);
   serverHistoryTurns = [];
   vi.spyOn(liveApi,"getWorldPlanConversationActions").mockImplementation(async(world,conversation)=>({schema_version:"dmb_world_plan_action_conversation_projection_v1",world_id:world,conversation_id:conversation,actions:[],next_before_action_sequence:null} as any));
   serverHistorySnapshot = owner => ({
@@ -5234,16 +5232,7 @@ it("does not restore a scene absent from the current Plan draft", async () => {
 
 it("resumes only the most recent Run for the selected Adventure from Play", async () => {
   const runId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const record = (run_id: string, playable_artifact_id: string, updated_at: string) => ({
-    run_id, world_id: worldId, playable_artifact_id, updated_at,
-  });
-  vi.mocked(liveApi.listWorldPlayRuns).mockResolvedValue({
-    schema_version: "dmb_world_play_runs_list_v2", world_id: worldId, records: [
-      record("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "another-plan", "2026-12-03"),
-      record(runId, savedAgentPlanId, "2026-12-02"),
-      record("cccccccc-cccc-4ccc-8ccc-cccccccccccc", savedAgentPlanId, "2026-12-01"),
-    ],
-  } as Awaited<ReturnType<typeof liveApi.listWorldPlayRuns>>);
+  vi.mocked(liveApi.getAdventureResumeId).mockResolvedValue(runId);
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   const url = `/adventure?world=${worldId}&documentId=${savedAgentPlanId}`;
   window.history.replaceState({}, "", url);
@@ -5255,7 +5244,7 @@ it("resumes only the most recent Run for the selected Adventure from Play", asyn
   await waitFor(() => expect(new URLSearchParams(window.location.search).get("run")).toBe(runId));
   expect(new URLSearchParams(window.location.search).get("mode")).toBe("run");
   expect(screen.queryByRole("dialog", { name: "Start Play" })).not.toBeInTheDocument();
-  expect(liveApi.listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith(worldId, { artifactId: savedAgentPlanId, latestOnly: true });
+  expect(liveApi.getAdventureResumeId).toHaveBeenCalledExactlyOnceWith(worldId, savedAgentPlanId);
 });
 
 it("opens the scene handed off from Run ahead of the previous Prep card", async () => {

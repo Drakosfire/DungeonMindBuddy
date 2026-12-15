@@ -1,5 +1,4 @@
 import { useWorkingTarget } from "../agentInteraction/workingTarget";
-import { latestAdventureRun } from "../playSurface/adventureRun";
 import { adventureHref, APP_HISTORY_ENTRY_PUSHED, appRouteFromLocationSnapshot, getAppLocationSnapshot, navigatePrimaryAppHref, pushAppHistoryEntry } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
@@ -66,7 +65,7 @@ import {
   getWorldOwnedPlanCommittedRevision,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
-  listWorldPlayRuns,
+  getAdventureResumeId,
   prepareTiptapMarkdownWrite,
 } from "../api/liveApi";
 import type { WorldOwnedCommittedRevisionV2, WorldPlanOption, WorldOwnedPlanSnapshotV2 } from "../api/types";
@@ -2512,14 +2511,11 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
     setStartPlayError(null);
     try {
       if (direct && !guidance?.tracking) {
-        const inventory = await listWorldPlayRuns(worldId, { artifactId: selectedDocumentId, latestOnly: true });
+        const runId = await getAdventureResumeId(worldId, selectedDocumentId);
         if (!isCurrent()) return;
-        const run = latestAdventureRun(
-          inventory.records.filter(candidate => candidate.world_id === worldId), selectedDocumentId,
-        );
-        if (run) {
+        if (runId) {
           adventureNavigation?.requestTransportFocus("play");
-          navigatePrimaryAppHref(adventureHref("run", new URLSearchParams({world: worldId, run: run.run_id})));
+          navigatePrimaryAppHref(adventureHref("run", new URLSearchParams({world: worldId, run: runId})));
           return;
         }
       }

@@ -3654,7 +3654,10 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     selected = f"{runs}?world_id=managed&playable_artifact_id={plan.document_id}"
     chooser = selected + "&view=chooser"
     assert hosted.client.request("GET", chooser).json() == listed
-    for target in (library, chooser):
+    resume = selected + "&view=resume"
+    assert hosted.client.request("GET", resume).json()["run_id"] == run_id
+    assert hosted.client.request("GET", resume, session="other-session").status_code == 403
+    for target in (library, chooser, resume):
         with monkeypatch.context() as patch:
             read_runs = play_runs.list_world_play_runs
 

@@ -317,6 +317,8 @@ async def admit_guest_build_request(request: Request) -> str:
                 view = request.query_params.get("view")
                 if view == "library":
                     allowed.update({"view", "before_created_at", "before_run_id"})
+                elif view == "resume":
+                    allowed.update({"view", "playable_artifact_id"})
                 elif view == "guest-example":
                     allowed.add("view")
                 else:
