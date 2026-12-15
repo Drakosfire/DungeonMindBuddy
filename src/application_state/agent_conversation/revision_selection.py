@@ -28,6 +28,7 @@ class RevisionSelection(t.GraphExecutionEventBaseV1):
     provider_attempt_id: UUID
     response_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     destination: Destination
+    passage_document_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     input_tokens: int | None = Field(ge=0)
     output_tokens: int | None = Field(ge=0)
 
@@ -61,6 +62,9 @@ def validate_selection_history(execution):
                     not names_source(opening.revision_response)
                     or not passage_map(opening.revision_destination, event.named_document_id)):
                 raise ValueError("Named comparison requires an offered document and pending title")
+            pin = opening.revision_response.objective.passage_document_id
+            if pin and opening.revision_response.relation == "passage" and event.named_document_id != pin:
+                raise ValueError("Passage comparison escaped the clarified page")
             ballot = event
         elif type(event) is RevisionSelection:
             if (not ballot or settled or event.provider_attempt_id != ballot.provider_attempt_id
@@ -72,6 +76,10 @@ def validate_selection_history(execution):
                     or event.destination not in (*passage_map(opening.revision_destination, ballot.named_document_id).values(),
                                                  "competing", "discovery_required", "stale", "dirty", "unavailable")):
                 raise ValueError("Revision selection lacks its acknowledged ballot or matching lead")
+            pin = event.passage_document_id
+            if pin and (event.destination != "competing" or ballot.named_document_id not in (None, pin)
+                        or len(passage_map(opening.revision_destination, pin)) < 2):
+                raise ValueError("Invalid page for passage clarification")
             settled = True
         elif ballot and not settled and (type(event) is not t.ProviderOutcomeEventV1
                 or event.provider_attempt_id != ballot.provider_attempt_id):
@@ -112,13 +120,19 @@ def request_for(opening, passages, *, clarification=None):
     goal = opening.revision_response.objective
     passage_answer = opening.revision_response.relation == "passage"
     if passage_answer:
-        from .revision_destination import exact_title
         from .revision_objective import competing_passages
-        if not clarification or not competing_passages(opening):
+        document = goal.passage_document_id
+        if not document and competing_passages(opening):
+            document = opening.revision_destination.passages[0].document_id
+        if not clarification or not document:
             return "unavailable"
-        document = opening.revision_destination.passages[0].document_id
-        if exact_title(clarification, {document: passages["passage1"]["title"]}) is not None:
+        # A title from any candidate is not a choice between passages.
+        key_text = clarification.strip().casefold()
+        if not key_text or any(key_text == (p["title"] or "").strip().casefold() for p in passages.values()):
             return "competing"
+        passages = {key: passages[key] for key in passage_map(opening.revision_destination, document)}
+        if len(passages) < 2:
+            return "unavailable"
     elif clarification is not None:
         passages = named_passages(opening.revision_destination, passages, clarification,
                                   exact=opening.revision_response.relation == "unclear")
@@ -182,7 +196,8 @@ def named_passages(leads, passages, answer, *, exact=False):
     return {key: passages[key] for key, ref in refs.items() if ref.document_id == chosen}
 
 
-def decide(result, leads, *, named_document_id=None):
+def decide(result, leads, *, named_document_id=None) -> CitedParagraph | UUID | Literal["competing", "discovery_required"]:
+    """Return one writable candidate, a page for clarification only, or an unresolved outcome."""
     from .jev_retrieval_contract import validated_choice_answers
     from .build_intentional_response import _selected_choice
 
@@ -198,16 +213,25 @@ def decide(result, leads, *, named_document_id=None):
         intended = _selected_choice(dict(selected=answer.selected, probabilities=dict(answer.probabilities)),
                                     options, top_tie_fallback="unresolved")
     selected = []
+    possible = set()
     uncertain = False
     for name in names:
         answer = result.answers[name]
         choice = _selected_choice(dict(selected=answer.selected, probabilities=dict(answer.probabilities)),
                                   OPTIONS, top_tie_fallback="unclear")
+        if choice != "mention":
+            possible.add(refs[name].document_id)
         if choice == "unclear":
             uncertain = True
         if choice == "original":
             selected.append(refs[name])
     if uncertain or (options and (intended == "unresolved" or selected != [refs[intended]])):
+        if intended and intended != "unresolved":
+            possible.add(refs[intended].document_id)
+        if len(possible) == 1 and len({r.document_id for r in leads.passages}) > 1:
+            document, = possible
+            if len(passage_map(leads, document)) > 1:
+                return document
         return "competing"
     if not selected:
         return "discovery_required"
@@ -260,7 +284,9 @@ def settle(conn, turn, opening, raw, request):
         destination = "stale"
     elif ballot.named_document_id and destination == "discovery_required":
         destination = "competing"
-    return RevisionSelection(event_id=uuid4(), sequence=len(events),
+    # A page identity scopes a follow-up. Only a verified paragraph can reach the writer.
+    pin = destination if isinstance(destination, UUID) else None
+    return RevisionSelection(event_id=uuid4(), sequence=len(events), passage_document_id=pin,
         provider_attempt_id=ballot.provider_attempt_id, response_sha256=sha256(raw.encode()).hexdigest(),
-        destination=destination, input_tokens=result.observation.input_tokens,
+        destination="competing" if pin else destination, input_tokens=result.observation.input_tokens,
         output_tokens=result.observation.output_tokens)

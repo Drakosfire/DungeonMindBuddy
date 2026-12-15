@@ -154,13 +154,18 @@ def prepare(lane, tmp_path, monkeypatch, *, competing=False):
     return case, send, snapshot, before, offer_id, source, old, new, correction
 
 
-@pytest.mark.parametrize("answer", ["detail", "unclear", "misclassified", "changed"])
+@pytest.mark.parametrize("answer", ["detail", "unclear", "misclassified", "other_title", "changed", "other_changed", "single"])
 def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     from application_state.agent_conversation.revision_objective import response_guidance
 
     case, send, snapshot, before, offer_id, source, old, new, correction = prepare(
         lane, tmp_path, monkeypatch, competing=True)
     service = AgentConversationService()
+    other = create_page_fixture(tmp_path, world_id=case.world, campaign_id=case.world,
+        title="Aside", kind="worldbuilding_source", source_domain="worldbuilding",
+        document_class="lore", authority_state="draft", visibility_state="internal")
+    if answer != "single":
+        save_page(tmp_path, other.document_id, "A poem mentions the truce and the oath.")
 
     def submit(message):
         data = case.request | dict(turn_id=str(uuid4()), message=message)
@@ -174,21 +179,27 @@ def test_one_page_two_passages(lane, tmp_path, monkeypatch, answer):
     # Replay the wrong unique original vote from Crossing 7186.
     case.writer.mistaken_first = True
     first = submit("Do it.")
+    from application_state.agent_conversation.revision_selection import RevisionSelection
+    selection, = [e for e in first.graph_context_execution.events if type(e) is RevisionSelection]
+    assert selection.passage_document_id == (None if answer == "single" else before.page.work_object_id)
     assert snapshot() == before
     assert "distinguishing" in response_guidance(first.graph_context_execution)
     if answer == "changed":
         save_page(tmp_path, str(before.page.work_object_id), source + "\n\nChanged.")
+    if answer == "other_changed":
+        save_page(tmp_path, other.document_id, "A new poem mentions the truce and the oath.")
     basis = snapshot()
     case.writer.revision_relation = "unclear" if answer == "unclear" else "passage"
     case.writer.replacement = new
     votes = len(case.decisions.calls)
-    turn = submit("tREATy" if answer in ("unclear", "misclassified") else "The one at dusk.")
-    if answer == "misclassified":
+    answers = {"unclear": "Treaty", "misclassified": "tREATy", "other_title": "Aside"}
+    turn = submit(answers.get(answer, "The one at dusk."))
+    if answer in ("misclassified", "other_title"):
         assert len(case.decisions.calls) == votes + 1
         assert "distinguishing" in response_guidance(turn.graph_context_execution)
         assert not hasattr(case.writer, "revision_input")
     after = snapshot()
-    if answer != "detail":
+    if answer not in ("detail", "single"):
         assert basis == after
         assert not getattr(turn.graph_context_execution.events[-1], "revision_receipt", None)
         return
