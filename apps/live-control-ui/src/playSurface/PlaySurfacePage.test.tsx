@@ -1185,6 +1185,14 @@ describe("World session-copy projection", () => {
     } finally { read.mockRestore(); }
   });
 
+  it("keeps a missing Plan pin on the Plan path without probing a Runbook", async () => {
+    vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Missing Plan pin", 404));
+    render(<PlaySurfacePage />);
+    await screen.findByText(/Missing Plan pin/);
+    expect(getWorldOwnedRunbookCommittedRevision).not.toHaveBeenCalled();
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
+  });
+
   it("starts the pinned revision and effective content reads together after one opening read", async () => {
     const data = effectiveFixture();
     const revision = deferred<typeof data.committed>();
