@@ -399,6 +399,7 @@ def _split_sentence_lead(document_id, saved, witnesses, quote):
 
 def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, answer=None, split_quote=None):
     from application_state.content import pages
+    from .build_related_pages import PageReference
 
     candidates = {}
     for basis, reads in claims:
@@ -418,7 +419,13 @@ def _current_paragraph(conn, world_id, claims, *, original_account, claim=None, 
             return "stale"
         if saved.dirty:
             return "dirty"
-        if saved.object_revision != basis.registry_revision:
+        # A clean autosave can advance the object counter without changing
+        # the cited bytes. Bind only the single, fully identified page anew.
+        # Subsequent checks still compare the complete new paragraph identity.
+        if saved.object_revision != basis.registry_revision and not (
+                type(basis) is PageReference and basis.world_id == world_id
+                and saved.object_revision > basis.registry_revision and saved.recap_session is None
+                and len(claims) == 1 and answer is None):
             return "stale"
         witnesses.append(reads)
     # A retelling can be the only cited evidence. It never identifies the

@@ -547,3 +547,27 @@ def test_one_uncertain_hit_still_requires_identifying_detail(discover):
     votes = dict(passage1=ChoiceDecisionAnswer(selected="original", probabilities=dict(original=1, mention=0, unclear=0)),
                  intended_passage=ChoiceDecisionAnswer(selected="unresolved", probabilities=dict(unresolved=1, passage1=0)))
     assert selection.decide(result(answers=votes), leads, passage_answer=True) == "competing"
+
+
+def test_refresh_requires_one_clean_same_scope_page(discover):
+    from application_state.agent_conversation.build_related_pages import PageReference
+    from application_state.agent_conversation.revision_destination import _current_paragraph
+
+    text = "The courier carries a ledger."
+    key = discover.add(text, object_revision=3, visibility_state="internal")
+    saved = discover.saved[key]
+    ref = PageReference(world_id="river", document_id=key, registry_revision=2,
+                        content_sha256=saved.content_sha256, title=saved.title, visibility="internal")
+
+    def resolve(basis=ref, count=1, answer=None):
+        return _current_paragraph(None, "river", [(basis, [(0, len(text))])] * count,
+                                  original_account=False, answer=answer)
+
+    assert resolve().object_revision == 3
+    assert resolve(count=2) == "stale"
+    assert resolve(answer=saved.title) == "stale"
+    for mismatch in (dict(title="Other"), dict(visibility="player_safe"), dict(world_id="other"),
+                     dict(content_sha256="f"*64), dict(registry_revision=4)):
+        assert resolve(ref.model_copy(update=mismatch)) == "stale"
+    saved.recap_session = 1
+    assert resolve() == "stale"
