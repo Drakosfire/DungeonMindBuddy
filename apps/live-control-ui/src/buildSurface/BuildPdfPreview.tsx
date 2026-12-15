@@ -2,7 +2,7 @@ import "./BuildPdfPreview.css";
 import { createPortal } from "react-dom";
 import { PdfAdventureEventReview } from "./PdfAdventureEventReview";
 import { StartPdfStatblockReview } from "./StartPdfStatblockReview";
-import { completePdfTextLines, hasClippedPdfTextLine, pdfTextBoundsOverlap } from "./completePdfTextLines";
+import { readPdfCrop } from "./completePdfTextLines";
 import { PdfStatblockCandidate } from "./PdfStatblockCandidate";
 import { PdfTableCandidate } from "./PdfTableCandidate";
 import type { PdfRegionTextRun } from "./parsePdfDiceTable";
@@ -332,23 +332,11 @@ export function PdfPages({ file, worldId, restored, onRetained, readOnly = false
       try {
         const items = await ready.readText();
         if (cancelled) return;
-        const right = region.left + region.width;
-        const bottom = region.top + region.height;
-        const runs = items.map(({ text, endOfLine, center: [x, y], bounds, hasExtent }) => ({
-          text, endOfLine, bounds,
-          included: x >= region.left && x <= right && y >= region.top && y <= bottom,
-          complete: hasExtent && bounds.left >= region.left && bounds.right <= right
-            && bounds.top >= region.top && bounds.bottom <= bottom,
-          overlaps: hasExtent && pdfTextBoundsOverlap(bounds, region),
-        }));
-        setCapturedRuns(runs.filter(run => run.included && run.text.trim()).map(run => ({
-          text: run.text,
-          ...run.bounds,
-        })));
-        setCapturedText(runs.map(run => (run.included ? run.text : " ")
-          + (run.endOfLine ? "\n" : "")).join("").trim());
-        setCompleteLines(completePdfTextLines(runs));
-        setClippedText(hasClippedPdfTextLine(runs));
+        const crop = readPdfCrop(items, region);
+        setCapturedRuns(crop.runs);
+        setCapturedText(crop.captured);
+        setCompleteLines(crop.lines);
+        setClippedText(crop.clipped);
       } catch {
         if (!cancelled) setTextError(true);
       }
