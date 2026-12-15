@@ -135,29 +135,6 @@ code {
   cursor: not-allowed;
 }
 
-.world-owned-plan__canvas {
-  min-width: 0;
-  padding: clamp(1rem, 2vw, 1.5rem);
-  border: 3px solid #73829a;
-  border-radius: 0.85rem;
-  background: #151b25;
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 8%),
-    0 0 0 1px #0a0d12,
-    0 1rem 2.5rem rgb(0 0 0 / 28%);
-}
-
-.world-owned-plan__canvas > .plan-surface-kicker {
-  margin: 0;
-  padding: 0 0 0.75rem;
-  border-bottom: 1px solid #414e61;
-  color: #c7d2e2;
-  font-size: 0.76rem;
-  font-weight: 750;
-  letter-spacing: 0.075em;
-  text-transform: uppercase;
-}
-
 .world-owned-plan__canvas .tiptap-spike-editor {
   --fg: #332d25;
   --fg-mute: #665943;
@@ -170,24 +147,13 @@ code {
   --md-callout-border: #bea578;
   --bg-input: #f0e1c7;
   --border: #d0b98f;
-  width: min(100%, 82ch);
   min-height: 44vh;
-  margin: 1rem auto 0;
-  border: 2px solid #d6c29f;
-  border-radius: 0.4rem;
-  background: #f7ebd7;
-  color: #332d25;
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 72%),
-    0 0 0 1px #9b8259,
-    0 0.45rem 1.15rem rgb(0 0 0 / 28%);
+  color: var(--ui-text-on-paper);
 }
 
 .world-owned-plan__canvas .ProseMirror {
   min-height: max(42vh, 20rem);
-  max-width: none;
   margin: 0;
-  padding: clamp(1.25rem, 3vw, 2.5rem);
   color: #332d25;
   font-family: Georgia, "Times New Roman", serif;
   font-size: 1.06rem;
@@ -222,13 +188,8 @@ code {
     gap: 1rem;
   }
 
-  .world-owned-plan__canvas {
-    padding: 0.75rem;
-  }
-
   .world-owned-plan__canvas .ProseMirror {
     min-height: max(40vh, 16rem);
-    padding: 1.15rem;
   }
 }
 
