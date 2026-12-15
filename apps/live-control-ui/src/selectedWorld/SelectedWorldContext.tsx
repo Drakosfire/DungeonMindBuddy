@@ -232,13 +232,16 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
           if (!cancelled) setLoaded({ scope: selectionScope, value: { kind: "legacy" } });
           return;
         }
+        const requestedWorldId = selection.worldId ?? run?.campaign_id ?? extractionCampaignId;
+        // A saved object's binding selects the lookup, never grants admission.
+        const lookupId = requestedWorldId ?? document?.world_id?.trim();
         const worlds = resolvedWorld ? [resolvedWorld]
-          : hosted && selection.worldId
-            ? [await getHostedWorldContainer(selection.worldId, catalogRequest.signal)]
+          : hosted && lookupId
+            ? [await getHostedWorldContainer(lookupId, catalogRequest.signal)]
             : (await listWorldContainers(catalogRequest.signal)).records;
         if (!cancelled) {
           const verified = verifyManagedWorldSelection({
-            requestedWorldId: selection.worldId ?? run?.campaign_id ?? extractionCampaignId,
+            requestedWorldId,
             document,
             worlds,
           });
