@@ -452,3 +452,61 @@ def test_paragraph_retry_stays_on_the_captured_revision():
     for change in (dict(document_id=uuid4()), dict(object_revision=3), dict(content_sha256="c"*64)):
         other = ref.model_copy(update=change)
         assert _retry_destination(RevisionLeads(passages=(ref, other)), source) == "stale"
+
+
+@pytest.mark.parametrize("mode", ["exact", "crlf", "partial", "duplicate", "clipped", "neighbor", "punctuation", "third"])
+def test_one_section_requires_a_unique_whole_split_quote(discover, mode):
+    from application_state.agent_conversation.revision_destination import _current_paragraph
+    left = "The founders of Larkhaven repaired a bronze ferry" + ("." if mode == "punctuation" else "")
+    right = "and sailed across the Sea of Glass to reach Moonpier."
+    gap = "\r\n\r\n" if mode == "crlf" else "\n\n"
+    sentence = left + gap + right
+    if mode == "third":
+        sentence = sentence.replace("Sea of", "Sea" + gap + "of")
+    quote = " ".join(sentence.split())
+    if mode == "partial":
+        quote = quote[4:]
+    body = "Écho bell.\n\n" + sentence + "\n\nA blue moth." + ("\n\n" + sentence if mode == "duplicate" else "")
+    key = discover.add(body, visibility_state="internal")
+    origin = NativePageBasis(str(key), 2, discover.saved[key].content_sha256)
+    raw = body.encode()
+    start = raw.index(left.encode())
+    witness = (start + 1 if mode == "clipped" else 0, len(raw) - (2 if mode == "neighbor" else 0))
+    result = _current_paragraph(None, "river", [(origin, [witness])], original_account=False,
+                                claim="The original says " + quote, split_quote=quote)
+    if mode in {"exact", "crlf"}:
+        target, = result.passages
+        assert target.continuation_byte == raw.index(right.encode())
+        assert raw[target.start_byte:target.end_byte] == sentence.encode()
+    else:
+        assert not isinstance(result, RevisionLeads) or all(p.continuation_byte is None for p in result.passages)
+
+
+@pytest.mark.parametrize("multiple", [False, True])
+def test_body_citation_combines_only_a_single_full_read(discover, monkeypatch, multiple):
+    from application_state.agent_conversation import revision_destination as destination
+    from application_state.agent_conversation.offer_lineage import AccountCitation
+
+    left, right = "The silver ferry sailed at midnight", "and reached the port at dawn."
+    text = left + " " + right
+    body = left + "\n\n" + right
+    key = discover.add(body, visibility_state="internal")
+    origin = NativePageBasis(str(key), 2, discover.saved[key].content_sha256)
+    spans = [(0, len(left)), (len(left)+2, len(body))] if multiple else [(0, len(body))]
+    monkeypatch.setattr(destination, "_native_body_claim", lambda *args: (origin, spans))
+    turn = NS(world_id="river", conversation_id=uuid4(), sequence=3)
+    ref = AccountCitation(uuid4(), 1, 0, "artifact", "revision")
+    citation = NS(segment_index=0, source_artifact_id=ref.artifact, native_source_revision_id=ref.revision,
+                  prior_reference=None)
+    prior = NS(world_id="river", conversation_id=turn.conversation_id, status="completed", sequence=1,
+               attempt=1, turn_id=ref.turn_id, assistant_text=text, graph_context_execution=None,
+               completion=NS(answer_segments=[NS(kind="source_passage_claim", text=text)],
+                             native_body_citations=[citation]))
+    offer = NS(require_scope=lambda *args: None, citations=[ref], awaiting_source=None,
+               offer_sequence=2, proposal=NS(basis_quote=text))
+    result = destination.resolve_cited_page(None, turn, offer, {ref.turn_id: prior})
+    if multiple:
+        assert result == "unsupported"
+    else:
+        target, = result.passages
+        assert target.continuation_byte == len(left) + 2

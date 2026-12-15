@@ -1342,3 +1342,18 @@ unresolved amendment can reopen its lost citation on this route.
 Require a fresh response decision, current access, the same page and
 revision, and the normal locked passage checks. Never resend on refresh.
 No new UI control or persistent recovery state is required.
+
+
+### Full-document founding account
+
+A signed-in test in a disposable World quoted one founding sentence
+across a blank line. Buddy retained the correction through a second
+offer and recognized acceptance. A single full-document citation put
+the two halves into competition. The follow-up asked for a page title
+while the page was open. No change was saved.
+
+With one full-document read, require a unique literal quotation of both complete
+blocks inside that read before offering them together for comparison.
+Preserve the existing source checks, comparison budget and locked save.
+111 focused checks passed, including duplicate, clipped, partial, punctuated,
+three-block and CRLF cases. The disposable database was removed.
