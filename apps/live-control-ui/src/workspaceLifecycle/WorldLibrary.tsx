@@ -3,7 +3,7 @@ import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../b
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { deleteBuildStatblock, workspaceDeletion, listWorldContainers } from "../api/liveApi";
 import type { WorldContainerRecord } from "../api/types";
@@ -99,7 +99,7 @@ function Contents({ world, folder, open, remove, finishFolder }: Actions & {
   </div>;
 }
 
-function Branch({ world, current, ...actions }: Actions & {world: WorldContainerRecord; current: boolean}) {
+const Branch = memo(function Branch({ world, current, ...actions }: Actions & {world: WorldContainerRecord; current: boolean}) {
   const [expanded, setExpanded] = useState(current);
   const activeFolder = useRef<HTMLButtonElement>(null);
   const [folder, setFolder] = useState<Folder>();
@@ -121,7 +121,7 @@ function Branch({ world, current, ...actions }: Actions & {world: WorldContainer
       <WorkspaceTrashControl worldId={world.world_id} current={null} onTrashed={() => undefined} onRestored={() => setFolder(undefined)} />
     </div>}
   </li>;
-}
+});
 
 export default function WorldLibrary({ current, close }: {current?: string; close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -179,14 +179,21 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     (returnTo.current.isConnected ? returnTo.current : search.current)?.focus();
     returnTo.current = null;
   }, [target]);
-  function open(event: MouseEvent<HTMLAnchorElement>) {
+  const open = useCallback((event: MouseEvent<HTMLAnchorElement>) => {
     if (!shouldInterceptPrimaryNavigationClick(event, event.currentTarget)) return;
     event.preventDefault();
     if (!canChangeWorld()) { setNotice("Save your statblock review draft before leaving."); return; }
     const href = event.currentTarget.href;
     close();
     navigatePrimaryAppHref(href, { allowBuildTargetChange: true });
-  }
+  }, [close]);
+  const remove = useCallback((selection: Selection) => {
+    returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setNotice("");
+    setRetry(false);
+    setConfirmation("");
+    setTarget(selection);
+  }, []);
   function cancel() {
     if (retry && target) returnTo.current = target.finish(false);
     setNotice("");
@@ -250,7 +257,12 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     }
   }
   const selectedType = removalTypes[target?.item.removal?.folder ?? "statblocks"];
-  const filtered = worlds?.filter(world => world.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const term = query.trim().toLowerCase();
+  const branches = useMemo(() => {
+    const matches = term ? worlds?.filter(world => world.name.toLowerCase().includes(term)) : worlds;
+    return matches?.map(world => <Branch key={world.world_id} world={world} current={current === world.world_id}
+      open={open} remove={remove} />);
+  }, [worlds, term, current, open, remove]);
   return createPortal(<dialog ref={dialog} className="world-library" aria-label="World library" onCancel={event => {
     if (event.target !== event.currentTarget) return;
     event.preventDefault();
@@ -268,15 +280,8 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     <div hidden={!!target}>
       <input ref={search} type="search" aria-label="Find a World" placeholder="Find a World" value={query} onChange={event => setQuery(event.target.value)} />
       {failed ? <p role="alert">Couldn’t load Worlds. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
-        : !filtered ? <p role="status">Loading Worlds…</p> : !filtered.length ? <p>No Worlds found.</p>
-        : <ul>{filtered.map(world => <Branch key={world.world_id} world={world} current={current === world.world_id}
-          open={open} remove={selection => {
-            returnTo.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-            setNotice("");
-            setRetry(false);
-            setConfirmation("");
-            setTarget(selection);
-          }} />)}</ul>}
+        : !branches ? <p role="status">Loading Worlds…</p> : !branches.length ? <p>No Worlds found.</p>
+        : <ul>{branches}</ul>}
     </div>
   </dialog>, document.body);
 }

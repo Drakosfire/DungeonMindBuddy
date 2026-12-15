@@ -4,6 +4,7 @@ import { forgetBuildArticle, rememberBuildArticle, readLastBuildArticle, writePe
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/liveApi";
+import * as library from "./worldLibrary";
 import WorldLibrary from "./WorldLibrary";
 import { registerWorldChangeGuard } from "../selectedWorld/worldChangeGuard";
 
@@ -50,6 +51,33 @@ it("opens with current World first, filters Worlds, and only pages through an ex
   expect(api.listLibrarySessions).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole("searchbox"), {target:{value:"ALP"}});
   expect(screen.queryByText("Grove")).toBeNull();
+});
+
+it("reuses the matching World folder through search and deletion preview", async ({ onTestFinished }) => {
+  const read = vi.fn();
+  const folder = vi.spyOn(library, "readFolder").mockResolvedValue({
+    items: Array.from({ length: 40 }, (_, i) => ({
+      get name() { read(i); return `Page ${i}`; },
+      href: `/build?world=w&documentId=${i}`,
+      removal: { folder: "pages" as const, id: String(i), revision: 1 },
+    })),
+  });
+  onTestFinished(() => folder.mockRestore());
+  vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp");
+  render(<WorldLibrary current="w" close={vi.fn()} />);
+  await click("Pages");
+  const link = await screen.findByText("Page 39");
+  read.mockClear();
+  fireEvent.change(screen.getByRole("searchbox"), {target:{value:" WiLL "}});
+  expect(screen.queryByText("Alpine")).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  await click("Delete Page 0");
+  await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
+  await click("Cancel");
+  expect(read.mock.calls.filter(([i]) => i !== 0)).toHaveLength(0);
+  expect(link).toBeVisible();
+  expect(folder).toHaveBeenCalledOnce();
+  expect(api.workspaceDeletion).toHaveBeenCalledOnce();
 });
 
 it("rejects mismatched World data and preserves unsaved review guards", async () => {
