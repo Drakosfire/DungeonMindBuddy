@@ -342,18 +342,26 @@ it("jumps between review regions without reopening the PDF or resetting zoom", a
   const file = new File(["%PDF-fixture"], "fixture.pdf");
   const read = vi.fn(async () => new TextEncoder().encode("%PDF-fixture").buffer);
   Object.defineProperty(file, "arrayBuffer", { value: read });
-  const view = render(<PdfPages file={file} restored={region} readOnly />);
+  const viewer = (locator: typeof region) => <div className="build-source-workspace__pane">
+    <PdfPages file={file} restored={locator} readOnly />
+  </div>;
+  const view = render(viewer(region));
   const canvas = await screen.findByLabelText("PDF page 5");
-  fireEvent.change(screen.getByLabelText("Zoom"), { target: { value: "150" } });
-  view.rerender(<PdfPages file={file} restored={{ ...region, left: 0.2 }} readOnly />);
+  fireEvent.change(screen.getByLabelText("Zoom"), { target: { value: "200" } });
+  const pane = view.container.firstElementChild!;
+  Object.defineProperties(pane, { clientWidth: { value: 500 }, clientHeight: { value: 400 } });
+  vi.spyOn(canvas.nextElementSibling!, "getBoundingClientRect").mockReturnValue(new DOMRect(700, 600, 200, 100));
+  view.rerender(viewer({ ...region, left: 0.7, right: 0.9, top: 0.6, bottom: 0.7 }));
+  expect(pane.scrollLeft).toBe(550);
+  expect(pane.scrollTop).toBe(450);
   expect(screen.getByLabelText("PDF page 5")).toBe(canvas);
-  expect(canvas.nextElementSibling).toHaveStyle({ left: "20%" });
+  expect(canvas.nextElementSibling).toHaveStyle({ left: "70%" });
   expect(getPage).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByLabelText("Previous page"));
   expect(screen.getByLabelText("PDF page 4").nextElementSibling).toBeNull();
-  view.rerender(<PdfPages file={file} restored={{ ...region }} readOnly />);
+  view.rerender(viewer({ ...region }));
   expect(screen.getByLabelText("PDF page 5").nextElementSibling).toHaveStyle({ left: "0%" });
-  expect(screen.getByLabelText("Zoom")).toHaveValue("150");
+  expect(screen.getByLabelText("Zoom")).toHaveValue("200");
   expect(read).toHaveBeenCalledOnce();
   expect(load).toHaveBeenCalledOnce();
   expect(destroy).not.toHaveBeenCalled();
