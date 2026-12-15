@@ -1,7 +1,8 @@
 import {isConversationGraphWriteReceipt} from '../api/conversationLibraryApi';
 import {matchesTerminalReply} from '../api/buildConstructionStream';
 import {observeTurnDelivery} from './turnDelivery';
-import {getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
+import {postWorldQuestion} from '../api/worldTurnApi';
+import {getWorldTurnOutcome} from '../api/liveApi';
 import type {WorldQuestionRequest, SurfaceNativeWorkContextV1} from '../api/types';
 import {isRulesAnswerContext, rulesAnswerDigestsBound} from '../rulesLookup/rulesAnswerProtocol';
 import {canonical, exact} from '../shared/sourcePassageProtocol';

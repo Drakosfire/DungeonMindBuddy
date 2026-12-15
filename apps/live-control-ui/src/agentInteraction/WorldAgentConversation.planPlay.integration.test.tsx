@@ -57,7 +57,8 @@ import { webcrypto } from "node:crypto";
 import userEvent from "@testing-library/user-event";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { continueWorldTurn, getWorldTurnOutcome, postWorldQuestion, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn, postWorldGraphSourceAnchorRead } from "../api/liveApi";
+import { continueWorldTurn, postWorldQuestion, postWorldPlanAgentTurn, postWorldPlayAgentTurn, postWorldBuildAgentTurn } from "../api/worldTurnApi";
+import { getWorldTurnOutcome, getBuddyReadiness, getNativeGraphObjects, createWorkspaceDocument, getAgentSavedSection, getAgentNativeAssertionSource, getAgentRelatedPage, getWorldAgentTurnContextTrace, getWorkspaceDocumentSnapshot, getCommittedPageSnapshot, getWorldAgentConversationHistory, getHistoricalRulesPassage, getWorldOwnedPlanCommittedRevision, getWorldPlanDocumentEditActions, listWorkspaceDocuments, listWorkspacePageInventory, listWorldContainers, LiveApiError, postWorldAgentNewConversation, postWorldGraphSourceAnchorRead } from "../api/liveApi";
 import type { AgentInteractionTurn, WorkspaceDocumentRecord, WorkspaceDocumentSnapshot, WorldAgentConversationHistoryResponseV1, WorldPlanAgentTurnRequestV1, WorldPlayAgentTurnRequestV1, WorldBuildAgentTurnRequestV1, WorldPlanAgentPlanContextV2, WorldPlanGraphAnswerContextStatusV1, WorldPlanGraphExecutionProjectionV1, WorldAgentConversationHistoryResponse, WorldBuildKnowledgeContextV1 } from "../api/types";
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import type { SavedWorldBuildConversationContext } from "./WorldAgentConversation";
@@ -102,12 +103,15 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   getWorldOwnedPlanCommittedRevision: vi.fn(),
   getWorldPlanDocumentEditActions: vi.fn(),
   postWorldAgentNewConversation: vi.fn(),
+  getWorldTurnOutcome: vi.fn(),
+  postWorldGraphSourceAnchorRead: vi.fn(),
+}));
+vi.mock("../api/worldTurnApi", () => ({
   postWorldPlanAgentTurn: vi.fn(),
   postWorldPlayAgentTurn: vi.fn(),
   postWorldBuildAgentTurn: vi.fn(),
   postWorldQuestion: vi.fn(),
-  continueWorldTurn: vi.fn(), getWorldTurnOutcome: vi.fn(),
-  postWorldGraphSourceAnchorRead: vi.fn(),
+  continueWorldTurn: vi.fn(),
 }));
 
 const WORLD = "world-one";

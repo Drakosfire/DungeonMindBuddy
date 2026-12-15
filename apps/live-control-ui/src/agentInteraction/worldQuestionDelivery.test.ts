@@ -4,9 +4,11 @@ import {useConversationRecovery} from './useConversationRecovery';
 import sharedPlan from '../test/surface-native-http.json';
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
 import {webcrypto} from 'node:crypto';
-import {continueWorldTurn, getWorldTurnOutcome, postWorldQuestion} from '../api/liveApi';
+import {continueWorldTurn, postWorldQuestion} from '../api/worldTurnApi';
+import {getWorldTurnOutcome} from '../api/liveApi';
 import {storedQuestion, checkedWorldReply, deliverWorldQuestion, recoverWorldQuestion, forgetWorldQuestion} from './worldQuestionDelivery';
-vi.mock('../api/liveApi', () => ({continueWorldTurn:vi.fn(), getWorldTurnOutcome: vi.fn(), postWorldQuestion: vi.fn()}));
+vi.mock('../api/liveApi', () => ({getWorldTurnOutcome: vi.fn()}));
+vi.mock('../api/worldTurnApi', () => ({continueWorldTurn:vi.fn(), postWorldQuestion: vi.fn()}));
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
   vi.stubGlobal('navigator', {locks: {request: (_: string, __: unknown, run: () => void) => run()}});

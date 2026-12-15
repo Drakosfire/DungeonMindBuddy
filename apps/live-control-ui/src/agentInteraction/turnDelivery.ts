@@ -1,5 +1,6 @@
 import type { StreamedWorldTurn } from "../api/buildConstructionStream";
-import { continueWorldTurn, getWorldTurnOutcome } from "../api/liveApi";
+import { continueWorldTurn } from "../api/worldTurnApi";
+import { getWorldTurnOutcome } from "../api/liveApi";
 
 type Identity = {conversation_id:string; turn_id:string; revision:number};
 type Observed = Identity & {status:string; graph_write:boolean; continuation?:boolean};
