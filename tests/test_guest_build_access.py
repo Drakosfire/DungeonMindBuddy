@@ -1546,6 +1546,10 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     created = first.put(path, params={"world_id": world}, headers=headers, json=body)
     assert created.status_code == 200, created.text
     inventory = "/api/live/world-play-runs/v2"
+    presence = {"world_id": world, "view": "presence"}
+    assert first.get(inventory, params=presence).json() == {"world_id": world, "has_sessions": True}
+    assert second.get(inventory, params=presence).status_code == 403
+    assert first.get(inventory, params={**presence, "before_run_id": run}).status_code == 403
     library = {"world_id": world, "view": "library"}
     rows = first.get(inventory, params=library).json()["items"]
     assert [row["run_id"] for row in rows] == [run]

@@ -1328,3 +1328,12 @@ def test_session_library_pages_survive_ties_and_removed_boundary(application_sta
         for key in ("before_created_at", "before_run_id", "view"):
             assert client.get(path, params={k:v for k,v in params.items() if k != key}).status_code == 422
         assert client.get(path, params=dict(params, before_created_at="2025-01-01T00:00:00")).status_code == 422
+
+        batches.clear()
+        presence = dict(library, view="presence")
+        assert client.get(path, params=presence).json() == {"world_id": world, "has_sessions": True}
+        assert client.get(path, params=dict(presence, world_id="demo-world-b")).json()["has_sessions"] is False
+        assert client.get(path, params=dict(params, view="presence")).status_code == 422
+        conn.execute("UPDATE play.run SET lifecycle_status='trashed' WHERE world_id=%s", (world,))
+        assert client.get(path, params=presence).json() == {"world_id": world, "has_sessions": False}
+        assert batches == []

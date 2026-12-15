@@ -469,6 +469,13 @@ def list_play_run_aggregates(
         return [_readable_aggregate(run, manifests.get(run.run_id)) for run in runs]
 
 
+def has_world_sessions(world_id: str) -> bool:
+    """Presence suppresses the guest example. It never admits a run for use."""
+    world = _require_world_id(world_id)
+    with checked_unit_of_work() as conn:
+        return repo.has_world_sessions(conn, world)
+
+
 def list_world_play_run_aggregates(
     *,
     world_id: str,

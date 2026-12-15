@@ -28,6 +28,7 @@ import {
   getWorldPlayRunOpening,
   type WorldPlayRunOpening,
   listPlayRuns,
+  hasWorldSessions,
   listWorldPlayRuns,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
@@ -76,6 +77,7 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   getWorldOwnedRunbookCommittedRevision: vi.fn(),
   getWorldPlayRun: vi.fn(),
   getWorldPlayRunOpening: vi.fn(),
+  hasWorldSessions: vi.fn(),
   listWorldPlayRuns: vi.fn(),
   getWorldOwnedPlanSnapshot: vi.fn(),
   listWorldOwnedPlans: vi.fn(),
@@ -439,7 +441,7 @@ describe("Play selected-World admission", () => {
     const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
     try {
       const title = "Sizzek's Apprentice";
-      if (existing) mockReadyWorldRuns();
+      vi.mocked(hasWorldSessions).mockResolvedValueOnce(existing);
       vi.mocked(listWorldOwnedPlans).mockResolvedValue({
         schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: "world-b",
         records: [{
@@ -461,9 +463,21 @@ describe("Play selected-World admission", () => {
         expect(screen.getByRole("heading", { name: title })).toBeVisible();
         expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(artifactId);
       }
-      expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", {
-        artifactId: null, latestOnly: false, signal: expect.any(AbortSignal),
-      });
+      expect(hasWorldSessions).toHaveBeenCalledExactlyOnceWith("world-b", expect.any(AbortSignal));
+      expect(listWorldPlayRuns).not.toHaveBeenCalled();
+    } finally {
+      guest.mockRestore();
+    }
+  });
+  it("does not offer a guest example after a failed presence check", async () => {
+    const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
+    try {
+      vi.mocked(hasWorldSessions).mockRejectedValueOnce(new Error("Session check unavailable"));
+      window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
+      render(<PlaySurfacePage />);
+      expect(await screen.findByText("Session check unavailable")).toBeVisible();
+      expect(listWorldOwnedPlans).not.toHaveBeenCalled();
+      expect(listWorldPlayRuns).not.toHaveBeenCalled();
     } finally {
       guest.mockRestore();
     }

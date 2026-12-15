@@ -34,6 +34,7 @@ from apps.live_control_server.services.play_run_registry import (
     PlayRunsListResponse,
     ReplacePlayRunProgressRequest,
     SessionPage,
+    SessionPresence,
     WorldPlayRunRecord,
     WorldPlayRunsListResponse,
     create_or_replay_play_run,
@@ -198,28 +199,28 @@ def get_world_play_runs_v2(
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
     latest_only: bool = False,
-    view: Literal["library"] | None = None,
+    view: Literal["library", "presence"] | None = None,
     before_created_at: datetime | None = None,
     before_run_id: UUID | None = None,
-) -> WorldPlayRunsListResponse | SessionPage:
+) -> WorldPlayRunsListResponse | SessionPage | SessionPresence:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
     before = None
     keys = {"world_id", "view"}
     if before_created_at is not None or before_run_id is not None:
-        if not view or before_created_at is None or before_created_at.tzinfo is None or before_run_id is None:
+        if view != "library" or before_created_at is None or before_created_at.tzinfo is None or before_run_id is None:
             raise HTTPException(status_code=422, detail="Expected a complete session library cursor")
         before = (before_created_at, before_run_id)
         keys.update({"before_created_at", "before_run_id"})
     if view and sorted(key for key, _ in request.query_params.multi_items()) != sorted(keys):
-        raise HTTPException(status_code=422, detail="Expected one World for the session library")
+        raise HTTPException(status_code=422, detail="Expected one World for the session view")
     try:
         result = list_world_play_runs(
             world_id=world_id,
             playable_artifact_id=playable_artifact_id,
             latest_only=latest_only,
-            library=view == "library", before=before,
+            view=view, before=before,
         )
     except PlayRunRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
