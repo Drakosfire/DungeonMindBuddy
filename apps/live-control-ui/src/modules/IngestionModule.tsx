@@ -1,3 +1,4 @@
+import "./IngestionModule.css";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import type {RecapIngestRequest} from "../api/types";
 import {RecapNameReview} from "../ingestion/RecapNameReview";
