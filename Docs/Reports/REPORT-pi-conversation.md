@@ -1085,3 +1085,22 @@ context independently of the returned rows, writer and product trace.
 A coincident call on a worker lacking that context cannot establish failure.
 Keep zero observed starts unproven. Six focused checks include alias calls,
 exceptions, worker attribution and mismatched inventory.
+
+
+### Deferred Prep session reads
+
+Mounted run `readj2-db2d4d32` at c0479d00f1af recorded one recent-session
+query on a selected-only rewrite despite a clean writer request. The other
+two PAGE-EDIT-3 cases passed. Both clarification cases still lack independent
+meaning and side-effect proof. Median elapsed time was 2,714 ms (pre-Pi
+2,830), Prep 4,597 ms (5,383). Five gpt-6-luna calls used 9,419 input and
+525 output tokens. Eleven Jev 1.14.0 calls used 13,291 input and 1,672
+output tokens. Complete cost unavailable. The disposable seed was removed.
+
+Ordinary Prep now waits for the existing source decision. Only source-needed
+turns load recent reviews. The catalog records World, run, review revision and
+digest without changing the original request identity. Recovery reads those
+revisions and rejects changed content. Explicit sources keep their admission
+references. Focused tests cover a later review, a corrupt digest, duplicate
+and foreign pins, and the saved-page boundary. A clean mounted sample still
+needs independent proof of all reads.

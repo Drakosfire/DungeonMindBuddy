@@ -57,7 +57,7 @@ def _covered_by_native(read, native_reads):
 
 
 def project_work_records(basis, provenance, idempotency_key, *, markdown, sessions, dialogue,
-                         capture=None, placement_label=None):
+                         capture=None, placement_label=None, execution=None):
     """Project exact saved work and references through their existing owners.
 
     The caller must resolve its actual work/provenance and edit capture first.
@@ -70,7 +70,9 @@ def project_work_records(basis, provenance, idempotency_key, *, markdown, sessio
         raise ValueError("Plan writer dialogue must be reference-only conversation messages")
     if not isinstance(sessions, list):
         raise ValueError("Plan writer session evidence must be explicit")
-    frozen_sessions = {(ref.object_id, ref.revision): ref.content_sha256 for ref in provenance.supporting_work
+    from .build_related_pages import plan_session_references
+    references = provenance.supporting_work if execution is None else plan_session_references(execution, provenance)
+    frozen_sessions = {(ref.object_id, ref.revision): ref.content_sha256 for ref in references
                        if ref.kind == "session_evidence_v1"}
     supplied = {}
     for session in sessions:
@@ -90,7 +92,7 @@ def project_work_records(basis, provenance, idempotency_key, *, markdown, sessio
                 for source in session.get('sources', [])]} for session in sessions],
         'dialogue_reference': dialogue}
     from .authored_excerpt_blocks import selection_catalog,project_selection_blocks
-    authored = plan_authored_source_records(basis,provenance.supporting_work,markdown,frame['session_evidence'],block_policy=True)
+    authored = plan_authored_source_records(basis,references,markdown,frame['session_evidence'],block_policy=True)
     rows = authored_frame_rows(authored,frame['session_evidence'])
     catalog=selection_catalog(((source.handle,source.text) for source in authored),str(idempotency_key))
     def blank_blocks(text):
@@ -197,7 +199,7 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
         raise ValueError('Native Plan working draft differs from its actual conversation and saved basis')
     frame = {**project_work_records(basis,provenance,submission_idempotency_key,
         markdown=proof['plan_markdown'],sessions=proof['session_evidence'],dialogue=proof['dialogue'],
-        capture=capture,placement_label=label), 'requested_work':requested_work}
+        capture=capture,placement_label=label,execution=execution), 'requested_work':requested_work}
     if requested_work != 'write_current_page':
         return frame
     from .native_execution import NativePlanActionV3

@@ -123,9 +123,34 @@ def test_real_plan_resolver_freezes_evidence_in_provenance_and_reconstructs_it(a
     provenance=_conversation_provenance(body,world_id=WORLD,work=work)
     refs=[ref for ref in provenance.supporting_work if ref.kind=='session_evidence_v1']
     assert len(refs)==1 and refs[0].revision=='1'
+    from types import SimpleNamespace
+    from apps.live_control_server.services import session_evidence
+    from application_state.agent_conversation.build_related_pages import PlanPageCatalogObservedV1
+    from application_state.errors import ApplicationStateConflictError
+
+    ordinary = AgentTurnRequest.model_validate({**body.model_dump(by_alias=True, exclude_unset=True),
+        "graph_request": {"mode": "none"}, "plan_context_policy": {"schema": "dmb_plan_context_policy_v2",
+        "policy": "auto_plan_world", "graph_source": "reviewed_native_graph"}})
+    deferred = _work_resolver(ordinary, owner)
+    assert deferred.session_evidence is None
+    original = _conversation_provenance(ordinary, world_id=WORLD, work=deferred)
+    turn = SimpleNamespace(provenance=original, graph_context_execution=SimpleNamespace(events=[]))
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), work=deferred)
+    assert session_evidence.plan_writer_sessions(adapter) == []
+    pins = session_evidence.capture_plan_sessions(adapter)
+    event = PlanPageCatalogObservedV1(event_id=uuid4(), sequence=0, source_decision_event_id=uuid4(),
+                                      pages=(), sessions=pins)
+    turn.graph_context_execution.events.append(event)
+    assert session_evidence.plan_writer_sessions(adapter) == work.session_evidence["sessions"]
     commit_review(world_id=WORLD,run_id=run_id,command_id=str(uuid4()),request=request(run_id,'save',1,final_thoughts='Newer thoughts, not on the prior turn.'))
     restored=_historical_work_resolver(body,owner,provenance)
     assert restored.session_evidence['sessions']==work.session_evidence['sessions']
+    adapter.work = _historical_work_resolver(ordinary, owner, original)
+    assert session_evidence.plan_writer_sessions(adapter) == work.session_evidence["sessions"]
+    bad_pin = pins[0].model_copy(update={"sha256": "0"*64})
+    turn.graph_context_execution.events[:] = [event.model_copy(update={"sessions": (bad_pin,)})]
+    with pytest.raises(ApplicationStateConflictError, match="digest changed"):
+        session_evidence.plan_writer_sessions(adapter)
 
 
 def test_external_recap_source_stays_exact_and_supplement_is_sealed_and_reuse_bound(application_state_dsn,tmp_path,monkeypatch):

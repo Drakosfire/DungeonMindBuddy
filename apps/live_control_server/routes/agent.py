@@ -82,6 +82,7 @@ from apps.live_control_server.services.agent_turn_service import (
     AgentTurnResolvedWork,
     AgentTurnServiceError,
     build_existing_graph_context,
+    defer_plan_sources,
     execute_agent_turn,
     project_plan_turn_context,
     project_play_turn_context,
@@ -328,7 +329,7 @@ def _work_resolver(
             world_id=committed.world_id,
             content_basis=content_basis,
             plan_markdown=committed.markdown,
-            session_evidence=_planning_session_evidence(body,owner),
+            session_evidence=None if defer_plan_sources(body) else _planning_session_evidence(body, owner),
         )
     try:
         record = get_workspace_document(repo_root(), locator.object_id)

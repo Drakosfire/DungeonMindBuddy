@@ -1956,6 +1956,23 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
 
     monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    from apps.live_control_server.services import session_evidence
+    from application_state.play.session_evidence import evidence
+    from application_state.agent_conversation.build_related_pages import plan_session_pins
+    from uuid import uuid4
+
+    lookups = []
+    run = str(uuid4())
+
+    def recent(*, world_id, limit):
+        lookups.append((world_id, limit))
+        return [evidence(dict(world_id=world_id, run_id=run, revision=2, status="ended",
+            final_thoughts="Visit the old quay.", checkpoint=dict(
+                progress={"notes_by_element_id": {}}, captured_at="2026-06-03T15:00:00Z",
+                run_revision=7, content={"markdown": "# Harbour", "content_sha256": "a"*64})),
+            world_id, run, 2)]
+
+    monkeypatch.setattr(session_evidence, "recent_session_evidence", recent)
     calls = []
 
     def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):
@@ -1974,8 +1991,22 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
         None, None, False, native_read_admission_probes,
         related_page=saved_page_only, saved_page_only=saved_page_only)
     assert len(calls) == (0 if saved_page_only else 1)
+    assert lookups == ([] if saved_page_only else [(turn.provenance.world_id, 3)])
     if saved_page_only:
         return  # The ordinary helper also checks no Graph start or lexical grant.
+    pins = plan_session_pins(turn.graph_context_execution)
+    assert [(str(pin.run_id), pin.review_revision) for pin in pins] == [(run, 2)]
+    import json
+    execution = turn.graph_context_execution
+    for invalid in ("duplicate", "foreign"):
+        raw = json.loads(execution.model_dump_json(by_alias=True))
+        packet, = (row["sessions"] for row in raw["events"] if row.get("sessions"))
+        if invalid == "duplicate":
+            packet.append(packet[0])
+        else:
+            packet[0]["world_id"] = "other"
+        with pytest.raises(ValueError, match="distinct reviews"):
+            type(execution).model_validate_json(json.dumps(raw))
     events = turn.graph_context_execution.events
     intent, = (event for event in events if type(event) is NativePlanAuthorScopeObservedV1
                and event.scope_observation.requested_work)

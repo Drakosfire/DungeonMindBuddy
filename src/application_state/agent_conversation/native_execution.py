@@ -1148,6 +1148,10 @@ class SurfaceNativeExecutionV1(Strict):
                 settlements = [row for row in prefix if type(row) is NativePlanGraphQuerySettledV1
                                or (source_needed and type(row) is NativePlanGraphQueryClosedV1)]
                 authority = [*saved_page_intents, *settlements]
+                if event.sessions and (not source_needed or saved_page_intents
+                        or len({pin.run_id for pin in event.sessions}) != len(event.sessions)
+                        or any(pin.world_id != action.intent.world_id for pin in event.sessions)):
+                    raise ValueError("Plan sessions require distinct reviews from the admitted World")
                 if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
                         or action.related_page_catalog is not None
                         or len(authority) != 1 or authority[0].event_id != event.source_decision_event_id

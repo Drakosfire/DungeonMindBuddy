@@ -684,8 +684,9 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     from .native_context import PlanWorkContextV1,BuildWorkContextV1
     if isinstance(receipt.work_context,PlanWorkContextV1):
         from .surface_evidence_answer import producing_plan_authored_records
+        from .build_related_pages import plan_session_references
         authored=producing_plan_authored_records(receipt.work_context.plan_basis,
-            provenance.supporting_work,expected_work,idempotency_key)
+            plan_session_references(prefix, provenance),expected_work,idempotency_key)
         if limited:
             authored = ()
     elif play_local:
