@@ -10,6 +10,12 @@ Use **one Pi loop with Jev as its default decision model**. Buddy supplies the a
 
 Start with the 32 app-supported jobs missing from chat at [c95476c2160](https://github.com/Drakosfire/DungeonMindBuddy/tree/c95476c2160). They are user outcomes. Some need multiple commands, others share one. The [inventory](../Reports/REPORT-buddy-operation-inventory.md) includes operator controls outside this scope. Keep automatic ingestion automatic. Preserve existing conversation, draft, first-save, source authority, session history and recovery behavior.
 
+### Who decides whether an action is available
+
+The host filters by product capability, actor, World and authority. Give Jev the current message, relevant dialogue and access to permitted action families before interpreting the destination. Do not use verbs, punctuation, name order, regular expressions or phrase templates to hide a family, choose a tool or infer the remaining steps. A model validating a host-selected command cannot establish discovery. Apply the same rule to client preparation and retries.
+
+After selection, deterministic code may validate typed arguments, look up exact identities and permitted predicates, check revisions and resolve aliases. Ask about genuinely conflicting identities. Preserve permission checks and durable replay. If a Graph action cannot bind, return that specific outcome without asking the page writer to improvise. [Release evidence](../Roadmaps/ROADMAP-jev-first-pi.md#conversational-access-is-a-release-gate) must cover both ordinary speech and execution.
+
 ### Why Jev first
 
 - [Pre-Pi controls](../Reports/REPORT-pre-pi-decisions.md) recorded 85/89 supported choices at 178 ms median and 256 ms p95. Build intent scored 34/36 scoped versus 28/36 full. Three of the four supported-action misses chose Play editing, including a name correction. Offer relevant candidates and resolve the actual destination independently.

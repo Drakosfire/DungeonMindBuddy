@@ -39,7 +39,7 @@ Start with the suite that owns the question you are testing.
   checks the resulting source and Graph work.
 - [Right Action at the Right Time coverage matrix](right-action-coverage.md):
   fixture specifications for direct, contrast and multi-step workflow cases. The [harness roadmap](../Docs/Roadmaps/ROADMAP-right-action-benchmark-harness.md) defines the execution and baseline upgrades.
-- [The Old Mill](old-mill.md) follows one campaign through 20 stories and 60 cases. The [Jev-first roadmap](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) assigns slice-level checks.
+- [The Old Mill](old-mill.md) follows one campaign through 20 stories and 60 cases. The [Jev-first roadmap](../Docs/Roadmaps/ROADMAP-jev-first-pi.md#old-mill-story-gates) assigns slice-level checks. [Graph conversational access](old-mill.md#graph-conversation-access) adds required variants without changing case counts.
 - [Adventure-to-follow-up benchmark](adventure-to-follow-up-benchmark.md):
   the joined intake, Plan, Play, Combat, recap and cited follow-up journey.
 
