@@ -42,6 +42,15 @@ PASSAGE_TEMPLATE = (
     "preview for a preview, cancel for withdrawal, amend for changed wording, redirect for a "
     "different named page and new_topic for unrelated work."
 )
+ACCOUNT_TEMPLATE = (
+    'Classify the current message ({field}) as a reply to “Which original account should I revise?” '
+    'Choose page_title for a page name or direction naming a page. Choose passage for a description '
+    'or quote identifying an existing passage by its contents. The author already requested the '
+    'revision. A short answer is sufficient. Choose cancel for refusal, explain for a question, '
+    'preview to see wording first, amend for a change to the correction, redirect for a different '
+    'task destination, new_topic for unrelated work and unclear for multiple choices, confirmation '
+    'without any identifying detail, hypothetical statements or uncertainty. Only classify what the author just said.'
+)
 TITLE_TEMPLATE = (
     'Classify the current message ({field}) as a reply to “Which '
     'original page should I revise?” Choose page_title for the name of a page, including a bare title, or '
@@ -82,6 +91,9 @@ def reply_questions(pending, *, adventure=False):
     if isinstance(pending, dict) and pending.get("awaiting") == "original_passage":
         field = "user_utterance" if adventure else "user_question in Build, question in World"
         return (("revision_reply", PASSAGE_TEMPLATE.format(field=field), PASSAGE_OPTIONS),)
+    if isinstance(pending, dict) and pending.get("awaiting") == "original_page_or_passage":
+        field = "user_utterance" if adventure else "user_question in Build, question in World"
+        return (("revision_reply", ACCOUNT_TEMPLATE.format(field=field), ("passage", *TITLE_OPTIONS)),)
     if isinstance(pending, dict) and pending.get("awaiting") == "original_page_title":
         return (("revision_reply", TITLE_TEMPLATE.format(field="user_utterance") if adventure else TITLE_QUESTION, TITLE_OPTIONS),)
     questions = (("revision_reply", QUESTION_TEMPLATE.format(field="user_utterance") if adventure else QUESTION, OPTIONS),)
@@ -147,7 +159,8 @@ class RevisionObjective(Closed):
             return {"status": "saved", "offer": self.proposal.text, "correction": self.correction}
         if self.awaiting_source:
             return {"correction": self.correction, "offer": self.proposal.text,
-                    "awaiting": "original_passage" if self.awaiting_passage else "original_page_title"}
+                    "awaiting": ("original_passage" if self.awaiting_passage else
+                                 "original_page_title" if self.awaiting_source == "cited" else "original_page_or_passage")}
         if self.multiple_sources:
             return {"correction": self.correction, "offer": self.proposal.text}
         return self.proposal.text
@@ -169,7 +182,7 @@ class RevisionResponse(Closed):
                 raise ValueError("A saved revision cannot authorize another edit")
         elif self.relation == "repeat":
             raise ValueError("Only a saved revision can be recalled")
-        if self.relation == "passage" and not self.objective.awaiting_passage:
+        if self.relation == "passage" and self.objective.awaiting_source in (None, "cited"):
             raise ValueError("A passage answer requires a pending passage question")
         if self.relation == "page_title" and (not self.objective.awaiting_source or self.objective.awaiting_passage):
             raise ValueError("A title answer requires a previously accepted unresolved revision")
@@ -250,7 +263,7 @@ def competing_passages(opening):
 
 def clarified_page(execution, response):
     from .revision_selection import RevisionSelection
-    if response.relation == "passage":
+    if response.relation == "passage" and response.objective.awaiting_passage:
         return response.objective.passage_document_id
     return next((e.passage_document_id for e in execution.events if type(e) is RevisionSelection), None)
 
@@ -429,6 +442,9 @@ def response_guidance(execution):
                 return ("The page is known but more than one passage could fit. Ask for one distinguishing "
                         "detail or a short quote. Do not request the page title, a selection or another "
                         "confirmation. Nothing was saved.")
+            if decision.objective.awaiting_source != "cited" and accepted(execution.events):
+                return ("Ask one short question for a distinguishing detail, quotation or page title. "
+                        "Do not require a title, selection or further confirmation. Nothing was saved.")
             return ("The intended source is ambiguous. Ask one short question for the exact title "
                     "of the original page to revise. Do not guess titles, draft the revision, "
                     "ask for confirmation again or imply a save.")

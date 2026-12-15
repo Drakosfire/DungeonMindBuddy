@@ -241,7 +241,7 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
     passages = current_passages(None, "river", leads)
     scoped = named_passages(leads, passages, "Use B.")
     assert list(scoped) == ["passage2", "passage3"]
-    opening = NS(revision_destination=leads, revision_response=NS(objective=NS(awaiting_source="a"*64)))
+    opening = NS(revision_destination=leads, revision_response=NS(relation="page_title", objective=NS(awaiting_source="a"*64)))
     document = ballot_document(opening, NS(state=dict(passages=scoped)))
     assert document == leads.passages[1].document_id
     with pytest.raises(ValueError, match="every lead"):
@@ -530,3 +530,20 @@ def test_body_citation_combines_only_a_single_full_read(discover, monkeypatch, m
     else:
         target, = result.passages
         assert target.continuation_byte == len(left) + 2
+
+
+def test_one_uncertain_hit_still_requires_identifying_detail(discover):
+    from application_state.agent_conversation import revision_selection as selection
+    from generationengine.types import ChoiceDecisionAnswer
+    from tests.test_jev_retrieval_contract import result
+
+    discover.add("The courier sailed away.", title="A")
+    leads = discover.resolve()
+    goal = NS(awaiting_passage=False, correction="The courier walked.", proposal=NS(text="Revise the trip?"))
+    opening = NS(revision_destination=leads, revision_response=NS(relation="passage", objective=goal))
+    request = selection.request_for(opening, selection.current_passages(None, "river", leads), reply="Do it.")
+    assert "earlier_account" not in request.state
+    assert request.questions[0].options == ("unresolved", "passage1")
+    votes = dict(passage1=ChoiceDecisionAnswer(selected="original", probabilities=dict(original=1, mention=0, unclear=0)),
+                 intended_passage=ChoiceDecisionAnswer(selected="unresolved", probabilities=dict(unresolved=1, passage1=0)))
+    assert selection.decide(result(answers=votes), leads, passage_answer=True) == "competing"

@@ -145,6 +145,8 @@ The live Jev run used the lab directory buddy-pi-p1/scratch/p1d. All 54 requests
 
 ## Revision replies
 
+After an accepted revision leaves two verified pages in contention, vary the answer independently. A distinguishing quote or description should select `passage`, a page name `page_title` and bare agreement `unclear`. Repeat in both candidate orders. Even a mistaken `passage` label must leave an unresolved comparison unwritten. Citation-only questions have no passage menu.
+
 Keep these additional contrasts separate from the frozen baseline. In saved Build and World, start with a cited account, earlier instructions to write a draft in chat, then a correction and a specific offer. Start each contrast from that same offer. Inspect the stored response and next objective independently of visible text. Keep expected labels outside the model input.
 
 | Current reply | Expected relation |

@@ -1642,3 +1642,9 @@ used both “The one at dusk” and “Do it, the one at dusk”. The single
 dawn-only hit was rejected both times. Dusk alone and both crossings in
 one paragraph reached the writer boundary. These probes do not test
 acceptance classification or the generated replacement.
+
+## Answer by description across pages
+
+[Orchard](https://github.com/Drakosfire/DungeonMindBuddy/pull/7205#issuecomment-7728595835) proved an inline choice within one paragraph. After accepting an offer and comparing multiple pages, Buddy still demanded an exact title. Let the author distinguish the saved accounts by content. Recheck the complete candidate set and require agreement on one original passage. A page name can still narrow the comparison. A citation alone grants no new access.
+
+Development probes used jev-1.14.0. Six rounds of 12 replies each in Build and World used 144 calls and 215,664 input and 28,174 output tokens. The last round classified 23/24 correctly. World called repeated approval a passage answer. That label cannot select a target. In separate comparison probes the first version missed dusk in one order. After clarifying the difference between the existing account and the correction, both orders picked dusk and left bare approval, uncertainty and changed wording unresolved (8/8). The two comparison rounds used 16 calls, 13,460 input and 2,052 output tokens. Price unavailable. These are development probes, separate from mounted acceptance.
