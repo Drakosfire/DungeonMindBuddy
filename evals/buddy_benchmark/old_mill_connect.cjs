@@ -54,8 +54,9 @@ async function run() {
     assert.deepEqual(names, ["Elira Vale", "Northern Watch", "Old Mill"]);
     async function fresh(title) {
       await button("New conversation").click();
+      await page.getByRole("button", { name: "New conversation", exact: true, disabled: false }).waitFor();
       await button("Conversation history").click();
-      await page.getByTitle("Untitled conversation", { exact: true }).first().click();
+      await page.getByRole("button", { name: /^Untitled conversation Current · 0 turns/ }).click();
       await page.getByLabel("Conversation actions").click();
       await button("Rename conversation").click();
       await page.getByLabel("Conversation name").fill(title);
@@ -111,6 +112,7 @@ async function run() {
       result.trace = await trace(saved.turn_id);
       assert.deepEqual(result.trace.attempts.map(a => a.terminal_status), ["interrupted", "completed"]);
       const after = result.after = await graph();
+      assert.equal(after.completeness.status, "complete");
       const corvin = after.nodes.find(n => n.id === saved.graph_write_receipt.node_id);
       assert.equal(corvin.name, "Corvin Vale");
       assert.equal(corvin.kind, "person");
