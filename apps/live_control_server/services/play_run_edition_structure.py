@@ -19,6 +19,7 @@ from apps.live_control_server.services.plan_playable_body_target import (
     _strip_frontmatter,
 )
 from apps.live_control_server.services.play_run_reference_manifest import (
+    DerivedV2Membership,
     PlayRunReferenceManifestError,
     derive_play_run_reference_elements_v2,
     detect_playable_grammar_version,
@@ -94,29 +95,30 @@ def structure_signature(markdown: str) -> dict:
         raise EditionStructureError(str(exc)) from exc
 
 
+def _digest(value: dict) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+
+
 class EditionStructure(NamedTuple):
-    signature: dict
     digest: str
+    membership_digest: str
+
+    @classmethod
+    def from_markdown(cls, markdown: str) -> "EditionStructure":
+        signature = structure_signature(markdown)
+        return cls(_digest(signature), _digest(signature["membership"]))
 
     def validate(self, candidate: str) -> None:
-        if structure_signature(candidate) != self.signature:
+        if _digest(structure_signature(candidate)) != self.digest:
             raise EditionStructureError(
                 "Run edition must preserve origin structure, order and attachment boundaries"
             )
 
-
-def seal_edition_structure(origin: str, manifest: dict) -> EditionStructure:
-    signature = structure_signature(origin)
-    if manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
-        raise EditionStructureError("Run content editions require a sealed v2 manifest")
-    for name, members in signature["membership"].items():
-        if manifest.get(name) != members:
-            raise EditionStructureError(
-                "Origin structure disagrees with the sealed Run manifest"
-            )
-    digest = hashlib.sha256(
-        json.dumps(
-            signature, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-        ).encode("utf-8")
-    ).hexdigest()
-    return EditionStructure(signature, digest)
+    def check_manifest(self, manifest: dict) -> None:
+        if manifest.get("schema_version") != "dmb_play_run_reference_manifest_v2":
+            raise EditionStructureError("Run content editions require a sealed v2 manifest")
+        membership = {name: manifest.get(name) for name in DerivedV2Membership._fields}
+        if _digest(membership) != self.membership_digest:
+            raise EditionStructureError("Origin structure disagrees with the sealed Run manifest")
