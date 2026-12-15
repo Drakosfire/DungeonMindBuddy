@@ -764,3 +764,7 @@ actual writer request. Expect one copy of the selection, no surrounding draft,
 saved Plan blocks, prior conversation or other sources. Contrast the same
 selection without that restriction. Retain the host revision and confirm the
 proposal still targets the captured range. Check acquisition separately.
+
+[Signed-in #7138](../Docs/Reports/REPORT-pi-conversation.md#selection-only-release-proof)
+verified the outbound text against the hash on the writer authorization.
+A clean writer request alone leaves source acquisition unproven.
