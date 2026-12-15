@@ -6354,14 +6354,14 @@ def test_hosted_frozen_source_spans_checks_owned_run_before_read(hosted, monkeyp
 def test_hosted_plan_options_recheck_owner_after_read(hosted, monkeypatch):
     from apps.live_control_server.routes import workspace_documents
 
-    def transfer_during_read(_root, *, world_id):
+    def transfer_during_read(world_id):
         hosted.records[world_id] = hosted.records[world_id].model_copy(
             update={"owner_subject": OTHER_OWNER},
         )
         row = SimpleNamespace(document_id="one", title="Private title", revision=1)
         return SimpleNamespace(world_id=world_id, records=[row])
 
-    monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2", transfer_during_read)
+    monkeypatch.setattr(workspace_documents, "get_world_plan_options", transfer_during_read)
     denied = hosted.client.request("GET", "/api/live/workspace-documents/world-plans?world_id=managed")
     assert denied.status_code == 403, denied.text
     assert "Private title" not in denied.text
