@@ -1,5 +1,5 @@
 import { DocumentTitleSearch } from './DocumentTitleSearch';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { DocumentReferenceProvider } from './DocumentReferenceProvider';
 import { listWorldContainers, listWorkspacePageInventory, listWorldPlanInventoryPage } from '../api/liveApi';
@@ -154,5 +154,50 @@ it('keeps unchanged results mounted without reformatting them during inspection'
   } finally {
     view.unmount();
     format.mockRestore();
+  }
+});
+
+it('coalesces typing but dispatches Enter, paste and retry once without waiting', async () => {
+  vi.useFakeTimers();
+  const empty = { records: [], next_before_document_id: null, next_before_updated_at: null };
+  const build = vi.mocked(listWorkspacePageInventory).mockReset()
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValue({ ...empty, schema_version: 'dmb_workspace_document_registry_v1', campaign_tags: null });
+  const plan = vi.mocked(listWorldPlanInventoryPage).mockReset()
+    .mockResolvedValue({ ...empty, schema_version: 'dmb_workspace_document_registry_v2', scope_mode: 'world', world_id: worldId });
+  const view = render(<DocumentTitleSearch worldId={worldId} onResultsReady={vi.fn()} />);
+  try {
+    const field = screen.getByRole('searchbox');
+    fireEvent.change(field, { target: { value: 'a' } });
+    fireEvent.change(field, { target: { value: 'ab' } });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    vi.advanceTimersByTime(149);
+    expect(build).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.keyDown(field, { key: 'Enter' });
+      fireEvent.keyDown(field, { key: 'Enter' });
+    });
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(build.mock.calls[0][0].titleQuery).toBe('ab');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry search' }));
+    expect(build).toHaveBeenCalledTimes(2);
+    fireEvent.input(field, { target: { value: 'abc' }, inputType: 'insertFromPaste' });
+    expect(build).toHaveBeenCalledTimes(3);
+    expect(build.mock.calls[1][2]?.aborted).toBe(true);
+    fireEvent.change(field, { target: { value: 'harbor' } });
+    expect(build).toHaveBeenCalledTimes(4);
+    fireEvent.input(field, { target: { value: 'harbors' }, inputType: 'insertText', data: 's' });
+    expect(build).toHaveBeenCalledTimes(4);
+    await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+    expect(build).toHaveBeenCalledTimes(5);
+    expect(plan).toHaveBeenCalledTimes(5);
+    expect(screen.getByText('No matching saved documents.')).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'harbors!' } });
+    view.unmount();
+    vi.advanceTimersByTime(150);
+    expect(build).toHaveBeenCalledTimes(5);
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
   }
 });
