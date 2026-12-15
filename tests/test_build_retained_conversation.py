@@ -1445,7 +1445,7 @@ def test_related_offer_reopens_only_its_cited_page(lane, tmp_path, monkeypatch, 
         prepared = writer_input(conn, accepted, readers)
     assert prepared.target == target
     assert prepared.prompt() == dict(original_paragraph=read.markdown.rstrip(),
-        author_correction=turn.user_text, accepted_offer=focus.proposal.text)
+        author_correction=turn.user_text, accepted_offer=focus.proposal.text, latest_author_reply=accepted.user_text)
     save_page(tmp_path, document_id, "Subsequent edit.")
     with pages.page_read_snapshot() as conn, pytest.raises(ApplicationStateConflictError):
         writer_input(conn, accepted, readers)
@@ -1893,11 +1893,12 @@ def test_atomic_revision_receipt(lane, tmp_path, monkeypatch, lost_ack):
         from application_state.agent_conversation.revision_output import verify_messages
 
         assert case.writer.revision_input == dict(original_paragraph="The truce was sealed by an oath.",
-            author_correction=request["message"], accepted_offer="Replace the truce with a broken oath and keep the ending?")
+            author_correction=request["message"], latest_author_reply=data["message"],
+            accepted_offer="Replace the truce with a broken oath and keep the ending?")
         actual = json.loads(fields["output_proof"].prepared_request_json)
         execution = service.inspect_turn(world_id=case.world, turn_id=result.turn_id).graph_context_execution
         assert verify_messages(execution, actual) == case.writer.revision_input
-        for key in ("original_paragraph", "author_correction", "accepted_offer", "document_id"):
+        for key in ("original_paragraph", "author_correction", "accepted_offer", "latest_author_reply", "document_id"):
             forged = case.writer.revision_input | {key: "Another source"}
             row = dict(role="user", content=json.dumps(forged, sort_keys=True, separators=(",", ":")))
             with pytest.raises(ValueError, match="selected passage"):

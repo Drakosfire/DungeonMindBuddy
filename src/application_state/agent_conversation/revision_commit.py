@@ -91,10 +91,11 @@ class RevisionInput:
     original: str
     correction: str
     offer: str
+    reply: str
 
     def prompt(self):
         return dict(original_paragraph=self.original, author_correction=self.correction,
-                    accepted_offer=self.offer)
+                    accepted_offer=self.offer, latest_author_reply=self.reply)
 
 
 def writer_input(conn, turn, readers):
@@ -131,7 +132,7 @@ def writer_input(conn, turn, readers):
         original = passages["passage1"]["text"]
     objective = response.objective
     return RevisionInput(turn.turn_id, objective.offer_turn_id, target, original,
-                         objective.correction, objective.proposal.text)
+                         objective.correction, objective.proposal.text, turn.user_text)
 
 
 def commit(conn, turn, proof, *, readers, authorize_current_access, authorize_write, write_paragraph):
