@@ -106,6 +106,10 @@ def current_passages(conn, world_id, leads):
     return passages
 
 
+def repeated_page(refs):
+    return len({r.document_id for r in refs.values()}) < len(refs)
+
+
 def target_options(refs):
     """Compare visible intent whenever more than one passage could be edited."""
     if len(refs) > 1:
@@ -121,7 +125,7 @@ def request_for(opening, passages, *, reply):
     clarification = reply if names_source(opening.revision_response) else None
     passage_answer = opening.revision_response.relation == "passage"
     refs = passage_map(opening.revision_destination)
-    if passage_answer or (clarification is None and len({r.document_id for r in refs.values()}) < len(refs)):
+    if passage_answer or (clarification is None and repeated_page(refs)):
         # A title from any candidate cannot distinguish passages on that page.
         key_text = reply.strip().casefold()
         if not key_text or any(key_text == (p["title"] or "").strip().casefold() for p in passages.values()):
@@ -233,7 +237,7 @@ def decide(result, leads, *, named_document_id=None) -> CitedParagraph | UUID | 
             uncertain = True
         if choice == "original":
             selected.append(refs[name])
-    if not possible and intended in (None, "unresolved"):
+    if not possible and not repeated_page(refs) and intended in (None, "unresolved"):
         return "discovery_required"
     if uncertain or (options and (intended == "unresolved" or selected != [refs[intended]])):
         if intended and intended != "unresolved":

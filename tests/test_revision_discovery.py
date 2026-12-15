@@ -255,6 +255,8 @@ def test_named_page_keeps_all_its_passages_and_rejects_foreign_votes(discover):
             key: float(key == label) for key in ("unresolved", *names)})
     votes = dict(passage2=original, passage3=original, intended_passage=intent("passage3"))
     assert decide(result(answers=votes), leads, named_document_id=document) == document
+    mentions = dict(passage2=vote("mention"), passage3=vote("mention"), intended_passage=intent("unresolved"))
+    assert decide(result(answers=mentions), leads, named_document_id=document) == "competing"
     votes["passage2"] = vote("mention")
     assert decide(result(answers=votes), leads, named_document_id=document) == leads.passages[2]
     for label in ("passage2", "unresolved"):
