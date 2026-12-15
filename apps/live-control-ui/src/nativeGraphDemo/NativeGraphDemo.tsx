@@ -1483,7 +1483,10 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       kind !== "on_timeline" && kind !== "precedes"
       && kind !== "dungeonbuddy.custom:on_timeline" && kind !== "dungeonbuddy.custom:precedes",
     );
-    return { ...canvasSnapshot, relationships };
+    // The canvas indexes by snapshot identity. Keep that index through focus changes
+    // when overview and neighborhood use the same relationships.
+    return relationships.length === canvasSnapshot.relationships.length
+      ? canvasSnapshot : { ...canvasSnapshot, relationships };
   }, [embedded, mode, canvasSnapshot]);
   const focusedEventIds = useMemo(() => {
     if (!embedded || mode !== "managed" || !canvasSnapshot || !api.readChronology || !viewFocusId
