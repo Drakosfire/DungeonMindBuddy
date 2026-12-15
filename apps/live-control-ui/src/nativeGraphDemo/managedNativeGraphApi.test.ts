@@ -370,6 +370,25 @@ describe("managed native graph API", () => {
     expect(revisions).toEqual(["read-graph", "prepare-result", "confirm-result", "operation-result"]);
   });
 
+  it("indexes node IDs only once and only on a live inspection", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(response(envelope()));
+    const { api } = createManagedNativeGraphApi("managed-a", { fetcher });
+    const map = vi.spyOn(Array.prototype, "map");
+    try {
+      const graph = await api.readGraph();
+      const passes = () => map.mock.contexts.filter(nodes => nodes === graph.nodes).length;
+      await expect(api.inspectNode?.(graph, "entity:lina", AbortSignal.abort())).rejects.toMatchObject({ name: "AbortError" });
+      expect(passes()).toBe(0);
+      for (const id of ["entity:unknown", "entity:other"]) {
+        await expect(api.inspectNode?.(graph, id)).rejects.toMatchObject({ code: "invalid_managed_world_response" });
+        expect(passes()).toBe(1);
+      }
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    } finally {
+      map.mockRestore();
+    }
+  });
+
   it("rejects cloned snapshots, unknown nodes, and response scopes outside the exact pin", async () => {
     const calls: unknown[] = [];
     const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
