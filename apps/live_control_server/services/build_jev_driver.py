@@ -166,8 +166,12 @@ def freeze_interaction(adapter):
         trace = getattr(adapter, "trace", None)
         measure_storage = getattr(trace, "measure_app_storage", nullcontext)
         with measure_storage("turn_opening_build_dialogue"):
+            retry = getattr(adapter.request, "retry_of", None)
+            capability = getattr(adapter.request, "build_write_capability", None)
+            retry_scope = ({"prose_retry_id": retry.turn_id}
+                           if retry and capability and capability.boundary_editor_json else {})
             dialogue, adapter.revision_objective = adapter.service.list_build_dialogue(
-                adapter.world_id, conversation_id, with_objective=True)
+                adapter.world_id, conversation_id, with_objective=True, **retry_scope)
     history = project_dialogue(dialogue)
     from application_state.agent_conversation.authored_graph_references import provider_references
     related=(adapter.budget.get("buildJevActions") or {}).get("related_page_catalog")

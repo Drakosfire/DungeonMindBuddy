@@ -102,7 +102,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     } finally { running.current = false; if (mounted.current) setBusy(false); }
   }
   async function prepareHarnessTurn(turnId:string,discussionOnly=false,requirePassage=false,useImageAbove=false,
-    expectedReferenceImageId?:string,contextualPlacement=false,offerImageMove=false) {
+    expectedReferenceImageId?:string,contextualPlacement=false,offerImageMove=false,passageOnly=false) {
     const start=current.current;
     if(!start.enabled||!start.bridge||!start.history)throw new Error('Open the current page and conversation before sending.');
     const snapshot=await start.bridge.captureContext();
@@ -219,14 +219,16 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
     const action=crypto.randomUUID();
     const useContextualProse = contextualPlacement && !captured?.basis.selection && !requirePassage && !useImageAbove;
     const proposalCapture = captured && (!useContextualProse || captured.contextualProse) ? captured : undefined;
+    if(passageOnly && !proposalCapture)
+      return {placementError:'Buddy could not read the paragraphs on this page. Nothing was sent.'};
     if(proposalCapture)captures.current.set(action,proposalCapture);
     return {history:pointer,initializedConversation,imageMoveCapture,draftContext:{snapshot,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision},
       capability:proposalCapture?{idempotency_key:action,conversation_id:pointer.conversation_id,expected_pointer_revision:pointer.pointer_revision,
         basis:proposalCapture.basis,draft_markdown:proposalCapture.draftMarkdown,
         ...(useContextualProse ? {boundary_editor_json:proposalCapture.editorJson} : {}),
         ...(referenceImageId ? {reference_image_id:referenceImageId} : {}),
-        ...(!requirePassage&&!useImageAbove&&proposalCapture.pageBodyOffer?{page_body_offer:proposalCapture.pageBodyOffer}:{}),
-        ...(!requirePassage&&!useImageAbove&&proposalCapture.pageEndOffer?{page_end_offer:proposalCapture.pageEndOffer}:{})}:undefined};
+        ...(!passageOnly&&!requirePassage&&!useImageAbove&&proposalCapture.pageBodyOffer?{page_body_offer:proposalCapture.pageBodyOffer}:{}),
+        ...(!passageOnly&&!requirePassage&&!useImageAbove&&proposalCapture.pageEndOffer?{page_end_offer:proposalCapture.pageEndOffer}:{})}:undefined};
   }
   const values=records.scope===scope?records.values:[];
   const selected=opened?.documentId===pageDocumentId?opened:null;

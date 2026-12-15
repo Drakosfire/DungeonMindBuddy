@@ -200,7 +200,7 @@ Land serially on main in the order below. Each PR depends on the previous merged
 
 ### Cutover findings
 
-- [Amended founding account](../Reports/REPORT-pi-conversation.md#amended-founding-account) covers an amended offer quoting the prior proposal and a sentence split across cited blocks. Verify a signed-in save on disposable data. Keep recovery of an already interrupted edit separate.
+- [Amended founding account](../Reports/REPORT-pi-conversation.md#amended-founding-account) covers an amended offer quoting the prior proposal and a sentence split across cited blocks. Verify a signed-in save on disposable data. [Retry without selecting text](../Reports/REPORT-pi-conversation.md#retry-without-selecting-text) covers the interrupted request. Verify recovery independently of a new edit.
 
 - [Mounted discussion comparison](../Reports/REPORT-pi-conversation.md#mounted-discussion-comparison) in #7155 covers six cases. Both runs met the discussion and clarification meaning checks. Pi passed the playable scene check the control missed. Only PAGE-EDIT-3 fully passed. Complete the side-effect journals and source isolation evidence. Track the higher median latency.
 

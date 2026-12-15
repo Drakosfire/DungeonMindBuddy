@@ -3480,7 +3480,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.getAllByText(base.user_text,{exact:true})).toHaveLength(1);
   });
 
-  it('keeps Build selection guidance after delayed terminal history confirms the request', async () => {
+  it.each(['Retry','Continue with selection'])('keeps Build selection guidance optional after delayed terminal history via %s', async (choice) => {
     const initial = history();
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(initial);
     let reject!: (reason: Error) => void;
@@ -3499,7 +3499,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let finishHistory!: (page: WorldAgentConversationHistoryResponse) => void;
     const delayedHistory = new Promise<WorldAgentConversationHistoryResponse>(resolve => { finishHistory = resolve; });
     vi.mocked(getWorldAgentConversationHistory).mockReturnValue(delayedHistory);
-    const guidance = 'Select the passage you want Buddy to revise, then continue the saved request.';
+    const guidance = 'Buddy couldn’t identify the passage. Retry or describe which passage to revise.';
     await act(async () => reject(new LiveApiError(guidance, 409, {code: 'build_compose_target_unavailable'})));
     expect(await screen.findByText(guidance)).toBeVisible();
 
@@ -3541,23 +3541,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
     await openOriginalRequestOptions();
     const resume = await screen.findByRole('button', {name: 'Continue with selection'});
-    expect(screen.getByText('Select the passage on this page that you want Buddy to revise.')).toBeVisible();
+    expect(screen.getByText('To choose the passage yourself, select it on this page.')).toBeVisible();
     fireEvent.change(screen.getByLabelText('Message DungeonBuddy'), {target: {value: 'A newer composer draft'}});
     fireEvent.click(resume);
     expect(await screen.findByText('Select the passage on the page before continuing. Nothing was sent.')).toBeVisible();
     expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
 
     const selected = insertionCapture();
-    selected.basis.selection = {end: 13, text: 'Unsaved page'};
+    if (choice === 'Retry') {
+      selected.contextualProse = true;
+      vi.mocked(readDiscussionRetryInput).mockRejectedValue(new LiveApiError('Authoring needs its target',409,{code:'build_authoring_retry_required'}));
+    } else selected.basis.selection = {end: 13, text: 'Unsaved page'};
     selected.pageBodyOffer = {end: 17};
     selected.pageEndOffer = {end: 17};
     vi.mocked(bridge.capture).mockResolvedValue(selected);
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(()=>{}));
-    fireEvent.click(resume);
+    fireEvent.click(screen.getByRole('button',{name:choice,exact:true}));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(2));
     const resumed = vi.mocked(postWorldBuildAgentTurn).mock.calls[1][0];
     expect(resumed.message).toBe(request.message);
     expect(resumed.retry_of).toEqual({turn_id: request.turn_id, revision: 4});
+    expect(resumed.build_write_capability?.boundary_editor_json).toBe(choice === 'Retry' ? selected.editorJson : undefined);
     expect(resumed.build_write_capability?.basis.selection).toEqual(selected.basis.selection);
     expect(resumed.build_write_capability?.page_body_offer).toBeUndefined();
     expect(resumed.build_write_capability?.page_end_offer).toBeUndefined();

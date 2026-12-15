@@ -5568,7 +5568,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function retryBuildTurn(turn:WorldAgentConversationHistoryTurn) {
+  async function retryBuildTurn(turn:WorldAgentConversationHistoryTurn, requireSelection=false) {
     const retry=turn.retry_context;
     if(!retry)return;
     const tourDispatch=guidance?.captureScope()??null;
@@ -5581,7 +5581,7 @@ export function WorldPlanAgentConversation({
       if(latestRef.current.buildDocumentId!==turn.provenance.primary_work.object_id||!buildMode?.composeBridge)
         throw new Error('Open the page this request was made from, then retry. Its authoring target needs fresh page context. Nothing was sent.');
       const references=turn.authored_references??(retry.schema==='dmb_turn_retry_context_row_v2'?retry.authored_references:undefined);
-      await submitPlay(undefined,false,turn.user_text,undefined,{context:retry,references});
+      await submitPlay(undefined,false,turn.user_text,undefined,{context:retry,references,requireSelection});
     };
     if(retry.author_interaction==='select_passage'||retry.reference_image_id){
       await continueWithFreshPlacement();
@@ -5642,7 +5642,7 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault"> & Partial<Pick<FormEvent<HTMLFormElement>, "nativeEvent">>, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext,
+    freshBuildRetry?:{context:TurnRetryContext;requireSelection:boolean;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext,
     clarificationChoice?: WorldBuildAgentTurnRequestV1["clarification_choice"]) {
     event?.preventDefault();
     const sendStartedAt = event ? performance.now() : undefined;
@@ -5733,9 +5733,10 @@ export function WorldPlanAgentConversation({
         try {
           const workingContextReady = timing?.startSendWork("working-context");
           const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,directGraphCommand||!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
-            freshBuildRetry?.context.author_interaction==='select_passage',!!freshBuildRetry?.context.reference_image_id,
-            freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && !freshBuildRetry,
-            !clarificationChoice && !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty);
+            freshBuildRetry?.requireSelection,!!freshBuildRetry?.context.reference_image_id,
+            freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && (!freshBuildRetry || freshBuildRetry.context.author_interaction==='select_passage'),
+            !clarificationChoice && !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty,
+            freshBuildRetry?.context.author_interaction==='select_passage');
           if(prepared.placementError){
             if(latestRef.current.mounted&&latestRef.current.buildPlacementFenceKey===placementFence
               &&latestRef.current.buildPlacementEpoch===epoch&&latestRef.current.buildPlacementBridge===bridge
@@ -6160,7 +6161,7 @@ export function WorldPlanAgentConversation({
       if (row.authored_references && canonicalJson(row.authored_references) !== canonicalJson(originalReferences))
         throw new Error('The saved question references could not be verified. Refresh the conversation. Nothing was sent.');
       setRetryPresentationOrigin({scopeKey,turnId:full.turn_id});
-      await retryBuildTurn(full);
+      await retryBuildTurn(full, originalRequest === "selection");
       return;
     }
     if (full.saved_plan_reply) throw new Error("This answer belongs to an earlier selection. Start a fresh edit. Nothing was sent.");
@@ -7632,7 +7633,7 @@ export function WorldPlanAgentConversation({
     const contextualQueryPrompt = <p>Which source should Buddy check, and what should it verify? No sources were searched.</p>;
     const onOriginalPage = buildMode?.savedSource?.documentId===turn.provenance.primary_work.object_id && !!buildMode?.composeBridge;
     const passagePrompt = (onContinue:()=>Promise<void>) => <div className="world-plan-agent-conversation__turn-status">
-      <p>{onOriginalPage ? 'Select the passage on this page that you want Buddy to revise.' : 'Open the original page to select the passage you want Buddy to revise.'}</p>
+      <p>{onOriginalPage ? 'To choose the passage yourself, select it on this page.' : 'Open the original page to select the passage you want Buddy to revise.'}</p>
       {onOriginalPage && <ConversationRecovery question={turn.user_text} blocked={composerBusy}
         label="Continue with selection" onRetry={onContinue}/>}
     </div>;
@@ -7906,7 +7907,7 @@ export function WorldPlanAgentConversation({
               ? retryUnavailableNotice : <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>
                 {turn.retry_context?.eligible && retryAvailability !== "retry-only" && <details><summary>Original request options</summary>{selectPassage
-                  ? passagePrompt(async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);})
+                  ? passagePrompt(async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn, true);})
                   : <ConversationRecovery question={turn.user_text} blocked={composerBusy}
                       label="Resume original request"
                       onRetry={async () => {setRetryPresentationOrigin({scopeKey,turnId:turn.turn_id});await retryBuildTurn(turn);}}/>}</details>}

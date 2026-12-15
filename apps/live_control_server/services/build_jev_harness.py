@@ -197,7 +197,7 @@ class BuildJevHarness:
                 raise
             if target_unavailable:
                 raise AgentTurnServiceError(
-                    "Select the passage you want Buddy to revise, then continue the saved request.",
+                    "Buddy couldn’t identify the passage. Retry or describe which passage to revise.",
                     code="build_compose_target_unavailable", status_code=409,
                 ) from exc
             if self.output_limit_exceeded:

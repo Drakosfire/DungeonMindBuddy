@@ -268,15 +268,67 @@ def active_objective(turns, *, world_id, conversation_id, revisions):
     return response.pending if destination is None else None
 
 
+def retry_offer(turns, retry_id, *, world_id, conversation_id):
+    """An explicit retry may re-present one unanswered amendment for a fresh vote."""
+    from .dialogue_projection import prior_base
+    from .offer_lineage import offered_revisions
+
+    if len(turns) < 3:
+        return None
+    offered, accepted, failed = turns[-3:]
+    last = prior_base(failed)[0]
+    owner, completed, _ = prior_base(accepted)
+    amendment, original, card = prior_base(offered)
+    if (last.turn_id != retry_id or last.status != "interrupted"
+            or last.failure_code != "build_compose_target_unavailable"
+            or completed is None or original is None or card is None
+            or owner.sequence + 1 != last.sequence or amendment.sequence + 1 != owner.sequence
+            or any((row.world_id, row.conversation_id) != (world_id, conversation_id)
+                   for row in (amendment, owner, last))):
+        return None
+    execution = completed.graph_context_execution
+    decision = recorded_response(execution)
+    if (decision is None or decision.relation != "accept" or decision.objective.citations
+            or decision.objective.completed or decision.objective.awaiting_source
+            or settled_destination(execution) != "discovery_limit"
+            or any(getattr(e, "revision_receipt", None) for e in execution.events)):
+        return None
+    old = decision.objective
+    old.require_scope(world_id, conversation_id, owner.sequence)
+    if (old.offer_turn_id != amendment.turn_id or old.offer_sequence != amendment.sequence
+            or old.correction != amendment.user_text or old.proposal.text != card.text
+            or old.proposal.basis_quote != getattr(card, "basis_quote", None)):
+        return None
+    scope = dict(world_id=world_id, conversation_id=conversation_id)
+    # Use only the authenticated amendment lineage. Never search back through topics.
+    revisions = offered_revisions([offered], **scope)
+    recovered = active_objective([offered], **scope, revisions=revisions)
+    if recovered and recovered.citations and not recovered.multiple_sources:
+        return recovered
+    return None
+
+
+def prose_retry_action(turn):
+    from .build_draft_context import native_build_action
+    execution = getattr(turn, "graph_context_execution", None)
+    action = native_build_action(execution) if getattr(execution, "policy", None) else None
+    if action and action.intent.retry_of and action.write_capability and action.write_capability.boundary_editor_json:
+        return action
+    return None
+
+
 def verify_focus_locked(conn, turn, objective):
     """Reopen the producing row plus only its matching claims under the owner lock."""
     from .repository import list_turn_page
     from .offer_lineage import offered_revisions
 
     scope = dict(world_id=turn.world_id, conversation_id=turn.conversation_id)
-    prior, _ = list_turn_page(conn, **scope, limit=1, before_sequence=turn.sequence,
+    action = prose_retry_action(turn)
+    retry = action.intent.retry_of if action else None
+    prior, _ = list_turn_page(conn, **scope, limit=3 if retry else 1, before_sequence=turn.sequence,
                               lookahead=False, opening=True)
-    current = active_objective(prior, **scope, revisions=offered_revisions(prior, **scope))
+    current = (retry_offer(prior, retry.turn_id, **scope) if retry else
+               active_objective(prior, **scope, revisions=offered_revisions(prior, **scope)))
     if current != objective:
         raise ValueError("Revision differs from the saved offer or supporting claims")
     return prior

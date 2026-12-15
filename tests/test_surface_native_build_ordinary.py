@@ -2819,7 +2819,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             assert response.status_code == 409, response.text
             assert response.json()['detail'] == {
                 'code': 'build_compose_target_unavailable',
-                'message': 'Select the passage you want Buddy to revise, then continue the saved request.',
+                'message': 'Buddy couldn’t identify the passage. Retry or describe which passage to revise.',
             }
             root = f'/api/live/agent/worlds/{world}/conversations'
             messages = client.get(root + '/active/messages')

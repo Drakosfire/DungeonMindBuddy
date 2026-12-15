@@ -439,3 +439,16 @@ def test_graph_claim_can_nominate_only_a_complete_split_sentence(discover, mode)
     target, = result.passages
     assert (target.start_byte, target.continuation_byte, target.end_byte) == (a, b, end)
     assert target.paragraph_sha256 == sha256(raw[a:end]).hexdigest()
+
+
+def test_paragraph_retry_stays_on_the_captured_revision():
+    from application_state.agent_conversation.revision_destination import _retry_destination, CitedParagraph
+    source = NativePageBasis(str(uuid4()), 2, "a"*64)
+    ref = CitedParagraph(document_id=source.document_id, object_revision=2, work_revision_id=uuid4(),
+        working_copy_revision=3, content_sha256=source.content_sha256, start_byte=1, end_byte=10,
+        paragraph_sha256="b"*64)
+    assert _retry_destination(ref, source) == ref
+    assert _retry_destination("discovery_required", source) == "unavailable"
+    for change in (dict(document_id=uuid4()), dict(object_revision=3), dict(content_sha256="c"*64)):
+        other = ref.model_copy(update=change)
+        assert _retry_destination(RevisionLeads(passages=(ref, other)), source) == "stale"

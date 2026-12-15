@@ -174,6 +174,17 @@ class RevisionReaders:
     may_search_pages: Callable[[str], bool]
 
 
+def _retry_destination(destination, basis):
+    """An interrupted page edit cannot turn into discovery or a different page."""
+    if isinstance(destination, str):
+        return "unavailable" if destination == "discovery_required" else destination
+    refs = destination.passages if isinstance(destination, RevisionLeads) else (destination,)
+    expected = (basis.document_id, basis.registry_revision, basis.content_sha256)
+    if any((str(ref.document_id), ref.object_revision, ref.content_sha256) != expected for ref in refs):
+        return "stale"
+    return destination
+
+
 def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False):
     """Enrich only a verified acceptance while the admitted turn is locked."""
     from .revision_objective import requires_destination
@@ -182,7 +193,11 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
         return decision
     if readers is None:
         raise ValueError("Accepted revision requires current source readers")
+    from .revision_objective import prose_retry_action
+    retry = prose_retry_action(turn)
     if response.relation == "redirect":
+        if retry:
+            return decision.model_copy(update={"revision_destination": "unavailable"})
         from .revision_discovery import redirected_page_leads
         response.objective.require_scope(turn.world_id, turn.conversation_id, turn.sequence)
         destination = (redirected_page_leads(conn, turn.world_id, response.objective.proposal, turn.user_text)
@@ -196,6 +211,9 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
     searching = response.objective.awaiting_source not in (None, "cited")
     destination = resolve_cited_page(conn, turn, response.objective, rows, native_origin=readers.native_origin,
                                      graph_claim=readers.graph_claim, original_account=searching or response.original_account is True)
+    if retry:
+        return decision.model_copy(update={"revision_destination": _retry_destination(
+            destination, retry.write_capability.basis)})
     if response.objective.awaiting_source == "cited":
         # A title reply cannot widen the original citations into a fresh search.
         if destination == "discovery_required":

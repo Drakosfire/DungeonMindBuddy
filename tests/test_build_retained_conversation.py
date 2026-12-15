@@ -715,6 +715,24 @@ def test_amending_the_pending_question_keeps_its_cited_account(mode):
     assert objective.correction == amendment.user_text
     assert amendment.completion.revision_offer.basis_quote == quote
     assert "private-" not in json.dumps(pairs)
+    if mode == 'amend':
+        from application_state.agent_conversation.revision_objective import retry_offer
+        old = objective.model_copy(update=dict(citations=(), proposal=objective.proposal.model_copy(
+            update=dict(basis_quote=quote, account_support="conversation only"))))
+        event = NS(revision_response=RevisionResponse(objective=old, relation="accept"),
+                   revision_destination="discovery_limit")
+        accepted = NS(**scope, sequence=4, status="completed", graph_context_execution=NS(events=[event]))
+        failed = NS(**scope, sequence=5, turn_id=uuid4(), status="interrupted",
+                    failure_code="build_compose_target_unavailable")
+        history = [amendment, accepted, failed]
+        assert retry_offer(history, failed.turn_id, **scope) == objective
+        assert retry_offer(history, uuid4(), **scope) is None
+        assert retry_offer(history + [amendment], failed.turn_id, **scope) is None
+        event.revision_receipt = object()
+        assert retry_offer(history, failed.turn_id, **scope) is None
+        event.revision_receipt = None
+        event.revision_destination = "competing"
+        assert retry_offer(history, failed.turn_id, **scope) is None
     if mode in ('amend', 'clipped'):
         assert objective.citations == parent.citations
         assert objective.proposal.basis_quote == parent.proposal.basis_quote
@@ -1959,3 +1977,24 @@ def test_saved_passage_line_uses_markdown_breaks_and_utf8_bytes():
 
     prefix = "Unrelated. 🌿\r\n\r".encode()
     assert _source_line(prefix + b"Revised.\n", len(prefix)) == 3
+
+
+def test_paragraph_retry_needs_the_original_editor_and_new_operation():
+    from application_state.agent_conversation.retry import _same_prose_retry
+    from application_state.build_proposal.types import BuildProposalBasis
+
+    basis = BuildProposalBasis(world_id="world", document_id="page", registry_revision=2,
+        content_sha256="1"*64, visibility="internal", draft_sha256="2"*64, editor_sha256="3"*64,
+        caret=1, draft_generation=1, selection_generation=2)
+    original = NS(basis=basis, boundary_editor_json="{}", reference_image_id=None,
+                  conversation_id=uuid4(), idempotency_key=uuid4())
+    fresh = NS(**(vars(original) | dict(idempotency_key=uuid4())))
+    assert not _same_prose_retry(original, original)
+    assert _same_prose_retry(original, fresh)
+    for change in [dict(registry_revision=3), dict(editor_sha256="4"*64), dict(draft_sha256="5"*64),
+                   dict(document_id="other"), dict(selection=object())]:
+        fresh.basis = basis.model_copy(update=change)
+        assert not _same_prose_retry(original, fresh)
+    fresh.basis = basis
+    fresh.boundary_editor_json = None
+    assert not _same_prose_retry(original, fresh)

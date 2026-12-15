@@ -1325,3 +1325,20 @@ and any protected layout untouched.
 withdrawal, Markdown boundaries, write authority, stale targets and lost
 acknowledgement. The disposable App database was removed. This does not
 change previously stored failed turns or establish signed-in write proof.
+
+### Retry without selecting text
+
+Release [49457149370](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49457149370)
+passed after two connection timeouts before activation. In a read-only
+transaction the deployed resolver matched one clean revision and one
+candidate spanning both blocks. This verifies nomination, not a save.
+
+Retry on the unchanged page supplies fresh paragraph boundaries and no
+page-wide or append offer. Continue with selection and image edits still
+require selected text. Check the original draft, editor, conversation,
+fresh operation and settled predecessor before accepting the new attempt.
+Only the immediately preceding failed placement after an accepted,
+unresolved amendment can reopen its lost citation on this route.
+Require a fresh response decision, current access, the same page and
+revision, and the normal locked passage checks. Never resend on refresh.
+No new UI control or persistent recovery state is required.
