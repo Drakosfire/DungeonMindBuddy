@@ -6,6 +6,7 @@ import { URL as NodeURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as explorer from "./graphNodeExplorerModel";
 import * as presentation from "./nativeGraphPresentation";
+import * as projection from "../localWorld/worldGraphCanvas/graphProjection";
 import { NativeGraphDemo, type NativeGraphDemoProps } from "./NativeGraphDemo";
 import { NativeGraphDemoApiError, type NativeGraph, type NativeGraphDemoApi, type OperationLookupResult, type PrepareResult } from "./nativeGraphDemoApi";
 import type { NativeGraphEntity } from "../api/nativeGraphInspection";
@@ -227,6 +228,7 @@ describe("NativeGraphDemo", () => {
   });
 
   it("searches all 1404 objects and focuses/expands a late object without integrity warnings", async () => {
+    const indexGraph = vi.spyOn(projection, "indexLocalWorldGraph");
     const present = vi.spyOn(presentation, "nativeGraphPresentation");
     const label = vi.spyOn(explorer, "compactNodeLabel");
     const corpus = corpusGraph();
@@ -266,6 +268,7 @@ describe("NativeGraphDemo", () => {
     fireEvent.click(screen.getByRole("button", {name: "Explore Object 1000 (entity:1000)"}));
     expect(document.querySelectorAll("[data-node-id]")).toHaveLength(3);
     expect(filterEdges).not.toHaveBeenCalled();
+    expect(indexGraph).toHaveBeenCalledTimes(1);
     expect(label.mock.calls.filter(([node]) => node.id === "entity:1000")).toHaveLength(1);
     expect(api.prepare).not.toHaveBeenCalled();
     expect(api.confirm).not.toHaveBeenCalled();
@@ -975,6 +978,7 @@ describe("NativeGraphDemo", () => {
       ...graph,
       nodes: [...graph.nodes, arrival, departure],
       edges: [...graph.edges,
+        { id: "order", source_id: arrival.id, target_id: departure.id, predicate: "dungeonbuddy.custom:precedes" },
         { id: "in", source_id: arrival.id, target_id: "entity:mara", predicate: "involves" },
         { id: "out", source_id: "entity:mara", target_id: departure.id, predicate: "participates_in" }],
     };
@@ -982,7 +986,9 @@ describe("NativeGraphDemo", () => {
     renderEmbeddedDemo({ mode: "managed", stateScopeId: "managed:focus", api: makeApi({
       readGraph: vi.fn().mockResolvedValue(snapshot), readChronology,
     }) });
-    fireEvent.click(await screen.findByRole("button", { name: "Mara, npc" }));
+    const mara = await screen.findByRole("button", { name: "Mara, npc" });
+    expect(document.querySelector('[data-edge-id="order"]')).toBeNull();
+    fireEvent.click(mara);
     fireEvent.click(screen.getByRole("button", { name: "Focus" }));
     expect(screen.queryByRole("button", { name: "Arrival, event" })).toBeNull();
     expect(readChronology).not.toHaveBeenCalled();
@@ -993,6 +999,7 @@ describe("NativeGraphDemo", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lantern Inn, location" }));
     expect(screen.getByRole("button", { name: "Arrival" })).not.toHaveAttribute("data-connected");
     fireEvent.click(graphAction("Expand neighborhood"));
+    expect(document.querySelector('[data-edge-id="order"]')).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Arrival, event" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Departure, event" })).toBeInTheDocument();
   });
