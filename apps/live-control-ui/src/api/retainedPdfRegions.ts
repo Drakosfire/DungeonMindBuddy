@@ -91,16 +91,19 @@ export async function readPdfCatalogPage(
     await response.json();
   if (page.next !== null && (!page.next || page.next === after ||
       page.next !== page.documents.at(-1)?.source_revision_id)) throw new Error("PDF catalog did not advance");
-  const documents = page.documents.map(({ created_at, ...receipt }) =>
-    pdfDocument(receipt, created_at, shortcuts.get(receipt.source_revision_id)));
+  const documents = page.documents.map(({ created_at, ...receipt }) => {
+    const { name, restored } = pdfDocument(receipt, created_at, shortcuts.get(receipt.source_revision_id));
+    return { name, locator: restored ?? { ...receipt, page: 1, left: 0, top: 0, right: 1, bottom: 1 } };
+  });
   return { documents, next: page.next };
 }
 
-function pdfDocument(receipt: PdfReceipt, createdAt: string, shortcut?: RetainedPdf): RetainedPdf {
-  if (shortcut?.locator.content_sha256 === receipt.content_sha256) return shortcut;
+function pdfDocument(receipt: PdfReceipt, createdAt: string, shortcut?: RetainedPdf) {
+  const saved = shortcut?.locator.content_sha256 === receipt.content_sha256 ? shortcut : undefined;
   return {
-    name: `PDF · ${createdAt.slice(0, 10)} · ${receipt.content_sha256.slice(0, 8)}`,
-    locator: { ...receipt, page: 1, left: 0, top: 0, right: 1, bottom: 1 },
+    receipt,
+    name: saved?.name ?? `PDF · ${createdAt.slice(0, 10)} · ${receipt.content_sha256.slice(0, 8)}`,
+    restored: saved?.locator,
   };
 }
 
@@ -115,17 +118,17 @@ export async function openRetainedPdf(worldId: string, target: RetainedPdf | str
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error("PDF unavailable");
-  let entry: RetainedPdf;
+  let entry: ReturnType<typeof pdfDocument>;
   if (typeof target === "string") {
     const digest = response.headers.get("X-Pdf-Sha256");
     const createdAt = response.headers.get("X-Pdf-Created-At");
     if (!digest || !/^[a-f0-9]{64}$/.test(digest) || !createdAt) throw new Error("Missing PDF metadata");
     entry = pdfDocument({ source_revision_id: target, content_sha256: digest }, createdAt, shortcut);
   } else {
-    entry = target;
+    entry = { name: target.name, receipt: target.locator, restored: target.locator };
   }
   const file = new File([await response.blob()], entry.name, { type: "application/pdf" });
-  return { file, restored: entry.locator };
+  return { file, receipt: entry.receipt, restored: entry.restored };
 }
 
 export type PdfCatalog = {

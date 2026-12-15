@@ -239,7 +239,7 @@ it("removes an existing browser shortcut without touching the PDF service", () =
   }
 });
 
-it("opens a late catalog document in one request and binds its first page to the returned hash", async () => {
+it("opens a catalog document in one request without selecting its first page", async () => {
   const fetch = vi.mocked(authenticatedApiFetch).mockClear();
   const headers = {"X-Pdf-Sha256": region.content_sha256, "X-Pdf-Created-At": "2026-12-12T00:00:00Z"};
   fetch.mockResolvedValueOnce({response: new Response("pdf", {headers}), csrf: null, requestEpoch: 1});
@@ -248,7 +248,8 @@ it("opens a late catalog document in one request and binds its first page to the
   expect(fetch).toHaveBeenCalledWith("/api/live/agent/worlds/world/build-pdf-sources/open",
     expect.objectContaining({method: "POST", body: JSON.stringify({document_revision_id: region.source_revision_id})}));
   expect(opened?.file.name).toBe("PDF · 2026-12-12 · aaaaaaaa");
-  expect(opened?.restored).toEqual({...region, page: 1, right: 1, bottom: 1});
+  expect(opened?.receipt).toEqual({ source_revision_id: region.source_revision_id, content_sha256: region.content_sha256 });
+  expect(opened?.restored).toBeUndefined();
   fetch.mockResolvedValueOnce({response: new Response("pdf"), csrf: null, requestEpoch: 1});
   await expect(openRetainedPdf("world", region.source_revision_id)).rejects.toThrow("Missing PDF metadata");
 });
@@ -275,9 +276,8 @@ it.each([true, false])("restores a saved crop only on the exact digest (matches 
       document_revision_id: region.source_revision_id, shortcut: region,
     });
     expect(opened?.file.name).toBe(matches ? "mill.pdf" : "PDF · 2026-12-12 · bbbbbbbb");
-    expect(opened?.restored).toEqual(matches ? region : {
-      ...region, content_sha256: digest, page: 1, right: 1, bottom: 1,
-    });
+    expect(opened?.restored).toEqual(matches ? region : undefined);
+    expect(opened?.receipt.content_sha256).toBe(digest);
   } finally {
     localStorage.removeItem(key);
   }
@@ -390,4 +390,76 @@ it("retries a failed source when the reviewer reselects its region", async () =>
   view.rerender(<PdfPages file={file} restored={{ ...region }} readOnly />);
   expect(await screen.findByLabelText("PDF page 5")).toBeInTheDocument();
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+async function mockTwoPagePdf() {
+  const { getDocument } = await import("pdfjs-dist");
+  const draw = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
+  vi.mocked(getDocument).mockReturnValueOnce({
+    promise: Promise.resolve({
+      numPages: 2,
+      getPage: async () => ({ getViewport: () => ({ width: 100, height: 100 }), render: draw }),
+    }),
+    destroy: async () => {},
+  } as unknown as ReturnType<typeof getDocument>);
+  return draw;
+}
+
+it("extracts only the chosen crop after paging through a catalog PDF", async () => {
+  const draw = await mockTwoPagePdf();
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear();
+  const headers = { "X-Pdf-Sha256": region.content_sha256, "X-Pdf-Created-At": "2026-12-12T00:00:00Z" };
+  fetch.mockResolvedValueOnce({ response: new Response("%PDF-fixture", { headers }), csrf: null, requestEpoch: 1 });
+  fetch.mockResolvedValueOnce({ response: new Response(null, { status: 503 }), csrf: null, requestEpoch: 1 });
+  const read = Object.getOwnPropertyDescriptor(File.prototype, "arrayBuffer");
+  Object.defineProperty(File.prototype, "arrayBuffer", {
+    configurable: true, value: async () => new TextEncoder().encode("%PDF-fixture").buffer,
+  });
+  try {
+    render(<BuildPdfPreview worldId="catalog" initialRetained={region.source_revision_id} persistShortcuts={false} />);
+    await screen.findByLabelText("PDF page 1");
+    expect(screen.queryByText("Selected statblock regions")).toBeNull();
+    expect(screen.queryByText("Clear selection")).toBeNull();
+    expect(screen.queryByText("Extract statblock")).toBeNull();
+    expect(screen.getByText("Extract whole PDF")).toBeEnabled();
+    fireEvent.click(screen.getByLabelText("Next page"));
+    await waitFor(() => expect(draw).toHaveBeenCalledTimes(2));
+    const canvas = screen.getByLabelText("PDF page 2");
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100);
+    Object.defineProperty(canvas, "setPointerCapture", { value: vi.fn() });
+    for (const [type, x] of [["pointerdown", 25], ["pointerup", 75]] as const) {
+      const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: x });
+      Object.defineProperty(event, "pointerId", { value: 1 });
+      fireEvent(canvas, event);
+    }
+    fireEvent.click(screen.getByText("Extract statblock"));
+    await screen.findByRole("alert");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][0]).toMatch(/\/from-regions$/);
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body)).regions).toEqual([
+      { ...region, page: 2, left: 0.25, top: 0.25, right: 0.75, bottom: 0.75 },
+    ]);
+  } finally {
+    if (read) Object.defineProperty(File.prototype, "arrayBuffer", read);
+    else Reflect.deleteProperty(File.prototype, "arrayBuffer");
+  }
+});
+
+it("extracts every page without saving page one as a region shortcut", async () => {
+  await mockTwoPagePdf();
+  const file = new File(["%PDF-fixture"], "fixture.pdf");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode("%PDF-fixture").buffer });
+  const fetch = vi.mocked(authenticatedApiFetch).mockClear();
+  const receipt = { source_revision_id: region.source_revision_id, content_sha256: region.content_sha256 };
+  fetch.mockResolvedValueOnce({ response: Response.json(receipt), csrf: null, requestEpoch: 1 });
+  fetch.mockResolvedValueOnce({ response: new Response(null, { status: 503 }), csrf: null, requestEpoch: 1 });
+  const saveShortcut = vi.fn();
+  render(<PdfPages file={file} worldId="whole" onRetained={saveShortcut} />);
+  fireEvent.click(await screen.findByText("Extract whole PDF"));
+  await screen.findByRole("alert");
+  expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toMatchObject({
+    whole_pdf: true,
+    regions: [1, 2].map(page => ({ ...receipt, page, left: 0, top: 0, right: 1, bottom: 1 })),
+  });
+  expect(saveShortcut).not.toHaveBeenCalled();
 });
