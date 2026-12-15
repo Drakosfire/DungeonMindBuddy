@@ -2723,3 +2723,41 @@ def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode,
     assert core._read_recap_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
         captured_passages={'cached': (catalog, '')}, pending_section_handles={pending}) == expected[-1]
     assert tuple(opened) == expected
+
+
+@pytest.mark.parametrize("text, eligible", [
+    ("À l’aube, Néra portait un manteau.\r\n", True),
+    ("One line.\nAlready has two selectable lines.", False),
+    ("A" * 500, True), ("A" * 501, False),
+    ("One account.\n\nAnother account.", False),
+    ("# Account\nA story.", False),
+    ("- An item.", False),
+    ("A story.\n\n[Map](dmb-node:map)", False),
+])
+def test_direct_indivisible_note_keeps_exact_full_source_label(lane, text, eligible):
+    from tests.test_native_corpus_source_access import capture
+    from application_state.agent_conversation import native_corpus as bodies
+    from application_state.agent_conversation.native_writer import body_handle
+
+    admit(lane, body=text)
+    snapshot = capture(lane)
+    catalog, excerpt = bodies.build_native_full_document(snapshot.authority, snapshot.members[0], text)
+    read = NativeDirectSourceObservedV1(event_id=uuid4(), sequence=1, authorization_event_id=uuid4(),
+        catalog=catalog, excerpt=excerpt, failure_code=None, passage_policy="short_prose_v1")
+
+    def project(*events):
+        return bodies.body_frame_and_supports(snapshot.authority, SimpleNamespace(events=events),
+            body_handle, passages_only=True, catalogs={catalog.catalog_sha256: catalog})
+
+    assert not project()[1]
+    assert not project(read.model_copy(update={"passage_policy": None}))[1]
+    frame, supports = project(read)
+    assert bool(supports) == eligible
+    if eligible:
+        row, = frame["excerpts"]
+        assert row["text"] == text and row["extent_kind"] == "full_document"
+        citation = bodies.body_citation(supports[0], index=0, text="Answer", producer=uuid4(), envelope_sha256="a"*64)
+        assert citation.selector_policy == "native_full_document_v1"
+        assert citation.excerpt_sha256 == catalog.source.revision.content_sha256
+        session = catalog.model_copy(update={"source": catalog.source.model_copy(update={"session_scope": 1})})
+        assert not bodies._is_writer_passage(read, session)
