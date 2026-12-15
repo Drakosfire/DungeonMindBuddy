@@ -1211,6 +1211,7 @@ def test_presentation_counts_each_agreeing_assertion_and_breaks_name_ties_by_id(
 
 def test_presentation_is_included_in_existing_payload_limit(monkeypatch):
     bound, scope, listing, assertions = _presentation_records()
+    assertions[0].value.value = 'Café 🧙 "北"\\\n' + "".join(map(chr, range(32)))
     profile = dungeonbuddy_dnd5e_semantic_profile()
     graph = service._project_graph(bound, scope, listing, assertions, profile)
     size = len(service.canonical_json(graph).encode("utf-8"))
@@ -1331,7 +1332,7 @@ def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
     assert response.status_code == 200, response.text
 
 
-def test_compact_graph_retains_exact_projection(explorer):
+def test_compact_graph_retains_exact_projection(explorer, monkeypatch):
     ids = _seed_objects(explorer)
     prepared = _prepare(
         explorer, "connect", source_id=ids["alice"], target_id=ids["tower"],
@@ -1369,6 +1370,14 @@ def test_compact_graph_retains_exact_projection(explorer):
     expanded["schema"] = "dmb_native_graph_explorer_v1"
     assert expanded == full.json()
     assert len(compact.content) < len(full.content)
+    full_size = len(service.canonical_json(indexed["graph"]).encode("utf-8"))
+    monkeypatch.setattr(service, "MAX_GRAPH_RESPONSE_BYTES", full_size - 1)
+    limited = explorer.client.post(
+        "/api/live/native-graph-explorer/graph",
+        json={"managed_world_id": "managed", "compact": True},
+    )
+    assert limited.status_code == 413
+    assert limited.json()["detail"]["code"] == "native_graph_response_limit"
 
 
 def test_graph_return_can_recheck_provenance_without_listing_entities(explorer):
