@@ -73,7 +73,7 @@ export const PlaySceneOutline = memo(function PlaySceneOutline({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   fallbackFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const entries = useMemo(() => runSceneEntries(deck, currentSceneId), [deck, currentSceneId]);
+  const entries = useMemo(() => collapsed ? [] : runSceneEntries(deck, currentSceneId), [collapsed, deck, currentSceneId]);
   const owner = "world_id" in deck.run ? deck.run.world_id : "local";
   return <aside className={`play-cockpit-rail play-outline${collapsed ? " is-collapsed" : ""}`}
     data-testid="play-beat-context">
