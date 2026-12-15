@@ -2,6 +2,7 @@
 
 import json
 import os
+import multiprocessing
 import socket
 import subprocess
 import threading
@@ -185,13 +186,67 @@ def exercise(out, bundle, case):
         operations = "SELECT operation_id::text,status FROM application_state.native_graph_explorer_operations WHERE managed_world_id=%s"
         before = dict(conn.execute(operations, (world,)).fetchall())
         assert len(before) == 3
-    mount(out, bundle, sock, origin, token, world, pid, principal, case)
+    restart = case in {"OM04-restart", "OM04-3"}
+    args = bundle, sock, world, principal
+    browser = out, origin, token, world, pid, case
+    if restart:
+        with worker(*args, crash=True) as first, drive(*browser) as client:
+            checkpoint = restart_point(first, client, world, before, operations)
+            with worker(*args, crash=False):
+                assert client.wait(timeout=200) == 0
+    else:
+        with mount(*args), drive(*browser) as client:
+            assert client.wait(timeout=280) == 0
     assert current_committed_revision(pid) == initial
     result = json.loads((out / "result.json").read_text())
     assert result["verified"] == case
     with psycopg.connect(os.environ[APP_DSN]) as conn:
         after = dict(conn.execute(operations, (world,)).fetchall())
-        if case in ("OM04-2", "OM04-if"):
+        if restart:
+            actions = [
+                [o for o in a["observations"] if o["kind"] == "pi_action"]
+                for a in result["trace"]["attempts"]
+            ]
+            first, second = actions
+            assert all(
+                o["tool"] == "graph_create_and_connect" for o in [*first, second[0]]
+            )
+            assert [o["stage"] for o in first] == ["selected", "invoked"]
+            assert {o["operation_id"] for o in first} == {checkpoint["operation"]}
+            assert second[0]["stage"] == "recovered"
+            assert second[0]["operation_id"] == checkpoint["operation"]
+            assert result["write"]["saved_turn"]["turn_id"] == checkpoint["turn"]
+            proof = result["write"]["saved_turn"]["graph_write_receipt"]
+            assert second[0]["node_id"] == proof["node_id"]
+            assert second[0]["assertion_id"] == proof["assertion_id"]
+            providers = [
+                [o for o in attempt["observations"] if o["kind"] == "provider_call"]
+                for attempt in result["trace"]["attempts"]
+            ]
+            assert len(providers[0]) == 1 and providers[0][0]["provider"] == "typesafe"
+            if case == "OM04-3":
+                assert all(o["tool"] == "graph_connect" for o in second[1:])
+                assert {o["operation_id"] for o in second[1:]} == {
+                    second[-1]["operation_id"]
+                }
+                assert second[-1]["operation_id"] != checkpoint["operation"]
+                (extra,) = set(e["id"] for e in result["after"]["edges"]) - {
+                    proof["assertion_id"]
+                }
+                assert second[-1]["assertion_id"] == extra
+                assert len(providers[1]) <= 1
+            else:
+                assert not providers[1]
+            expected_steps = 2 if case == "OM04-3" else 1
+            assert len(set(after) - set(before)) == expected_steps
+            assert after == {
+                **before,
+                **{o["operation_id"]: "committed" for o in second},
+            }
+            assert [o["stage"] for o in second[1:]] == (
+                ["selected", "invoked", "committed"] if expected_steps == 2 else []
+            )
+        elif case in ("OM04-2", "OM04-if"):
             assert after == before
         else:
             operation = next(
@@ -199,20 +254,33 @@ def exercise(out, bundle, case):
                 for o in result["trace"]["attempts"][0]["observations"]
                 if o["kind"] == "pi_action"
             )
-            assert operation not in before and after == {**before, operation: "committed"}
+            assert operation not in before and after == {
+                **before,
+                operation: "committed",
+            }
         turns = conn.execute(
             "SELECT conversation_id::text,turn_id::text,status,attempt FROM agent.turn"
         ).fetchall()
         expected = []
-        for key in (("write", "lookup") if case == "OM03-3" else ("write",)):
+        required = {
+            "OM04-3": ("write", "followup", "lookup"),
+            "OM03-3": ("write", "lookup"),
+        }
+        for key in required.get(case, ("write",)):
             saved = result[key]["saved_turn"]
             expected.append(
-                (saved["conversation_id"], saved["turn_id"], "completed", 1)
+                (
+                    saved["conversation_id"],
+                    saved["turn_id"],
+                    "completed",
+                    2 if restart and key == "write" else 1,
+                )
             )
         assert sorted(turns) == sorted(expected)
 
 
-def mount(out, bundle, sock, origin, token, world, pid, principal, case):
+@contextmanager
+def mount(bundle, sock, world, principal):
     import uvicorn
     from fastapi import FastAPI
     from starlette.responses import FileResponse
@@ -273,42 +341,109 @@ def mount(out, bundle, sock, origin, token, world, pid, principal, case):
         patch.object(agent, "_chat_turn_principal", test_actor),
         patch.object(access, "require_explorer_access", test_access),
     ):
-        drive(thread, server, out, origin, token, world, pid, case)
+        thread.start()
+        try:
+            for _ in range(200):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            assert server.started
+            yield
+        finally:
+            server.should_exit = True
+            thread.join(15)
+            assert not thread.is_alive()
 
 
-def drive(thread, server, out, origin, token, world, pid, case):
-    thread.start()
+def server_process(bundle, sock, world, principal, ready, stop, crash):
+    from apps.live_control_server.services import native_graph_explorer as graph
+
+    confirm = graph.confirm
+
+    def interrupt(*args, **kwargs):
+        result = confirm(*args, **kwargs)
+        if result["status"] == "committed":
+            # Exit the disposable HTTP worker before its caller can use the
+            # receipt. The browser and the two databases outlive the process.
+            os._exit(86)
+        return result
+
+    if crash:
+        graph.confirm = interrupt
+    with mount(bundle, sock, world, principal):
+        ready.set()
+        if crash:
+            # A process which exits abruptly must not leave an event waiter.
+            time.sleep(300)
+        else:
+            stop.wait(300)
+
+
+@contextmanager
+def worker(bundle, sock, world, principal, *, crash):
+    """Replace the server on the same loopback socket. Never submit a turn here."""
+    ctx = multiprocessing.get_context("spawn")
+    stop, ready = ctx.Event(), ctx.Event()
+    process = ctx.Process(
+        target=server_process, args=(bundle, sock, world, principal, ready, stop, crash)
+    )
+    process.start()
     try:
-        for i in range(200):
-            if server.started:
-                break
-            time.sleep(0.05)
-        assert server.started
-        env = dict(
-            PATH=os.environ["PATH"],
-            HOME=os.environ["HOME"],
-            TMPDIR=str(out),
-            DMB_BENCHMARK_CASE=case,
-            DMB_BENCHMARK_BROWSER_ORIGIN=origin,
-            DMB_BENCHMARK_BROWSER_TOKEN=token,
-            DMB_BENCHMARK_WORLD=world,
-            DMB_BENCHMARK_DOCUMENT_ID=pid,
-            DMB_BENCHMARK_PLAYWRIGHT=str(
-                Path("apps/live-control-ui/node_modules/playwright").resolve()
-            ),
-            DMB_BENCHMARK_CHROMIUM=os.environ["DMB_BENCHMARK_CHROMIUM"],
-            DMB_BENCHMARK_BROWSER_RESULT=str(out / "result.json"),
-        )
-        subprocess.run(
-            ["node", "evals/buddy_benchmark/old_mill_connect.cjs"],
-            env=env,
-            check=True,
-            timeout=280,
-        )
-
+        assert ready.wait(30)
+        yield process
     finally:
-        server.should_exit = True
-        thread.join(15)
+        if not crash:
+            stop.set()
+            process.join(20)
+        if process.is_alive():
+            process.kill()
+            process.join()
+        process.close()
+
+
+def restart_point(first, client, world, before, operations):
+    deadline = time.monotonic() + 100
+    while first.is_alive() and client.poll() is None and time.monotonic() < deadline:
+        first.join(0.1)
+    assert first.exitcode == 86, "No committed operation observed before interruption"
+    with psycopg.connect(os.environ[APP_DSN]) as conn:
+        after = dict(conn.execute(operations, (world,)).fetchall())
+        (operation,) = set(after) - set(before)
+        assert after == {**before, operation: "committed"}
+        # Advance only the dead worker's lease in the owned test DB.
+        ((turn,),) = conn.execute(
+            "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+            "WHERE world_id=%s AND status='running' RETURNING turn_id::text",
+            (world,),
+        ).fetchall()
+    return dict(operation=operation, turn=turn)
+
+
+@contextmanager
+def drive(out, origin, token, world, pid, case):
+    env = dict(
+        PATH=os.environ["PATH"],
+        HOME=os.environ["HOME"],
+        TMPDIR=str(out),
+        DMB_BENCHMARK_CASE=case,
+        DMB_BENCHMARK_BROWSER_ORIGIN=origin,
+        DMB_BENCHMARK_BROWSER_TOKEN=token,
+        DMB_BENCHMARK_WORLD=world,
+        DMB_BENCHMARK_DOCUMENT_ID=pid,
+        DMB_BENCHMARK_PLAYWRIGHT=str(
+            Path("apps/live-control-ui/node_modules/playwright").resolve()
+        ),
+        DMB_BENCHMARK_CHROMIUM=os.environ["DMB_BENCHMARK_CHROMIUM"],
+        DMB_BENCHMARK_BROWSER_RESULT=str(out / "result.json"),
+    )
+    with subprocess.Popen(
+        ["node", "evals/buddy_benchmark/old_mill_connect.cjs"], env=env
+    ) as client:
+        try:
+            yield client
+        finally:
+            if client.poll() is None:
+                client.kill()
 
 
 if __name__ == "__main__":
@@ -317,7 +452,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--live-providers", action="store_true", required=True)
-    parser.add_argument("--case", choices=("OM03-3", "OM04-add", "OM04-1", "OM04-2", "OM04-if"), default="OM03-3")
+    parser.add_argument(
+        "--case",
+        choices=(
+            "OM03-3",
+            "OM04-add",
+            "OM04-1",
+            "OM04-2",
+            "OM04-if",
+            "OM04-restart",
+            "OM04-3",
+        ),
+        default="OM03-3",
+    )
     args = parser.parse_args()
     if not __debug__ or not (args.bundle / "index.html").is_file():
         raise RuntimeError("Requires assertions and a built UI")
