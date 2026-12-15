@@ -1,6 +1,7 @@
 import {cleanup, fireEvent, render, screen, within} from "@testing-library/react";
-import {afterEach, expect, it} from "vitest";
+import {afterEach, expect, it, vi} from "vitest";
 import {PdfTableCandidate} from "./PdfTableCandidate";
+import * as parser from "./parsePdfDiceTable";
 import type {PdfRegionTextRun} from "./parsePdfDiceTable";
 
 afterEach(cleanup);
@@ -33,4 +34,24 @@ it("shows a collapsible table with its exact source page and region", () => {
 it("does not offer a structured table for clipped selections", () => {
   render(<PdfTableCandidate items={items} locator={locator} clipped />);
   expect(screen.queryByRole("button", {name:"Preview table rows"})).toBeNull();
+});
+
+it("reuses a parsed crop until runs or clipping change", () => {
+  const parse = vi.spyOn(parser, "parsePdfDiceTable");
+  try {
+    const view = render(<PdfTableCandidate items={items} locator={locator} />);
+    fireEvent.click(screen.getByRole("button", {name:"Preview table rows"}));
+    fireEvent.click(screen.getByRole("button", {name:"Collapse table preview"}));
+    view.rerender(<PdfTableCandidate items={items} locator={{...locator}} />);
+    expect(parse).toHaveBeenCalledTimes(1);
+    const changed = items.map((run, i) => i === 0 ? {...run, text:"Travelers"} : run);
+    view.rerender(<PdfTableCandidate items={changed} locator={locator} />);
+    fireEvent.click(screen.getByRole("button", {name:"Preview table rows"}));
+    expect(screen.getByText("Travelers")).toBeInTheDocument();
+    view.rerender(<PdfTableCandidate items={changed} locator={locator} clipped />);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(parse).toHaveBeenCalledTimes(2);
+  } finally {
+    parse.mockRestore();
+  }
 });

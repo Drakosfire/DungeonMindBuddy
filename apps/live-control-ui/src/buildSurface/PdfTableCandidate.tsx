@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { PdfLocator } from "../api/retainedPdfRegions";
 import { parsePdfDiceTable, type PdfRegionTextRun } from "./parsePdfDiceTable";
 
 export function PdfTableCandidate({
   items, locator, clipped = false,
 }: { items: PdfRegionTextRun[]; locator: PdfLocator; clipped?: boolean }) {
-  const candidate = clipped ? undefined : parsePdfDiceTable(items);
+  const candidate = useMemo(() => clipped ? undefined : parsePdfDiceTable(items), [items, clipped]);
   const [opened, setOpened] = useState(false);
   if (!candidate) return null;
   if (!opened) return <button type="button" onClick={() => setOpened(true)}>Preview table rows</button>;
