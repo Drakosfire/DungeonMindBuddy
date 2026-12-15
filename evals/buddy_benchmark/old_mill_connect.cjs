@@ -82,6 +82,120 @@ async function run() {
     const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
     const trace = (id) => read(api + "/conversation/turns/" + id + "/context-trace");
     let started;
+    const compound = env.DMB_BENCHMARK_CASE === "OM04-3";
+    if (compound || env.DMB_BENCHMARK_CASE === "OM04-restart") {
+      const prompt = "Create Corvin Vale, Elira's younger brother, and connect him to her." +
+        (compound ? " Also link him to the Old Mill as a smuggler there." : "");
+      page.on("request", (request) => {
+        if (request.url() === turn) {
+          const { turn_id, continuation } = request.postDataJSON();
+          posts.push({turn_id, continuation});
+        }
+      });
+      await send(prompt);
+      const nodeLink = page.getByRole("link", { name: "Open saved node" });
+      await nodeLink.waitFor({timeout: 60000});
+      result.recoveredMs = performance.now() - started;
+      assert.equal(posts.length, 2);
+      result.write = await outcome(posts[0].turn_id);
+      const saved = result.write.saved_turn;
+      assert.equal(saved.client_turn_id, posts[0].turn_id);
+      assert.equal(saved.user_text, prompt);
+      assert.equal(saved.sequence, 1);
+      assert.equal(saved.status, "completed");
+      assert(!posts[0].continuation);
+      assert.equal(posts[1].turn_id, posts[0].turn_id);
+      assert.equal(posts[1].continuation.turn_id, saved.turn_id);
+      assert.equal(posts[1].continuation.conversation_id, saved.conversation_id);
+      checkPrep(saved);
+      result.trace = await trace(saved.turn_id);
+      assert.deepEqual(result.trace.attempts.map(a => a.terminal_status), ["interrupted", "completed"]);
+      const after = result.after = await graph();
+      const corvin = after.nodes.find(n => n.id === saved.graph_write_receipt.node_id);
+      assert.equal(corvin.name, "Corvin Vale");
+      assert.equal(corvin.kind, "person");
+      assert.deepEqual(after.nodes.filter(n => n.id !== corvin.id), before.nodes);
+      const expected = [["sibling_of", "Elira Vale"]];
+      if (compound) expected.push(["smuggler_at", "Old Mill"]);
+      assert.equal(after.edges.length, expected.length);
+      const links = page.getByRole("link", {name: /^Open saved relationship/});
+      const checkLinks = async () => {
+        await nodeLink.waitFor();
+        const nodeUrl = new URL(await nodeLink.getAttribute("href"), origin);
+        assert.equal(nodeUrl.origin, origin);
+        assert.equal(nodeUrl.pathname, "/graph");
+        assert.equal(nodeUrl.searchParams.get("world"), world);
+        assert.equal(nodeUrl.searchParams.get("node"), corvin.id);
+        assert.equal(await links.count(), expected.length);
+        for (const [i, [predicate, name]] of expected.entries()) {
+          const edge = after.edges.find(e => e.predicate === predicate);
+          assert.equal(edge.source_id, corvin.id);
+          assert.equal(edge.target_id, before.nodes.find(n => n.name === name).id);
+          if (i === 0) assert.equal(edge.id, saved.graph_write_receipt.assertion_id);
+          const url = new URL(await links.nth(i).getAttribute("href"), origin);
+          assert.equal(url.origin, origin);
+          assert.equal(url.pathname, "/graph");
+          assert.equal(url.searchParams.get("world"), world);
+          assert.equal(url.searchParams.get("edge"), edge.id);
+        }
+      };
+      await checkLinks();
+      await nodeLink.click();
+      const person = page.getByRole("heading", {name: "Corvin Vale", exact: true});
+      await person.waitFor();
+      await page.reload();
+      await person.waitFor();
+      await open();
+      await checkLinks();
+      for (const [i, [predicate, name]] of expected.entries()) {
+        await links.nth(i).click();
+        const region = page.getByRole("region", { name: "Saved relationship" });
+        await region.waitFor();
+        await page.reload();
+        await region.waitFor();
+        assert((await region.innerText()).includes("Corvin Vale → " + predicate.replaceAll("_", " ") + " → " + name));
+        await open();
+        await checkLinks();
+      }
+      if (compound) {
+        const question = "What does that complicate for Elira?";
+        await send(question);
+        await page.getByText("Trace", {exact:true}).nth(1).waitFor({timeout:90000});
+        assert.equal(posts.length, 3);
+        result.followup = await outcome(posts[2].turn_id);
+        const followup = result.followup.saved_turn;
+        checkPrep(followup);
+        assert.equal(followup.status, "completed");
+        assert.equal(followup.conversation_id, saved.conversation_id);
+        assert.equal(followup.sequence, 2);
+        assert.equal(followup.user_text, question);
+        assert(!followup.graph_write_receipt);
+        assert(followup.assistant_text.trim());
+        result.followupTrace = await trace(followup.turn_id);
+        await fresh("[TEST] Old Mill independent lookup");
+        const query = "How is Corvin Vale connected to Elira Vale and the Old Mill?";
+        await send(query);
+        await page.getByText("Trace", {exact:true}).waitFor({timeout:90000});
+        assert.equal(posts.length, 4);
+        result.lookup = await outcome(posts[3].turn_id);
+        const found = result.lookup.saved_turn;
+        checkPrep(found);
+        assert.equal(found.user_text, query);
+        assert.equal(found.sequence, 1);
+        assert.notEqual(found.conversation_id, saved.conversation_id);
+        assert.equal(found.status, "completed");
+        assert(!found.graph_write_receipt && found.assistant_text.trim());
+        result.lookupTrace = await trace(found.turn_id);
+        const steps = result.lookupTrace.attempts[0].native_assertion_steps;
+        for (const edge of after.edges) {
+          assert(steps.some(s => s.revision_id === after.revision_id && s.assertion_ids.includes(edge.id)));
+        }
+      }
+      assert.equal(posts.length, compound ? 4 : 2);
+      assert.deepEqual(await graph(), after);
+      result.verified = env.DMB_BENCHMARK_CASE;
+      return;
+    }
     if (contrast) {
       const sent = Promise.withResolvers();
       await page.route(turn, async (route) => {
