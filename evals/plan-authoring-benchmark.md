@@ -13,7 +13,7 @@ assessment local.
 
 **Accept after a sibling section changes.** [Move the cited paragraph](../tests/test_revision_discovery.py) by editing a different section before acceptance. Require the new byte offsets and current revision, preservation of the other edit and exactly one receipt on replay. Contrast a second copy, a changed heading or parent introduction, a dirty draft and a broad read whose cited sentence is no longer unique.
 
-**Follow one page across its publications.** Reproduce [Glenmoor](../Docs/Reports/REPORT-pi-conversation.md#glenmoor-dual-citation) from another page. Require the actual corpus citation, same-turn Build read and fresh publication access after the separate edit. Verify one save and both changes after reload. Withhold the new publication, change receipt identity, duplicate the read or withdraw access and require no write.
+**Follow one page across its publications.** Reproduce [Glenmoor](../Docs/Reports/REPORT-pi-conversation.md#glenmoor-dual-citation) from another page. Require the actual corpus citation, same-turn Build read and fresh publication access after the separate edit. Verify one save and both changes after reload. Repeat before indexing completes with a matching pending author save, including a quoted inventory sentence after an introduction. Require the same result. Change receipt identity, duplicate the read, withdraw access or withhold both current publication and matching work and require no write.
 
 **Preserve the accepting reply.** Put dawn and dusk in one paragraph. Verify the writer receives the original correction and exact choice. Reject a forged reply at verification. With only dawn available a dusk request must leave the source unchanged. Repeat after a confirmed empty writer result.
 

@@ -250,7 +250,7 @@ def bind_destination(conn, turn, decision, *, readers, history=(), recheck=False
     return decision.model_copy(update={"revision_destination": destination})
 
 
-def _successor_paragraph(conn, prior, ref, verify, statement):
+def _successor_paragraph(conn, prior, ref, verify, statement, quote):
     """A direct citation and a separate Build read must identify the same original."""
     from .build_related_pages import records
     from .native_corpus import acquired_body_reads, resolve_retained_body_citation
@@ -281,6 +281,20 @@ def _successor_paragraph(conn, prior, ref, verify, statement):
             return "unavailable"
     except ValueError:
         return "unavailable"
+    # A cited reply may introduce the exact sentence with the page title.
+    # Narrow only to a visible quotation that is itself the entire paragraph.
+    import re
+    pairs = (("“", "”"), ('"', '"'))
+    prefix = statement[:-(len(quote) + 2)] if quote else ""
+    for left, right in pairs:
+        prefix = prefix.replace(left + page.title + right, "")
+    prefix = re.sub(r"(?<=\w)['’](?=\w)", "", prefix)
+    if (quote and statement.count(quote) == 1
+            and not any(mark in prefix for mark in '“”"‘’«»\'')
+            and any(statement.endswith(left + quote + right) for left, right in pairs)):
+        span = paragraph_span(read.markdown, [(section.byte_start, section.byte_end)], claim=quote)
+        if isinstance(span, tuple) and read.markdown.encode()[span[0]:span[1]] == quote.encode():
+            statement = quote
     return _current_paragraph(conn, prior.world_id, [(page, [(section.byte_start, section.byte_end)])],
                               original_account=False, previous_markdown=read.markdown, claim=statement,
                               snapshots={page.document_id: saved})
@@ -348,7 +362,8 @@ def resolve_cited_page(conn, turn, objective, rows, *, native_origin=None, graph
         claim = _native_body_claim(prior, ref, native_origin, origins)
         if (claim == "unavailable" and verify_successor and len(objective.citations) == 1
                 and not graph_by_turn and not objective.awaiting_source):
-            successor = _successor_paragraph(conn, prior, ref, verify_successor, segment.text)
+            successor = _successor_paragraph(conn, prior, ref, verify_successor, segment.text,
+                                             objective.proposal.basis_quote)
             if successor is not None:
                 return successor
         if claim == "recap":
