@@ -55,6 +55,22 @@ function deletionBlocker(worldId: string, removal: NonNullable<Entry["removal"]>
   }
 }
 
+const FileRow = memo(function FileRow({ item, open, onRemove }: {
+  item: Entry;
+  open: Actions["open"];
+  onRemove: (item: Entry, row: HTMLElement | null) => void;
+}) {
+  return <div className="world-library__row">
+    <a href={item.href} onClick={open}>{item.name}{item.statblock && <small>Original revision</small>}</a>
+    {(item.statblock || item.removal) && <button type="button" aria-label={`Delete ${item.name}`} title={"Delete " + removalTypes[item.removal?.folder ?? "statblocks"].name}
+      onClick={event => onRemove(item, event.currentTarget.parentElement)}>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6" />
+      </svg>
+    </button>}
+  </div>;
+});
+
 function Contents({ world, folder, open, remove, finishFolder }: Actions & {
   world: WorldContainerRecord;
   folder: Folder;
@@ -74,24 +90,18 @@ function Contents({ world, folder, open, remove, finishFolder }: Actions & {
     }).catch(() => { if (!controller.signal.aborted) setStatus("error"); });
     return () => controller.abort();
   }, [world.world_id, folder, cursor, attempt]);
+  const onRemove = useCallback((item: Entry, row: HTMLElement | null) => {
+    remove({ world, item, finish(deleted) {
+      if (!deleted) return finishFolder(false);
+      setPage(prior => prior && { ...prior, items: prior.items.filter(entry => entry.href !== item.href) });
+      return row?.nextElementSibling?.querySelector("a") ?? row?.previousElementSibling?.querySelector("a")
+        ?? finishFolder(true);
+    } });
+  }, [world, remove, finishFolder]);
+  const rows = useMemo(() => page?.items.map(item =>
+    <FileRow key={item.href} item={item} open={open} onRemove={onRemove} />), [page, open, onRemove]);
   return <div className="world-library__files">
-    {page?.items.map(item => <div key={item.href} className="world-library__row">
-      <a href={item.href} onClick={open}>{item.name}{item.statblock && <small>Original revision</small>}</a>
-      {(item.statblock || item.removal) && <button type="button" aria-label={`Delete ${item.name}`} title={"Delete " + removalTypes[item.removal?.folder ?? "statblocks"].name}
-        onClick={event => {
-          const row = event.currentTarget.parentElement;
-          remove({ world, item, finish(deleted) {
-            if (!deleted) return finishFolder(false);
-            setPage(prior => prior && { ...prior, items: prior.items.filter(entry => entry.href !== item.href) });
-            return row?.nextElementSibling?.querySelector("a") ?? row?.previousElementSibling?.querySelector("a")
-              ?? finishFolder(true);
-          } });
-        }}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6" />
-        </svg>
-      </button>}
-    </div>)}
+    {rows}
     {status === "loading" ? <p role="status">Loading…</p> : status === "error"
       ? <p role="alert">Couldn’t load {folder}. <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>
       : page?.next ? <button onClick={() => setCursor(page.next)}>Load more</button>
