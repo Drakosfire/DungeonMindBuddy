@@ -29,3 +29,15 @@ it("uncaps scene, beat and decision readers inside shared paper while retaining 
   expect(getComputedStyle(screen.getByTestId("outside")).maxWidth).toBe("78ch");
   expect(screen.getByAltText("Explicit media width")).toHaveStyle({ width: "55%" });
 });
+
+it("inherits Adventure identity ink from the paper without changing slate labels", () => {
+  render(<>
+    <style>{".plan-surface-kicker { color: #7aa2f7; }" + layoutCss}</style>
+    <SurfaceCardLayout className="world-owned-plan__canvas">
+      <p className="plan-surface-kicker">Unsaved Adventure draft</p>
+    </SurfaceCardLayout>
+    <p className="plan-surface-kicker">Slate label</p>
+  </>);
+  expect(screen.getByText("Unsaved Adventure draft")).toHaveStyle({ color: "inherit" });
+  expect(screen.getByText("Slate label")).toHaveStyle({ color: "#7aa2f7" });
+});

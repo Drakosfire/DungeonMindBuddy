@@ -21,6 +21,15 @@
   min-width: 0;
   max-width: none;
 }
+.surface-card-layout.world-owned-plan__canvas > .plan-surface-kicker {
+  margin: 0;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--ui-border-paper, #c0ad6a);
+  color: inherit;
+  font-size: 0.76rem;
+  font-weight: 750;
+  letter-spacing: 0.075em;
+}
 /* Plan's live editor is the card body, not a second sheet inside the card. */
 .surface-card-layout.world-owned-plan__canvas .tiptap-spike-editor {
   box-sizing: border-box;

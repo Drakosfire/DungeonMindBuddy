@@ -1521,3 +1521,9 @@ Git tree versus 767fe504f92 contains 9,978 paths (9,087 unchanged blobs at their
 Checked graph-prefixed selectors in apps/live-control-ui/src/planSurface/planSurface.css 2714–6264 against tracked sources and dynamic class construction. Inspected graphReviewWorkbench/GraphMergeReconciliationMaterializationPanel.tsx 1–34, GraphReviewAuthoringRail.tsx 233–236 and GraphReviewWorkbenchHeader.tsx 113. Retain the retirement notice, workflow tabs, session label and live branches of mixed rules. Removed selectors requiring 71 absent classes. PostCSS comparison of selector, enclosing condition and declarations preserved all 1,011 remaining selector occurrences in order out of 1,124.
 
 Vite shared Adventure and Ingest CSS 108,643 → 99,511 bytes, Python gzip 17,611 → 16,231. 89 focused cases passed across chrome, reader, authoring rail, retirement, workbench, header and published recap. No latency estimate.
+
+### Adventure paper identity at 6cd429b0a84
+
+Reviewed apps/live-control-ui/src/styles.css 108–205 and 225–233, shared/surfaceCardLayout.css 1–40, planSurface/components/PlanSurfaceCanvasFrame.tsx 1–57, PlanSurfacePage.tsx 3337–3343 and ui/GraphReferenceContrast.stories.tsx 24–38. The live card uses paper but its label retained dark-frame ink. Update the paper fixture to use the same card, retire overridden frame and inner sheet decorations and inherit the card ink on both saved and unsaved labels. Keep focus, minimum height and Markdown palette. Slate stays separate.
+
+Relative luminance contrast against #f7ebd7 rises from 1.30:1 (#c7d2e2) to 11.55:1 (#332d25). Nine focused shared layout, toolbar and chrome cases passed. The DOM test checks the inheritance rule in isolation. Real cascade and color require browser verification.
