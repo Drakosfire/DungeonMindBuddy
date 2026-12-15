@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { listWorkspacePageInventory, listWorldPlanInventoryPage } from '../api/liveApi';
 import { owningDocumentHref, type DocumentReference } from './documentReference';
 
@@ -29,6 +29,29 @@ async function searchPage(surface: DocumentReference['surface'], worldId: string
   return { results, next: nextPage(response) };
 }
 
+type Matches = { build: SearchPage; plan: SearchPage };
+
+const TitleResults = memo(function TitleResults({ current }: { current: Matches }) {
+  const results = [...current.build.results, ...current.plan.results].sort((a, b) =>
+    a.title.localeCompare(b.title) || b.updatedAt.localeCompare(a.updatedAt) || a.target.documentId.localeCompare(b.target.documentId));
+  const labels = new Map<string, string | null>();
+  const rows = results.map(result => {
+    const { target, title, updatedAt } = result;
+    const label = JSON.stringify([target.surface, title, updatedAt]);
+    const first = labels.get(label);
+    labels.set(label, first === undefined || first === target.documentId ? target.documentId : null);
+    return { ...result, label };
+  });
+  return <ul aria-label="Matching saved documents">
+    {rows.map(({ target, title, updatedAt, label }) => <li key={target.documentId}>
+      <a data-document-reference href={owningDocumentHref(target)}>{title}</a>{' '}
+      <small>{target.surface === 'build' ? 'Build page' : 'Adventure'} · {new Date(updatedAt).toLocaleString()}
+        {labels.get(label) === null && <> · {target.documentId}</>}
+      </small>
+    </li>)}
+  </ul>;
+});
+
 export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsReady, visible = true }: {
   worldId: string;
   query: string;
@@ -41,9 +64,7 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
   const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { if (visible) input.current?.focus({ preventScroll: true }); }, [visible]);
   const [attempt, setAttempt] = useState(0);
-  const [outcome, setOutcome] = useState<{
-    key: string; build: SearchPage; plan: SearchPage;
-  }>();
+  const [outcome, setOutcome] = useState<Matches & { key: string }>();
   const [loadingMore, setLoadingMore] = useState(false);
   const pending = useRef<AbortController | null>(null);
   const titleQuery = query.trim();
@@ -66,8 +87,7 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
   }, [worldId, titleQuery, key]);
 
   const current = outcome?.key === key ? outcome : undefined;
-  const results = current ? [...current.build.results, ...current.plan.results].sort((a, b) =>
-    a.title.localeCompare(b.title) || b.updatedAt.localeCompare(a.updatedAt) || a.target.documentId.localeCompare(b.target.documentId)) : [];
+  const hasResults = current && (current.build.results.length > 0 || current.plan.results.length > 0);
   const incomplete = current?.build.failed || current?.plan.failed;
   useLayoutEffect(() => {
     if (!visible || !current) return;
@@ -98,7 +118,7 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
     setLoadingMore(false);
   }
 
-  return <div hidden={!visible} data-document-search-ms={visible && !incomplete && results.length ? searchMs?.toFixed(1) : undefined}>
+  return <div hidden={!visible} data-document-search-ms={visible && !incomplete && hasResults ? searchMs?.toFixed(1) : undefined}>
     <label>
       Document title
       <input ref={input} type="search" autoFocus value={query} maxLength={120}
@@ -116,16 +136,8 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
         setAttempt(value => value + 1);
       }}>Retry search</button>
     </p>}
-    {current && !results.length && !incomplete && <p role="status">No matching saved documents.</p>}
-    {results.length ? <ul aria-label="Matching saved documents">
-      {results.map(({ target, title, updatedAt }) => <li key={target.documentId}>
-        <a data-document-reference href={owningDocumentHref(target)}>{title}</a>{' '}
-        <small>{target.surface === 'build' ? 'Build page' : 'Plan'} · {new Date(updatedAt).toLocaleString()}
-          {results.some(other => other.target.documentId !== target.documentId && other.title === title
-            && other.target.surface === target.surface && other.updatedAt === updatedAt) && <> · {target.documentId}</>}
-        </small>
-      </li>)}
-    </ul> : null}
+    {current && !hasResults && !incomplete && <p role="status">No matching saved documents.</p>}
+    {hasResults && <TitleResults current={current} />}
     {(current?.build.next || current?.plan.next) &&
       <button type="button" disabled={loadingMore} onClick={() => void loadMore()}>
         {loadingMore ? 'Loading more documents…' : 'Load more documents'}
