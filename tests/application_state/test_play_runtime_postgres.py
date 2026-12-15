@@ -4,6 +4,7 @@ from pathlib import Path
 from threading import Thread
 from uuid import uuid4
 
+import psycopg
 import pytest
 
 from apps.live_control_server.services.play_run_rebase import rebase_or_replay_play_run
@@ -120,7 +121,7 @@ def test_create_replay_and_different_binding_conflict(
 
 
 def test_get_and_list_ignore_absent_legacy_files(
-    tmp_path: Path, application_state_dsn: str
+    tmp_path: Path, application_state_dsn: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = create_run(tmp_path, create_committed_runbook(tmp_path, name="list-a"))
     create_or_replay_play_run(
@@ -131,9 +132,25 @@ def test_get_and_list_ignore_absent_legacy_files(
     )
     with hidden_legacy_runtime_dirs(tmp_path):
         loaded = get_play_run(RUN_ID_A)
-        listed = list_play_runs()
+        reads = []
+        execute = psycopg.Cursor.execute
+
+        def count(cursor, query, *args, **kwargs):
+            if "FROM play.run_manifest" in str(query):
+                reads.append(query)
+            return execute(cursor, query, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(psycopg.Cursor, "execute", count)
+            listed = list_play_runs()
+    assert len(reads) == 1
     assert loaded.run_id == RUN_ID_A
     assert [record.run_id for record in listed] == [RUN_ID_B, RUN_ID_A]
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("DELETE FROM play.run_manifest WHERE run_id = %s", (RUN_ID_A,))
+    with pytest.raises(PlayRunRegistryError, match="missing its required sealed manifest"):
+        list_play_runs()
 
 
 def test_progress_cas_one_winner_exact_retry_and_stale_conflict(

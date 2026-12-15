@@ -477,13 +477,10 @@ def list_play_run_aggregates(
             campaign_id=campaign_id,
             playable_work_object_id=artifact,
         )
-        aggregates: list[PlayRunAggregate] = []
         for run in runs:
             _require_campaign_run(run)
-            aggregates.append(
-                _readable_aggregate(run, repo.get_manifest(conn, run.run_id))
-            )
-        return aggregates
+        manifests = repo.list_manifests(conn, [run.run_id for run in runs])
+        return [_readable_aggregate(run, manifests.get(run.run_id)) for run in runs]
 
 
 def list_world_play_run_aggregates(
