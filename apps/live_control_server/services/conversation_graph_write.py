@@ -102,7 +102,7 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
     if result["status"] == "not_found":
         envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=world_id), principal)
         graph = envelope["graph"]
-        if any(graph["completeness"].get(key) for key in ("omitted_entities", "unexamined_entities")):
+        if explorer.incomplete_identity_lookup(graph):
             return "The graph view is incomplete, so I can't identify the existing object safely."
         matches = [
             node for node in graph["nodes"]
@@ -125,7 +125,7 @@ def _execute(command: CreateAndConnectCommand, *, principal, world_id: str, turn
             predicate=command.predicate,
         ), principal)
     if result.get("recovery_action") == "retry_prepare":
-        result = explorer.retry_create_and_connect(identity, principal)
+        result = explorer.retry_relationship_prepare(identity, principal, kind="create_and_connect")
     if result["status"] == "prepared":
         result = explorer.confirm(identity, principal)
     if result["status"] == "unknown":

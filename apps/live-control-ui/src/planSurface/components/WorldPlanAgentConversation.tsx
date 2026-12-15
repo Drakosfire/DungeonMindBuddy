@@ -766,6 +766,10 @@ function parsePendingAsk(
         ||request.plan_authoring_capture.base_content_sha256!==primary.expected_content_sha256
         ||request.plan_authoring_capture.conversation_id!==origin.conversationId
         ||request.plan_authoring_capture.expected_pointer_revision!==origin.pointerRevision))
+      || (Object.hasOwn(request, "conversation_baseline")
+        && (!isRecord(request.conversation_baseline)
+          || request.conversation_baseline.expected_pointer_revision !== origin.pointerRevision
+          || request.conversation_baseline.expected_active_conversation_id !== origin.conversationId))
       || origin.worldId !== worldId || origin.documentId !== documentId
       || !Number.isSafeInteger(origin.objectRevision)
       || typeof origin.workRevisionId !== "string"
@@ -5023,6 +5027,10 @@ export function WorldPlanAgentConversation({
         authoringReady?.();
       }
       const request: WorldPlanAgentTurnRequestV1 = {
+        conversation_baseline: {
+          expected_active_conversation_id: pointerSnapshot.active_conversation_id,
+          expected_pointer_revision: pointerSnapshot.pointer_revision,
+        },
         ...(planOperation?{plan_requested_operation:planOperation}:{}),
         ...(planReferenceInput?{authored_references:planReferenceInput}:{}),
         schema: "dmb_agent_turn_request_v1",

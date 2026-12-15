@@ -1462,7 +1462,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input,{target:{value:'Elira Vale leads the Northern Watch. Save that relationship.'}});
     fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(postWorldPlanAgentTurn).mock.calls[0][0].plan_context_policy).toBeDefined();
+    const submitted = vi.mocked(postWorldPlanAgentTurn).mock.calls[0][0];
+    expect(submitted.plan_context_policy).toBeDefined();
+    expect(submitted.conversation_baseline).toEqual({
+      expected_active_conversation_id: history().active_conversation_id,
+      expected_pointer_revision: history().pointer_revision,
+    });
     await waitFor(()=>expect(input).toBeEnabled());
     await waitFor(()=>expect(Object.keys(localStorage).filter(k=>k.startsWith('dmb:world-plan-pending-ask:v1:'))).toHaveLength(valid ? 0 : 1));
   });

@@ -37,7 +37,7 @@ def discover(request):
 
 def bind(message, graph):
     """A choice may narrow an exact reference. It may never select a namesake."""
-    if any(graph["completeness"].get(k) for k in ("omitted_entities", "unexamined_entities")):
+    if explorer.incomplete_identity_lookup(graph):
         return "The World lookup is incomplete. I couldn't verify both objects. Nothing changed."
     text = message.strip().rstrip(".").strip().casefold().removeprefix("please ")
     explicit = text.startswith(("connect ", "link "))
@@ -62,7 +62,12 @@ def bind(message, graph):
         return "Which two existing objects should I connect? Please give both full names."
     source, target = max(left, key=len), max(right, key=len)
     for name in (source, target):
-        if len(names[name]) != 1:
+        candidates = names[name].copy()
+        for alias, ids in names.items():
+            if (alias.startswith(name + " ") or alias == "the " + name
+                    or name == "the " + alias):
+                candidates.update(ids)
+        if len(candidates) != 1:
             return f"Which “{name}” do you mean? I found several objects with that name."
     a, b = next(iter(names[source])), next(iter(names[target]))
     if a == b:
@@ -191,6 +196,9 @@ def execute(command, identity, principal, *, renew, trace, calls, transport):
     from generationengine import GenerationEngineError
     from .conversation_graph_write import GraphWriteUnverified
     result = explorer.operation(identity, principal)
+    if result.get("recovery_action") == "retry_prepare":
+        renew()
+        result = explorer.retry_relationship_prepare(identity, principal, kind="connect")
     if result["status"] != "not_found":
         return finish(result, identity, principal, renew)[1]
     envelope = explorer.graph(NativeGraphExplorerGraphRequest(managed_world_id=identity.managed_world_id), principal)

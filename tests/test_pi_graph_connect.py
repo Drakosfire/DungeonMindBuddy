@@ -10,6 +10,7 @@ from apps.live_control_server.services import pi_graph_connect as connect
 from apps.live_control_server.services import native_graph_explorer as graph
 from tests.test_saved_turn_recovery import world_chat  # noqa: F401
 from tests.test_plan_jev_dispatch import plan_adapter  # noqa: F401
+from tests.test_agent_build_governed_graph import build_case  # noqa: F401
 from tests.test_agent_turn_service import _pinned_plan_request
 from tests.test_native_graph_explorer import explorer, recap_lane, _seed_objects, _read  # noqa: F401
 
@@ -85,6 +86,14 @@ def test_binding_direction_ambiguity_and_incomplete_view(explorer):
     assert connect.bind("Connect Northern Watch to Elira Vale as led by.", view) == (ids["tower"], ids["alice"], "led_by")
     assert connect.bind("Connect Northern Watch to Elira Vale as reports to.", view) == (ids["tower"], ids["alice"], "reports_to")
     assert isinstance(connect.bind(SAVE.replace("Elira Vale", "Elira"), view), str)
+    view["completeness"].update(status="partial", reasons=["non_graph_assertions"], omitted_assertions=1)
+    assert connect.bind(SAVE, view) == (ids["alice"], ids["tower"], "leads")
+    view["completeness"]["reasons"].append("core_listing_incomplete")
+    assert "incomplete" in connect.bind(SAVE, view)
+    view["completeness"]["reasons"].pop()
+    view["completeness"]["unexamined_assertions"] = 1
+    assert "incomplete" in connect.bind(SAVE, view)
+    view["completeness"]["unexamined_assertions"] = 0
     view["nodes"].append({"id": "other", "presentation": {"recorded_names": ["Elira Vale"]}})
     assert "several" in connect.bind(SAVE, view)
     assert "several" in connect.bind(SAVE.replace("Elira Vale", "Elira"), view)
@@ -126,7 +135,8 @@ def test_turn_service_records_pi_result_once(explorer, world_chat, monkeypatch):
         assert wire.calls == 1
 
 
-def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path):
+@pytest.mark.parametrize("switched", [False, True])
+def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_path, switched):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from apps.live_control_server.services.agent_turn_service import execute_agent_turn
 
@@ -140,14 +150,105 @@ def test_unrelated_saved_prep_replay(explorer, plan_adapter, monkeypatch, tmp_pa
                    content_basis=a.work.content_basis.model_copy(update={"world_id": world}))
     monkeypatch.setattr(graph, "_require_access", lambda *_: None)
     monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": world})
-    request = a.request.model_copy(update=dict(message=SAVE, owner_scope=a.request.owner_scope.model_copy(update={"world_id": world})))
+    from application_state.agent_conversation.types import ConversationCommand, PlanContextPolicyV2
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError, defer_plan_sources
+    from apps.live_control_server.models.agent_turn import ConversationBaseline
+
+    active = a.service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(),
+        expected_pointer_revision=0, expected_active_conversation_id=None))
+    baseline = ConversationBaseline(expected_active_conversation_id=active.conversation_id,
+                                    expected_pointer_revision=active.pointer_revision)
+    request = a.request.model_copy(update=dict(message=SAVE, conversation_baseline=baseline,
+        plan_context_policy=PlanContextPolicyV2(policy="auto_plan_world", graph_source="reviewed_native_graph"),
+        owner_scope=a.request.owner_scope.model_copy(update={"world_id": world})))
     wire = Wire()
-    for i in range(2):
-        response = execute_agent_turn(request, root=tmp_path, pointer_store=None, native_principal=principal,
-            owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=lambda *_: work,
+
+    def resolve(body, _):
+        assert defer_plan_sources(body)
+        return work
+
+    def send():
+        return execute_agent_turn(request, root=tmp_path, pointer_store=None, native_principal=principal,
+            owner_resolver=lambda _: {"kind": "world", "id": world}, work_resolver=resolve,
             graph_resolver=lambda *_: pytest.fail("unrelated graph"), native_statement_transport=wire,
             conversation_service=a.service)
+
+    if switched:
+        a.service.new_conversation(ConversationCommand(world_id=world, command_id=uuid4(), **baseline.model_dump()))
+        with pytest.raises(AgentTurnServiceError) as error:
+            send()
+        assert error.value.status_code == 409 and not wire.calls
+        return
+    for _ in range(2):
+        response = send()
         assert response.answer.status == "ok"
         assert response.graph_write_root_turn_id
         assert response.graph_write_receipt.node_id == ids["alice"]
+        assert wire.calls == 1
+
+
+@pytest.mark.parametrize("name, message", [
+    ("Elira", SAVE.replace("Elira Vale", "Elira")),
+    ("The Northern Watch", SAVE),
+])
+def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, monkeypatch, name, message):
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    original = graph.graph
+
+    def competing(*args):
+        view = original(*args)
+        view["graph"]["nodes"].append({"id": "other", "presentation": {"recorded_names": [name]}})
+        return view
+
+    monkeypatch.setattr(graph, "graph", competing)
+    wire = Wire()
+    answer = chat.execute(command(message), principal=explorer.principal, world_id="managed", turn_id=str(uuid4()),
+                          renew=lambda: pytest.fail("unexpected claim renewal"), trace=None, calls=[], transport=wire)
+    assert "several" in answer and not wire.calls
+
+
+@pytest.mark.parametrize("existing", [True, False])
+def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypatch, existing):
+    from tests.test_native_graph_explorer import InMemoryExplorerStore
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    wire = Wire()
+    context = dict(trace=None, transport=wire, calls=[], renew=lambda: None) if existing else {}
+    request = command() if existing else chat.CreateAndConnectCommand("person", "Witness", "Northern Watch", "source", "located_in")
+    turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
+
+    def lose(*args, **kwargs):
+        raise RuntimeError("interrupted before durable preparation")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(InMemoryExplorerStore, "mark_prepared", lose)
+        with pytest.raises(chat.GraphWriteUnverified):
+            chat.execute(request, **turn, **context)
+    with pytest.raises(chat.GraphWriteUnverified):
+        chat.recover_committed(request, **turn)
+    assert not _read(explorer).json()["graph"]["edges"]
+    result = chat.execute(request, **turn, **context)
+    assert isinstance(result, chat.CommittedGraphWrite)
+    assert chat.recover_committed(request, **turn) == result
+    assert wire.calls == int(existing)
+    assert len(_read(explorer).json()["graph"]["edges"]) == 1
+
+
+def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path):
+    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
+    from tests.test_agent_build_governed_graph import execute
+
+    monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
+    _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
+    principal = NativeGraphPrincipal("test-" + uuid4().hex, "gm", "hosted_owner")
+    source, request, bootstrap = build_case
+    monkeypatch.setattr(graph, "_require_access", lambda *_: None)
+    monkeypatch.setattr(graph.native, "binding", lambda world: {**explorer.bound, "managed_world_id": world})
+    request = request.model_copy(update=dict(message=SAVE))
+    wire = Wire()
+    for _ in range(2):
+        response = execute((source, request, bootstrap), tmp_path, None,
+                           native_principal=principal, native_statement_transport=wire)
+        assert response.primary_work.revision_used == request.primary_work.expected_revision
+        assert response.graph_write_receipt and response.graph_write_root_turn_id
         assert wire.calls == 1

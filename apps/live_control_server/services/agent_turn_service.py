@@ -6431,7 +6431,7 @@ def _completed_turn_replay(
         if primary.kind == "plan" and primary.object_revision is not None
         else primary.revision
     )
-    if lore_reference is not None:
+    if lore_reference is not None or (primary.kind == "build" and turn_meta.provenance.direct_graph_write):
         revision_used = int(primary.revision)
     if primary.kind == "run" and isinstance(turn_meta.play_context_receipt, PlayRunTurnContextReceiptV2):
         revision_used = turn_meta.play_context_receipt.run_revision
@@ -7739,6 +7739,7 @@ def execute_agent_turn(
             )
         canonical_world_id = requested_world_id
 
+    submitted_request = request
     original_graph_turn = None
     graph_write_root_turn_id = None
     graph_command = conversation_graph_write.command_for_turn(request)
@@ -7880,7 +7881,7 @@ def execute_agent_turn(
     if graph_command is not None:
         try:
             graph_command_work = (
-                work_resolver(request, owner) if durable_turn is None and request.primary_work is not None else None
+                work_resolver(submitted_request, owner) if durable_turn is None and request.primary_work is not None else None
             )
             target = None
             if graph_command_work is not None and request.playable_target is not None:
