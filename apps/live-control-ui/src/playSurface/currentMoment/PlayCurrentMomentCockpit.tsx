@@ -244,6 +244,7 @@ type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
 function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const content = props.scene.bodyContent;
+  const prose = useMemo(() => sceneProse(props.scene), [props.scene]);
   const references = useMemo(() => worldContextReferences(content ?? []), [content]);
   const material = useMemo(() => worldContextMaterial(content ?? []), [content]);
   const scenes = partyContext?.scenes;
@@ -256,7 +257,7 @@ function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, 
   const hasSceneContext = Boolean(sceneContextTarget || references.length || material.maps.length || material.sources.length || hasPartyTools);
   return <div className="play-context-layout">
     <SurfaceCardLayout>
-      <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
+      <SceneCard {...props} scene={prose} onActivateGraphNode={activateNode} />
     </SurfaceCardLayout>
     <div id={contextRailId} className="play-context-rail">
       <RailResizeHandle label="Resize Play context" owner=".play-context-layout" property="--context-width" edge="left" min={176} />

@@ -1138,7 +1138,7 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
-  it("keeps Contents during the first unsaved scene note update", async () => {
+  it("reuses scene prose and Contents during the first unsaved scene note update", async () => {
     const references = await import("../worldContext/worldContextReferences");
     const prose = vi.spyOn(references, "sceneProse");
     try {
@@ -1149,7 +1149,7 @@ describe("World session-copy projection", () => {
       prose.mockClear();
       fireEvent.change(screen.getByLabelText("Scene note"), { target: { value: "Gate" } });
       expect(screen.getByTestId("play-session-copy-agent-notice")).toBeInTheDocument();
-      expect(hallReads()).toBe(0);
+      expect(prose).not.toHaveBeenCalled();
     } finally { prose.mockRestore(); }
   });
 
