@@ -330,9 +330,10 @@ class SessionSummary(BaseModel):
 SESSION_PAGE_SIZE = 40
 
 
-class SessionPresence(BaseModel):
+class GuestExample(BaseModel):
     world_id: str
-    has_sessions: bool
+    document_id: uuid.UUID | None
+    revision: int | None
 
 
 class SessionPage(BaseModel):
@@ -850,11 +851,11 @@ def list_world_play_runs(
     world_id: str,
     playable_artifact_id: str | None = None,
     latest_only: bool = False,
-    view: Literal["library", "presence"] | None = None,
+    view: Literal["library", "guest-example"] | None = None,
     before: tuple[datetime, uuid.UUID] | None = None,
-) -> WorldPlayRunsListResponse | SessionPage | SessionPresence:
+) -> WorldPlayRunsListResponse | SessionPage | GuestExample:
     from application_state.errors import ApplicationStateError
-    from application_state.play.service import has_world_sessions, list_world_play_run_aggregates
+    from application_state.play.service import guest_example, list_world_play_run_aggregates
 
     canonical_world_id = _validate_world_id(world_id)
     resolved_artifact_id = (
@@ -863,8 +864,9 @@ def list_world_play_runs(
         else _validate_playable_artifact_id(playable_artifact_id)
     )
     try:
-        if view == "presence":
-            return SessionPresence(world_id=canonical_world_id, has_sessions=has_world_sessions(canonical_world_id))
+        if view == "guest-example":
+            document_id, revision = guest_example(canonical_world_id) or (None, None)
+            return GuestExample(world_id=canonical_world_id, document_id=document_id, revision=revision)
         aggregates = list_world_play_run_aggregates(
             world_id=canonical_world_id,
             playable_artifact_id=resolved_artifact_id,

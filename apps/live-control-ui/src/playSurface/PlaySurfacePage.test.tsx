@@ -28,7 +28,7 @@ import {
   getWorldPlayRunOpening,
   type WorldPlayRunOpening,
   listPlayRuns,
-  hasWorldSessions,
+  getGuestExamplePlan,
   listWorldPlayRuns,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
@@ -77,7 +77,7 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   getWorldOwnedRunbookCommittedRevision: vi.fn(),
   getWorldPlayRun: vi.fn(),
   getWorldPlayRunOpening: vi.fn(),
-  hasWorldSessions: vi.fn(),
+  getGuestExamplePlan: vi.fn(),
   listWorldPlayRuns: vi.fn(),
   getWorldOwnedPlanSnapshot: vi.fn(),
   listWorldOwnedPlans: vi.fn(),
@@ -441,16 +441,7 @@ describe("Play selected-World admission", () => {
     const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
     try {
       const title = "Sizzek's Apprentice";
-      vi.mocked(hasWorldSessions).mockResolvedValueOnce(existing);
-      vi.mocked(listWorldOwnedPlans).mockResolvedValue({
-        schema_version: "dmb_workspace_document_registry_v2", scope_mode: "world", world_id: "world-b",
-        records: [{
-          schema_version: "dmb_world_owned_plan_record_v2", scope_mode: "world", world_id: "world-b",
-          document_id: artifactId, title, campaign_id: null, target_session: null, target_relpath: null,
-          kind: "plan", status: "active", content_status: "committed", revision: 1,
-          created_at: "2026-10-18T00:00:00Z", updated_at: "2026-10-18T00:00:00Z",
-        }],
-      });
+      vi.mocked(getGuestExamplePlan).mockResolvedValueOnce(existing ? null : {document_id:artifactId, revision:1});
       vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValue({ ...worldCommitted({ title }), kind: "plan" });
       window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
       render(<PlaySurfacePage />);
@@ -463,16 +454,30 @@ describe("Play selected-World admission", () => {
         expect(screen.getByRole("heading", { name: title })).toBeVisible();
         expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledExactlyOnceWith(artifactId);
       }
-      expect(hasWorldSessions).toHaveBeenCalledExactlyOnceWith("world-b", expect.any(AbortSignal));
+      expect(getGuestExamplePlan).toHaveBeenCalledExactlyOnceWith("world-b", expect.any(AbortSignal));
       expect(listWorldPlayRuns).not.toHaveBeenCalled();
     } finally {
       guest.mockRestore();
     }
   });
-  it("does not offer a guest example after a failed presence check", async () => {
+  it("leaves the chooser available when the guest Plan changed after selection", async () => {
     const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
     try {
-      vi.mocked(hasWorldSessions).mockRejectedValueOnce(new Error("Session check unavailable"));
+      vi.mocked(getGuestExamplePlan).mockResolvedValueOnce({document_id:artifactId, revision:1});
+      vi.mocked(getWorldOwnedPlanCommittedRevision).mockResolvedValueOnce({...worldCommitted(), kind:"plan", object_revision:2});
+      window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
+      render(<PlaySurfacePage />);
+      await waitFor(() => expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId));
+      expect(screen.queryByTestId("play-start-run-submit")).toBeNull();
+      expect(screen.getByRole("link", {name:"Open a Plan →"})).toBeVisible();
+    } finally {
+      guest.mockRestore();
+    }
+  });
+  it("does not offer a guest example after a failed eligibility check", async () => {
+    const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
+    try {
+      vi.mocked(getGuestExamplePlan).mockRejectedValueOnce(new Error("Session check unavailable"));
       window.history.replaceState({}, "", "/adventure?mode=run&world=world-b&choose=1");
       render(<PlaySurfacePage />);
       expect(await screen.findByText("Session check unavailable")).toBeVisible();

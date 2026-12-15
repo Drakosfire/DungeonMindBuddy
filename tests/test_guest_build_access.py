@@ -1523,9 +1523,14 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     monkeypatch.setenv("DMB_HOSTED_GUEST_PLAY_ENABLED", "1")
     contexts, _, _ = guests
     (first, token, world), (second, other_token, other_world) = contexts
-    plan = create_world_plan(title="Guest play", world_id=world)
+    example = {"world_id": world, "view": "guest-example"}
+    no_example = {"world_id": world, "document_id": None, "revision": None}
+    plan = create_world_plan(title="Sizzek's Apprentice", world_id=world)
     plan, revision = commit_plan(str(plan.work_object_id), V2_SOURCE_MARKDOWN,
                                  expected_world_id=world, expected_revision=plan.object_revision)
+    assert first.get("/api/live/world-play-runs/v2", params=example).json() == {
+        "world_id": world, "document_id": str(plan.work_object_id), "revision": plan.object_revision,
+    }
     run = str(uuid4())
     path = f"/api/live/world-play-runs/v2/{run}"
     scenes = structure_signature(V2_SOURCE_MARKDOWN)["membership"]["scenes"]
@@ -1546,10 +1551,9 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     created = first.put(path, params={"world_id": world}, headers=headers, json=body)
     assert created.status_code == 200, created.text
     inventory = "/api/live/world-play-runs/v2"
-    presence = {"world_id": world, "view": "presence"}
-    assert first.get(inventory, params=presence).json() == {"world_id": world, "has_sessions": True}
-    assert second.get(inventory, params=presence).status_code == 403
-    assert first.get(inventory, params={**presence, "before_run_id": run}).status_code == 403
+    assert first.get(inventory, params=example).json() == no_example
+    assert second.get(inventory, params=example).status_code == 403
+    assert first.get(inventory, params={**example, "before_run_id": run}).status_code == 403
     library = {"world_id": world, "view": "library"}
     rows = first.get(inventory, params=library).json()["items"]
     assert [row["run_id"] for row in rows] == [run]
@@ -2079,3 +2083,34 @@ def test_guest_proposal_storage_counts_toward_quota_and_is_cleaned(guests, monke
         assert conn.execute(
             'SELECT count(*) FROM agent.conversation_identity WHERE world_id=%s', (world,),
         ).fetchone()[0] == 0
+
+
+def test_guest_example_requires_one_exact_committed_plan(guests, monkeypatch):
+    from application_state.content.service import create_world_plan, commit_plan
+    from tests.application_state.play_runtime_helpers import V2_SOURCE_MARKDOWN
+
+    monkeypatch.setenv("DMB_HOSTED_GUEST_PLAN_ENABLED", "1")
+    monkeypatch.setenv("DMB_HOSTED_GUEST_PLAY_ENABLED", "1")
+    (client, _, world), (_, _, other) = guests[0]
+    title = "Sizzek's Apprentice"
+
+    def save(owner, name):
+        draft = create_world_plan(title=name, world_id=owner)
+        return commit_plan(str(draft.work_object_id), V2_SOURCE_MARKDOWN,
+                           expected_world_id=owner, expected_revision=draft.object_revision)[0]
+
+    def lookup():
+        response = client.get("/api/live/world-play-runs/v2", params={"world_id": world, "view": "guest-example"})
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    empty = {"world_id": world, "document_id": None, "revision": None}
+    save(other, title)
+    save(world, title + " notes")
+    save(world, title.lower())
+    create_world_plan(title=title, world_id=world)
+    assert lookup() == empty
+    plan = save(world, title)
+    assert lookup() == {"world_id": world, "document_id": str(plan.work_object_id), "revision": plan.object_revision}
+    save(world, title)
+    assert lookup() == empty

@@ -1926,17 +1926,18 @@ it("reads World library sessions with cookies and rejects mismatched deletion ta
   }
 });
 
-it("only accepts an explicit session presence flag for the requested World", async () => {
+it("requires an exact guest example revision or an explicit empty result for this World", async () => {
   const api = await setup();
   hostedOrigin();
   const fetch = vi.spyOn(globalThis, "fetch");
-  const read = () => api.hasWorldSessions("managed", new AbortController().signal);
-  for (const value of [true, false]) {
-    fetch.mockResolvedValueOnce(Response.json({world_id:"managed", has_sessions:value}));
-    await expect(read()).resolves.toBe(value);
-  }
-  for (const bad of [{world_id:"other", has_sessions:false}, {world_id:"managed"}, {world_id:"managed", has_sessions:0}]) {
-    fetch.mockResolvedValueOnce(Response.json(bad));
+  const read = () => api.getGuestExamplePlan("managed", new AbortController().signal);
+  const pin = {document_id:"11111111-1111-4111-8111-111111111111", revision:2};
+  fetch.mockResolvedValueOnce(Response.json({world_id:"managed", ...pin}));
+  await expect(read()).resolves.toEqual(pin);
+  fetch.mockResolvedValueOnce(Response.json({world_id:"managed", document_id:null, revision:null}));
+  await expect(read()).resolves.toBeNull();
+  for (const bad of [{world_id:"other"}, {document_id:"bad"}, {revision:null}, {revision:0}, {document_id:null}]) {
+    fetch.mockResolvedValueOnce(Response.json({world_id:"managed", ...pin, ...bad}));
     await expect(read()).rejects.toThrow(/selected World/);
   }
 });

@@ -34,7 +34,7 @@ from apps.live_control_server.services.play_run_registry import (
     PlayRunsListResponse,
     ReplacePlayRunProgressRequest,
     SessionPage,
-    SessionPresence,
+    GuestExample,
     WorldPlayRunRecord,
     WorldPlayRunsListResponse,
     create_or_replay_play_run,
@@ -199,13 +199,15 @@ def get_world_play_runs_v2(
     playable_artifact_id: Annotated[str | None, Query()] = None,
     request: Request = None,
     latest_only: bool = False,
-    view: Literal["library", "presence"] | None = None,
+    view: Literal["library", "guest-example"] | None = None,
     before_created_at: datetime | None = None,
     before_run_id: UUID | None = None,
-) -> WorldPlayRunsListResponse | SessionPage | SessionPresence:
+) -> WorldPlayRunsListResponse | SessionPage | GuestExample:
     from apps.live_control_server.services.hosted_native_graph_access import require_hosted_plan_world_context
 
     require_hosted_plan_world_context(request, world_id)
+    if view == "guest-example" and (request is None or getattr(request.state, "guest_build_world", None) != world_id):
+        raise HTTPException(status_code=403, detail="Guest World required")
     before = None
     keys = {"world_id", "view"}
     if before_created_at is not None or before_run_id is not None:

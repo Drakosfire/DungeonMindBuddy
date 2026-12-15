@@ -32,9 +32,8 @@ import {
   getPlayRun,
   getPlayRunReferenceManifest,
   getCommittedWorkspaceRevision,
-  hasWorldSessions,
+  getGuestExamplePlan,
   listWorldPlayRuns,
-  listWorldOwnedPlans,
   getWorldOwnedPlanSnapshot,
   listWorkspaceDocuments,
   listPlayRuns,
@@ -401,42 +400,16 @@ function PlayChooser({
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const trashInventoryVersion = useWorkspaceInventoryVersion(selectedWorldId);
-  const [inventory, setInventory] = useState<"loading" | "ready" | "guest-empty" | "unavailable" | "recovery_pending">("loading");
-  const status = inventory === "guest-empty" ? "ready" : inventory;
+  const [status, setStatus] = useState<"loading" | "ready" | "unavailable" | "recovery_pending">("loading");
   const [detail, setDetail] = useState<string | null>(null);
   const [records, setRecords] = useState<AnyPlayRunRecord[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [linkedPlanTitle, setLinkedPlanTitle] = useState<string | null>(null);
   const [guestExample, setGuestExample] = useState<WorldOwnedCommittedRevisionV2 | null>(null);
   const checkGuestExample = guestBuildActive() && !requestedPlanId;
-  const showGuestExample = checkGuestExample && inventory === "guest-empty";
-  const example = showGuestExample && guestExample?.world_id === selectedWorldId ? guestExample : null;
+  const example = checkGuestExample && status === "ready" && guestExample?.world_id === selectedWorldId ? guestExample : null;
   const initialPlanId = requestedPlanId ?? example?.document_id ?? null;
   const latestOnly = Boolean(requestedPlanId && !recoveryRunId);
-
-  useEffect(() => {
-    if (!showGuestExample || !selectedWorldId) return;
-    let cancelled = false;
-    setGuestExample(null);
-    void (async () => {
-      const { records: plans } = await listWorldOwnedPlans(selectedWorldId);
-      if (cancelled) return;
-      const matching = plans.filter(plan => plan.world_id === selectedWorldId
-        && plan.kind === "plan" && plan.campaign_id === null && plan.status === "active"
-        && plan.content_status === "committed" && plan.title === "Sizzek's Apprentice");
-      const [plan] = matching;
-      if (matching.length !== 1 || !plan || !isCanonicalUuid(plan.document_id)) return;
-      const saved = await getWorldOwnedPlanCommittedRevision(plan.document_id);
-      if (cancelled || saved.scope_mode !== "world" || saved.world_id !== selectedWorldId
-        || saved.document_id !== plan.document_id || saved.kind !== "plan"
-        || saved.campaign_id !== null || saved.status !== "active"
-        || saved.has_divergent_working_copy || saved.object_revision !== plan.revision
-        || !Number.isSafeInteger(saved.revision_n) || saved.revision_n < 1
-        || !isCanonicalUuid(saved.work_revision_id) || !/^[0-9a-f]{64}$/.test(saved.content_sha256)) return;
-      setGuestExample(saved);
-    })().catch(() => { /* The ordinary Play chooser is still available. */ });
-    return () => { cancelled = true; };
-  }, [selectedWorldId, showGuestExample, trashInventoryVersion]);
 
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -464,18 +437,30 @@ function PlayChooser({
     if (selectedWorldId && !requestedPlanId && !checkGuestExample) {
       setRecords([]);
       setDetail(null);
-      setInventory("ready");
+      setStatus("ready");
       return;
     }
     let cancelled = false;
     const controller = new AbortController();
     (async () => {
-      setInventory("loading");
+      setStatus("loading");
       setRecords([]);
       try {
         if (selectedWorldId && checkGuestExample) {
-          const present = await hasWorldSessions(selectedWorldId, controller.signal);
-          if (!cancelled) setInventory(present ? "ready" : "guest-empty");
+          setGuestExample(null);
+          const plan = await getGuestExamplePlan(selectedWorldId, controller.signal);
+          if (cancelled) return;
+          setStatus("ready");
+          if (!plan) return;
+          // The ordinary chooser stays available if the optional revision disappears.
+          const saved = await getWorldOwnedPlanCommittedRevision(plan.document_id).catch(() => null);
+          if (cancelled || !saved || saved.scope_mode !== "world" || saved.world_id !== selectedWorldId
+            || saved.document_id !== plan.document_id || saved.kind !== "plan"
+            || saved.campaign_id !== null || saved.status !== "active"
+            || saved.has_divergent_working_copy || saved.object_revision !== plan.revision
+            || !Number.isSafeInteger(saved.revision_n) || saved.revision_n < 1
+            || !isCanonicalUuid(saved.work_revision_id) || !/^[0-9a-f]{64}$/.test(saved.content_sha256)) return;
+          setGuestExample(saved);
           return;
         }
         const listed = selectedWorldId
@@ -486,20 +471,20 @@ function PlayChooser({
         setRecords(listed.records.filter(record => selectedWorldId
           ? record.schema_version === "dmb_world_play_run_record_v2" && record.world_id === selectedWorldId
           : record.schema_version === "dmb_play_run_record_v1"));
-        setInventory("ready");
+        setStatus("ready");
       } catch (error) {
         if (cancelled) return;
         if (error instanceof LiveApiError && error.status === 503) {
           if (isApplicationStateUnavailableMessage(error.message)) {
-            setInventory("unavailable");
+            setStatus("unavailable");
             setDetail(error.message);
             return;
           }
-          setInventory("recovery_pending");
+          setStatus("recovery_pending");
           setDetail(error.message);
           return;
         }
-        setInventory("unavailable");
+        setStatus("unavailable");
         setDetail(error instanceof Error ? error.message : "Play Runs are unavailable.");
       }
     })();

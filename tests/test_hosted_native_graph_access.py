@@ -3630,10 +3630,7 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     assert opened["playable_work_revision_id"] == body["expected_playable_work_revision_id"]
     listed = hosted.client.request("GET", f"{runs}?world_id=managed").json()
     assert [record["run_id"] for record in listed["records"]] == [run_id]
-    presence = f"{runs}?world_id=managed&view=presence"
-    assert hosted.client.request("GET", presence).json() == {"world_id": "managed", "has_sessions": True}
-    assert hosted.client.request("GET", presence, session="other-session").status_code == 403
-    assert hosted.client.request("GET", presence + "&view=library").status_code == 403
+    assert hosted.client.request("GET", f"{runs}?world_id=managed&view=guest-example").status_code == 403
     library = f"{runs}?world_id=managed&view=library"
     response = hosted.client.request("GET", library)
     assert response.headers["cache-control"] == "no-store"

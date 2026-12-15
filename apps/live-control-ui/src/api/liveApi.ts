@@ -3601,14 +3601,18 @@ export async function listLibrarySessions(worldId: string, signal: AbortSignal, 
   return { items: rows, next: page.has_more && last ? { createdAt: last.created_at, runId: last.run_id } : undefined };
 }
 
-export async function hasWorldSessions(worldId: string, signal: AbortSignal): Promise<boolean> {
-  const result = await apiFetch<{world_id: string; has_sessions: boolean}>(
-    `/api/live/world-play-runs/v2?${worldQuery(worldId)}&view=presence`, {signal},
+export async function getGuestExamplePlan(worldId: string, signal: AbortSignal) {
+  const result = await apiFetch<{world_id: string; document_id: string | null; revision: number | null}>(
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}&view=guest-example`, {signal},
   );
-  if (result?.world_id !== worldId || typeof result.has_sessions !== "boolean") {
-    throw new TypeError("Session presence does not match the selected World.");
+  if (result?.world_id === worldId) {
+    if (result.document_id === null && result.revision === null) return null;
+    if (typeof result.document_id === "string" && CANONICAL_API_UUID.test(result.document_id)
+      && typeof result.revision === "number" && Number.isSafeInteger(result.revision) && result.revision > 0) {
+      return {document_id: result.document_id, revision: result.revision};
+    }
   }
-  return result.has_sessions;
+  throw new TypeError("Example Plan does not match the selected World.");
 }
 
 export async function listWorldPlayRuns(

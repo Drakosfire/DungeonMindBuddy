@@ -24,7 +24,7 @@ it("opens the existing Play surface in the guest World", async () => {
     if (path === "/api/live/index-graph/session") return response(200, { csrf_token: "guest-csrf" });
     if (path === "/api/live/index-graph/world") return response(200, { world_id: worldId, name: "Sizzek World" });
     if (path.startsWith("/api/live/world-play-runs/v2/active?")) return response(200, { schema_version: "dmb_world_play_active_run_v2", world_id: worldId, run_id: null, selected_at: null });
-    if (path === `/api/live/world-play-runs/v2?world_id=${worldId}&view=presence`) return response(200, {world_id:worldId, has_sessions:false});
+    if (path === `/api/live/world-play-runs/v2?world_id=${worldId}&view=guest-example`) return response(200, {world_id:worldId, document_id:null, revision:null});
     if (path.startsWith("/api/live/world-play-runs/v2?")) return response(200, { schema_version: "dmb_world_play_runs_list_v2", world_id: worldId, records: [], source_titles: {} });
     if (path.startsWith("/api/live/workspace-documents/world-runbooks?")) return response(200, { schema_version: "dmb_world_owned_runbooks_list_v2", scope_mode: "world", world_id: worldId, records: [] });
     return response(404, { detail: "Not found" });
@@ -66,7 +66,7 @@ it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", asy
     if (path.startsWith("/api/live/plan-view?")) return response(200, { schema_version: "dmb_managed_world_plan_context_v2", scope_mode: "world", world_id: worldId, campaign_id: null, session: null, timeline: [] });
     if (path.startsWith("/api/live/workspace-documents/world-plans?")) return response(200, { world_id: worldId, records: [record] });
     if (path.startsWith("/api/live/world-play-runs/v2/active?")) return response(200, { schema_version: "dmb_world_play_active_run_v2", world_id: worldId, run_id: null, selected_at: null });
-    if (path === `/api/live/world-play-runs/v2?world_id=${worldId}&view=presence`) return response(200, {world_id:worldId, has_sessions:false});
+    if (path === `/api/live/world-play-runs/v2?world_id=${worldId}&view=guest-example`) return response(200, {world_id:worldId, document_id:documentId, revision:2});
     if (path.startsWith("/api/live/world-play-runs/v2?")) return response(200, { schema_version: "dmb_world_play_runs_list_v2", world_id: worldId, records: [], source_titles: {} });
     if (path.startsWith("/api/live/workspace-documents/world-runbooks?")) return response(200, { schema_version: "dmb_world_owned_runbooks_list_v2", scope_mode: "world", world_id: worldId, records: [] });
     if (path.startsWith("/api/live/world-play-runs/v2/preparation?")) {
@@ -107,6 +107,7 @@ it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", asy
     const start = await screen.findByTestId("play-start-run-submit", {}, { timeout: 10000 });
     await waitFor(() => expect(start).toBeEnabled());
     expect(screen.getByRole("heading", { name: record.title })).toBeVisible();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/world-plans?"))).toBe(false);
     expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/committed-revision"))).toHaveLength(1);
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
     fireEvent.click(start);
