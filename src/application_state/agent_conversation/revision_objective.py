@@ -485,10 +485,13 @@ def response_guidance(execution):
             return ("Explain that the passage could not be verified. Nothing was saved. "
                     "Do not ask for the same title again or claim selection.")
     if decision.relation == "unclear":
-        scope = ("The passage is known. Ask which wording to change within it."
-                 if decision.objective.detail_replies else
-                 "Name the alternatives from the offer when available.")
-        return ("Return only one short question resolving the missing choice. " + scope +
+        if decision.objective.completed:
+            scope = "Ask which saved change the author means. Keep the earlier choice closed."
+        elif decision.objective.detail_replies:
+            scope = "The passage is known. Ask which wording to change within it."
+        else:
+            scope = "Name the alternatives from the offer when available."
+        return ("Return only one short question resolving the ambiguity. " + scope +
                 " Never infer acceptance. "
                 "Omit capability claims, save status and instructions to select text or switch pages.")
     return {

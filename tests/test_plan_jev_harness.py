@@ -460,6 +460,8 @@ def test_world_discussion_without_work(application_state_dsn, monkeypatch, tmp_p
                 if reply_relation == "unclear":
                     assert "Return only one short question" in packet["instructions"]
                     assert "Omit capability claims" in packet["instructions"]
+                    assert "which saved change" in packet["instructions"]
+                    assert "Name the alternatives" not in packet["instructions"]
                     segment = dict(kind="discussion", text="Which change do you mean?")
                 elif run_accept:
                     frames = [json.loads(row["content"]) for row in packet["input"] if row["content"].startswith("{")]
