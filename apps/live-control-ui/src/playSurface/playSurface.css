@@ -557,10 +557,6 @@
   gap: 0.85rem;
 }
 
-.play-compact-tools {
-  display: none;
-}
-
 .play-cockpit-shell {
   --play-outline-rail: min(var(--contents-width, 13rem), 22%);
   --play-outcomes-rail: min(var(--run-record-width, 14rem), 22%);
@@ -740,17 +736,6 @@
 
 .play-rail-toggle:hover {
   border-color: var(--play-border-strong);
-}
-
-.play-cockpit-rail.is-collapsed .play-rail-toggle {
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-  width: 2.55rem;
-  min-width: 2.55rem;
-  min-height: 9rem;
-  margin: 0;
-  padding: 0.75rem 0.3rem;
-  text-align: center;
 }
 
 .play-rail-body h2 {
@@ -1345,46 +1330,6 @@
 
 @container play-cockpit (max-width: 60rem) {
   .play-cockpit-shell .rail-resize-handle { display: none; }
-  .play-compact-tools {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
-  }
-
-  .play-compact-tools button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    min-width: 0;
-    min-height: 2.9rem;
-    padding: 0.55rem 0.75rem;
-    border: 1px solid var(--play-border);
-    border-radius: 0.5rem;
-    background: var(--play-surface);
-    color: var(--play-text);
-    font: inherit;
-    font-weight: 700;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .play-compact-tools button[aria-expanded="true"] {
-    border-color: #788e70;
-    background: #dce5d5;
-    color: #2c4232;
-  }
-
-  .play-compact-tools button > span:last-child {
-    color: var(--play-subtle);
-    font-size: 0.78rem;
-    font-weight: 600;
-  }
-
-  .play-compact-tools button[aria-expanded="true"] > span:last-child {
-    color: #56654f;
-  }
-
   .play-cockpit-shell {
     position: relative;
     grid-template-areas: "center";
@@ -1411,21 +1356,6 @@
 
   .play-cockpit-rail.is-collapsed {
     display: none;
-  }
-
-  .play-cockpit-rail.is-collapsed {
-    width: auto;
-    max-width: none;
-  }
-
-  .play-cockpit-rail.is-collapsed .play-rail-toggle {
-    writing-mode: horizontal-tb;
-    text-orientation: mixed;
-    width: 100%;
-    min-width: 0;
-    min-height: 2.75rem;
-    padding: 0.55rem 0.75rem;
-    text-align: left;
   }
 
   .play-outline-groups {
