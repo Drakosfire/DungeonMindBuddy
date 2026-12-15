@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 from uuid import UUID
 
 import psycopg
@@ -143,6 +143,7 @@ class PinnedPlayableRevision(NamedTuple):
     revision: WorkRevision
     object_revision: int
     active_source_title: str | None
+    source_kind: Literal["plan", "runbook"]
 
 
 def resolve_pinned_playable_revision(
@@ -230,7 +231,7 @@ def _check_revision(obj, revision, pin, expected_world_id) -> PinnedPlayableRevi
             "playable revision content SHA does not match its Markdown"
         )
     return PinnedPlayableRevision(
-        revision, obj.object_revision, obj.title if obj.status == "active" else None,
+        revision, obj.object_revision, obj.title if obj.status == "active" else None, obj.kind,
     )
 
 

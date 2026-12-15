@@ -2732,13 +2732,15 @@ describe("World Play V2 API transport", () => {
     sealed_at: "2026-09-30T00:00:00Z",
   };
 
-  it("rejects a World Run opening with a foreign record or mismatched manifest", async () => {
+  it("rejects a World Run opening with a foreign record, mismatched manifest or unknown kind", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(mockJsonResponse({run: {...run, world_id: "other"}, manifest}))
-      .mockResolvedValueOnce(mockJsonResponse({run, manifest: {...manifest, run_id: documentId}}));
+      .mockResolvedValueOnce(mockJsonResponse({run, manifest: {...manifest, run_id: documentId}}))
+      .mockResolvedValueOnce(mockJsonResponse({run, manifest, source_kind: "page"}));
     await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("selected World");
     await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("requested Run");
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await expect(getWorldPlayRunOpening(runId, worldId)).rejects.toThrow("source kind");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
   });
 
   it("uses World V2 routes, owner data, exact revision pins, and CAS request bodies", async () => {
@@ -2801,7 +2803,7 @@ describe("World Play V2 API transport", () => {
       {schema_version:"dmb_world_session_creation_v1",state:"applied",run,manifest,receipt:{}},
       { ...run, run_revision: 5 },
       { ...run, run_revision: 6, playable_revision: 8, playable_content_sha256: "b".repeat(64) },
-      { run, manifest },
+      { run, manifest, source_kind: "runbook" },
     ];
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => mockJsonResponse(responses.shift()));
     const playInventoryController = new AbortController();
@@ -2820,7 +2822,7 @@ describe("World Play V2 API transport", () => {
     const rebase = { expected_run_revision: 4, target_playable_revision: 8, target_playable_content_sha256: "b".repeat(64) };
     await putWorldPlayRunProgress(runId, worldId, progress);
     await putWorldPlayRunRebase(runId, worldId, rebase);
-    expect(await getWorldPlayRunOpening(runId, worldId)).toEqual({ run, manifest });
+    expect(await getWorldPlayRunOpening(runId, worldId)).toEqual({ run, manifest, source_kind: "runbook" });
 
     expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
       "/api/live/workspace-documents/world-runbooks?world_id=world%20one",

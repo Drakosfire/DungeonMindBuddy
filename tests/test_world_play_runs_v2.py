@@ -147,6 +147,7 @@ def test_world_plan_http_run_reopens_exact_pin_after_save_and_discard(
     manifest_path = f"{path}/opening"
     initial_manifest = client.get(manifest_path, params={"world_id": world_id})
     assert initial_manifest.status_code == 200, initial_manifest.text
+    assert initial_manifest.json()["source_kind"] == "plan"
     assert (
         initial_manifest.json()["manifest"]["playable_content_sha256"]
         == pinned_revision.content_sha256
@@ -854,6 +855,7 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     assert manifest.status_code == 200, manifest.text
     assert manifest.json()["manifest"]["run_id"] == WORLD_RUN_ID
     assert manifest.json()["run"] == created
+    assert manifest.json()["source_kind"] == "runbook"
     assert manifest.json()["manifest"]["playable_revision"] == _revision.revision_n
     assert client.get(manifest_url, params={"world_id": "demo-world-b"}).status_code == 404
     sealed = client.put(manifest_url, params={"world_id": "demo-world-a"})

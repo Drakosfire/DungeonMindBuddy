@@ -81,7 +81,7 @@ it.each(["plan", "play"])("starts a guest session from a saved Plan via %s", asy
       const manifest = { schema_version: "dmb_play_run_reference_manifest_v2", run_id: createdRun,
         playable_artifact_id: documentId, playable_revision: 1, playable_content_sha256: digest,
         beats: [{ beat_id: "beat:opening", beat_kind: "spine" }], scenes: [], choices: [], options: [], edges: [], sealed_at: record.created_at };
-      opening = { run, manifest };
+      opening = { run, manifest, source_kind: "plan" };
       return response(200, { schema_version: "dmb_world_session_creation_v1", state: "applied", run, manifest,
         receipt: { world_id: worldId, run_id: createdRun, request, preparation_digest: `sha256:${digest}` } });
     }

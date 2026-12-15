@@ -190,12 +190,14 @@ function worldCommitted(
 }
 
 const manifestFixture = vi.fn<(id: string, world: string) => Promise<WorldPlayRunOpening["manifest"]>>();
-beforeEach(() => {
+function mockOpening(source_kind: WorldPlayRunOpening["source_kind"]) {
   vi.mocked(getWorldPlayRunOpening).mockImplementation(async (id, world) => ({
+    source_kind,
     run: await getWorldPlayRun(id, world),
     manifest: await manifestFixture(id, world),
   }));
-});
+}
+beforeEach(() => mockOpening("runbook"));
 
 function mockReadyWorldRuns(runIds: string[] = [runId]) {
   vi.mocked(listWorldPlayRuns).mockResolvedValue({
@@ -607,6 +609,7 @@ describe("Play selected-World admission", () => {
     expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, latestOnly: true, signal: expect.any(AbortSignal) });
     expect(listPlayRuns).not.toHaveBeenCalled();
     expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
+    expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b", 1, shaA);
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b");
     expect(getPlayRun).not.toHaveBeenCalled();
@@ -816,6 +819,7 @@ describe("Play selected-World admission", () => {
       choices: [], options: [], edges: [],
       sealed_at: "2026-09-30T00:00:00Z",
     });
+    mockOpening("plan");
     const currentPlan = {
       ...committedPlan,
       status: "active" as const,
@@ -1123,6 +1127,7 @@ function effectiveFixture(world = "world-b", id = runId) {
   return { run, committed, manifest, content, hash };
 }
 function mockEffectiveFixture() {
+  mockOpening("plan");
   vi.mocked(getWorldPlayRun).mockImplementation(async (id, world) => effectiveFixture(world, id).run);
   manifestFixture.mockImplementation(async (id, world) => effectiveFixture(world, id).manifest);
   vi.mocked(getWorldOwnedPlanCommittedRevision).mockImplementation(async () => effectiveFixture(selectedWorldHarness.worldId).committed);
@@ -1530,7 +1535,7 @@ describe("World session-copy projection", () => {
   });
   it("retains the session copy after a progress/notes refresh and does not fetch a newer legacy source to demand rebase", async () => {
     const data = effectiveFixture();
-    vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValue(new LiveApiError("not Plan", 404));
+    mockOpening("runbook");
     vi.mocked(getWorldOwnedRunbookCommittedRevision).mockResolvedValue({ ...data.committed, kind: "runbook" });
     vi.mocked(putWorldPlayRunProgress).mockImplementation(async (_id, _world, request) => ({ ...data.run, run_revision: 2, progress: request.progress }));
     const user = userEvent.setup();

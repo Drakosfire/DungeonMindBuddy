@@ -884,6 +884,7 @@ def seal_or_replay_play_run_reference_manifest(
 
 
 class WorldPlayRunOpening(BaseModel):
+    source_kind: Literal["plan", "runbook"]
     run: WorldPlayRunRecord
     manifest: AnyPlayRunReferenceManifest
 
@@ -894,7 +895,11 @@ class WorldPlayRunOpening(BaseModel):
 
 def get_world_play_run_opening(*, world_id: str, run_id: str) -> WorldPlayRunOpening:
     read = read_world_play_run(world_id=world_id, run_id=run_id)
-    return WorldPlayRunOpening(run=_world_record(read.aggregate, read.progress), manifest=read.manifest)
+    return WorldPlayRunOpening(
+        run=_world_record(read.aggregate, read.progress),
+        manifest=read.manifest,
+        source_kind=read.source_kind,
+    )
 
 
 def get_world_play_run_reference_manifest(

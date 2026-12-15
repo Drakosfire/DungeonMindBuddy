@@ -4283,6 +4283,7 @@ export async function putWorldPlayRunRebase(
 }
 
 export interface WorldPlayRunOpening {
+  source_kind: "plan" | "runbook";
   run: WorldPlayRunRecordV2;
   manifest: PlayRunReferenceManifest;
 }
@@ -4294,6 +4295,9 @@ export async function getWorldPlayRunOpening(runId: string, worldId: string): Pr
   assertWorldPlayRun(opening.run, worldId, runId);
   if (opening.manifest?.run_id !== runId) {
     throw new TypeError("World Play Run manifest does not match the requested Run.");
+  }
+  if (opening.source_kind !== "plan" && opening.source_kind !== "runbook") {
+    throw new TypeError("Unknown World Play Run source kind.");
   }
   return opening;
 }

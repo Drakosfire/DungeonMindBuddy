@@ -132,12 +132,13 @@ function playPlanRevisionPin(params: URLSearchParams): {
 }
 
 async function getWorldOwnedPinnedPlayableRevision(
+  kind: WorldPlayRunOpening["source_kind"],
   documentId: string,
   worldId: string,
   revisionN: number,
   expectedSha256: string,
 ): Promise<WorldOwnedCommittedRevisionV2 | WorldOwnedRunbookCommittedRevisionV2> {
-  try {
+  if (kind === "plan") {
     const committed = await getWorldOwnedPlanCommittedRevision(documentId, revisionN);
     if (
       committed.schema_version !== "dmb_workspace_committed_revision_v2"
@@ -152,8 +153,6 @@ async function getWorldOwnedPinnedPlayableRevision(
       throw new TypeError("Exact committed World Plan does not match the Run's revision and digest.");
     }
     return committed;
-  } catch (error) {
-    if (!(error instanceof LiveApiError && error.status === 404)) throw error;
   }
   return getWorldOwnedRunbookCommittedRevision(
     documentId,
@@ -757,8 +756,9 @@ function PlayRuntimePage() {
       }
       // Start the scoped reads together, but keep admission and error precedence
       // in manifest, pinned revision, then effective-content order.
-      const pinnedRevision = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
+      const pinnedRevision = opening && selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
         ? getWorldOwnedPinnedPlayableRevision(
+          opening.source_kind,
           loaded.playable_artifact_id,
           selectedWorldId,
           loaded.playable_revision,
