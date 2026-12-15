@@ -973,6 +973,19 @@ describe("Threat publication API", () => {
     expect(result.result_label).toBe("publication_integrity_failure");
   });
 
+  it.each(["constructor", "__proto__", "toString"])("rejects inherited label %s as an invalid envelope", async result_label => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(mockJsonResponse({
+      schema: "dmb_threat_publication_operation_response_v1",
+      draft_id: draftId,
+      result_label,
+    }, { ok: true, status: 200 }));
+
+    await expect(beginThreatPublicationOperation(draftId, beginRequest)).rejects.toMatchObject({
+      name: "LiveApiError",
+      status: 200,
+    });
+  });
+
   it("wrong schema or unknown result_label fails closed", async () => {
     vi.spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
