@@ -147,6 +147,18 @@ The fixture creates two empty databases. A locally authenticated GM stands in fo
 
 One observation from Send to dropped acknowledgement took 1,062 ms. The recovered relationship link appeared at 1,090 ms. Fresh lookup reached a visible Graph fact at 3,818 ms. The write used one Jev 1.14.0 call (399 input, 42 output). Lookup used four Jev calls (6,533 input, 881 output) and one GPT-6 Luna call (1,151 input, 74 output). No billing or matched latency baseline for this interruption. These times include benchmark reads and do not measure first paint.
 
+### OM04 standalone control
+
+Run the [same isolated fixture](#isolated-om03-3-replay) with `--case OM04-add`. This covers the J02 standalone prerequisite only. Keep OM04-1 atomic creation, OM04-2 failed binding and OM04-3 composition separate.
+
+**December 15 · [#7299](https://github.com/Drakosfire/DungeonMindBuddy/pull/7299).** Asked “Create Corvin Vale without any connections” from the unrelated orchard Plan. On `99b128fb84d` the turn ended with `plan_authoring_destination_unavailable`. Four Jev calls used 6,189 input and 904 output tokens. No saved answer or Graph change. The 18 s observation cutoff is not a completion time. An earlier network wait timed out and a mixed server import was excluded. Both matched server paths were checked on replay.
+
+**Failed candidate.** The first three local writes created a location. One showed a working link in 1.33 s (one Jev call, 421/50 tokens). The stricter browser assertion caught the wrong type. The revised decision includes only the types of objects sharing a final name word when the user leaves the type implicit. It supplies no other names or IDs. An explicit type narrows the offer.
+
+**Isolated pass.** The updated browser check required one new person, Corvin Vale, three unchanged objects and no relationships. The original reply and sole node link recovered after loss and survived navigation and reload. One operation and one turn attempt. No Plan changes. Jev 1.14.0 used 461/50 tokens and no writer. Drop at 1,200 ms, recovered link at 1,225 ms including benchmark reads, result hash prefix `30386d0c75730b4e`. Separate [worker loss](../tests/test_graph_worker_loss.py) and [interrupted preparation](../tests/test_pi_graph_connect.py) controls use synthetic decisions. A bare object type cannot supply the name. A trailing “please” cannot bypass duplicate detection. No measured billing.
+
+OM03-3 also passed with the extended harness (`56004f0b517b1f9b`). Recovered at 1,098 ms and fresh fact at 4,317 ms. One Jev write call (399/42). Fresh lookup took five Jev calls (8,096/1,078) and one GPT-6 Luna call (1,180/74). One more Jev call than the earlier lookup. Lookup logic was unchanged and the sample cannot establish a trend. All fixture databases were removed.
+
 ## Verdict and records
 
 Record each tier as **pass**, **fail** or **unproven**. A pass requires the requested effect or proven absence of a forbidden effect, the correct target, protected state, a truthful reply and the stated readback. An incorrect observed outcome fails. Missing observability, unavailable setup or an unexecuted step stays unproven. Record observational changes such as chat history separately from domain mutations. Any unexpected domain write, duplicate, disclosure across scopes or false success fails the affected path. A green decision probe alone proves no product effect.

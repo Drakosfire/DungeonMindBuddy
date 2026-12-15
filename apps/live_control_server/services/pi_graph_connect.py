@@ -30,6 +30,7 @@ class ConnectRequest(GraphRequest):
 class AddRequest(GraphRequest):
     name: str
     object_kind: str | None
+    shared_ending_kinds: tuple[str, ...] = ()
     tool = "graph_add"
     kind = "create_object"
     step = "add:1"
@@ -40,6 +41,7 @@ def standalone(message):
     text = message.strip().removesuffix(".").strip()
     if text.casefold().startswith("please "):
         text = text[7:]
+    text = re.sub(r",? please$", "", text, flags=re.I)
     verb, _, rest = text.partition(" ")
     if verb.casefold() not in {"create", "add"}:
         return None
@@ -47,6 +49,8 @@ def standalone(message):
     explicit = rest.casefold().endswith(suffix)
     if explicit:
         rest = rest[:-len(suffix)]
+    if re.fullmatch(r"(?:(?:a|an|the) )?(?:person|location|node|graph object|object|npc|character|place)", rest, re.I):
+        return None
     prefix = re.match(r"(?:a )?(person|location|node|graph object) (?:called |named )?", rest, re.I)
     if prefix:
         rest = rest[prefix.end():]
@@ -57,7 +61,7 @@ def standalone(message):
             or set(rest.casefold().split()) & {
                 "and", "then", "or", "but", "with", "connect", "link", "to", "without",
                 "if", "instead", "never", "not", "unless", "only", "example", "don't",
-                "page", "document", "plan", "in", "on", "as", "for", "named", "called",
+                "page", "document", "plan", "in", "on", "as", "for", "named", "called", "please",
             }):
         return None
     kind = prefix[1].casefold() if prefix else None
@@ -244,6 +248,29 @@ class GraphConnect(GraphAction):
             target_id=target, predicate=predicate)
 
 
+def bind_add(command, graph):
+    from dataclasses import replace
+
+    caps = graph["capabilities"]
+    if not caps["create"] or (command.object_kind and command.object_kind not in caps["object_kinds"]):
+        return "This World does not support that kind of Graph object."
+    if explorer.incomplete_identity_lookup(graph):
+        return "The World lookup is incomplete. I couldn't check for an existing object."
+    # A shared family name can help distinguish a character from a place.
+    # Only carry kinds, never unrelated names or identities, into the decision.
+    wanted = command.name.casefold()
+    ending = " " + wanted.split()[-1]
+    kinds = set()
+    for node in graph["nodes"]:
+        for alias in node["presentation"]["recorded_names"]:
+            name = alias.strip().casefold()
+            if name == wanted:
+                return f"An object named “{command.name}” already exists. Nothing changed."
+            if not command.object_kind and " " in wanted and name.endswith(ending):
+                kinds.add(node["kind"])
+    return replace(command, shared_ending_kinds=tuple(sorted(kinds)))
+
+
 class GraphAdd(GraphAction):
     name = "graph_add"
     declined = "Should I add a person or a location to Graph? Nothing changed."
@@ -256,14 +283,20 @@ class GraphAdd(GraphAction):
 
     def decision(self, message):
         from generationengine.types import DecisionRequest, ChoiceDecisionQuestion
-        options = {f"add_{kind}": f"Create exactly one {kind} with this name in the World Graph."
-                   for kind in self.offer["choices"]["kind"]}
+        descriptions = {
+            "person": "Create one character. A given name followed by a surname is a person, even if the surname is also a geographic word.",
+            "location": "Create one named place or landmark when the name or request indicates a place.",
+        }
+        options = {f"add_{kind}": descriptions[kind] for kind in self.offer["choices"]["kind"]}
+        state = {"request": message, "name": self.binding.name}
+        if self.binding.shared_ending_kinds:
+            state["existing_kinds_sharing_last_word"] = list(self.binding.shared_ending_kinds)
         options.update(clarify="Unclear type, name, or multiple actions. Ask first.",
                        discuss="No direct instruction to save, quoted, hypothetical, negated or unrelated.")
         return DecisionRequest(provider=PROVIDER, model=MODEL, max_transport_retries=0,
-            state={"request": message, "name": self.binding.name},
+            state=state,
             questions=(ChoiceDecisionQuestion(name="action", options=tuple(options), option_descriptions=options,
-                question="Does the user want to create just this Graph object now? Infer a clear personal name as a person."),))
+                question="Which single object does the user ask to add now? A last word shared with another character can be a family name. Never infer a connection."),))
 
     def arguments(self, choice):
         if choice.startswith("add_"):
@@ -319,16 +352,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
     graph = envelope["graph"]
     if isinstance(command, AddRequest):
         action_type = GraphAdd
-        caps = graph["capabilities"]
-        if not caps["create"] or (command.object_kind and command.object_kind not in caps["object_kinds"]):
-            binding = "This World does not support that kind of Graph object."
-        elif explorer.incomplete_identity_lookup(graph):
-            binding = "The World lookup is incomplete. I couldn't check for an existing object."
-        elif any(command.name.casefold() == name.casefold() for node in graph["nodes"]
-                 for name in node["presentation"]["recorded_names"]):
-            binding = f"An object named “{command.name}” already exists. Nothing changed."
-        else:
-            binding = command
+        binding = bind_add(command, graph)
     else:
         action_type = GraphConnect
         binding = bind(command.message, graph)

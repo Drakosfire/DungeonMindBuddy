@@ -63,10 +63,13 @@ async function run() {
       await page.getByLabel("Select " + title).waitFor();
       await button("Close conversations").click();
     }
-    const write = "Elira Vale leads the Northern Watch. Save that relationship.";
+    const add = env.DMB_BENCHMARK_CASE === "OM04-add";
+    const write = add
+      ? "Create Corvin Vale without any connections"
+      : "Elira Vale leads the Northern Watch. Save that relationship.";
     const lookup = "Who leads the Northern Watch?";
     await open();
-    await fresh("[TEST] Old Mill Connect");
+    await fresh(add ? "[TEST] Old Mill Add" : "[TEST] Old Mill Connect");
     const posts = (result.posts = []);
     const turn = origin + "/api/live/agent/turn";
     const outcome = (id) => read(api + "/conversations/turn-outcome?client_turn_id=" + id);
@@ -89,10 +92,21 @@ async function run() {
         assert.match(await reply.text(), /graph_write_receipt/);
         result.write = await outcome(id);
         const after = (result.after = await graph());
-        assert.equal(after.edges.length, 1);
-        const edge = after.edges[0];
-        const saved = result.write.saved_turn;
-        assert.equal(saved.graph_write_receipt.assertion_id, edge.id);
+        const receipt = result.write.saved_turn.graph_write_receipt;
+        if (add) {
+          const corvin = after.nodes.find((n) => n.id === receipt.node_id);
+          assert.equal(corvin.name, "Corvin Vale");
+          assert.equal(corvin.kind, "person");
+          assert.equal(receipt.assertion_id, null);
+          assert.deepEqual(after.edges, []);
+          assert.deepEqual(
+            after.nodes.filter((n) => n.id !== corvin.id),
+            before.nodes,
+          );
+        } else {
+          assert.equal(after.edges.length, 1);
+          assert.equal(receipt.assertion_id, after.edges[0].id);
+        }
         await route.abort("failed");
         result.dropMs = performance.now() - started;
         resolve();
@@ -110,7 +124,7 @@ async function run() {
     const [, lost] = await Promise.all([dropped, failed]);
     assert.equal(lost.postDataJSON().turn_id, posts[0]);
     const link = (name) => page.getByRole("link", { name: "Open saved " + name });
-    await link("relationship").waitFor({ timeout: 25000 });
+    await link(add ? "node" : "relationship").waitFor({ timeout: 25000 });
     result.recoveredMs = performance.now() - started;
     result.trace = await trace(result.write.saved_turn.turn_id);
     const saved = result.write.saved_turn;
@@ -119,7 +133,8 @@ async function run() {
     assert.equal(saved.user_text, write);
     assert.equal(saved.status, "completed");
     assert.equal(saved.sequence, 1);
-    assert.equal(saved.graph_write_receipt.node_id, edge.source_id);
+    const node = saved.graph_write_receipt.node_id;
+    if (!add) assert.equal(node, edge.source_id);
     assert.equal(result.after.completeness.status, "complete");
     assert.equal(posts.length, 1);
     await page.getByText(write, { exact: true }).waitFor();
@@ -133,13 +148,16 @@ async function run() {
       assert.equal(work.revision_n, 1);
     }
     checkPrep(saved);
-    assert.equal(saved.assistant_text, "Saved in Graph — Elira Vale → leads → Northern Watch.");
+    assert.equal(
+      saved.assistant_text,
+      add ? "Saved in Graph — Corvin Vale." : "Saved in Graph — Elira Vale → leads → Northern Watch.",
+    );
     async function checkReply() {
       await page.getByRole("log").getByText(saved.assistant_text, { exact: true }).waitFor();
-      for (const [name, key, id] of [
-        ["node", "node", edge.source_id],
-        ["relationship", "edge", edge.id],
-      ]) {
+      const links = [["node", "node", node]];
+      if (add) assert.equal(await link("relationship").count(), 0);
+      else links.push(["relationship", "edge", edge.id]);
+      for (const [name, key, id] of links) {
         const target = new URL(await link(name).getAttribute("href"), origin);
         assert.equal(target.origin, origin);
         assert.equal(target.pathname, "/graph");
@@ -154,6 +172,35 @@ async function run() {
         (o) => o.kind === "provider_call" && o.provider === "typesafe" && o.outcome === "response_received",
       ),
     );
+    assert.equal(result.trace.attempts.length, 1);
+    const actions = result.trace.attempts[0].observations.filter((x) => x.kind === "pi_action");
+    assert.deepEqual(
+      actions.map((x) => x.stage),
+      ["selected", "invoked", "committed"],
+    );
+    assert(
+      actions.every(
+        (x) => x.tool === (add ? "graph_add" : "graph_connect") && x.operation_id === actions[0].operation_id,
+      ),
+    );
+    const heading = (name) => page.getByRole("heading", { name, exact: true });
+    await open();
+    await link("node").click();
+    await heading(add ? "Corvin Vale" : "Elira Vale").waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("node"), node);
+    if (add) {
+      assert.equal(actions[2].node_id, node);
+      await page.reload();
+      await heading("Corvin Vale").waitFor();
+      await open();
+      await checkReply();
+      assert.equal((await outcome(posts[0])).saved_turn.turn_id, saved.turn_id);
+      assert.deepEqual(await graph(), result.after);
+      assert.equal(posts.length, 1);
+      result.verified = "OM04-add";
+      return;
+    }
+    assert.equal(actions[2].assertion_id, edge.id);
     assert.deepEqual(result.after.nodes, before.nodes);
     const idFor = (name) => before.nodes.find((n) => n.name === name).id;
     assert.deepEqual(edge, {
@@ -162,19 +209,6 @@ async function run() {
       target_id: idFor("Northern Watch"),
       predicate: "leads",
     });
-    assert.equal(result.trace.attempts.length, 1);
-    const actions = result.trace.attempts[0].observations.filter((x) => x.kind === "pi_action");
-    assert.deepEqual(
-      actions.map((x) => x.stage),
-      ["selected", "invoked", "committed"],
-    );
-    assert(actions.every((x) => x.tool === "graph_connect" && x.operation_id === actions[0].operation_id));
-    assert.equal(actions[2].assertion_id, edge.id);
-    const heading = (name) => page.getByRole("heading", { name, exact: true });
-    await open();
-    await link("node").click();
-    await heading("Elira Vale").waitFor();
-    assert.equal(new URL(page.url()).searchParams.get("node"), edge.source_id);
     await open();
     await link("relationship").click();
     const relationship = page.getByRole("region", { name: "Saved relationship" });
@@ -226,7 +260,7 @@ async function run() {
     assert.equal((await outcome(posts[0])).saved_turn.turn_id, saved.turn_id);
     assert.deepEqual(await graph(), result.after);
     assert.equal(posts.length, 2);
-    result.resumed = true;
+    result.verified = "OM03-3";
   } catch (e) {
     console.log((await page.locator("body").ariaSnapshot()).slice(-950));
     throw e;

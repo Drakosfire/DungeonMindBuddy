@@ -30,7 +30,7 @@ class Wire(httpx2.AsyncBaseTransport):
         body = json.loads(request.content)
         labels = body["questions"]["action"]["criteria"]
         if body["state"]["request"] == ADD:
-            assert body["state"] == {"request": ADD, "name":"Corvin Vale"}
+            assert body["state"] == {"request": ADD, "name":"Corvin Vale", "existing_kinds_sharing_last_word": ["person"]}
             assert set(labels) == {"add_person", "add_location", "discuss", "clarify"}
         else:
             assert body["state"] == {"request": SAVE, "relationship": "leads"}
@@ -357,14 +357,18 @@ def test_short_exact_name_competing_with_full_name_never_dispatches(explorer, mo
     assert "several" in answer and not wire.calls
 
 
-@pytest.mark.parametrize("existing", [True, False])
-def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypatch, existing):
+@pytest.mark.parametrize("operation", ["connect", "add", "atomic"])
+def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypatch, operation):
     from tests.test_native_graph_explorer import InMemoryExplorerStore
     monkeypatch.setenv("TYPESAFE_JEV_API_KEY", "synthetic-only")
     _seed_objects(explorer, person="Elira Vale", location="Northern Watch")
-    wire = Wire()
-    context = dict(trace=None, transport=wire, calls=[], renew=lambda: None) if existing else {}
-    request = command() if existing else chat.CreateAndConnectCommand("person", "Witness", "Northern Watch", "source", "located_in")
+    wire = Wire("add_person" if operation == "add" else "graph_connect")
+    events = []
+    context = dict(trace=None, transport=wire, calls=[], renew=lambda: None, observe=events.append)
+    request = command(ADD if operation == "add" else SAVE)
+    if operation == "atomic":
+        request = chat.CreateAndConnectCommand("person", "Witness", "Northern Watch", "source", "located_in")
+        context = {}
     turn = dict(principal=explorer.principal, world_id="managed", turn_id=str(uuid4()))
 
     def lose(*args, **kwargs):
@@ -380,8 +384,14 @@ def test_explicit_retry_resumes_only_the_admitted_preparation(explorer, monkeypa
     result = chat.execute(request, **turn, **context)
     assert isinstance(result, chat.CommittedGraphWrite)
     assert chat.recover_committed(request, **turn) == result
-    assert wire.calls == int(existing)
-    assert len(_read(explorer).json()["graph"]["edges"]) == 1
+    assert wire.calls == int(operation != "atomic")
+    after = _read(explorer).json()["graph"]
+    assert len(after["edges"]) == int(operation != "add")
+    if operation == "add":
+        assert len(after["nodes"]) == 3
+        assert result.receipt.assertion_id is None
+        assert {e["operation_id"] for e in events if e["kind"] == "pi_action"} == {
+            chat._identity("managed", turn["turn_id"], step="add:1").operation_id}
 
 
 def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, build_case, monkeypatch, tmp_path):
@@ -405,6 +415,7 @@ def test_saved_build_wire_revision_is_numeric_on_delivery_and_replay(explorer, b
 
 @pytest.mark.parametrize("message", [f'"{ADD}"', "What if Elira had a brother?", "Do not " + ADD,
     "Create a person called Corvin and connect him to Elira", "Create a person named A and B",
+    "Create a person without any connections", "Add a location without any connections please",
     "Create a page without any connections", "Create a person if the Watch agrees"])
 def test_no_partial_add(message):
     assert not isinstance(command(message), connect.AddRequest)
@@ -430,7 +441,9 @@ def test_add_recovery_and_duplicate_name(explorer, monkeypatch):
     assert saved == chat.execute(request, **turn, **context)
     assert saved.receipt.assertion_id is None
     turn["turn_id"] = str(uuid4())
-    assert "already exists" in chat.execute(request, **turn, **context)
+    polite = command("Create a person named Corvin Vale please")
+    assert polite.name == "Corvin Vale"
+    assert "already exists" in chat.execute(polite, **turn, **context)
     assert wire.calls == 1
     view = _read(explorer).json()["graph"]
     assert not view["edges"] and len(view["nodes"]) == 3
@@ -443,3 +456,12 @@ def test_standalone_add_scope():
     choice = BuildClarificationChoiceV1(turn_id=uuid4(), pointer_revision=1, option_index=0)
     assert chat.command_for_turn(_pinned_plan_request().model_copy(
         update=dict(message=message, clarification_choice=choice))) is None
+
+def test_add_hints_are_scoped_to_matching_kinds(explorer):
+    _seed_objects(explorer, person="Mae Rivers", location="Dark Hollow")
+    graph_view = _read(explorer).json()["graph"]
+    for name, kinds in (("Jay Rivers", ("person",)), ("Bright Hollow", ("location",)), ("Tamsin", ())):
+        request = command(f"Add {name} without any connections")
+        assert connect.bind_add(request, graph_view).shared_ending_kinds == kinds
+    explicit = command("Add a location named Rivers")
+    assert connect.bind_add(explicit, graph_view).shared_ending_kinds == ()
