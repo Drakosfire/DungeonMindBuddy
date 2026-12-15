@@ -27,10 +27,17 @@ import { CREATE_WORLD_HOME, worldScopedSurfaceHref } from "./selectedWorld/world
 import { SignedInHome, WorldWelcome } from "./home/SignedInHome";
 import { homeDestination, rememberHomeContinuation } from "./home/homeContinuation";
 import { WorldSelector } from "./selectedWorld/WorldSelector";
-import { GuestReleaseDrawer } from "./guestRelease/GuestReleaseDrawer";
 
 import { IsolatedEntry, ManagedWorldGraph, NativeGraphDemo } from "./appEntryShared";
 import { initializeWorldGraph } from "./api/liveApi";
+
+const GuestReleaseDrawer = import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1"
+  ? deferredComponent(
+      () => import("./guestRelease/GuestReleaseDrawer").then(module => ({ default: module.GuestReleaseDrawer })),
+      "guest review",
+      { reloadAfterLoadFailure: true, loadingFallback: () => false },
+    )
+  : null;
 
 const LocalWorkspace = deferredComponent(
   () => import("./LocalWorkspace").then(module => ({ default: module.LocalWorkspace })),
@@ -184,7 +191,7 @@ function BuddyGraphPage({
   return (
     <AppChrome activeRoute="graph" localOnlyNavigation={localOnlyNavigation} workspaceLayout="bounded">
       {explorer}
-      {import.meta.env.VITE_GUEST_RELEASE_REVIEW === "1" && auth.status === "authenticated" && managedWorldId &&
+      {GuestReleaseDrawer && auth.status === "authenticated" && managedWorldId &&
         <GuestReleaseDrawer key={stateScopeId} worldId={managedWorldId} />}
       {auth.status === "local_operator" && !managedWorldId && <details className="buddy-index-legacy" onToggle={(event) => setLegacyWorldsOpen(event.currentTarget.open)}>
         <summary>Existing browser-only Worlds and notes</summary>
