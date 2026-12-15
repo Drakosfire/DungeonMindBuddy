@@ -1,6 +1,6 @@
 # Existing-object connection decisions
 
-December 15, 2026. **No candidate qualified.** Retain the [command baseline](https://github.com/Drakosfire/DungeonMindBuddy/blob/5d216e7ec108ce6974265c08a4797be136fdfdcb/evals/old-mill.md#om03-conversational-baseline) as a regression control only. The [held binding change](https://github.com/Drakosfire/DungeonMindBuddy/pull/7332) first passed nine isolated examples. Adding longer labels changed a direction and a predicate. Its earlier scores do not establish reliability.
+December 15, 2026. **No candidate qualified for production.** Retain the [command baseline](https://github.com/Drakosfire/DungeonMindBuddy/blob/5d216e7ec108ce6974265c08a4797be136fdfdcb/evals/old-mill.md#om03-conversational-baseline) as a regression control only. The [held binding change](https://github.com/Drakosfire/DungeonMindBuddy/pull/7332) first passed nine isolated examples. Adding longer labels changed a direction and a predicate. Its earlier scores do not establish reliability.
 
 ## Decision
 
@@ -20,6 +20,21 @@ Sixteen synthetic inputs per pass, one sample per input. Ten request a single co
 | Structured writer, repeat | 8/10 | 6/6 | Reversed 6, changed label 12 | 16 | 2955/277 | 894/1239 | 8c38d54286b6 |
 
 The gate recorded six completed runs. One paired repeat tested divergent answers to the same extraction requests. Both passes count. Models requested and returned were `jev-1.14.0` and `gpt-6-luna`. Billing unavailable. Timings include local setup and all decisions for each case. Nearest-rank p95 is the maximum here. The control skips providers on ten inputs. No first visible reply or end-to-end timing claim.
+
+## Advice contrast
+
+The [follow-up](advice.py) adds a single choice for guidance without execution to the finite arm’s first decision. The adapter digest is included in the binding setting. All previous pins, names, model, second decision, expected effects and call limits are unchanged. The plan required two clean passes before implementation because selective extraction failed on repeat.
+
+| Pass | Exact saves | Correct no-write | Calls | Input/output | Median/p95 ms | Result SHA-256 prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| First | 10/10 | 6/6 | 26 | 21909/5833 | 480/995 | 98e090a8fc62 |
+| Repeat | 10/10 | 6/6 | 26 | 21909/5833 | 479/736 | bbe8581096d7 |
+
+Both passes routed case 14 to advice, case 9 to page and the four remaining negatives to discussion. Only the ten authorized requests reached the second Jev call. Both used `jev-1.14.0`. Cost unavailable. The extra option prevented one unintended proposal in this panel. The two passes reused the same examples. They do not establish performance on unseen text or other menus.
+
+**Advance to implementation only.** Reuse the semantic distinction in the real opening decision. Recheck actual access, identity resolution, the size of the menu and performance on realistic dialogue. Keep the baseline and require a separate reviewed decision before promotion. For offline admission use `python -m evals.graph_binding.advice` and the same repeat policy with `advice.json`.
+
+After each advice pass run `python -m evals.graph_binding.verify PATH_TO_RECEIPT_JSON`. Require the expected intent on every case as well as the exact prediction. A proposed write that fails to bind still fails a no-write case.
 
 ## Reproduction
 
