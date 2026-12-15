@@ -34,6 +34,8 @@ Both passes routed case 14 to advice, case 9 to page and the four remaining nega
 
 **Advance to implementation only.** Reuse the semantic distinction in the real opening decision. Recheck actual access, identity resolution, the size of the menu and performance on realistic dialogue. Keep the baseline and require a separate reviewed decision before promotion. For offline admission use `python -m evals.graph_binding.advice` and the same repeat policy with `advice.json`.
 
+After each advice pass run `python -m evals.graph_binding.verify PATH_TO_RECEIPT_JSON`. Require the expected intent on every case as well as the exact prediction. A proposed write that fails to bind still fails a no-write case.
+
 ## Reproduction
 
 Use the pinned Buddy comparison commit and the OverMind research checkout containing `buddy-connect`. The gate pins the control code, historical evidence, cases, scoring and comparison adapter. Later product edits intentionally invalidate this replay in a moving checkout. Set `DUNGEON_RESEARCH_ROOT` to the absolute OverMind checkout and use the Buddy server environment.

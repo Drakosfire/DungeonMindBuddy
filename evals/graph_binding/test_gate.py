@@ -95,8 +95,33 @@ class BindingGate(unittest.TestCase):
             gate, "finite-advice-" + gate.digest(advice.__file__)
         )
         plan = gate.load(run.HERE / "advice.json")
+        with self.assertRaisesRegex(ValueError, "Existing experiment"):
+            gate.validate(record, plan, actual, frozen)
         gate.validate(
             record, dict(plan, repeat_reason="Validation only"), actual, frozen
         )
         with self.assertRaisesRegex(ValueError, "Incorrect or unexplained"):
             gate.validate(record, plan, dict(actual, binding="changed"), frozen)
+
+    def test_advice_rejects_authorization_even_when_binding_declines(self):
+        from .verify import verify
+
+        cases = run.policy().load(run.HERE / "cases.json")
+        rows = []
+        for index, (_, _, expected) in enumerate(cases):
+            intent = {8: "page", 13: "advice"}.get(
+                index, "connect" if expected else "discuss"
+            )
+            rows.append(
+                dict(
+                    index=index,
+                    intent=intent,
+                    calls=[{}] * (1 + int(expected is not None)),
+                    prediction=expected,
+                    grade="correct",
+                )
+            )
+        verify(rows)
+        rows[13].update(intent="connect", calls=[{}, {}])
+        with self.assertRaisesRegex(ValueError, "Wrong intent at case 14"):
+            verify(rows)
