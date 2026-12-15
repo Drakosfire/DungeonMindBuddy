@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { forgetHomeBuildPage, homeDestination, readHomeContinuation, rememberHomeContinuation } from "./homeContinuation";
+import { forgetHomeTarget, homeDestination, readHomeContinuation, rememberHomeContinuation } from "./homeContinuation";
 
 afterEach(() => localStorage.clear());
 
@@ -31,14 +31,28 @@ it.each([
 it("removes only the deleted Build Page from the matching account and World", () => {
   const href = "/build?world=w&documentId=a&pdf=book";
   rememberHomeContinuation("owner", "Willow", href);
-  forgetHomeBuildPage("other", "w", "a");
-  forgetHomeBuildPage("owner", "other", "a");
-  forgetHomeBuildPage("owner", "w", "b");
+  forgetHomeTarget("other", "w", {folder:"pages", id:"a"});
+  forgetHomeTarget("owner", "other", {folder:"pages", id:"a"});
+  forgetHomeTarget("owner", "w", {folder:"pages", id:"b"});
   expect(readHomeContinuation("owner")?.href).toBe(href);
-  forgetHomeBuildPage("owner", "w", "a");
+  forgetHomeTarget("owner", "w", {folder:"pages", id:"a"});
   expect(readHomeContinuation("owner")).toEqual({worldName:"Willow", worldId:"w", href:"/build?world=w&pdf=book"});
   const adventure = "/adventure?world=w&documentId=a";
   rememberHomeContinuation("owner", "Willow", adventure);
-  forgetHomeBuildPage("owner", "w", "a");
+  forgetHomeTarget("owner", "w", {folder:"pages", id:"a"});
   expect(readHomeContinuation("owner")?.href).toBe(adventure);
+});
+
+it("preserves independent Build destinations when removing a saved statblock", () => {
+  rememberHomeContinuation("owner", "Willow", "/build?world=w&draft=d&revision=r&sourceReview=t&pdf=book");
+  forgetHomeTarget("owner", "w", {folder:"statblocks", id:"d"});
+  expect(readHomeContinuation("owner")?.href).toBe("/build?world=w&pdf=book");
+});
+
+it("keeps a different session even when the URL includes an old Adventure selection", () => {
+  const href = "/adventure?world=w&mode=run&documentId=a&run=s";
+  rememberHomeContinuation("owner", "Willow", href);
+  forgetHomeTarget("owner", "w", {folder:"sessions", id:"other", plan:"a"});
+  forgetHomeTarget("owner", "w", {folder:"adventures", id:"a"});
+  expect(readHomeContinuation("owner")?.href).toBe(href);
 });

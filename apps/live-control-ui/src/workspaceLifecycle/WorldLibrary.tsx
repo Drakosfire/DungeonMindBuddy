@@ -1,4 +1,4 @@
-import { forgetHomeBuildPage } from "../home/homeContinuation";
+import { forgetHomeTarget } from "../home/homeContinuation";
 import { forgetBuildArticle, readPendingImportDocumentIdFromStorage } from "../buildSurface/buildDocumentNavigation";
 import { adventureCache } from "../planSurface/clearTrashedPlanRecovery";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
@@ -209,19 +209,19 @@ export default function WorldLibrary({ current, close }: {current?: string; clos
     setPending(true);
     setNotice("");
     try {
+      const subject = auth.status === "authenticated" && auth.subject;
       if (removal) {
         await workspaceDeletion(world.world_id, removal.folder, removal.id, removal.revision, {confirmation});
+        if (subject) forgetHomeTarget(subject, world.world_id, removal);
         if (removal.folder === "sessions") navigation?.forgetRun(world.world_id, removal.plan, removal.id);
-        else if (removal.folder === "pages") {
-          forgetBuildArticle(world.world_id, removal.id);
-          if (auth.status === "authenticated" && auth.subject) forgetHomeBuildPage(auth.subject, world.world_id, removal.id);
-        }
+        else if (removal.folder === "pages") forgetBuildArticle(world.world_id, removal.id);
         else {
           adventureCache(world.world_id, removal.id, scope).retire?.();
           navigation?.forgetAdventure(world.world_id, removal.id);
         }
       } else if (statblock) {
         await deleteBuildStatblock(world.world_id, statblock.draftId, statblock.version);
+        if (subject) forgetHomeTarget(subject, world.world_id, {folder:"statblocks", id:statblock.draftId});
       } else return;
       announceWorkspaceInventoryChange(world.world_id);
       if (!dialog.current) return;

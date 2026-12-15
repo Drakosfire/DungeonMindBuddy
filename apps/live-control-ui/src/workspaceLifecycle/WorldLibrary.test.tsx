@@ -30,7 +30,10 @@ beforeEach(() => {
     records:[{...world, name:"Alpine", world_id:"a"}, world] });
   vi.mocked(api.listWorldThreatDrafts).mockResolvedValue([{ world_id:"w", name:"Owl", saved_revision_id:"s", draft_id:"d", version:4 }]);
 });
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+  localStorage.removeItem("buddy:home-continuation:owner");
+  vi.resetAllMocks();
+});
 
 it("opens with current World first, filters Worlds, and only pages through an expanded folder", async () => {
   vi.mocked(api.listWorkspacePageInventory).mockResolvedValueOnce({...page, next_before_document_id:"a", next_before_updated_at:"t"} as never)
@@ -76,6 +79,7 @@ it("opens a specific session, without starting another one", async () => {
 });
 
 it("requires confirmation and pins the exact World, draft and version", async () => {
+  rememberHomeContinuation("owner", "Willow", "/statblock?world=w&draft=d&revision=old");
   render(<WorldLibrary current="w" close={vi.fn()} />);
   await click("Statblocks");
   expect(await screen.findByRole("link",{name:/Owl.*Original revision/})).toHaveAttribute("href","/build?world=w&draft=d&revision=s");
@@ -87,6 +91,7 @@ it("requires confirmation and pins the exact World, draft and version", async ()
   await click("Delete permanently");
   await waitFor(() => expect(api.deleteBuildStatblock).toHaveBeenCalledWith("w","d",4));
   expect(await screen.findByText("Deleted Owl.")).toBeVisible();
+  expect(readHomeContinuation("owner")?.href).toBe("/build?world=w");
   expect(screen.getByText("Empty folder")).toBeVisible();
   expect(screen.getByRole("button", { name: "Statblocks" })).toHaveFocus();
 });
@@ -126,6 +131,7 @@ async function selectSession() {
 }
 
 it("requires a session preview and sends its exact confirmation only on approval", async () => {
+  rememberHomeContinuation("owner", "Willow", "/adventure?world=w&mode=run&run=s&card=c");
   vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockResolvedValueOnce("");
   await selectSession();
   const button = await screen.findByText("Delete permanently");
@@ -133,6 +139,7 @@ it("requires a session preview and sends its exact confirmation only on approval
   expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
   fireEvent.click(button);
   await screen.findByText(/^Deleted Session/);
+  expect(readHomeContinuation("owner")?.href).toBe("/adventure?world=w&documentId=p");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","sessions","s",3,{confirmation:"stamp"});
 });
 
@@ -146,11 +153,13 @@ it("blocks a changed session and cancels without deleting", async () => {
 });
 
 it("discards the approval after an uncertain session delete", async () => {
+  rememberHomeContinuation("owner", "Willow", "/adventure?world=w&mode=run&run=s");
   vi.mocked(api.workspaceDeletion).mockResolvedValueOnce("stamp").mockRejectedValueOnce(new Error("conflict"));
   await selectSession();
   await waitFor(() => expect(screen.getByText("Delete permanently")).toBeEnabled());
   await click("Delete permanently");
   await screen.findByText(/Reopen Sessions/);
+  expect(readHomeContinuation("owner")?.href).toBe("/adventure?world=w&mode=run&run=s");
   const folder = screen.getByRole("button", { name: "Sessions" });
   expect(folder).toHaveFocus();
   expect(folder).toHaveAttribute("aria-expanded", "false");
@@ -161,6 +170,7 @@ it("discards the approval after an uncertain session delete", async () => {
 });
 
 it("confirms only the selected Adventure and names the data retained", async () => {
+  rememberHomeContinuation("owner", "Willow", "/adventure?world=w&documentId=a&card=c");
   vi.mocked(api.listWorldPlanInventoryPage).mockResolvedValue({...page, records:[
     {...record, kind:"plan", revision:5}
   ]} as never);
@@ -173,6 +183,7 @@ it("confirms only the selected Adventure and names the data retained", async () 
   expect(api.workspaceDeletion).toHaveBeenCalledTimes(1);
   await click("Delete permanently");
   await screen.findByText("Deleted Brook.");
+  expect(readHomeContinuation("owner")?.href).toBe("/adventure?world=w");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","adventures","a",5,{confirmation:"stamp"});
 });
 
@@ -244,7 +255,6 @@ it("updates mounted Home and persisted Continue only after confirming Page delet
   mounted.unmount();
   render(home);
   expect(continuation()).toHaveAttribute("href", "/build?world=w");
-  localStorage.removeItem("buddy:home-continuation:owner");
   expect(readLastBuildArticle("other")).toBe("a");
   forgetBuildArticle("other","a");
   expect(api.workspaceDeletion).toHaveBeenLastCalledWith("w","pages","a",7,{confirmation:"checked"});
