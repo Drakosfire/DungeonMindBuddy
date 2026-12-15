@@ -128,7 +128,7 @@ def project(chunks, unit, records, nodes, index, version, terms=False):
                 adjacent[other].add(key)
         if terms:
             name = norm(r["subject"])
-            if name and len(labels[name]) <= 6:
+            if name:
                 claim["node"]["term"] = name
     return dict(
         chunks=chunks,

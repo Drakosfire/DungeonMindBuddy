@@ -54,7 +54,7 @@ def main():
             parser.error("Comparison requires a verified control and saved claim cache")
         from .verify import check_control
 
-        check_control(args.control, args.benchmark, args.evidence)
+        check_control(args.control, args.benchmark, args.evidence, args.arm)
         actual = profile(args.arm)
     else:
         verify(gate, root, CONTROL)

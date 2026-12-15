@@ -40,7 +40,7 @@ Run the control first. Add `--arm B --control "$OUT"` to the retrieval command, 
 | A | Pinned Historical Precision | Reviewed and curated |
 | B | Same data through the comparison entry point | Exact parity required |
 | C | Native passages, physical citations, grids and saved passage vectors | Crosswalk diagnostic. Missing anchors remain unbound |
-| D | Accepted proposal vectors and text for primary claim search | Later dependency stages still use reviewed claims |
+| D | Accepted proposal vectors and text for primary claim search and shared section-neighbor IDF | Later dependency stages still use reviewed claims |
 | E | Proposal subjects, supports and corresponding protected walks | Identity and walk adjacency must change together |
 | F | Proposal graph for remaining follow-ups, role expansion and path ranking | Historical feature hooks still enabled |
 | G | Index terms from proposal subjects with bounded ambiguity | Same control hooks |

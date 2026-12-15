@@ -91,3 +91,34 @@ class Adapter(unittest.TestCase):
         self.assertEqual(len({tuple(profile(a).items()) for a in "BCDEFGH"}), 7)
         with self.assertRaises(ValueError):
             profile("")
+
+    def test_control_order(self):
+        from .verify import require_parent
+
+        summary = dict(count=113, writer_calls=0, arm="A")
+        require_parent(summary, "B")
+        for arm in "CDEFGH":
+            with self.assertRaises(ValueError):
+                require_parent(summary, arm)
+            require_parent(summary | dict(arm="B"), arm)
+
+    def test_colliding_terms(self):
+        from .srd_dependency_index import DependencyIndex
+
+        def links(count):
+            claims = [
+                dict(
+                    node=dict(
+                        id=str(i),
+                        term="Foo-Bar" if i % 2 else "Foo Bar",
+                        claim="target",
+                    ),
+                    support=[],
+                )
+                for i in range(count)
+            ]
+            claims.append(dict(node=dict(id="start", claim="See Foo Bar"), support=[]))
+            return DependencyIndex(dict(claims=claims, relations=[]), {}).edges["start"]
+
+        self.assertEqual(len(links(6)), 6)
+        self.assertFalse(links(7))

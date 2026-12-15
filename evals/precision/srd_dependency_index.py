@@ -68,6 +68,7 @@ class DependencyIndex:
                     if 2 <= len(title) <= 6:
                         tables[title].add(node)
 
+        automatic_terms = any(c["node"].get("term") for c in self.claims.values())
         # Generic suffix aliases, e.g. teleportation -> teleport, with a
         # uniqueness check so collisions do not create a guessed destination.
         aliases = defaultdict(set)
@@ -77,6 +78,8 @@ class DependencyIndex:
         for alias, destinations in aliases.items():
             if alias not in terms:
                 terms[alias].update(destinations)
+        if automatic_terms:
+            terms = {key: ids for key, ids in terms.items() if len(ids) <= 6}
 
         for node, record in self.claims.items():
             claim = record["node"]

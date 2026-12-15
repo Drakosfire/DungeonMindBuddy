@@ -68,7 +68,18 @@ def _checked_rows(run, benchmark, evidence):
     return raw, rows, counts
 
 
-def check_control(run, benchmark, evidence):
+def require_parent(summary, arm):
+    expected = "A" if arm == "B" else "B"
+    if (
+        summary.get("arm", "A") != expected
+        or summary.get("count") != 113
+        or summary.get("writer_calls") != 0
+    ):
+        raise ValueError(f"Expected completed control {expected}")
+
+
+def check_control(run, benchmark, evidence, arm):
+    require_parent(json.loads((run / "summary.json").read_bytes()), arm)
     raw, _, _ = _checked_rows(run, benchmark, evidence)
     report = json.loads((run / "parity.json").read_bytes())
     if (
