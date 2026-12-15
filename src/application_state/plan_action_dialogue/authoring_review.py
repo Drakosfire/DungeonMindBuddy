@@ -26,6 +26,7 @@ from application_state.agent_conversation.plan_authoring import (
 )
 from application_state.agent_conversation.plan_slot_layout import require_exact_slot_insertion
 from application_state.content import page_presentation
+from application_state.agent_conversation.plan_scene import require_scene_review
 from application_state.content.page_presentation import PagePresentation
 from application_state.errors import (
     ApplicationStateConflictError,
@@ -471,6 +472,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                     if review.state != "editing":
                         raise ApplicationStateConflictError("Reopen the discarded Plan suggestion first")
                     if isinstance(command, SaveReview):
+                        require_scene_review(proposal, review.capture, command.markdown)
                         updates.update(markdown=command.markdown,
                             markdown_sha256=text_digest(command.markdown))
                     elif isinstance(command, MoveReview):
@@ -482,6 +484,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                             review.capture, PlanAuthoringSlotBoundaryCaptureV1
                         ):
                             raise ApplicationStateConflictError("Plan placement changed the review layout type")
+                        require_scene_review(proposal, capture, review.markdown)
                         _locked_capture(conn, capture)
                         updates.update(capture=capture)
                     elif isinstance(command, PrepareReview):
@@ -491,6 +494,7 @@ def execute_review_command(world_id, action_id, command, *, authorize_world=None
                             review.capture, PlanAuthoringSlotBoundaryCaptureV1
                         ):
                             raise ApplicationStateValidationError("Plan review Prepare differs from its captured layout type")
+                        require_scene_review(proposal, review.capture, review.markdown, application=command)
                         current = _locked_capture(conn, review.capture)
                         if normalize_markdown(command.after_markdown) != command.after_markdown:
                             raise ApplicationStateValidationError("Plan application requires canonical newlines")

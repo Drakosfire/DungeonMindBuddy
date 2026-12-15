@@ -16,7 +16,9 @@ def can_promote(capture):
     # ProseMirror offsets count UTF-16 units and both block boundaries.
     position = 1
     for index, node in enumerate(content):
-        if not isinstance(node.get("content"), list):
+        if (not isinstance(node.get("content"), list)
+                or not isinstance(node.get("attrs", {}), dict)
+                or node.get("attrs", {}).get("playableElementId")):
             return False
         text = ""
         for child in node["content"]:
@@ -26,15 +28,24 @@ def can_promote(capture):
             text += child["text"]
         end = position + len(text.encode("utf-16-le")) // 2
         if index == len(content) - 1:
-            return (node["type"] == "paragraph" and text == capture.selected_text
-                    and (position, end) == (capture.from_, capture.to)
+            # A browser range may include the separator from the previous
+            # block's closing position. No character of that block is selected.
+            exact = capture.from_ == position and capture.selected_text == text
+            boundary = (index > 0 and capture.from_ == position - 2
+                        and capture.selected_text == "\n" + text)
+            return (node["type"] == "paragraph" and (exact or boundary)
+                    and capture.to == end and bool(text.strip())
                     and capture.draft_markdown.rstrip().split("\n")[-1] == text)
         position = end + 2
     return False
 
 
+def beat_marker(selection_id):
+    return f"<!-- dmb-playable-element:v2 kind=beat id=beat:{selection_id} beat_kind=spine -->"
+
+
 def scene_marker(selection_id):
-    return f"<!-- dmb-playable-element:v1 kind=scene id=scene:{selection_id} -->"
+    return f"<!-- dmb-playable-element:v2 kind=scene id=scene:{selection_id} -->"
 
 
 def project_fragment(markdown, selection):
@@ -48,10 +59,53 @@ def project_fragment(markdown, selection):
     match = re.fullmatch(r"#{1,6} +(.+)", title)
     if not match or not match[1].strip() or not body.strip():
         raise ValueError("A Scene requires a title and body")
-    fragment = "## " + match[1].strip() + "\n\n" + body.strip()
+    fragment = "### " + match[1].strip() + "\n\n" + body.strip()
     tokens = MarkdownIt().parse(fragment)
     if (sum(t.type == "heading_open" for t in tokens) != 1
             or any(t.type == "html_block" for t in tokens)
             or any(c.type == "html_inline" for t in tokens for c in t.children or [])):
         raise ValueError("A Scene must be a single editable section")
-    return scene_marker(selection.event_id) + "\n" + fragment
+    return (beat_marker(selection.event_id) + "\n## Opening Beat\n\n"
+            + scene_marker(selection.event_id) + "\n" + fragment)
+
+
+def require_scene_review(proposal, capture, markdown, *, application=None):
+    """Keep the host identity and exact target through editable review."""
+    from application_state.errors import ApplicationStateValidationError
+
+    identity = proposal.origin.selection_event_id
+    beat, scene = beat_marker(identity), scene_marker(identity)
+    if not proposal.replacement_markdown.startswith(beat + "\n"):
+        return
+    if (not can_promote(capture) or capture.editor_sha256 != proposal.capture.editor_sha256
+            or capture.draft_sha256 != proposal.capture.draft_sha256):
+        raise ApplicationStateValidationError("The original Scene paragraph changed. Request a new suggestion.")
+
+    def valid(fragment):
+        return (fragment.startswith(beat + "\n## ")
+                and "\n" + scene + "\n### " in fragment
+                and fragment.casefold().count("dmb-playable-element:") == 2)
+
+    if not valid(markdown):
+        raise ApplicationStateValidationError("Keep the original Beat and Scene headings and identities.")
+    if application is None:
+        return
+    before = json.loads(capture.editor_json)["content"][:-1]
+    after = json.loads(application.after_editor_json)["content"]
+
+    def matches(index, kind, level):
+        if len(after) <= index or not isinstance(after[index], dict):
+            return False
+        node = after[index]
+        attrs = node.get("attrs") or {}
+        return (node.get("type") == "heading" and isinstance(attrs, dict)
+                and attrs.get("level") == level and attrs.get("playableElementKind") == kind
+                and attrs.get("playableElementId") == f"{kind}:{identity}"
+                and attrs.get("playableElementVersion") == "v2")
+
+    prefix = capture.draft_markdown.rstrip().rpartition("\n")[0]
+    saved_prefix, marker, fragment = application.after_markdown.partition(beat)
+    if (after[:len(before)] != before or not matches(len(before), "beat", 2)
+            or not matches(len(before) + 1, "scene", 3)
+            or saved_prefix.rstrip() != prefix.rstrip() or not valid(marker + fragment)):
+        raise ApplicationStateValidationError("Scene placement changed. The Plan was left unchanged.")

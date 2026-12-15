@@ -2707,7 +2707,7 @@ def test_caret_guidance_version_preserves_historical_scope_wire():
 def test_scene_projection_is_bound_to_the_selected_final_paragraph():
     from types import SimpleNamespace
     from application_state.agent_conversation.plan_scene import can_promote, project_fragment
-    from apps.live_control_server.services.play_run_reference_manifest import derive_play_run_reference_elements
+    from apps.live_control_server.services.play_run_reference_manifest import derive_play_run_reference_elements_v2
 
     paragraph = "A fox slips past the orchard gate."
     doc = {"type": "doc", "content": [
@@ -2717,6 +2717,8 @@ def test_scene_projection_is_bound_to_the_selected_final_paragraph():
     capture = SimpleNamespace(target_kind="replace_selection", selected_text=paragraph, saved_reply=None,
         editor_json=json.dumps(doc), draft_markdown="# 🍂\n\n" + paragraph, from_=5, to=5 + len(paragraph))
     assert can_promote(capture)
+    assert can_promote(SimpleNamespace(**(vars(capture) | {"from_": 3, "selected_text": "\n" + paragraph})))
+    assert not can_promote(SimpleNamespace(**(vars(capture) | {"from_": 2, "selected_text": "\n" + paragraph})))
     for difference in ({"target_kind": "insert_at_caret"}, {"from_": 6}, {"saved_reply": object()},
                        {"draft_markdown": "<!-- dmb-playable-element:v2 -->\n" + capture.draft_markdown},
                        {"editor_json": json.dumps(dict(doc, content=doc["content"] * 2))}):
@@ -2726,9 +2728,33 @@ def test_scene_projection_is_bound_to_the_selected_final_paragraph():
     decision = SimpleNamespace(selection_format="scene", event_id=uuid4())
     marked = project_fragment(text, decision)
     assert marked == project_fragment(text, decision)
-    scene, = derive_play_run_reference_elements(marked)
-    assert scene.kind == "scene" and scene.element_id == f"scene:{decision.event_id}"
-    assert marked.startswith(f"<!-- dmb-playable-element:v1 kind=scene id=scene:{decision.event_id} -->\n## A visitor\n")
+    manifest = derive_play_run_reference_elements_v2(marked)
+    scene, = manifest.scenes
+    assert scene.beat_id == f"beat:{decision.event_id}" and scene.scene_id == f"scene:{decision.event_id}"
+    assert f"<!-- dmb-playable-element:v2 kind=scene id=scene:{decision.event_id} -->\n### A visitor\n" in marked
     for invalid in (marked, text + "\n\n## Other", "## Title", paragraph):
         with pytest.raises(ValueError):
             project_fragment(invalid, decision)
+
+    from application_state.agent_conversation.plan_scene import require_scene_review
+    from application_state.errors import ApplicationStateValidationError
+
+    capture.editor_sha256, capture.draft_sha256 = "editor", "source"
+    proposal = SimpleNamespace(origin=SimpleNamespace(selection_event_id=decision.event_id),
+                               capture=capture, replacement_markdown=marked)
+    def heading(kind, level):
+        return {"type": "heading", "attrs": {"level": level, "playableElementKind": kind,
+                "playableElementVersion": "v2", "playableElementId": f"{kind}:{decision.event_id}"}}
+
+    content = [doc["content"][0], heading("beat", 2), heading("scene", 3), doc["content"][1]]
+    saved = SimpleNamespace(after_editor_json=json.dumps(dict(doc, content=content)),
+                            after_markdown="# 🍂\n\n" + marked)
+    require_scene_review(proposal, capture, marked, application=saved)
+    for altered in (text, marked.replace("scene:", "scene:other-"), marked + marked):
+        with pytest.raises(ApplicationStateValidationError):
+            require_scene_review(proposal, capture, altered)
+    for difference in ({"after_editor_json": capture.editor_json},
+                       {"after_markdown": marked}, {"after_markdown": saved.after_markdown + marked}):
+        with pytest.raises(ApplicationStateValidationError):
+            require_scene_review(proposal, capture, marked,
+                                 application=SimpleNamespace(**(vars(saved) | difference)))

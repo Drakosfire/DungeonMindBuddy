@@ -743,3 +743,10 @@ does not capture ordering, arguments, native internals, child processes or
 work after the handler exits. Check the bound provider inputs, trace,
 owner probes and durable state separately. This inventory helps identify
 missing probes and cannot by itself establish a complete journal.
+
+For PLAN-CARDS-1 also check Adventure Contents after explicit Save and
+reload. A legacy standalone scene may satisfy the manifest check while
+remaining absent from Contents. Require one navigable v2 Scene under a
+Beat, no exposed marker, preservation of earlier blocks and no save
+before approval. Exercise the exact final paragraph and a browser range
+including just its preceding separator. Ordinary prose stays prose.
