@@ -593,17 +593,18 @@ class PlanJevWriter:
                 )}]
         if not self.shared:
             self.messages.append({'role':'user','content':'Return JSON.'})
-        from application_state.agent_conversation.retained_conversation import dialogue_messages
-        retained_dialogue = dialogue_messages(turn.graph_context_execution) if self.shared else None
-        history = retained_dialogue if retained_dialogue is not None else [
-            {"role": item["role"], "content": canonical_bytes(
-                {"conversation": item["content"], **({"proposed_work": item["proposed_work"]}
-                 if item["role"] == "assistant" and "proposed_work" in item else {})}).decode()}
-            for item in dialogue
-        ]
         from application_state.agent_conversation.native_plan_work_view import selection_only
         limited = self.shared and selection_only(turn.graph_context_execution)
+        retained_dialogue, history = None, []
         if not limited:
+            from application_state.agent_conversation.retained_conversation import dialogue_messages
+            retained_dialogue = dialogue_messages(turn.graph_context_execution) if self.shared else None
+            history = retained_dialogue if retained_dialogue is not None else [
+                {"role": item["role"], "content": canonical_bytes(
+                    {"conversation": item["content"], **({"proposed_work": item["proposed_work"]}
+                     if item["role"] == "assistant" and "proposed_work" in item else {})}).decode()}
+                for item in dialogue
+            ]
             self.messages = history + self.messages
         self.prompt_components = None
         task = (_conversation_response_task(adapter._broker_execution())

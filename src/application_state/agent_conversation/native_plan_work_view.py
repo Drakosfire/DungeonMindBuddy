@@ -16,13 +16,14 @@ def selection_only(execution):
     from .plan_contextual_targets import current_resolution
 
     choice = current_resolution(execution)
-    if choice is None or choice.requested_work != "write_current_page":
+    if choice is None:
         return False
     if not any(type(event) is NativePlanAuthorScopeObservedV1 and event.scope_observation.selection_only
                for event in execution.events):
         return False
     capture = execution.policy.action.authoring_capture
-    if (choice.placement_selector != "captured" or capture.target_kind != "replace_selection"
+    if ((choice.requested_work == "write_current_page" and choice.placement_selector != "captured")
+            or capture.target_kind != "replace_selection"
             or not capture.selected_text or capture.saved_reply):
         raise ValueError("Selection-only writing requires the captured selection")
     return True
@@ -36,12 +37,12 @@ def semantic_frame(host, execution):
     if set(host) - (REQUIRED | {'schema', 'current_page_draft', 'focused_edit_target', 'authored_references', 'related_authored_pages'}):
         raise ValueError('Unclassified native Plan work fields')
     if selection_only(execution):
-        target = host["focused_edit_target"]
-        if target["selected_text"] != execution.policy.action.authoring_capture.selected_text:
+        selected = execution.policy.action.authoring_capture.selected_text
+        if host["requested_work"] == "write_current_page" and host["focused_edit_target"]["selected_text"] != selected:
             raise ValueError("Selection-only work differs from the captured text")
         return dict(requested_work=host["requested_work"], committed_plan_blocks=[], session_evidence=[],
                     dialogue_reference=[], authored_sources=[], focused_edit_target={
-                        "kind": "replace_selection", "selected_text": target["selected_text"],
+                        "kind": "replace_selection", "selected_text": selected,
                     })
     view = {key: deepcopy(host[key]) for key in ('committed_plan_blocks',
         'dialogue_reference', 'requested_work')}

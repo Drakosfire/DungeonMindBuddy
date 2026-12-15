@@ -1873,7 +1873,8 @@ def _shared_plan_authoring_case(
                     scope = next(alias for alias, candidate in body['state']['scope_hypotheses'].items()
                         if candidate['author_quote']['text'] == 'Preparation')
                 choices = {'location_relation': relation, 'existing_scope': scope,
-                    'page_edit_intent': 'discussion' if routing == 'discuss' else 'page_edit'}
+                    'page_edit_intent': 'unresolved' if limited and routing == 'clarify' else
+                    'discussion' if routing == 'discuss' else 'page_edit'}
                 answers = {name: dict(type='choice', choice=value, confidence=1,
                     probabilities={key: float(key == value) for key in body['questions'][name]['criteria']})
                     for name, value in choices.items()}
@@ -1959,8 +1960,12 @@ def _shared_plan_authoring_case(
                 [packet] = rows
                 prose = packet["content"]
                 assert prose.startswith("# Plan evidence\n\n")
-                assert capture.draft_markdown in prose
-                assert "## Current page draft" in prose
+                if limited:
+                    assert prose.count(capture.selected_text) == 1
+                    assert "Check supplies." not in prose and "## Current page draft" not in prose
+                else:
+                    assert capture.draft_markdown in prose
+                    assert "## Current page draft" in prose
                 assert "## Focused edit target" in prose
                 expected_placement = capture.target_kind
                 assert expected_placement in prose
@@ -2776,8 +2781,25 @@ def test_scene_projection_is_bound_to_the_selected_final_paragraph():
                                  application=SimpleNamespace(**(vars(saved) | difference)))
 
 
-@pytest.mark.parametrize("limited,scene", [(False, True), (True, True), (True, False)])
-def test_scene_election_replays_through_plan_dispatch(limited, scene, plan_adapter, tmp_path, monkeypatch, application_state_dsn):
+def test_selection_only_replay_refuses_extra_messages_and_multipart_content():
+    from application_state.agent_conversation.native_writer import _require_selection_messages
+    from application_state.agent_conversation.native_evidence_view import PLAN_EVIDENCE_HEADING
+
+    frame = dict(role="user", content="{}")
+    prose = dict(role="user", content=PLAN_EVIDENCE_HEADING + "Selected passage")
+    multipart = dict(role="user", content=[dict(type="input_text", text="Other text")])
+    for rows, writing in (([frame, frame, prose], True), ([frame, frame, multipart], True),
+                          ([frame, prose], False), ([multipart], False)):
+        with pytest.raises(ValueError, match="excludes conversation history"):
+            _require_selection_messages(rows, writing=writing)
+
+
+@pytest.mark.parametrize("limited,scene,clarify", [
+    (False, True, False), (True, True, False), (True, False, False), (True, False, True),
+])
+def test_scene_election_replays_through_plan_dispatch(
+    limited, scene, clarify, plan_adapter, tmp_path, monkeypatch, application_state_dsn,
+):
     from application_state.agent_conversation.plan_authoring import text_digest
     from tests.application_state.test_plan_placement import native_paragraph_placement_fixture
 
@@ -2798,6 +2820,21 @@ def test_scene_election_replays_through_plan_dispatch(limited, scene, plan_adapt
     if limited:
         message += " Use only the selected text."
     plan_adapter.request = plan_adapter.request.model_copy(update={"message": message})
+    if limited:
+        from application_state.agent_conversation import native_corpus, retained_conversation
+
+        def forbidden(execution):
+            pytest.fail("Selection-only writer tried to restore prior source excerpts")
+
+        monkeypatch.setattr(native_corpus, "prior_body_writer_supports", forbidden)
+        monkeypatch.setattr(retained_conversation, "native_supports", forbidden)
+        monkeypatch.setattr(retained_conversation, "dialogue_messages", lambda execution: [
+            {"role": "assistant", "content": '{"conversation":"Keep this earlier reply out."}'}])
+    if clarify:
+        _shared_plan_authoring_case(plan_adapter, tmp_path, monkeypatch, "captured", "base",
+            dsn=application_state_dsn, placement_factory=selected, limited=True,
+            routing="clarify", semantic_intent="write_current_page")
+        return
     from application_state.agent_conversation import plan_jev_decision
 
     verify = plan_jev_decision.verify_selection

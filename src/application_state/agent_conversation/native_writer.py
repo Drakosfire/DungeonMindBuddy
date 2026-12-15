@@ -242,11 +242,13 @@ def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passage
         or assertions.input_partial_records(query, execution))
     body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
         passages_only=passages_only or _discussion_passages(execution))
-    body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
-    from .retained_conversation import native_supports
-    body_frame["excerpts"].extend(bodies.model_body_frame_rows(
-        source_authority, (), body_handle,
-        passage_supports=native_supports(execution))["excerpts"])
+    from .native_plan_work_view import selection_only
+    if not selection_only(execution):
+        body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
+        from .retained_conversation import native_supports
+        body_frame["excerpts"].extend(bodies.model_body_frame_rows(
+            source_authority, (), body_handle,
+            passage_supports=native_supports(execution))["excerpts"])
     statement_frame = statements.model_frame_records(query, execution)
     from .native_context import NativePlayWorldPendingV1
 
@@ -443,6 +445,18 @@ def authoring_input(native_context, capability, instruction, operation):
         surface_work=build_work_view(model_work_frame(receipt,execution,**work),execution))
 
 
+def _require_selection_messages(messages, *, writing):
+    from .native_evidence_view import PLAN_EVIDENCE_HEADING
+    if (not isinstance(messages, list) or len(messages) != (3 if writing else 1)
+            or any(not isinstance(row, dict) or set(row) != {"role", "content"}
+                   or row["role"] != "user" or not isinstance(row["content"], str)
+                   or row["content"].startswith(PLAN_EVIDENCE_HEADING) == writing
+                   for row in messages)):
+        raise ValueError("Selection-only writing excludes conversation history")
+    if writing and not all(isinstance(strict_json(row["content"]), dict) for row in messages):
+        raise ValueError("Selection-only writing requires three JSON frames")
+
+
 def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None):
     """One actual producer packet, selected by the stored operation."""
     from .native_execution import NativeBuildActionV1
@@ -568,9 +582,8 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     limited = selection_only(prefix)
     messages = body.get('input')
     if limited:
-        if (not isinstance(messages, list) or len(messages) != 3
-                or any(set(row) != {"role", "content"} or row["role"] != "user" for row in messages)):
-            raise ValueError("Selection-only writing excludes conversation history")
+        writing = expected_work["requested_work"] == "write_current_page"
+        _require_selection_messages(messages, writing=writing)
     else:
         validate_dialogue_request(prefix, body)
     prose_host = prose_frame = prose_work = None
@@ -727,9 +740,11 @@ def read_evidence_records(prefix, frame, *, passages_only=False):
 def _read_evidence_records(prefix, frame, supports, *, passages_only):
     from dataclasses import replace
 
-    supports += bodies.prior_body_writer_supports(prefix)
-    from .retained_conversation import native_supports
-    supports += native_supports(prefix)
+    from .native_plan_work_view import selection_only
+    if not selection_only(prefix):
+        supports += bodies.prior_body_writer_supports(prefix)
+        from .retained_conversation import native_supports
+        supports += native_supports(prefix)
     statement_reads = statements.selected_read_records(prefix)
     assertion_reads = _writer_assertion_reads(prefix, passages_only=passages_only)
     return dict(body_excerpts=tuple(replace(support, handle=row['excerpt_handle']) for row, support in

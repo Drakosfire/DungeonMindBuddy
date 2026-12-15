@@ -1021,3 +1021,14 @@ The earlier intent decision can still see the Plan title and dialogue.
 Check the outbound writer request and replay for ordinary prose and Scene
 replacement. Keep PLAN-CARDS-1 open until a mounted observation independently
 establishes both writer input and absence of unrelated acquisitions.
+
+At 80d750d1fe6, mounted sample `restrict3-e542a3e1` recorded a selection-only
+opening vote and one writer call for Prep. The proposal passed all card checks
+except source exclusivity (unproven). Both PAGE-EDIT-3 cases passed. CLARIFY-1/2
+remain unproven on meaning and side effects. Median 3,085 ms vs 2,830 pre-Pi,
+Prep 5,683 vs 5,383. Five gpt-6-luna calls used 9,419 input and 717 output tokens.
+Eleven Jev 1.14.0 calls used 13,291 input and 1,672 output tokens. Full cost
+unavailable. The lab removed the seed and reader. Review found that changing
+to clarification could restore the full context. Keep the restriction through
+fallback and require exactly one matching prose message for that path or three
+JSON messages for editing. Reject extra or multipart history on replay.
