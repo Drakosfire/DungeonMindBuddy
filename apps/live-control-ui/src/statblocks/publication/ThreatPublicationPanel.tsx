@@ -84,23 +84,8 @@ export function ThreatPublicationPanel({ draft, api, storage, onDockModelChange 
           if (!cancelled) setHistory({ scope, phase: "empty" });
           return;
         }
-        const value: unknown = JSON.parse(raw);
-        const parsed = parseThreatPublicationSession(value);
-        requireMatch(parsed !== null && typeof value === "object" && value !== null);
-        const carried = value as Record<string, unknown>;
-        requireMatch(parsed.draft_id === draft.draft_id
-          && Number.isInteger(parsed.draft_version)
-          && ["draft_id", "operation_id", "resolution_id", "proposal_id", "commit_id"].every(
-            (field) => carried[field] === parsed[field as keyof ThreatPublicationWorkbenchSessionV1],
-          )
-          && [parsed.operation_id, parsed.resolution_id, parsed.proposal_id, parsed.commit_id].every(
-            (id) => id === null || (id.trim().length > 0 && id === id.trim()),
-          )
-          && (!parsed.proposal_id || !!parsed.resolution_id)
-          && (!parsed.commit_id || (!!parsed.proposal_id && !!parsed.resolution_id))
-          && (parsed.stage !== "identity" || !!parsed.resolution_id)
-          && (parsed.stage !== "proposal" || !!parsed.proposal_id)
-          && (parsed.stage !== "commit" || !!parsed.commit_id));
+        const parsed = parseThreatPublicationSession(JSON.parse(raw), draft.draft_id);
+        requireMatch(parsed !== null);
         pointer = parsed;
         const exactPointer = () => {
           if (cancelled) return false;
