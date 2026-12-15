@@ -1,0 +1,96 @@
+"""Run a hash-verified, offline control in a fresh process."""
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import time
+
+from evals.srd_research import MODELS, policy, verify
+
+CONTROL = {
+    "inputs.json": "fa4a8eca6836ff5522c659141be3fc81b7ba65049cf803cd262da8439c74f02c",
+    "claim-vectors-de2ab44.npy": "43ab917fe49514c38582a3ed0652678a379dcbfd68d04ea9ed73f71394171a56",
+    "passage-vectors.npy": "c0d5074cd32d9a143e3dd6cf1ac14855d59dad71736f12fb289f49fe2818d925",
+}
+PROFILE = {
+    "search": "mpnet-bm25",
+    "knowledge": "reviewed-claims",
+    "index": "passage-and-claim",
+    "passages": "historical",
+    "seeds": "protected",
+    "reranking": "ettin-residual",
+    "decomposition": "subqueries",
+    "dependencies": "typed-followups",
+    "tables": "row-and-governing-prose",
+}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("plan", "fixture", "benchmark", "evidence", "output"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    if os.environ.get("PYTHONHASHSEED") != "0":
+        parser.error("Use PYTHONHASHSEED=0 for reproducible lexical ties")
+    if args.output.exists():
+        parser.error("Use a new output directory")
+    gate = policy()
+    root = args.fixture.resolve()
+    verify(gate, root, CONTROL)
+    files = sorted(
+        p
+        for model in ("mpnet", "ettin")
+        for p in (root / model).rglob("*")
+        if p.is_file()
+    )
+    inventory = "".join(f"{p.relative_to(root)} {gate.digest(p)}\n" for p in files)
+    if hashlib.sha256(inventory.encode()).hexdigest() != MODELS:
+        raise ValueError("Model snapshot mismatch")
+    b = args.benchmark
+    frozen = dict(
+        benchmark=gate.digest(b / "benchmark/queries.json"),
+        evaluation=gate.digest(b / "benchmark/evaluation.json"),
+        scoring=gate.digest(b / "score.py"),
+        crosswalk=gate.digest(b / "map.json"),
+        writer="off",
+    )
+    with gate.experiment(
+        "srd-retrieval", args.plan, args.evidence, PROFILE, frozen
+    ) as receipt:
+        args.output.mkdir()
+        print("Admitted", receipt, flush=True)
+        os.environ.update(
+            PRECISION_INPUT=str(root),
+            PRECISION_MPNET=str(root / "mpnet"),
+            PRECISION_ETTIN=str(root / "ettin"),
+            HF_HUB_OFFLINE="1",
+            TRANSFORMERS_OFFLINE="1",
+            CUDA_VISIBLE_DEVICES="",
+        )
+        start = time.perf_counter()
+        from .pipeline import search
+
+        init = time.perf_counter() - start
+        with (args.output / "packets.jsonl").open("x") as stream:
+            for j, q in enumerate(gate.load(b / "benchmark/queries.json"), 1):
+                row = search(q["question"])
+                print(json.dumps(dict(id=q["id"], **row)), file=stream, flush=True)
+                if j % 10 == 0:
+                    print(j, flush=True)
+        (args.output / "summary.json").write_text(
+            json.dumps(
+                dict(
+                    count=j,
+                    load=init,
+                    elapsed=time.perf_counter() - start,
+                    writer_calls=0,
+                    receipt=receipt.name,
+                )
+            )
+        )
+
+
+if __name__ == "__main__":
+    main()
