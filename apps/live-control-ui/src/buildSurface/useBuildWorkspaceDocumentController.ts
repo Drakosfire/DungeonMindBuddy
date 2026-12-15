@@ -795,7 +795,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
         persistPendingImportDocumentId(null);
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
-        void refreshManagedWorlds();
+        if (worldCreated) void refreshManagedWorlds();
         if (!current()) return;
         const created = await createControllerRef.current.create({
           ...buildWorldbuildingCreateIntent(title, scope.campaignId, scope.worldId),
@@ -888,7 +888,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       try {
         const scope = await resolveBuildDestinationScope(destination);
         worldCreated = scope.createdNewWorld;
-        void refreshManagedWorlds();
+        if (worldCreated) void refreshManagedWorlds();
         const campaign = scope.campaignId;
         const worldId = scope.worldId;
 
