@@ -1648,7 +1648,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 choices = question['criteria']
                 if name == "intended_passage":
                     assert "earlier_account" not in body["state"]
-                    query = body["state"].get("destination_answer")
+                    query = body["state"].get("destination_answer") or "dusk" in body["state"].get(
+                        "latest_author_reply", "")
                     choice = "unresolved"
                     if query or failure == "native_offer":
                         detail = "at dusk" if query else "source-local episode"
@@ -1662,8 +1663,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     choice = "original" if not answer or body["state"]["passages"][name]["title"] in answer else "mention"
                     if getattr(writer, "mistaken_first", False):
                         choice = "original" if "at dawn" in body["state"]["passages"][name]["text"] else "mention"
-                    if getattr(writer, "revision_relation", None) == "passage":
-                        assert "identifies a passage" in question["instructions"]
+                    if "dusk" in body["state"].get("latest_author_reply", "") or getattr(writer, "revision_relation", None) == "passage":
                         choice = "original" if "at dusk" in body["state"]["passages"][name]["text"] else "mention"
                     if failure == "native_offer":
                         choice = "original" if "source-local episode" in body["state"]["passages"][name]["text"] else "mention"

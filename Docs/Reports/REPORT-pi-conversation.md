@@ -1560,3 +1560,22 @@ excluded title as a deliberately misclassified answer. Check all candidate
 titles before narrowing. Interrupted mounted run narrow7193-c4458066 is
 excluded. All five remaining idle database identities matched the manifests.
 Removal of the databases and dedicated reader verified.
+
+### Keep the detail in an acceptance
+
+[Crossing and Mixed live](https://github.com/Drakosfire/DungeonMindBuddy/pull/7193#issuecomment-7726478206)
+on 617544cc9a7 saved dusk after the first answer in Crossing. In Mixed,
+the first “Do it” was classified unclear. “The one at dawn” was classified
+accept. The comparison received the original correction and offer but
+lost the actual answer. Seven incidental mentions and two original passages
+correctly narrowed to one page. Only the repeated answer reached the writer.
+Both saves survived reload. A second open tab caused a retained-draft warning
+in Crossing. Keep that separate from the passage decision.
+
+Carry the current reply into the same comparison whenever acceptance
+must distinguish passages on a page. The accepted correction still owns
+the wording. Test both paragraph orders. Six direct jev-1.14.0 probes
+(5,114 input / 762 output, cost unavailable) kept both bare acceptances
+unresolved and selected dusk for both short answers and both detailed
+acceptances. Mounted narrowfinal-25ae51f6 on #7193 retained two passing
+variants and five unproven cases. See the PR for the manifest and usage.
