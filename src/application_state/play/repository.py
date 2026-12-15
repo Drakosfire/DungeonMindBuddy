@@ -179,28 +179,25 @@ def get_manifest(conn: psycopg.Connection, run_id: UUID) -> PlayRunManifest | No
 
 
 def replace_manifest(conn: psycopg.Connection, manifest: PlayRunManifest) -> PlayRunManifest:
-    conn.execute(
-        f"""
-        INSERT INTO play.run_manifest ({_MANIFEST_COLUMNS})
-        VALUES (
-            %(run_id)s, %(playable_work_object_id)s, %(playable_revision_n)s,
-            %(playable_work_revision_id)s, %(playable_content_sha256)s,
-            %(manifest)s, %(sealed_at)s
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"""
+            UPDATE play.run_manifest
+            SET playable_work_object_id = %(playable_work_object_id)s,
+                playable_revision_n = %(playable_revision_n)s,
+                playable_work_revision_id = %(playable_work_revision_id)s,
+                playable_content_sha256 = %(playable_content_sha256)s,
+                manifest = %(manifest)s,
+                sealed_at = %(sealed_at)s
+            WHERE run_id = %(run_id)s
+            RETURNING {_MANIFEST_COLUMNS}
+            """,
+            {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
         )
-        ON CONFLICT (run_id) DO UPDATE SET
-            playable_work_object_id = EXCLUDED.playable_work_object_id,
-            playable_revision_n = EXCLUDED.playable_revision_n,
-            playable_work_revision_id = EXCLUDED.playable_work_revision_id,
-            playable_content_sha256 = EXCLUDED.playable_content_sha256,
-            manifest = EXCLUDED.manifest,
-            sealed_at = EXCLUDED.sealed_at
-        """,
-        {**manifest.model_dump(), "manifest": Jsonb(manifest.manifest)},
-    )
-    loaded = get_manifest(conn, manifest.run_id)
-    if loaded is None:
+        row = cur.fetchone()
+    if row is None:
         raise ApplicationStateIntegrityError("play.run_manifest replace did not persist")
-    return loaded
+    return _manifest_from_row(row)
 
 
 def cas_replace_progress(

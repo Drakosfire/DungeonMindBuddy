@@ -204,6 +204,7 @@ def test_bad_owner_or_pin_fails_before_progress_mutation(
 
 
 def test_world_run_rebase_checks_same_owner_and_run_revision_cas(
+    monkeypatch: pytest.MonkeyPatch,
     application_state_dsn: str,
 ) -> None:
     work_object, _first_revision, created = _create_world_run(historical=True)
@@ -219,6 +220,18 @@ def test_world_run_rebase_checks_same_owner_and_run_revision_cas(
         expected_revision=work_object.object_revision,
     )
     assert target_work_object.world_id == "demo-world-a"
+    reads = []
+    execute = psycopg.Cursor.execute
+
+    def observe(cursor, query, *args, **kwargs):
+        sql = str(query).lower().strip()
+        if sql.startswith("select") and any(table in sql for table in (
+            "play.run_manifest", "play.session_preparation", "combat.run_scene_encounter",
+        )):
+            reads.append(sql)
+        return execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", observe)
     rebased = rebase_world_play_run(
         world_id="demo-world-a",
         run_id=RUN_ID_A,
@@ -226,6 +239,7 @@ def test_world_run_rebase_checks_same_owner_and_run_revision_cas(
         target_playable_revision=target_revision.revision_n,
         target_playable_content_sha256=target_revision.content_sha256,
     )
+    assert len(reads) == 2  # One encounter guard and one source manifest read.
     assert rebased.world_id == "demo-world-a"
     assert rebased.run.run_revision == progressed.run.run_revision + 1
     assert rebased.run.playable_revision_n == target_revision.revision_n

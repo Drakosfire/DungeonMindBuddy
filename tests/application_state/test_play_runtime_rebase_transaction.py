@@ -94,7 +94,9 @@ def test_rebase_exact_replay_does_not_mutate_again(
     assert same_head == first
 
 
+@pytest.mark.parametrize("missing_manifest", [False, True])
 def test_rebase_failure_before_commit_leaves_source_and_writes_no_intent(
+    missing_manifest: bool,
     tmp_path: Path,
     application_state_dsn: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -104,11 +106,20 @@ def test_rebase_failure_before_commit_leaves_source_and_writes_no_intent(
     source_manifest = get_play_run_reference_manifest(RUN_ID_A)
     target_revision, target_sha = _advance_to_surviving_target(tmp_path, snapshot)
 
-    def explode(*_args, **_kwargs):
+    from application_state.play import repository
+
+    replace = repository.replace_manifest
+
+    def explode(conn, manifest):
+        if missing_manifest:
+            conn.execute("DELETE FROM play.run_manifest WHERE run_id = %s", (manifest.run_id,))
+            return replace(conn, manifest)
         raise RuntimeError("forced rebase manifest replace failure")
 
     monkeypatch.setattr("application_state.play.repository.replace_manifest", explode)
-    with pytest.raises(RuntimeError, match="forced rebase manifest replace failure"):
+    error = PlayRunRebaseError if missing_manifest else RuntimeError
+    message = "replace did not persist" if missing_manifest else "forced rebase manifest replace failure"
+    with pytest.raises(error, match=message):
         rebase_or_replay_play_run(
             run_id=RUN_ID_A,
             expected_run_revision=created.run_revision,
