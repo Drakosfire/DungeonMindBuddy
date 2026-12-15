@@ -315,16 +315,13 @@ function DecisionBranches({ deck, choice, selectedOptionId, locked, onFollow }: 
   locked: boolean;
   onFollow?: (scene: NativeRunbookSceneV2) => void;
 }) {
-  const branch = choiceBranchRelevance(deck, choice);
-  const activatedTargets = new Set(deck.manifest.edges.filter(edge =>
-    edge.option_id === selectedOptionId && edge.effect === "activate").map(edge => edge.target_id));
+  const branch = useMemo(() => choiceBranchRelevance(deck, choice, selectedOptionId),
+    [deck, choice, selectedOptionId]);
   const shown = new Set<string>();
   return branch.length ? (
     <ul className="play-decision-relevance" data-testid="play-decision-relevance">
       {branch.map(row => {
-        const destination = onFollow && activatedTargets.has(row.targetId)
-          ? sceneInAnyBeat(deck, row.targetId) ?? deck.beats.find(beat => beat.id === row.targetId)?.scenes[0]
-          : null;
+        const destination = onFollow && row.destination;
         const follow = destination && destination.id !== deck.currentSceneId && !shown.has(destination.id);
         if (follow) shown.add(destination.id);
         return <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>

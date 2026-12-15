@@ -280,10 +280,11 @@ function WorldHarness({ initialRun = worldRunRecord(), kind }: { initialRun?: Wo
   );
 }
 
+beforeEach(() => localStorage.clear());
+
 describe("PlayCurrentMomentCockpit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    localStorage.clear();
   });
 
   afterEach(() => {
@@ -2065,6 +2066,22 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     });
     const destination = await screen.findByRole("heading", { name: "Tunnel Pursuit" });
     await waitFor(() => expect(destination).toHaveFocus());
+  });
+
+  it("resolves selected branches once and skips unchanged edges during note edits", () => {
+    const progress = breachProgress({ selections: { "choice:surviving-brood": "option:follow-brood" } });
+    const deck = { ...readyBreachDeck(breachRun({ progress })), run: worldRunRecord({ progress }) };
+    const read = vi.fn();
+    deck.manifest.edges = deck.manifest.edges.map(edge => ({
+      ...edge, get option_id() { read(); return edge.option_id; },
+    }));
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle"
+      onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Continue to Tunnel Pursuit" })).toBeVisible();
+    expect(read).toHaveBeenCalledTimes(deck.manifest.edges.length);
+    read.mockClear();
+    fireEvent.change(sceneNoteField(), { target: { value: "Watch the gate" } });
+    expect(read).not.toHaveBeenCalled();
   });
 
   it("keeps an inspected outcome read-only and follows it through the World progress writer from the current card", async () => {

@@ -1457,3 +1457,9 @@ An unchanged render with two saved groups and Courtyard inspected made four find
 Reviewed apps/live-control-ui/src/playSurface/currentMoment/PlayCockpitPanels.tsx 90–end and decisionInteractionModel.ts 40–47. Keep valid selection checks, deck order, note trimming, first-match scene identity, beat fallback and inspection actions. Resolve selected targets while scanning notes once. A closed record or one without scene-linked choices allocates no lookup map.
 
 PlayCurrentMomentCockpit.test.tsx measured 900 scene ID reads before and 40 after for 40 rooms with one recorded choice each plus a missing target. Verified the last room opens and the missing target has no action. Both focused files (163 cases) and both TypeScript checks passed. Counts exclude browser rendering costs.
+
+### Adventure decision branches at 676860faff5
+
+Reviewed apps/live-control-ui/src/playSurface/currentMoment/decisionInteractionModel.ts 1–109, decisionInteractionModel.test.ts 180–233 and 269–end, PlayCurrentMomentCockpit.tsx 311–340, 410–416 and 1054–1063. Keep choice membership checks, selection no-ops, authored order, final relevance, fallback labels, deduplicated follow actions and read-only inspection. Replace separate title, target ID and activation scans with one edge pass per selected choice and a deck walk that stops when all targets resolve. Reuse while deck, choice and selection are unchanged.
+
+For three edges PlayCurrentMomentCockpit.test.tsx measured option ID reads of 12 on mount and 12 while opening and editing a note before, 3 and 0 after. The new draft exposed storage leaking into the later note gate case. Reset test storage before every case in that file. All 176 focused cases and both TypeScript checks passed. No wall-clock estimate.

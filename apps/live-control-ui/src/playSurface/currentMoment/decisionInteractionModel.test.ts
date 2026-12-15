@@ -10,8 +10,6 @@ import type {
 import { BREACH_DOGFOOD_RUNBOOK_MARKDOWN, breachDogfoodManifestV2 } from "../../test/breachDogfoodFixture";
 import {
   choiceBranchRelevance,
-  choiceTargetIds,
-  humanTitleForTarget,
   operableDecisions,
   optionInChoice,
   planClearSelection,
@@ -186,7 +184,7 @@ describe("decisionInteractionModel", () => {
 
   it("derives the Decision target set from every authored Option", () => {
     const deck = breachDeck();
-    expect(choiceTargetIds(deck.beats[0]!.choices[0]!, deck.manifest.edges)).toEqual([
+    expect(choiceBranchRelevance(deck, deck.beats[0]!.choices[0]!, undefined).map(row => row.targetId)).toEqual([
       "scene:tunnel-pursuit",
       "beat:lower-tunnels",
     ]);
@@ -196,9 +194,9 @@ describe("decisionInteractionModel", () => {
     const deck = breachDeck(runRecord({
       progress: progress({ selections: { "choice:surviving-brood": "option:follow-brood" } }),
     }));
-    expect(choiceBranchRelevance(deck, deck.beats[0]!.choices[0]!)).toEqual([
-      { targetId: "scene:tunnel-pursuit", title: "Tunnel Pursuit", relevance: "emphasized" },
-      { targetId: "beat:lower-tunnels", title: "Lower Tunnels", relevance: "emphasized" },
+    expect(choiceBranchRelevance(deck, deck.beats[0]!.choices[0]!, "option:follow-brood")).toEqual([
+      { targetId: "scene:tunnel-pursuit", title: "Tunnel Pursuit", relevance: "emphasized", destination: deck.beats[0].scenes[1] },
+      { targetId: "beat:lower-tunnels", title: "Lower Tunnels", relevance: "emphasized", destination: deck.beats[1].scenes[0] },
     ]);
   });
 
@@ -206,7 +204,7 @@ describe("decisionInteractionModel", () => {
     const deck = breachDeck(runRecord({
       progress: progress({ selections: { "choice:surviving-brood": "option:seal-breach" } }),
     }));
-    expect(choiceBranchRelevance(deck, deck.beats[0]!.choices[0]!)).toEqual([
+    expect(choiceBranchRelevance(deck, deck.beats[0]!.choices[0]!, "option:seal-breach")).toEqual([
       { targetId: "scene:tunnel-pursuit", title: "Tunnel Pursuit", relevance: "de-emphasized" },
       { targetId: "beat:lower-tunnels", title: "Lower Tunnels", relevance: "default" },
     ]);
@@ -223,7 +221,7 @@ describe("decisionInteractionModel", () => {
         "scene:tunnel-pursuit": "emphasized",
       },
     };
-    expect(choiceBranchRelevance(withActivationWin, withActivationWin.beats[0]!.choices[0]!)[0]).toEqual({
+    expect(choiceBranchRelevance(withActivationWin, withActivationWin.beats[0]!.choices[0]!, "option:seal-breach")[0]).toEqual({
       targetId: "scene:tunnel-pursuit",
       title: "Tunnel Pursuit",
       relevance: "emphasized",
@@ -267,10 +265,13 @@ describe("decisionInteractionModel", () => {
     expect(planClearSelection(start, brood)).toEqual({ kind: "noop" });
   });
 
-  it("maps Beat and Scene target IDs to authored titles", () => {
+  it("keeps edge order and unknown labels when a later option activates a shared target", () => {
     const deck = breachDeck();
-    expect(humanTitleForTarget(deck, "beat:lower-tunnels")).toBe("Lower Tunnels");
-    expect(humanTitleForTarget(deck, "scene:north-gate")).toBe("North Gate");
-    expect(humanTitleForTarget(deck, "beat:unknown")).toBe("beat:unknown");
+    const [scene, beat, suppress] = deck.manifest.edges;
+    deck.manifest.edges = [beat, { ...beat, target_id: "beat:unknown" }, suppress, scene];
+    const rows = choiceBranchRelevance(deck, deck.beats[0].choices[0], "option:follow-brood");
+    expect(rows.map(row => row.title)).toEqual(["Lower Tunnels", "beat:unknown", "Tunnel Pursuit"]);
+    expect(rows[1].destination).toBeUndefined();
+    expect(rows[2].destination?.id).toBe("scene:tunnel-pursuit");
   });
 });
