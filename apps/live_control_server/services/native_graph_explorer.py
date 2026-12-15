@@ -664,9 +664,12 @@ def _summary(payload: dict[str, Any]) -> str:
     )
 
 
-def _existing_edge(payload: dict[str, Any], graph_value: dict[str, Any]) -> bool:
+def _existing_edge(
+    payload: dict[str, Any], graph_value: dict[str, Any], *, assertion_id: str | None = None
+) -> bool:
     return any(
-        edge["source_id"] == payload["source_id"]
+        (assertion_id is None or edge["id"] == assertion_id)
+        and edge["source_id"] == payload["source_id"]
         and edge["target_id"] == payload["target_id"]
         and edge["predicate"] == payload["predicate"]
         for edge in graph_value["graph"]["edges"]
@@ -1250,6 +1253,11 @@ def _committed_response(
     current = _graph_envelope(bound, principal)
     response = _status_response(record, "committed", graph_value=current)
     if record["request"]["kind"] == "connect":
+        # The receipt proves the original commit. Only link its exact edge
+        # when the caller can still see it in the current projection.
+        assertion_id = receipt["assertion_id"]
+        if assertion_id and _existing_edge(record["request"], current, assertion_id=assertion_id):
+            response["assertion_id"] = assertion_id
         return response
     created_node_id = (record.get("committed") or {}).get("created_node_id")
     if not isinstance(created_node_id, str):

@@ -488,6 +488,12 @@ def test_registered_connection_is_published_as_exact_native_predicate(explorer, 
         if edge["predicate"] == "located_in"
     )
     assert edge["source_id"] == ids["alice"] and edge["target_id"] == ids["tower"]
+    assert result.json()["assertion_id"] == edge["id"]
+    replay = explorer.client.post("/api/live/native-graph-explorer/operations/read", json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["assertion_id"] == edge["id"]
+    assert "created_node_id" not in replay.json()
+    assert replay.json()["graph"]["graph"]["revision_id"] == result.json()["graph"]["graph"]["revision_id"]
     publication = x.lane.repo.get_prospective_publication(
         x.bound["native_world_id"],
         service._publication_id(request["operation_id"], x.principal.subject, x.bound),
@@ -508,8 +514,36 @@ def test_registered_connection_is_published_as_exact_native_predicate(explorer, 
     assert row["predicate"] == "dnd5e:located_in"
 
 
-def test_opted_in_custom_connection_uses_only_actual_open_namespace(explorer):
-    x = explorer
+@pytest.mark.parametrize("change", ["hidden", "reversed", "other_predicate", "different_assertion"])
+def test_connection_receipt_requires_the_same_visible_directed_assertion(explorer, monkeypatch, change):
+    request, _, committed = _publish_custom_connection(explorer)
+    body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
+    assertion_id = committed["assertion_id"]
+    original = service._graph_envelope
+
+    def changed_view(bound, principal, **kwargs):
+        envelope = original(bound, principal, **kwargs)
+        edges = envelope["graph"]["edges"]
+        edge = next(item for item in edges if item["id"] == assertion_id)
+        if change == "hidden":
+            edges.remove(edge)
+        elif change == "reversed":
+            edge["source_id"], edge["target_id"] = edge["target_id"], edge["source_id"]
+        elif change == "other_predicate":
+            edge["predicate"] = "located_in"
+        else:
+            edge["id"] = "other"
+        return envelope
+
+    monkeypatch.setattr(service, "_graph_envelope", changed_view)
+    replay = explorer.client.post("/api/live/native-graph-explorer/operations/read", json=body)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["status"] == "committed"
+    assert "assertion_id" not in replay.json()
+    assert "created_node_id" not in replay.json()
+
+
+def _publish_custom_connection(x):
     ids = _seed_objects(x)
     graph = _read(x).json()["graph"]
     request = {
@@ -530,9 +564,15 @@ def test_opted_in_custom_connection_uses_only_actual_open_namespace(explorer):
     committed = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
     assert committed.status_code == 200, committed.text
     assert committed.json()["status"] == "committed"
+    return request, ids, committed.json()
+
+
+def test_opted_in_custom_connection_uses_only_actual_open_namespace(explorer):
+    x = explorer
+    request, ids, committed = _publish_custom_connection(x)
     edge = next(
         item
-        for item in committed.json()["graph"]["graph"]["edges"]
+        for item in committed["graph"]["graph"]["edges"]
         if item["source_id"] == ids["alice"] and item["target_id"] == ids["tower"]
     )
     assert edge["predicate"] == "works_at"
