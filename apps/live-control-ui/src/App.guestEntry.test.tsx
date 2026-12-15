@@ -73,10 +73,6 @@ vi.mock("./tiptap/MarkdownEditorCore", async importOriginal => {
   };
 });
 
-vi.mock("./agentInteraction/IndexAgentConversation", () => ({
-  IndexAgentConversation: () => <div data-testid="hosted-index-agent" />,
-}));
-
 function response(status: number, payload: unknown): Response {
   const make = (): Response => ({
     ok: status >= 200 && status < 300,
@@ -259,13 +255,13 @@ describe("canonical local guest entry", () => {
 
     expect(await screen.findByRole("button", { name: "Lina, person" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /buddy graph playground/i })).toBeInTheDocument();
-    expect(screen.queryByTestId("hosted-index-agent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-interaction-open")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     expectOnlyScopedIndexCalls(fetchMock);
 
     await user.click(await screen.findByText("Existing browser-only Worlds and notes"));
     expect(await screen.findByRole("button", { name: "Mara Venn, person" })).toBeInTheDocument();
-    expect(screen.queryByTestId("hosted-index-agent")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("agent-interaction-open")).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.every(([path]) => String(path) === "/api/auth/session"
       || String(path).startsWith("/api/live/index-graph/"))).toBe(true);
 
@@ -695,6 +691,7 @@ describe("canonical local guest entry", () => {
     window.history.replaceState({}, "", "/?world=world-a");
     render(<App />);
     expect(await screen.findByRole("heading", {name: "Welcome back"})).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-interaction-open")).not.toBeInTheDocument();
     expect(await screen.findByRole("link", {name: "Continue Owned World"})).toHaveAttribute("href", "/build?world=world-a");
     expect(screen.queryByRole("heading", {name: "Your world, ready for the table."})).not.toBeInTheDocument();
     expect(screen.queryByRole("img", {name: /lamplit watermill/i})).not.toBeInTheDocument();

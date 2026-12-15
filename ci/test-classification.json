@@ -50,7 +50,6 @@
       "apps/live-control-ui/src/agentInteraction/ConversationRecovery.test.tsx",
       "apps/live-control-ui/src/agentInteraction/turnDelivery.test.ts",
       "apps/live-control-ui/src/agentInteraction/ConversationRetryAttempts.test.tsx",
-      "apps/live-control-ui/src/agentInteraction/IndexAgentConversation.test.tsx",
       "apps/live-control-ui/src/agentInteraction/WorldAgentConversation.loading.test.tsx",
       "apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx",
       "apps/live-control-ui/src/agentInteraction/agentSurfaceContextRequest.test.ts",

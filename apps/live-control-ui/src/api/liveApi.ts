@@ -19,8 +19,6 @@ import type {
   CitationFreshnessRequest,
   CitationFreshnessResponse,
   LiveQueryResponse,
-  IndexAgentTurnRequestV1,
-  IndexAgentTurnResponseV1,
   WorldPlanGraphContextFailureV1,
   WorldAgentConversationHistoryResponse,
   WorldAgentNewConversationRequestV1,
@@ -2459,15 +2457,6 @@ export async function postWorldGraphRecapContextReadV2(
   }
   throw new LiveApiError("Open related recap context from a saved answer.", 410, {
     code: "recap_context_retired",
-  });
-}
-
-export async function postIndexAgentTurn(
-  request: IndexAgentTurnRequestV1,
-): Promise<IndexAgentTurnResponseV1> {
-  return apiFetch<IndexAgentTurnResponseV1>("/api/live/agent/turn", {
-    method: "POST",
-    body: JSON.stringify(request),
   });
 }
 

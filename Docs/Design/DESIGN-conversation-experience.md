@@ -19,10 +19,10 @@ The composer has one primary Send action. The surface supplies the active work o
 | Build | A source, authored page, or draft | Eligible signed-in discussion requests can show both retrieval and incremental answer text. Construction events can separately update a proposed object. |
 | Plan | The session preparation document and relevant selection | A streamed Ask can show retrieval. Answer prose arrives with the completed result or saved history. |
 | Play | The admitted run and its session context | A streamed question can show retrieval. The completed answer becomes readable through the terminal or history path. |
-| Index | The Index question and its context | Its separate Ask controller waits for a JSON response. |
+| Home and Graph playground | World selection or graph exploration | Neither mounts a chat composer. The Index turn endpoint remains available to authorized API callers. |
 | Hosted guest | No AI access | AI conversation is unavailable in guest sessions. |
 
-See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts), and [Index controller](../../apps/live-control-ui/src/agentInteraction/IndexAgentConversation.tsx).
+See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), and [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts).
 
 In Conversation history, select a conversation and choose **Delete permanently** from its actions. For multiple conversations, select them and choose **Delete selected permanently**. Each action immediately submits deletion of the selected conversations and their chat-owned content. Saved World work remains available. The existing Trash filter lets readers restore or delete conversations already there.
 
@@ -62,6 +62,6 @@ The desired handoff keeps one assistant message anchored to its turn. The first 
 - Complete a turn while graph beats remain queued, after the last beat, with the trail collapsed, and while inspecting a node. Check focus, answer position, access to the trail, and the absence of duplicate user or assistant messages.
 - Follow the latest exchange, then repeat while scrolled back. Exercise a narrow side dock, bottom dock, and floating dock with a long answer. Check the first sentence stays readable and earlier history stays put until the reader chooses to jump.
 - Deliver history before the terminal and reverse the order. Disconnect after the first fragment, reload, and switch conversations during delivery. Verify one saved answer or an accurate recovery state, with no stale text in the destination and no automatic resend.
-- Exercise terminal-only Index questions, an object-producing Build turn, keyboard inspection, and reduced motion. Check that status, evidence, and review controls correspond to the actual work performed.
+- Exercise terminal-only Index questions through the API, an object-producing Build turn, keyboard inspection, and reduced motion. Check that status, evidence, and review controls correspond to the actual work performed.
 
 Existing [stream-reader tests](../../apps/live-control-ui/src/api/buildConstructionStream.test.ts), [graph playback tests](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.test.tsx), and [shared host integration tests](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) cover parts of this sequence. The [browser timing recorder](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts) and [production retrieval evidence](../Reports/evidence/retrieval-live-published-terms-4ac985e2d8.json) help locate delays. A render mark alone cannot establish that text was visible in the reader’s viewport. Use a real send and observe the handoff for that claim.
