@@ -1109,3 +1109,9 @@ Before, the aggregate and agent each parsed the same manifest and the agent repe
 Reviewed agent_play_surface_context.py 70–76, 559–705, 841–893 and 1040–1155, agent_turn_service.py 6158–6193, agent_conversation/types.py 387–405 and 590–618 and test_agent_play_surface_context.py 577–626 and 702–828. Repository search found only tests requesting new V1 receipts. Remove that producer and the committed object it alone retained. Preserve decoding and reconstruction of historical pins. Exercise the real V2 session path for new turns and build an independent old receipt from persisted fixture identities for replay.
 
 16 focused cases passed. Three initially expected an obsolete filesystem argument, corrected to the keyword-only World lookup. Both Plan and Runbook fixtures cover metadata and body changes, progress advancement, foreign Worlds and corrupt revision pins. No shipped call site changed or runtime speedup claimed.
+
+### Adventure progress writes and rebase against 34eec221401
+
+Reviewed src/application_state/play/service.py 150–310, 575–644 and 721–822, services/play_run_registry.py 923–957, play_run_reference_manifest.py 415–479, tests/test_play_session_forks.py 1–51 and tests/test_world_play_runs_v2.py 760–816 and 1055–1124. Retain the validated source model from the locked transaction. Validate the target document once for run identity, grammar comparison and admission of existing progress. Preserve incoming progress checks and source corruption rejection, even on replay.
+
+FastAPI PUT with disposable PostgreSQL measured manifest payload parses of 2 → 1 for a progress save and 4 → 2 for a rebase. Both assertions failed on the base at those original counts. 24 focused cases plus eight rebase transaction cases passed including stale revisions, fork transitions, racing edits, corrupt progress and manifests, rollback, both grammar mismatch directions and exact replay. No wall-clock claim.
