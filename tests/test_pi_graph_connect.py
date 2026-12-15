@@ -279,7 +279,7 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
     question = connect.bind(prior, view)
     dialogue = (dict(role="user", content=prior), dict(role="assistant", content=question))
     command = connect.ConnectRequest(answer, dialogue, lambda: adjacent)
-    binding = connect.bind_followup(command, view, prior)
+    binding, _ = connect.bind_conversation(command, view, (prior,))
     if not expected:
         assert binding == question
         return
@@ -296,6 +296,34 @@ def test_clarified_endpoint_is_never_a_label(answer, adjacent, expected, monkeyp
     monkeypatch.setattr(action, "decide", decide)
     args = asyncio.run(action.selection(answer, dict(action="connect", endpoints="ab", wording="literal")))
     assert args == dict(source="b", target="a", predicate="led_by")
+
+
+@pytest.mark.parametrize("other,answer,expected", [
+    ("Elira", "Elira Vale.", ("Elira Vale", "Northern Watch")),
+    ("Elira Reed", "Elira Vale rather than Elira Reed.", None),
+    (None, "Elira Vale.", None),
+    ("Elira Reed", "Connect Other to Northern Watch as guards.", ("Northern Watch", "Other")),
+])
+def test_clarification_execution_offer(monkeypatch, other, answer, expected):
+    from types import SimpleNamespace
+    prior = "Connect Elira to Northern Watch as leads."
+    dialogue = (dict(role="user", content=prior), dict(role="assistant", content="Which Elira?"))
+    command = connect.ConnectRequest(answer, dialogue, lambda: True)
+    view = dict(nodes=[dict(id=name, presentation=dict(recorded_names=[name]))
+                       for name in ("Elira Vale", other, "Northern Watch", "Other") if name],
+                completeness={}, capabilities=dict(connect=True, allowed_predicates=[], allows_custom_predicates=True))
+    monkeypatch.setattr(connect, "reconcile", lambda *args: None)
+    monkeypatch.setattr(graph, "action_candidates", lambda *args: {"graph": view})
+    offers = []
+
+    async def inspect(action, **kwargs):
+        offers.append(action.binding.ids)
+        assert "elira" not in action.binding.predicates
+
+    monkeypatch.setattr(connect.pi_world_loop, "run_loop", inspect)
+    connect.execute(command, SimpleNamespace(managed_world_id="world"), None,
+                    renew=lambda: None, trace=None, calls=[], transport=None)
+    assert offers == ([expected] if expected else [])
 
 
 def test_role_name_is_available_only_on_independent_pairs(monkeypatch):

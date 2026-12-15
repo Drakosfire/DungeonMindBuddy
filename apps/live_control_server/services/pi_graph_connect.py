@@ -229,33 +229,49 @@ def bind(message, graph):
     return result.question if isinstance(result, IdentityQuestion) else result
 
 
-def bind_followup(command, graph, prior):
-    # Never flatten an unresolved name into a possible relationship label.
-    original = binding_or_question(prior, graph)
-    if not isinstance(original, IdentityQuestion):
-        return bind(prior + "\n" + command.message, graph)
-    if len(command.dialogue) != 2 or not command.follows_unsaved or not command.follows_unsaved():
+def bind_conversation(command, graph, prior):
+    current = binding_or_question(command.message, graph)
+    if not prior:
+        return (current.question if isinstance(current, IdentityQuestion) else current), ()
+    original = binding_or_question(prior[-1], graph)
+    ambiguous = isinstance(original, IdentityQuestion)
+    if isinstance(current, ConnectionOptions):
+        # An independent request owns its own names and label spans. Two
+        # alternatives for the same unresolved endpoint don't supply a pair.
+        if not ambiguous or not set(current.ids) <= original.candidates:
+            return current, ()
+    # A discussion followed by a name-free save request needs no history read.
+    mentions = binding_or_question(command.message, graph, identities_only=True)
+    if not ambiguous and mentions == {}:
+        return bind(prior[-1] + "\n" + command.message, graph), prior
+    pending = len(command.dialogue) == 2 and command.follows_unsaved and command.follows_unsaved()
+    if not pending:
+        if isinstance(current, ConnectionOptions):
+            return current, ()
+        if ambiguous:
+            return original.question, ()
+        return bind(prior[-1] + "\n" + command.message, graph), prior
+    if not ambiguous:
+        # The current World may no longer contain the original alternatives.
+        return "Which two existing objects should I connect, and how?", ()
+    return resolve_identity(mentions, graph, prior[-1], original), prior
+
+
+def resolve_identity(mentions, graph, prior, original):
+    if not isinstance(mentions, dict) or len(mentions) != 1:
         return original.question
-    answer = command.message.casefold()
-    matches = {}
-    for node in graph["nodes"]:
-        if node["id"] in original.candidates:
-            for alias in node["presentation"]["recorded_names"]:
-                name = alias.strip().casefold()
-                if name and any(name_matches(name, answer)):
-                    matches.setdefault(node["id"], []).append(name)
-    if len(matches) != 1:
+    (entity, alias), = mentions.items()
+    if entity not in original.candidates:
         return original.question
-    (entity, aliases), = matches.items()
     start, end = original.span
     text = prior.casefold()
-    resolved = bind(text[:start] + max(aliases, key=len) + text[end:], graph)
+    resolved = bind(text[:start] + alias + text[end:], graph)
     if isinstance(resolved, ConnectionOptions) and len(resolved.ids) == 2 and entity in resolved.ids:
         return replace(resolved, label_request=prior)
     return original.question
 
 
-def binding_or_question(message, graph):
+def binding_or_question(message, graph, *, identities_only=False):
     """Resolve identities without inferring their roles from mention order."""
     if explorer.incomplete_identity_lookup(graph):
         return "The World lookup is incomplete. I couldn't verify both objects. Nothing changed."
@@ -293,6 +309,8 @@ def binding_or_question(message, graph):
         for start, end in spans:
             occupied[start, end] = entity
             remaining[start:end] = "|" * len(name)
+    if identities_only:
+        return mentions
     if not 2 <= len(mentions) <= 6:
         for match in re.finditer(r"\w+", "".join(remaining)):
             word = match.group()
@@ -814,13 +832,7 @@ def execute(command, identity, principal, *, renew, trace, calls, transport, obs
             binding = bind_add(command, graph)
         else:
             action_type = GraphConnect
-            # A complete request owns its own names and label spans. Only
-            # expand the search to the dialogue when it cannot stand alone.
-            binding = bind(command.message, graph)
-            if isinstance(binding, str) and prior:
-                binding = bind_followup(command, graph, prior[-1])
-            else:
-                prior = ()
+            binding, prior = bind_conversation(command, graph, prior)
         if isinstance(binding, str):
             record_action(observe, identity, "unbound", tool=command.tool)
             return binding
