@@ -1103,3 +1103,9 @@ Disposable PostgreSQL read_content, 36,701 bytes, median of nine cold/warm pairs
 Reviewed play/service.py 178–187 and 201–243, play/edition_service.py 96–167 and 229–255, play_run_edition_structure.py 33–124, play_run_registry.py 485–537, agent_play_surface_context.py 708–796 and 908–916, test_agent_turn_route.py 285–296 and test_agent_play_surface_context.py 830–909. Use the parsed v2 model from the same locked snapshot for current and historical session turns. Origin membership covers beats, scenes, choices, options and edges. Every edition must match that proof. Keep identity checks, authored slice extraction and the separate historical origin path.
 
 Before, the aggregate and agent each parsed the same manifest and the agent repeated the structure scan. The instrumented saved turn now reads and parses one manifest, locks one pin and performs zero additional sealed-structure comparisons. 31 focused tests passed including stale state, corruption and HTTP replay. No inference latency claim.
+
+### Retire unused Adventure receipt creation against 4804160f908
+
+Reviewed agent_play_surface_context.py 70–76, 559–705, 841–893 and 1040–1155, agent_turn_service.py 6158–6193, agent_conversation/types.py 387–405 and 590–618 and test_agent_play_surface_context.py 577–626 and 702–828. Repository search found only tests requesting new V1 receipts. Remove that producer and the committed object it alone retained. Preserve decoding and reconstruction of historical pins. Exercise the real V2 session path for new turns and build an independent old receipt from persisted fixture identities for replay.
+
+16 focused cases passed. Three initially expected an obsolete filesystem argument, corrected to the keyword-only World lookup. Both Plan and Runbook fixtures cover metadata and body changes, progress advancement, foreign Worlds and corrupt revision pins. No shipped call site changed or runtime speedup claimed.
