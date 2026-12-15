@@ -176,6 +176,23 @@ This proves a recognized command with the source mentioned first. Reversed menti
 
 ### OM03 shared opening
 
+**Signed-in, December 15.** [App 0245 release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49673191775) served `422373646c3`. [A subsequent title search release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/49674739616) served `0b6983d722b` during verification. The Graph code was unchanged. Each origin used a separate ordinary Send without selecting a passage or opening Graph first in the conversation. Each trace showed three Jev 1.14.0 calls and one Pi invocation with the same operation ID through commit. Both links appeared in each reply. Times below are the trace offset to the Graph save and the browser's saved reply render where captured. List-rate estimates are not invoices.
+
+| Origin | Verified fact | Graph save / saved reply | Input / output | Estimated USD |
+| --- | --- | --- | --- | --- |
+| Saved Build | Elira Quill → patron of → Corvin Vale | 5.8 s / unknown | 5337 / 1431 | 0.000224 |
+| Blank Build | Nolan Vale → guards → Old Mill | 18.0 / 23.3 s | 4006 / 1268 | 0.000168 |
+| Saved Adventure | Rowan Vale → guards → Northern Watch | 11.9 / 18.4 s | 4415 / 1335 | 0.000186 |
+| Unsaved Adventure | Elira Vale → guards → Elira North | 8.1 / 9.9 s | 4017 / 1196 | 0.000168 |
+
+During the second deployment history and diagnostics returned HTTP 502. Session retry recovered the original blank Build receipt without resending. The orchard Plan retained its text and timestamp. Empty Adventure remained unsaved. Build retained the mill text. The Adventure relationship link survived reload. The full Graph went from eight to twelve edges on the same eight objects. A fifth fresh Build chat identified the patron and all three guards, with all four exact assertion IDs in its trace. It took 39.2 s to context ready, 45.1 s to first useful text and 50.6 s to saved render. Five Jev calls and one GPT-6 Luna call reported 20747 input and 3672 output tokens. Jev estimates totaled $0.000719. Writer cost unavailable. Investigate broad reading and host latency separately. All five test chats were removed and individually verified, with empty recent and archived lists. Test World retained.
+
+The hosted requests varied names and predicates to avoid duplicate edges. Use the matched local panel for identical inputs. No claim of full recovery from a mid-write restart on this release, resolution of conflicting names from a follow-up, or proof of every individual node link.
+
+**Reviewed head `d0e68cbf982`, merged in [#7346](https://github.com/Drakosfire/DungeonMindBuddy/pull/7346).** [Per-origin result table](https://github.com/Drakosfire/DungeonMindBuddy/pull/7346#issuecomment-7753074740) covers 19 variants from each of four origins. All 44 writes were exact, survived reload and were found by assertion ID in fresh chat. All 32 contrasts protected Graph. Four existing-record lookups cited Graph evidence. Advice sometimes treated the predicate as an investigative clue. No guidance quality credit. Blank Build returned no draft. Adventure selected writing but asked for placement, then produced the proposal on repeat. Keep both results. A separate unchanged-source rerun had delivery failures and did not establish the cause.
+
+Write Send to visible Trace median/p95 was 2338/2358 ms. For contrasts it was 2844/6873 ms. Including fresh lookup, Jev 1.14.0 used 378 calls (516170 input, 90086 output) and GPT-6 Luna used 76 (98381 input, 13033 output). Cost unavailable. Both databases were removed in all 76 fixtures. Worker-loss controls verified the same root, no re-execution, omitted draft recovery and rejection of a changed excerpt. No per-origin interruption claim.
+
 December 15 · isolated candidate on `49632704063`. Use the [baseline setup](#om03-conversational-baseline) with each surface and variant below. Ordinary Send, real providers, one directed assertion with the exact predicate, both links, Graph reload, fresh chat lookup and unchanged documents in all 12. The fixture isolates the background Markdown reader to prevent unrelated bakery ingestion during the pinned check. It does not test concurrent ingestion. The earlier command-only implementation missed all four natural requests. Times are Send to visible Trace in ms, followed by local result SHA-256 prefixes.
 
 | Origin | natural | long-role | patron |
