@@ -1213,3 +1213,9 @@ Mounted regression failed before and passed after. Line then Spiral made one chr
 Reviewed apps/live-control-ui/src/nativeGraphDemo/GraphChronology.tsx 81–93 and 179–192, NativeGraphDemo.tsx 2013–2029 and NativeGraphDemo.test.tsx 913–928 and 1007–1021. Production showed an empty Connected Events region after loading. The shared strip previously explained only a selected object's empty result. Scope the World message to the loaded graph and keep the partial indicator.
 
 Regression failed before and passed after. Five focused tests included populated and partial chronologies and selection changes without a second read. Compiled synthetic preview showed legible light text against the dark sidebar with Partial chronology on a separate line in both empty states.
+
+### Graph display classification at 8f2d99ef712
+
+Reviewed apps/live-control-ui/src/nativeGraphDemo/nativeGraphPresentation.ts in full, graphChronologyModel.ts 27–41, GraphChronology.tsx 65–79, nativeGraphDemoApi.test.ts 258–303 and GraphNodeExplorer.tsx 19–46. Keep sorted distinct raw names and classifications for display. Chronology only needs the kind, including in loading and failure fallback. Compare terms to the first until a different value appears, preserving duplicate, missing, mixed, unknown and legacy semantics.
+
+Mounted regression failed with three recorded-name reads before and passed with zero after. Node 24.22.3 synthetic filter over 10,000 objects with two names each and every fifth node an Event returned 2,000 matches both ways. Median of 51 passes after ten warmups fell from 2.246 to 0.175 ms for filtering alone. 36 focused tests and both TypeScript checks passed.

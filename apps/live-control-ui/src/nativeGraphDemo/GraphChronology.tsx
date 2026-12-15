@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { nativeGraphPresentation } from "./nativeGraphPresentation";
+import { nativeGraphDisplayKind } from "./nativeGraphPresentation";
 import { buildGraphChronology } from "./graphChronologyModel";
 import type { NativeGraph, NativeGraphDemoApi } from "./nativeGraphDemoApi";
 
@@ -68,7 +68,7 @@ export function GraphChronology({ graph, read, relatedTo, onExplore, strip = fal
       : <p role="alert">Chronology could not be loaded. Refresh the graph and try again.</p>;
     if (!strip) return status;
     const connected = graph.nodes.filter(node => relatedIds?.has(node.id)
-      && nativeGraphPresentation(node).displayKind === "event");
+      && nativeGraphDisplayKind(node) === "event");
     return <section className="native-demo-event-strip" aria-label="Connected Events">
       {status}
       <ul>{connected.map(node => <li key={node.id}>

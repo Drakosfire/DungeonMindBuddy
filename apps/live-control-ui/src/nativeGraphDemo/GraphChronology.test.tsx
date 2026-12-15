@@ -182,3 +182,17 @@ it("updates selection without rebuilding recorded order and follows a new focus"
   expect(screen.queryByRole("button", { name: "Departure" })).toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
 });
+
+it("classifies chronology Events without reading recorded names", async () => {
+  const names = vi.fn(() => ["Alias"]);
+  const nodes = [["dnd5e:event", "dnd5e:event"], ["dnd5e:event", "dnd5e:npc"], []].map((terms, i) => ({
+    id: String(i), name: `Record ${i}`, kind: "event",
+    presentation: { classification_terms: terms, get recorded_names() { return names(); } },
+  }));
+  const graph = { nodes, edges: [] } as unknown as NativeGraph;
+  const read = vi.fn().mockResolvedValue({ assertions: [], completeness: { status: "complete" } });
+  render(<GraphChronology graph={graph} read={read} strip onExplore={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "Record 0" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Record [12]/ })).toBeNull();
+  expect(names).not.toHaveBeenCalled();
+});
