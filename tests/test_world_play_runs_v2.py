@@ -758,9 +758,16 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     from unittest.mock import patch
     from application_state.play import service
 
-    with patch.object(service, "get_world_play_run_aggregate", wraps=service.get_world_play_run_aggregate) as read:
+    from apps.live_control_server.services import play_run_reference_manifest as manifests
+    from apps.live_control_server.services.play_run_registry import PlayRunProgress
+
+    with (
+        patch.object(service.repo, "get_run", wraps=service.repo.get_run) as read,
+        patch.object(manifests, "parse_manifest_payload", wraps=manifests.parse_manifest_payload) as parse,
+        patch.object(PlayRunProgress, "model_validate", wraps=PlayRunProgress.model_validate) as progress,
+    ):
         manifest = client.get(manifest_url, params={"world_id": "demo-world-a"})
-        read.assert_called_once()
+        assert (read.call_count, parse.call_count, progress.call_count) == (1, 1, 1)
     assert manifest.status_code == 200, manifest.text
     assert manifest.json()["manifest"]["run_id"] == WORLD_RUN_ID
     assert manifest.json()["run"] == created
@@ -804,6 +811,28 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     )
     assert v1_create.status_code == 422
     assert client.get("/api/live/play-runs").json()["records"] == []
+
+
+def test_world_opening_rechecks_saved_progress_and_manifest(application_state_dsn, client):
+    from tests.application_state.play_runtime_helpers import (
+        corrupt_play_run_manifest_document, corrupt_play_run_progress,
+    )
+
+    world = {"world_id": "demo-world-a"}
+    path = f"/api/live/world-play-runs/v2/{WORLD_RUN_ID}"
+    source, revision = _create_world_runbook(world["world_id"])
+    created = client.put(path, params=world, json=_create_body(source, revision))
+    assert created.status_code == 200, created.text
+    opening = f"{path}/opening"
+    initial = client.get(opening, params=world)
+    assert initial.status_code == 200
+    progress = initial.json()["run"]["progress"]
+    corrupt_play_run_progress(application_state_dsn, WORLD_RUN_ID, {**progress, "current_scene_id": "scene:ghost"})
+    assert client.get(opening, params=world).status_code == 500
+    corrupt_play_run_progress(application_state_dsn, WORLD_RUN_ID, progress)
+    assert client.get(opening, params=world).json() == initial.json()
+    corrupt_play_run_manifest_document(application_state_dsn, WORLD_RUN_ID, {"schema_version": "unknown"})
+    assert client.get(opening, params=world).status_code == 500
 
 
 def test_world_v2_active_run_routes_are_world_scoped_and_static(
