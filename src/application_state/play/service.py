@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, NamedTuple
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from application_state.content.playable_admission import (
     PinnedPlayableRevision,
     admit_playable_revision,
@@ -246,27 +248,18 @@ def _admit_progress_payload(
     status_code: int,
     existing_progress: dict | None = None,
 ) -> dict:
-    canonical = {
-        "current_scene_id": progress.get("current_scene_id"),
-        "current_beat_id": progress.get("current_beat_id"),
-        "resolved_beat_ids": sorted(set(progress.get("resolved_beat_ids") or [])),
-        "selections": dict(progress.get("selections") or {}),
-        "notes_by_element_id": dict(progress.get("notes_by_element_id") or {}),
-    }
-    incoming_empty = (
-        canonical["current_scene_id"] is None
-        and canonical["current_beat_id"] is None
-        and canonical["resolved_beat_ids"] == []
-        and canonical["selections"] == {}
-        and canonical["notes_by_element_id"] == {}
-        and not progress.get("group_scene_ids")
-        and progress.get("active_group") is None
-        and not progress.get("party_positions")
-        and not progress.get("group_locations")
-        and not progress.get("session_forks")
-        and progress.get("active_fork_id") is None
+    from apps.live_control_server.services.play_run_registry import (
+        PlayRunProgress,
+        PlayRunRegistryError,
+        _admit_progress,
+        _progress_is_empty,
     )
-    if incoming_empty:
+
+    try:
+        parsed = PlayRunProgress.model_validate(progress)
+    except ValidationError as exc:
+        raise ApplicationStateValidationError("Malformed Play Run progress", status_code=status_code) from exc
+    if _progress_is_empty(parsed):
         existing_beat = None
         if isinstance(existing_progress, dict):
             existing_beat = existing_progress.get("current_beat_id")
@@ -277,16 +270,11 @@ def _admit_progress_payload(
             raise ApplicationStateValidationError(
                 "v2 current_beat_id cannot be cleared once READY"
             )
-        return canonical
-    from apps.live_control_server.services.play_run_registry import (
-        PlayRunProgress,
-        PlayRunRegistryError,
-        _admit_progress,
-    )
+        return parsed.model_dump(mode="json")
 
     try:
         admitted = _admit_progress(
-            PlayRunProgress.model_validate(progress),
+            parsed,
             manifest=manifest,
             status_code=status_code,
         )

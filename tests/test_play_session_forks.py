@@ -134,3 +134,29 @@ def test_party_locations_save_individual_and_group_positions_without_moving_curr
 def test_party_locations_reject_unknown_groups_or_invalid_assignments(change, field):
     with pytest.raises(ApplicationStateConflictError, match=field):
         admit(BASE | {"group_scene_ids": {"Exchange": "scene:gate"}} | change)
+
+
+def test_checked_progress_reuses_ordered_beats_and_preserves_input():
+    from apps.live_control_server.services.play_run_registry import PlayRunProgress, _canonicalize_progress
+
+    progress = PlayRunProgress.model_validate({
+        **BASE, "resolved_beat_ids": ["beat:second", "beat:first", "beat:first"],
+        "session_forks": [FORK],
+    })
+    before = progress.model_dump()
+    ordered = _canonicalize_progress(progress)
+    assert progress.model_dump() == before
+    assert ordered.model_dump() == {**before, "resolved_beat_ids": ["beat:first", "beat:second"]}
+    assert _canonicalize_progress(ordered) is ordered
+
+
+def test_empty_progress_cannot_clear_ready_beat():
+    from apps.live_control_server.services.play_run_registry import empty_play_run_progress
+
+    manifest = _parse_manifest_document(MANIFEST, run_id=RUN_ID)
+    empty = empty_play_run_progress().model_dump(mode="json")
+    assert _admit_progress_payload(empty, manifest, status_code=422) == empty
+    with pytest.raises(ApplicationStateValidationError, match="cannot be cleared"):
+        _admit_progress_payload(empty, manifest, status_code=422, existing_progress=BASE)
+    with pytest.raises(ApplicationStateValidationError, match="Malformed"):
+        _admit_progress_payload({**empty, "selections": []}, manifest, status_code=422)
